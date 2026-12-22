@@ -10,7 +10,7 @@
 
 ## Shortcuts
 
-| | |
+| To do this | Use |
 | --- | --- |
 | Open a folder | <kbd>⌘O</kbd> |
 | Comment on text | Select it and start typing, then <kbd>↩</kbd> |

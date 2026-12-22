@@ -12,10 +12,12 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.webp">
   <img src="docs/images/demo-light.webp" width="100%" alt="Highlighting two sentences in a paper, commenting on them, submitting both, and choosing between three rewrites">
 </picture>
+</p>
 
 You notice problems in the PDF, but you have to fix them in the TeX. So you find the sentence on page 7, find it again somewhere in `results.tex`, fix it, recompile, and lose your place.
 
@@ -39,10 +41,12 @@ Press <kbd>⌘4</kbd> when you want to see the paper as it will really print.
 
 ## Keep every draft
 
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-dark.webp">
   <img src="docs/images/compare-light.webp" width="100%" alt="Two versions of the same paper compared on one page, with solid boxes for one version and dashed boxes for the other">
 </picture>
+</p>
 
 Each batch of comments makes a new version and leaves the old ones alone. You can go back to any of them and try something else from there.
 
