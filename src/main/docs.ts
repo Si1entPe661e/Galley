@@ -56,6 +56,11 @@ export class Docs extends EventEmitter {
     return this.entry(id).doc
   }
 
+  /** 正在修改、编译或再抽。 */
+  get busy() {
+    return [...this.entries.values()].some((e) => e.doc.versions.some((v) => v.status === 'writing' || v.status === 'compiling' || v.building || v.changes.some((c) => c.rolling)))
+  }
+
   async flush() {
     await Promise.all([...this.entries.values()].map((e) => e.store.flush()))
   }

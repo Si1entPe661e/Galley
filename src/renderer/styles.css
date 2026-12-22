@@ -186,6 +186,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .account { flex: 1; min-width: 0; height: 44px; border-radius: 14px; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 9px; font-weight: 500; }
 .account:hover { background: var(--fill); }
 .account > span:nth-child(2) { flex: 1; text-align: left; }
+.foot .pill { flex: none; margin-right: 4px; animation: pop 0.3s var(--spring); }
 .account em { font-style: normal; color: var(--blue); }
 .avatar { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--fill-2); font-weight: 600; }
 .ring { width: 18px; height: 18px; transform: rotate(-90deg); fill: none; stroke-width: 2.6; stroke: var(--fill-2); }

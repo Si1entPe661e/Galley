@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { lineage } from '../shared/merge'
-import type { Annotation, Api, Change, Chat, ChatUpdate, CodexState, Doc, Folder, Layout, Rect, Settings, Version } from '../shared/types'
+import type { Annotation, Api, Change, Chat, ChatUpdate, CodexState, Doc, Folder, Layout, Rect, Settings, Update, Version } from '../shared/types'
 
 declare global {
   interface Window {
@@ -60,6 +60,7 @@ interface State {
   draws: number
   overall: string
   toast: string | null
+  update: Update | null
   chat: Chat | null
   chatOpen: boolean
   /** 收起期间有新的回复。 */
@@ -91,6 +92,7 @@ export const useApp = create<State>(() => ({
   draws: 1,
   overall: '',
   toast: null,
+  update: null,
   chat: null,
   chatOpen: false,
   chatNews: false

@@ -10,7 +10,7 @@ const EFFORT: Record<string, string> = {
 }
 
 export function Settings() {
-  const { codex, settings, doc } = useApp(useShallow((s) => ({ codex: s.codex, settings: s.settings, doc: s.doc })))
+  const { codex, settings, doc, update } = useApp(useShallow((s) => ({ codex: s.codex, settings: s.settings, doc: s.doc, update: s.update })))
   const [mains, setMains] = useState<string[]>([])
   const [prompt, setPrompt] = useState(settings?.prompt ?? '')
   useEffect(() => {
@@ -97,6 +97,27 @@ export function Settings() {
                 <option value="xelatex">XeLaTeX</option>
                 <option value="lualatex">LuaLaTeX</option>
               </Select>
+            </Row>
+          </div>
+        )}
+        {update && (
+          <div className="card">
+            <Row label={`Galley ${update.current}`}>
+              {update.status === 'ready' || update.status === 'manual' ? (
+                <button className="pill tinted" onClick={() => void attempt(window.api.installUpdate())}>更新到 {update.version}</button>
+              ) : update.status === 'checking' ? (
+                <Spinner />
+              ) : update.status === 'downloading' ? (
+                <>
+                  <span className="meter"><i style={{ width: `${update.percent ?? 100}%` }} /></span>
+                  <span className="value fixed">{update.percent ?? 100}%</span>
+                </>
+              ) : (
+                <>
+                  {update.status !== 'idle' && <span className="value">{update.status === 'latest' ? '已是最新' : update.error}</span>}
+                  <button className="pill" onClick={() => void attempt(window.api.checkUpdate())}>检查更新</button>
+                </>
+              )}
             </Row>
           </div>
         )}

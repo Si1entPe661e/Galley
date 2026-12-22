@@ -109,6 +109,10 @@ export class Chats extends EventEmitter {
     codex.handle = (method, p, id) => this.ask(method, p, id)
   }
 
+  get busy() {
+    return [...this.sessions.values()].some((s) => s.chat.running)
+  }
+
   private session(root: string): Session {
     let s = this.sessions.get(root)
     if (!s) {

@@ -21,6 +21,9 @@ function commands(name: string) {
   switch (name) {
     case 'open':
       return void useFolder(window.api.openFolderDialog())
+    case 'update':
+      set({ sheet: true })
+      return void window.api.checkUpdate()
     case 'settings':
       return set({ sheet: !get().sheet })
     case 'old':
@@ -85,9 +88,9 @@ function App() {
     useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, booted: x.booted, layout: x.settings?.layout }))
   )
   useEffect(() => {
-    const off = [window.api.onDoc(receiveDoc), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands)]
+    const off = [window.api.onDoc(receiveDoc), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update }))]
     void (async () => {
-      set({ codex: await window.api.getCodex(), settings: await window.api.getSettings() })
+      set({ codex: await window.api.getCodex(), settings: await window.api.getSettings(), update: await window.api.getUpdate() })
       await useFolder(window.api.restore())
       set({ booted: true })
     })()

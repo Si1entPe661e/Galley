@@ -7,6 +7,7 @@ import { Chats } from './chat'
 import { Codex, message } from './codex'
 import { Docs } from './docs'
 import { firstPdf, listFolder, rootFor } from './files'
+import { Updater } from './update'
 
 // 测试时在后台运行：不显示窗口，不进程序坞，不发通知
 const background = !!process.env.ZHUPI_BACKGROUND
@@ -23,6 +24,7 @@ let win: BrowserWindow | null = null
 
 const codex = new Codex((url) => void shell.openExternal(url))
 let docs: Docs
+const updater = new Updater()
 const chats = new Chats(codex, () => settings, (patch) => saveSettings(patch))
 
 const send = (channel: string, data: unknown) => {
@@ -108,6 +110,27 @@ async function writeBack(docId: string, versionId: string) {
     cancelId: 1
   })
   if (r.response === 0) await docs.writeBack(docId, versionId)
+}
+
+async function installUpdate() {
+  if (updater.state.status === 'manual') return void (await shell.openExternal(updater.page))
+  if (updater.state.status !== 'ready') return
+  if (docs.busy || chats.busy) {
+    const r = await dialog.showMessageBox(win!, {
+      type: 'question',
+      message: '现在更新会停止正在进行的修改',
+      buttons: ['更新', '取消'],
+      defaultId: 1,
+      cancelId: 1
+    })
+    if (r.response !== 0) return
+  }
+  if (!updater.swap()) {
+    await shell.openExternal(updater.page)
+    throw new Error('macOS 没有允许 Galley 替换自己，请从下载页安装')
+  }
+  updater.reopen(background)
+  app.quit()
 }
 
 const handlers: Record<string, (...a: any[]) => unknown> = {
@@ -214,6 +237,9 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   signIn: () => codex.signIn(),
   cancelSignIn: () => codex.cancelSignIn(),
   signOut: () => codex.signOut(),
+  getUpdate: () => updater.state,
+  checkUpdate: () => updater.check(),
+  installUpdate,
   getSettings: () => settings,
   setSettings: async (patch: Partial<Settings>) => {
     const next = await saveSettings(patch)
@@ -256,6 +282,7 @@ function buildMenu() {
         label: 'Galley',
         submenu: [
           { role: 'about', label: '关于 Galley' },
+          command('检查更新…', undefined, 'update'),
           { type: 'separator' },
           command('设置…', 'Cmd+,', 'settings'),
           { type: 'separator' },
@@ -343,6 +370,7 @@ void app.whenReady().then(() => {
     notify(c.name, 'Codex 已回复', () => send('command', 'chat-open'))
   })
   codex.on('state', (s) => send('codex', s))
+  updater.on('state', (u) => send('update', u))
   for (const [name, fn] of Object.entries(handlers))
     ipcMain.handle(name, async (_e, ...args) => {
       try {
@@ -354,6 +382,7 @@ void app.whenReady().then(() => {
   buildMenu()
   createWindow()
   codex.start().catch(() => {})
+  if (process.env.ZHUPI_FEED || (app.isPackaged && !background)) updater.start()
   app.on('activate', () => BrowserWindow.getAllWindows().length || createWindow())
 })
 
@@ -364,5 +393,6 @@ app.on('before-quit', (e) => {
   if (quitting) return
   e.preventDefault()
   quitting = true
-  void docs?.flush().finally(() => app.quit())
+  // 等这一次退出处理完再退出，否则窗口关了进程还在；下载好的新版在这时换上
+  void (docs?.flush() ?? Promise.resolve()).finally(() => setTimeout(() => (updater.swap(), app.quit())))
 })

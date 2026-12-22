@@ -1,7 +1,7 @@
 import { build } from 'esbuild'
 import { cp, mkdir, rm } from 'node:fs/promises'
 
-const common = { bundle: true, logLevel: 'warning', minify: process.argv.includes('--release'), legalComments: 'none' }
+const common = { bundle: true, logLevel: 'warning', minify: process.argv.includes('--release'), legalComments: process.argv.includes('--release') ? 'eof' : 'none' }
 const skip = { recursive: true, filter: (s) => !/\/\._/.test(s) }
 
 await rm('build', { recursive: true, force: true })

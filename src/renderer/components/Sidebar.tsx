@@ -46,6 +46,7 @@ export function Sidebar() {
           {codex?.status === 'starting' ? <Spinner /> : null}
           {codex && ['signedOut', 'missing', 'error'].includes(codex.status) ? <em>{codex.status === 'signedOut' ? '登录' : '未连接'}</em> : null}
         </button>
+        <UpdateButton />
         <Theme />
       </div>
       <Grip edge="right" label="边栏宽度" size={() => get().settings?.layout?.sidebar ?? LAYOUT.sidebar} range={() => [208, Math.min(560, innerWidth * 0.4)]} onSize={(sidebar) => ({ sidebar })} />
@@ -101,6 +102,13 @@ const THEMES = {
 } as const
 
 /** 点击依次切换：自动、深色、浅色。 */
+/** 新版已经下载好，点一下换上。 */
+function UpdateButton() {
+  const u = useApp((s) => s.update)
+  if (u?.status !== 'ready' && u?.status !== 'manual') return null
+  return <button className="pill tinted" title={`更新到 ${u.version}`} onClick={() => void attempt(window.api.installUpdate())}>更新</button>
+}
+
 function Theme() {
   const t = THEMES[useApp((s) => s.settings?.theme) ?? 'auto']
   return <IconButton icon={t.icon} label={t.label} size={0.86} onClick={() => void cycleTheme()} />

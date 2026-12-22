@@ -203,6 +203,15 @@ export interface Settings {
   prompted?: Record<string, string>
 }
 
+/** 应用自身的更新；manual 表示有新版，但这份应用不能替换自己。 */
+export interface Update {
+  current: string
+  status: 'idle' | 'checking' | 'latest' | 'downloading' | 'ready' | 'manual' | 'failed'
+  version?: string
+  percent?: number
+  error?: string
+}
+
 export interface Layout {
   sidebar?: number
   inspector?: number
@@ -260,6 +269,11 @@ export interface Api {
   signOut(): Promise<void>
   getSettings(): Promise<Settings>
   setSettings(patch: Partial<Settings>): Promise<Settings>
+  getUpdate(): Promise<Update>
+  checkUpdate(): Promise<void>
+  /** 换上新版并重新打开；不能替换自己时打开下载页。 */
+  installUpdate(): Promise<void>
+  onUpdate(fn: (u: Update) => void): () => void
   onDoc(fn: (doc: Doc) => void): () => void
   onCodex(fn: (s: CodexState) => void): () => void
   onChat(fn: (u: ChatUpdate) => void): () => void

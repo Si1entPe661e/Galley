@@ -6,7 +6,7 @@
 
 从 [Releases](../../releases/latest) 下载 dmg，把应用拖进“应用程序”。适用于 Apple 芯片、macOS 13 及以上，需要本机已有 [Codex CLI](https://developers.openai.com/codex/cli) 和 TeX Live / MacTeX。
 
-安装包没有经过 Apple 公证，第一次打开会被系统拦下：到“系统设置 → 隐私与安全性”，点 Galley 旁边的“仍要打开”。
+安装包没有经过 Apple 公证，第一次打开会被系统拦下：到“系统设置 → 隐私与安全性”，点 Galley 旁边的“仍要打开”。之后的新版由应用自己更新。
 
 | 操作 | 方式 |
 | --- | --- |
@@ -17,6 +17,7 @@
 | Chat | `⌘J` 拉下或收起；Codex 在所选文件夹中工作，可以运行命令、修改文件 |
 | 切换修改前 / 修改后 / 对照 | `⌘1` / `⌘2` / `⌘3`；对照时两侧同步滚动与缩放，点下方中间的锁可分开滚动 |
 | 预览 | `⌘4` 或“对照”右侧的眼睛：没有标记、重新排好版的结果 |
+| 更新 | 新版在后台下载，左下角出现“更新”时点一下，或退出后重新打开；手动检查在菜单“Galley → 检查更新…” |
 | 外观 | 左下角按钮依次切换自动、深色、浅色 |
 | 逐处查看 | 点修改框，`←` `→` 换处，数字键选方案，`0` 选原文 |
 | 重命名、导出、更新源文件、删除 | 右键版本 |
@@ -54,6 +55,8 @@ pnpm start          # 运行
 pnpm test           # 全部测试，在后台运行；ZHUPI_LIVE=1 时包含真实 Codex
 pnpm run package    # 生成 release/Galley-<版本>.dmg
 ```
+
+发布新版：改 `package.json` 里的版本号，在 `CHANGELOG.md` 写上这一版的内容，推送到 `main`。GitHub Actions 检查、打包并发布，已安装的应用随后自己更新；版本号没有变时只做检查。
 
 - `src/main`：版本存储、TeX 编译与 SyncTeX、Codex app-server 客户端、对话
 - `src/shared`：TeX 正文提取、文字比对、差异；`merge.ts` 按句对齐几个版本

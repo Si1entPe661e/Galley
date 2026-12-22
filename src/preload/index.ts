@@ -4,7 +4,7 @@ const METHODS = [
   'openFolderDialog', 'folderMenu', 'restore', 'browse', 'openFile', 'openDoc', 'readObject', 'readSource', 'setPlainText',
   'addAnnotation', 'updateAnnotation', 'removeAnnotation', 'submit', 'retry', 'stop', 'selectVersion',
   'renameVersion', 'versionMenu', 'exportMenu', 'compare', 'mergeVersions', 'settleMerge', 'choose', 'markSeen', 'reroll', 'sourceRects', 'setMain',
-  'listTex', 'setEngine', 'chatOpen', 'chatSend', 'chatStop', 'chatNew', 'chatMenu', 'chatAnswer', 'openLink', 'getCodex', 'signIn', 'cancelSignIn', 'signOut', 'getSettings', 'setSettings'
+  'listTex', 'setEngine', 'chatOpen', 'chatSend', 'chatStop', 'chatNew', 'chatMenu', 'chatAnswer', 'openLink', 'getCodex', 'signIn', 'cancelSignIn', 'signOut', 'getSettings', 'setSettings', 'getUpdate', 'checkUpdate', 'installUpdate'
 ]
 
 const api: Record<string, unknown> = {}
@@ -24,5 +24,6 @@ api.onDoc = on('doc')
 api.onCodex = on('codex')
 api.onChat = on('chat')
 api.onCommand = on('command')
+api.onUpdate = on('update')
 
 contextBridge.exposeInMainWorld('api', api)
