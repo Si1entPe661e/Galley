@@ -1,0 +1,16 @@
+\section{Empirical design}\label{sec:method}
+We estimate
+\begin{equation}\label{eq:did}
+\log p_{it} = \beta\, \mathrm{Exposed}_i \times \mathrm{Post}_t + \gamma_i + \delta_t + \varepsilon_{it},
+\end{equation}
+where $p_{it}$ is the sale price of home $i$ in quarter $t$, $\gamma_i$ are parcel fixed effects, and $\delta_t$ are quarter fixed effects. Standard errors are clustered by neighborhood.
+
+The coefficient $\beta$ in equation~\eqref{eq:did} measures the change in log prices for exposed homes relative to the unexposed homes. The identifying assumption is that prices in the two groups would have moved in parallel in the absence of the opening. We think that this assumption is maybe reasonable because the contour was drawn by an engineering model that did not use the housing data in any way at all.
+
+Figure~\ref{fig:event} plots the event-study coefficients. They are close to zero in the eight quarters before the opening and fall immediately afterwards.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.7\textwidth]{figures/event}
+\caption{Event-study coefficients around the runway opening.}\label{fig:event}
+\end{figure}

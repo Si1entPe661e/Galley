@@ -1,0 +1,396 @@
+import { create } from 'zustand'
+import { lineage } from '../shared/merge'
+import type { Annotation, Api, Change, Chat, ChatUpdate, CodexState, Doc, Folder, Layout, Rect, Settings, Version } from '../shared/types'
+
+declare global {
+  interface Window {
+    api: Api
+  }
+}
+
+export type Mode = 'old' | 'new' | 'split'
+export type Side = 'old' | 'new'
+
+export interface Draft {
+  id: string | null
+  side: Side
+  kind: 'text' | 'area'
+  quote: string
+  rects: Rect[]
+  comment: string
+}
+
+/** 正在比较的版本：各版本都与 ids[0] 相比，focus 是当前对着看的那个。 */
+export interface Compare {
+  ids: string[]
+  focus: string
+  changes: Change[]
+  /** 各版本的线型，增减版本时保持不变。 */
+  lines: Record<string, number>
+}
+
+interface State {
+  folder: Folder | null
+  /** 界面显示的文档；比较时，其中 focus 版本的修改换成了与 ids[0] 的差异。 */
+  doc: Doc | null
+  /** 实际的文档。 */
+  saved: Doc | null
+  compare: Compare | null
+  /** 版本树里选中的版本，第一个是合并的基础。 */
+  picked: string[]
+  codex: CodexState | null
+  settings: Settings | null
+  booted: boolean
+  mode: Mode
+  /** “修改后”显示重新排版、没有标记的结果。 */
+  preview: boolean
+  tool: 'text' | 'area'
+  zoom: number | 'fit'
+  /** 对照时两侧一起滚动。 */
+  linked: boolean
+  sidebar: boolean
+  inspector: boolean
+  tab: 'changes' | 'notes'
+  sheet: boolean
+  draft: Draft | null
+  open: { change: string; side: Side } | null
+  hover: string | null
+  /** 请求视图滚动到某处；n 递增以便重复触发。 */
+  reveal: { kind: 'change' | 'note'; id: string; n: number } | null
+  draws: number
+  overall: string
+  toast: string | null
+  chat: Chat | null
+  chatOpen: boolean
+  /** 收起期间有新的回复。 */
+  chatNews: boolean
+}
+
+export const useApp = create<State>(() => ({
+  folder: null,
+  doc: null,
+  saved: null,
+  compare: null,
+  picked: [],
+  codex: null,
+  settings: null,
+  booted: false,
+  mode: 'old',
+  preview: false,
+  tool: 'text',
+  zoom: 'fit',
+  linked: true,
+  sidebar: true,
+  inspector: true,
+  tab: 'changes',
+  sheet: false,
+  draft: null,
+  open: null,
+  hover: null,
+  reveal: null,
+  draws: 1,
+  overall: '',
+  toast: null,
+  chat: null,
+  chatOpen: false,
+  chatNews: false
+}))
+
+export const set = useApp.setState
+export const get = useApp.getState
+
+let toastTimer = 0
+export function toast(text: string) {
+  clearTimeout(toastTimer)
+  set({ toast: text })
+  toastTimer = window.setTimeout(() => set({ toast: null }), 4000)
+}
+
+export const attempt = async <T>(p: Promise<T>): Promise<T | undefined> => {
+  try {
+    return await p
+  } catch (e) {
+    toast(e instanceof Error ? e.message.replace(/^Error invoking.*?: /, '') : String(e))
+  }
+}
+
+const NEXT_THEME = { auto: 'dark', dark: 'light', light: undefined } as const
+
+/** 依次切换自动、深色、浅色。 */
+export async function cycleTheme() {
+  const settings = await attempt(window.api.setSettings({ theme: NEXT_THEME[get().settings?.theme ?? 'auto'] }))
+  if (settings) set({ settings })
+}
+
+/** 切换预览；只看修改前时转到修改后。 */
+export function togglePreview() {
+  const { doc, mode, preview } = get()
+  const v = versionOf(doc)
+  if (!comparable(doc, v) || v!.status !== 'ready') return
+  const on = mode === 'old' || !preview
+  set({ preview: on, mode: mode === 'old' ? 'new' : mode, open: null, draft: null })
+}
+
+export const versionOf = (doc: Doc | null, id?: string | null): Version | undefined =>
+  doc?.versions.find((v) => v.id === (id === undefined ? doc.current : id))
+
+export const comparable = (doc: Doc | null, v?: Version): boolean => !!doc && !!v?.parentId && v.origin === 'edit'
+
+/** 没有自己 PDF 的版本沿用最近上级的 PDF，改动以覆盖文字呈现。 */
+export function basis(doc: Doc, v: Version): { version: Version; pdf: string | null; patches: Change[] } {
+  const patches: Change[] = []
+  let cur: Version | undefined = v
+  while (cur && !cur.pdf) {
+    patches.push(...cur.changes)
+    cur = versionOf(doc, cur.parentId)
+  }
+  return { version: cur ?? v, pdf: cur?.pdf ?? null, patches }
+}
+
+let browsing = 0
+let opening = 0
+
+export async function useFolder(p: Promise<Folder | null>) {
+  const n = ++browsing
+  const folder = await attempt(p)
+  if (!folder || n !== browsing) return
+  const moved = get().folder?.root !== folder.root
+  set({ folder, ...(moved ? { chat: null, chatNews: false } : {}) })
+  if (moved && get().chatOpen) void openChat()
+  if (folder.open) await openPdfEntry(folder.open)
+}
+
+/** 进入一层目录，不影响正在看的 PDF。 */
+export const browse = (path: string) => useFolder(window.api.browse(path))
+
+/** 回到窗口时重新读取当前目录。 */
+export async function refresh() {
+  const { folder } = get()
+  if (!folder) return
+  const next = await window.api.browse(folder.path).catch(() => null)
+  if (next && get().folder === folder) set({ folder: next })
+}
+
+export async function openPdfEntry(path: string) {
+  const n = ++opening
+  const doc = await attempt(window.api.openDoc(path))
+  if (!doc || n !== opening) return
+  comparing++
+  set({ doc, saved: doc, compare: null, picked: [], draft: null, open: null, reveal: null, overall: '', ...fresh(doc) })
+}
+
+export async function openChat() {
+  const { folder, chat } = get()
+  if (!folder) return
+  set({ chatOpen: true, chatNews: false })
+  if (chat?.root === folder.root) return
+  const next = await attempt(window.api.chatOpen())
+  if (next && get().folder?.root === next.root) set({ chat: next })
+}
+
+export const closeChat = () => set({ chatOpen: false })
+
+export function receiveChat(u: ChatUpdate) {
+  const { chat, folder, chatOpen } = get()
+  if ('chat' in u) {
+    if (u.chat.root !== folder?.root) return
+    const done = !!chat?.running && !u.chat.running
+    set({ chat: u.chat, ...(done && !chatOpen ? { chatNews: true } : {}) })
+    if (done) void refresh()
+  } else if (chat && chat.root === u.root) {
+    const items = [...chat.items]
+    for (const it of u.items) {
+      const i = items.findIndex((x) => x.id === it.id)
+      if (i < 0) items.push(it)
+      else items[i] = it
+    }
+    set({ chat: { ...chat, items } })
+  }
+}
+
+/** 正在看的 PDF 及其 TeX，随消息告诉 Codex。 */
+export function chatContext(): string | null {
+  const { doc, folder } = get()
+  if (!doc || !folder) return null
+  const at = (p: string) => {
+    const full = `${doc.root}/${p}`
+    return full.startsWith(`${folder.root}/`) ? full.slice(folder.root.length + 1) : full
+  }
+  return at(doc.pdfPath) + (doc.main ? ` (source: ${at(doc.main)})` : '')
+}
+
+const fresh = (doc: Doc) => {
+  const v = versionOf(doc)
+  return { mode: 'old' as Mode, preview: false, tab: (comparable(doc, v) ? 'changes' : 'notes') as State['tab'] }
+}
+
+export function receiveDoc(next: Doc) {
+  const { saved, compare, picked } = get()
+  if (!saved || saved.id !== next.id) return
+  const moved = saved.current !== next.current
+  const usable = (id: string) => versionOf(next, id)?.status === 'ready'
+  const c = !moved && compare?.ids.every(usable) ? compare : null
+  if (compare && !c) comparing++
+  set({
+    saved: next,
+    doc: overlay(next, c),
+    compare: c,
+    picked: moved ? [] : picked.filter(usable),
+    ...(moved || (compare && !c) ? { ...fresh(next), draft: null, open: keepOpen(saved, next) } : {})
+  })
+  // 合并遇到冲突，拉下对话框询问
+  const v = versionOf(next)
+  if (v?.status === 'conflict' && versionOf(saved, v.id)?.status !== 'conflict') void openChat()
+}
+
+// 选择与比较版本
+
+function overlay(doc: Doc, c: Compare | null): Doc {
+  if (!c) return doc
+  const view = (v: Version): Version => ({
+    ...v,
+    parentId: c.ids[0],
+    merged: undefined,
+    origin: 'edit',
+    annotations: [],
+    request: [],
+    replies: [],
+    overall: '',
+    changes: c.changes.map((x) => ({ ...x, chosen: x.from!.findIndex((f) => f.includes(c.focus)) }))
+  })
+  return { ...doc, current: c.focus, versions: doc.versions.map((v) => (v.id === c.focus ? view(v) : v)) }
+}
+
+let comparing = 0
+
+/** 换一个版本对着第一个版本看，或更新比较的内容。 */
+export function showCompare(compare: Compare, patch: Partial<State> = {}) {
+  const { saved } = get()
+  if (saved) set({ compare, doc: overlay(saved, compare), ...patch })
+}
+
+export async function startCompare() {
+  const { saved, picked, compare } = get()
+  if (!saved || picked.length < 2) return
+  const n = ++comparing
+  const ids = saved.versions.map((v) => v.id).filter((id) => picked.includes(id))
+  const changes = await attempt(window.api.compare(saved.id, ids))
+  if (!changes || n !== comparing) return
+  if (!changes.length) return toast('所选版本内容相同')
+  const focus = compare && ids.indexOf(compare.focus) > 0 ? compare.focus : ids.at(-1)!
+  const lines = Object.fromEntries(ids.flatMap((id) => (compare && id in compare.lines ? [[id, compare.lines[id]]] : [])))
+  for (const id of ids) lines[id] ??= ids.findIndex((_, i) => !Object.values(lines).includes(i))
+  showCompare({ ids, focus, changes, lines }, { mode: compare ? get().mode : 'split', preview: false, tab: 'changes', inspector: true, open: null, draft: null, reveal: null })
+}
+
+export function endCompare() {
+  const { saved, compare } = get()
+  comparing++
+  if (saved && compare) set({ compare: null, doc: saved, open: null, reveal: null, ...fresh(saved) })
+  set({ picked: [] })
+}
+
+/** 选中或取消一个版本；第一次选时，当前版本也在内。 */
+export function pick(id: string, range = false) {
+  const { saved, picked, compare } = get()
+  const usable = (x: string) => versionOf(saved, x)?.status === 'ready'
+  if (!saved || !usable(id)) return
+  if (!picked.length && id === saved.current) return set({ picked: [id] })
+  const from = picked.length ? picked : usable(saved.current) ? [saved.current] : []
+  let next = [...from]
+  if (range && from.length) {
+    const all = saved.versions.map((v) => v.id)
+    const [a, b] = [all.indexOf(from.at(-1)!), all.indexOf(id)].sort((x, y) => x - y)
+    next.push(...all.slice(a, b + 1).filter((x) => usable(x) && !from.includes(x)))
+  } else if (!from.includes(id)) next.push(id)
+  else if (picked.length) next = from.filter((x) => x !== id)
+  if (next.length < 2) return endCompare()
+  set({ picked: next })
+  if (compare) void startCompare()
+}
+
+export async function goVersion(id: string) {
+  endCompare()
+  const { saved } = get()
+  if (!saved) return
+  if (saved.current !== id) await attempt(window.api.selectVersion(saved.id, id))
+  if (versionOf(saved, id)?.status === 'conflict') void openChat()
+}
+
+export async function mergePicked(note: string) {
+  const { saved, picked } = get()
+  if (saved && picked.length > 1) await attempt(window.api.mergeVersions(saved.id, picked, note))
+}
+
+const nameOf = (doc: Doc, id: string) => versionOf(doc, id)?.name
+
+/** 比较与合并时，原文与各个方案分别是哪些版本的文字。 */
+export function sourcesOf(v: Version, c: Change): { original: string[]; candidates: string[][] } | null {
+  if (!c.from) return null
+  const all = get().compare?.ids ?? [v.parentId!, ...(v.merged ?? [])]
+  return {
+    original: all.filter((id) => id === all[0] || !c.from!.some((f) => f.includes(id))),
+    candidates: c.candidates.map((_, i) => c.from![i] ?? [])
+  }
+}
+
+/** 用版本名称称呼原文与各个方案。 */
+export function namesOf(doc: Doc, v: Version, c: Change): { original: string; candidates: (string | null)[] } | null {
+  const from = sourcesOf(v, c)
+  const join = (ids: string[]) => ids.map((id) => nameOf(doc, id)).filter(Boolean).join('、')
+  return from && { original: join(from.original), candidates: from.candidates.map((ids) => join(ids) || null) }
+}
+
+export const lineageOf = (doc: Doc, id: string) => lineage(doc.versions, id)
+
+// 面板尺寸
+
+export const LAYOUT = { sidebar: 248, inspector: 308 }
+
+/** 拖动时即时生效，松手后保存。 */
+export function resize(patch: Layout, save = false) {
+  const { settings } = get()
+  if (!settings) return
+  const layout = { ...settings.layout, ...patch }
+  set({ settings: { ...settings, layout } })
+  if (save) void attempt(window.api.setSettings({ layout }))
+}
+
+/** 选择方案触发另起分支时，弹层停留在同一处修改。 */
+function keepOpen(a: Doc, b: Doc): State['open'] {
+  const { open } = get()
+  if (!open) return null
+  const v = versionOf(b)
+  return versionOf(a)?.parentId === v?.parentId && v?.changes.some((c) => c.id === open.change) ? open : null
+}
+
+export const pendingOf = (v?: Version): Annotation[] => v?.annotations.filter((a) => !a.submitted) ?? []
+
+export async function submit() {
+  const { doc, overall } = get()
+  const v = versionOf(doc)
+  if (!doc || !v || !pendingOf(v).length) return
+  set({ overall: '', draft: null, open: null })
+  await attempt(window.api.submit(doc.id, v.id, overall))
+}
+
+let revealSeq = 0
+export function revealChange(id: string, side?: Side) {
+  const { mode, open, compare } = get()
+  if (versionOf(get().doc)?.status === 'conflict') {
+    set({ open: null, draft: null, reveal: { kind: 'change', id, n: ++revealSeq } })
+    return void openChat()
+  }
+  const s: Side = side ?? (mode === 'new' ? 'new' : (open?.side ?? 'old'))
+  set({ open: { change: id, side: mode === 'old' ? 'old' : mode === 'new' ? 'new' : s }, draft: null, reveal: { kind: 'change', id, n: ++revealSeq } })
+  const { doc } = get()
+  if (compare) showCompare({ ...compare, changes: compare.changes.map((c) => (c.id === id ? { ...c, seen: true } : c)) })
+  else if (doc) void window.api.markSeen(doc.id, doc.current, id)
+}
+
+export function revealNote(id: string) {
+  set({ reveal: { kind: 'note', id, n: ++revealSeq } })
+}
+
+/** 颜色表示改了什么：蓝为改写与新增，红为删除，灰为保留原文，橙为等待决定。 */
+export const tintOf = (c: Change) => (c.conflict ? 'var(--orange)' : c.chosen < 0 ? 'var(--gray)' : c.candidates[c.chosen].trim() ? 'var(--blue)' : 'var(--red)')

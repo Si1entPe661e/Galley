@@ -1,0 +1,714 @@
+import { Fragment, type PointerEvent, type ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { words } from '../../shared/text'
+import type { Annotation, Change, Doc, Rect, Version } from '../../shared/types'
+import { darken, useDark } from '../dark'
+import { GAP, starts } from '../flow'
+import { type PdfFile, type Region, TextLayerBuilder, openPdf, outline, rectsToRegions, regionsToRects } from '../pdf'
+import { PLAIN, locateChange } from '../locate'
+import { type Block, type Mark, markOf, typeset } from '../marks'
+import { LineKey, lineStyle } from './LineKey'
+import { type Side, attempt, basis, comparable, get, revealChange, set, tintOf, useApp, versionOf } from '../state'
+import { ChangePanel } from './ChangePanel'
+import { Composer } from './Composer'
+import { bind, drive, panes, place, restore, scrolled, sync, zoomTo } from './panes'
+
+const TOP = 74
+const SIDE = 28
+
+function usePdf(docId: string, sha: string | null): PdfFile | null {
+  const [file, setFile] = useState<PdfFile | null>(null)
+  useEffect(() => {
+    let live = true
+    if (sha) void attempt(openPdf(docId, sha)).then((f) => live && f && setFile(f))
+    return () => void (live = false)
+  }, [docId, sha])
+  return file
+}
+
+function useRegions(doc: Doc, v: Version, changes: Change[], file: PdfFile | null, side: Side, patched: boolean) {
+  const [regions, setRegions] = useState<Map<string, Region[]>>(new Map())
+  const key = `${file?.sha} ${v.id} ${side} ${changes.map((c) => `${c.id}:${side === 'new' ? c.chosen : ''}`).join()}`
+  useEffect(() => {
+    if (!file) return
+    let live = true
+    void Promise.all(changes.map(async (c) => [c.id, await locateChange(doc, v, c, file, side, patched).catch(() => [])] as const)).then(
+      (all) => live && setRegions(new Map(all))
+    )
+    return () => void (live = false)
+  }, [key])
+  return regions
+}
+
+/** 批注的位置随 PDF 变化时，按所选文字重新定位。 */
+function useNotes(list: { a: Annotation; rects: Rect[]; pdf: string | null }[], file: PdfFile | null, changed: Map<string, Region[]>) {
+  const [moved, setMoved] = useState<Map<string, Region[]>>(new Map())
+  const key = `${file?.sha} ${list.map((x) => x.a.id).join()}`
+  useEffect(() => {
+    if (!file) return
+    let live = true
+    const stale = list.filter((x) => x.pdf && x.pdf !== file.sha && x.a.quote)
+    void file.index.then((index) => {
+      const out = new Map<string, Region[]>()
+      for (const { a } of stale) {
+        const r = index.find(words(a.quote).map((w) => w.t), a.rects[0]?.page)
+        if (r) out.set(a.id, r)
+      }
+      if (live) setMoved(out)
+    })
+    return () => void (live = false)
+  }, [key])
+  return list.map(({ a, rects, pdf }) => {
+    // 所在的句子又换了方案时，跟到那处修改上
+    const at = pdf && pdf !== file?.sha ? (a.changeIds ?? []).flatMap((id) => changed.get(id) ?? []) : []
+    const found = moved.get(a.id)
+    return { a, regions: a.parentRects && at.length ? at : (found ?? (at.length ? at : rectsToRegions(rects))) }
+  })
+}
+
+const PageCanvas = memo(function PageCanvas({ file, n, scale }: { file: PdfFile; n: number; scale: number }) {
+  const host = useRef<HTMLDivElement>(null)
+  const layer = useRef<{ builder: any; file: PdfFile } | null>(null)
+  const dark = useDark()
+  useEffect(() => {
+    let live = true
+    let task: any = null
+    const draw = async () => {
+      const page = await file.doc.getPage(n)
+      if (!live) return
+      const [w, h] = file.sizes[n - 1]
+      const ratio = Math.min(window.devicePixelRatio || 1, Math.sqrt(2.4e7 / (w * h * scale * scale)))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.floor(w * scale * ratio)
+      canvas.height = Math.floor(h * scale * ratio)
+      task = page.render({ canvas, viewport: page.getViewport({ scale: scale * ratio }), recordImages: dark } as any)
+      await task.promise
+      if (!live) return
+      if (dark) darken(canvas, page.imageCoordinates)
+      host.current?.querySelector(':scope > canvas')?.remove()
+      host.current?.prepend(canvas)
+      const viewport = page.getViewport({ scale })
+      if (layer.current?.file !== file) {
+        layer.current?.builder.cancel()
+        layer.current?.builder.div.remove()
+        const builder = new TextLayerBuilder({ pdfPage: page } as any)
+        layer.current = { builder, file }
+        host.current?.append(builder.div)
+      }
+      await layer.current.builder.render({ viewport })
+    }
+    const timer = setTimeout(() => void draw().catch(() => {}), layer.current ? 120 : 0)
+    return () => {
+      live = false
+      clearTimeout(timer)
+      task?.cancel()
+    }
+  }, [file, n, scale, dark])
+  useEffect(
+    () => () => {
+      layer.current?.builder.cancel()
+      layer.current = null
+    },
+    []
+  )
+  return <div className="page-canvas" ref={host} />
+})
+
+/** 各处修改在旧稿版面上的标记。 */
+function useMarks(changes: Change[], file: PdfFile | null, regions: Map<string, Region[]>) {
+  const [marks, setMarks] = useState<Map<string, Mark>>(new Map())
+  const seen = useRef(new Map<string, { regions: Region[]; mark: Mark }>())
+  const key = `${file?.sha} ${changes.map((c) => `${c.id}:${c.chosen}`).join()}`
+  useEffect(() => {
+    if (!file) return
+    let live = true
+    void (async () => {
+      const out = new Map<string, Mark>()
+      for (const c of changes) {
+        const rs = regions.get(c.id)
+        if (!rs?.length) continue
+        const id = `${file.sha} ${c.id} ${c.chosen}`
+        let hit = seen.current.get(id)
+        if (hit?.regions !== rs) {
+          const mark = await markOf(c, file, rs).catch(() => null)
+          if (!live) return
+          if (!mark) continue
+          seen.current.set(id, (hit = { regions: rs, mark }))
+        }
+        out.set(c.id, hit!.mark)
+      }
+      if (live) setMarks(out)
+    })()
+    return () => void (live = false)
+  }, [key, regions])
+  return marks
+}
+
+/** 原处排好的文字。 */
+function Typeset({ blocks, page, scale, size }: { blocks: Block[]; page: number; scale: number; size: [number, number] }) {
+  return blocks
+    .filter((b) => b.page === page)
+    .map((b, i) => (
+      <Fragment key={i}>
+        {b.cover.map((l, k) => (
+          <span
+            key={k}
+            className="patch-cover"
+            style={{ left: `${l.x0 * 100 - 0.2}%`, top: `${l.y0 * 100 - 0.28}%`, width: `${(l.x1 - l.x0) * 100 + 0.25}%`, height: `${(l.y1 - l.y0) * 100 + 0.43}%` }}
+          />
+        ))}
+        <div
+          className={`patch ${b.clipped ? 'clipped' : ''}`}
+          lang={b.lang}
+          style={{ '--face': b.face, left: `${(b.left / size[0]) * 100}%`, top: `${(b.top / size[1]) * 100}%`, width: b.width, height: b.clipped ? b.height : undefined, fontSize: b.font, lineHeight: `${b.leading}px`, transform: `scale(${scale})` } as any}
+          dangerouslySetInnerHTML={b.html}
+        />
+      </Fragment>
+    ))
+}
+
+/** 公式与图表：把新版的样子缩放到原来的框里。 */
+function Crop({ doc, v, c, region, scale, size }: { doc: Doc; v: Version; c: Change; region: Region; scale: number; size: [number, number] }) {
+  const host = useRef<HTMLDivElement>(null)
+  const dark = useDark()
+  const x0 = Math.min(...region.lines.map((l) => l.x0))
+  const x1 = Math.max(...region.lines.map((l) => l.x1))
+  const y0 = region.lines[0].y0
+  const y1 = Math.max(...region.lines.map((l) => l.y1))
+  useEffect(() => {
+    let live = true
+    let task: any = null
+    const draw = async () => {
+      if (!v.pdf || v.building) return
+      const file = await openPdf(doc.id, v.pdf)
+      const at = (await locateChange(doc, v, c, file, 'new', false))[0]
+      if (!at || !live) return
+      const [pw, ph] = file.sizes[at.page - 1]
+      const [l, r] = [Math.min(...at.lines.map((q) => q.x0)) * pw, Math.max(...at.lines.map((q) => q.x1)) * pw]
+      const [t, b] = [at.lines[0].y0 * ph, Math.max(...at.lines.map((q) => q.y1)) * ph]
+      const fit = Math.min(((x1 - x0) * size[0]) / (r - l), ((y1 - y0) * size[1]) / (b - t), 1)
+      const k = scale * fit * (window.devicePixelRatio || 1)
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round((r - l) * k))
+      canvas.height = Math.max(1, Math.round((b - t) * k))
+      canvas.style.width = `${(((r - l) * fit) / ((x1 - x0) * size[0])) * 100}%`
+      const page = await file.doc.getPage(at.page)
+      task = page.render({ canvas, viewport: page.getViewport({ scale: k, offsetX: -l * k, offsetY: -t * k }), recordImages: dark } as any)
+      await task.promise
+      if (dark) darken(canvas, page.imageCoordinates)
+      if (live) host.current?.replaceChildren(canvas)
+    }
+    const timer = setTimeout(() => void draw().catch(() => {}), host.current?.childElementCount ? 120 : 0)
+    return () => {
+      live = false
+      clearTimeout(timer)
+      task?.cancel()
+    }
+  }, [v.pdf, v.building, c.id, c.chosen, scale, dark])
+  return <div ref={host} className="crop" style={{ left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` }} />
+}
+
+/** 划掉：文字行从中间划过，图表划对角线。 */
+const strike = (l: Region['lines'][number], [pw, ph]: [number, number]) => {
+  const [x0, x1, y0, y1] = [l.x0 * pw, l.x1 * pw, l.y0 * ph, l.y1 * ph]
+  const mid = (y0 + y1) / 2
+  return y1 - y0 > 36 ? { x1: x0, y1, x2: x1, y2: y0 } : { x1: x0, y1: mid, x2: x1, y2: mid }
+}
+
+const hits = (r: Region, page: number, x: number, y: number) =>
+  r.page === page && r.lines.some((l) => x >= l.x0 - 0.006 && x <= l.x1 + 0.006 && y >= l.y0 - 0.004 && y <= l.y1 + 0.004)
+
+/** 有多个方案的修改，把个数标在同一行的页边；比较时，几个版本都改过的地方标出它们的线型；双栏时标在靠近的一侧，同一行有几处就依次排开。 */
+function margins(changes: Change[], regions: Map<string, Region[]>, file: PdfFile, page: number) {
+  const out: { c: Change; y: number; left: boolean; shift: number }[] = []
+  if (!file.edges.length) return out
+  for (const c of changes) {
+    const r = regions.get(c.id)?.[0]
+    if (r?.page !== page || (c.by ?? c.candidates).length < 2) continue
+    const l = r.lines[0]
+    const left = file.edges[page - 1].columns && Math.max(...r.lines.map((q) => q.x1)) < 0.53
+    const y = (l.y0 + Math.min(l.y1, l.y0 + 0.02)) / 2
+    out.push({ c, y, left, shift: out.filter((o) => o.left === left && Math.abs(o.y - y) < 0.014).length })
+  }
+  return out
+}
+
+const NONE: Change[] = []
+
+/** 上级版本没有自己的 PDF 时，它的改动直接排成正文。 */
+function Patch({ c, regions, file, page, scale, size }: { c: Change; regions: Region[]; file: PdfFile; page: number; scale: number; size: [number, number] }) {
+  const blocks = useMemo(() => typeset([{ kind: 'same', text: c.candidates[c.chosen] }], c.file === PLAIN, regions, file), [c.id, c.chosen, regions, file])
+  return <Typeset blocks={blocks} page={page} scale={scale} size={size} />
+}
+
+export function Pane({ side, split }: { side: Side; split: boolean }) {
+  const { doc, comparison, tool, zoom, draft, open, hover, reveal, linked, preview } = useApp(
+    useShallow((s) => ({ doc: s.doc!, comparison: s.compare, tool: s.tool, zoom: s.zoom, draft: s.draft, open: s.open, hover: s.hover, reveal: s.reveal, linked: s.linked, preview: s.preview }))
+  )
+  const v = versionOf(doc)!
+  const compare = comparable(doc, v)
+  const comparing = !!comparison
+  // 比较时，框的线型表示这处是哪个版本改的；几个版本都改过时，用这一侧版本自己的
+  const lineOf = (c: Change) => {
+    if (!comparison || !c.by) return null
+    const own = side === 'old' ? comparison.ids[0] : comparison.focus
+    return lineStyle(comparison.lines[[own, comparison.focus].find((id) => c.by!.includes(id)) ?? c.by[0]])
+  }
+  // “修改后”沿用旧稿的版面，预览时才是重新排好的新版
+  const clean = compare && side === 'new' && preview
+  const marked = compare && side === 'new' && !preview
+  const shown = compare && !clean ? versionOf(doc, v.parentId)! : v
+  const base = basis(doc, shown)
+  const patched = base.version !== shown
+  const file = usePdf(doc.id, base.pdf)
+  const changes = compare && (v.status === 'ready' || v.status === 'conflict') ? v.changes : NONE
+  const regions = useRegions(doc, v, changes, file, clean || !compare ? 'new' : 'old', clean && patched)
+  const marks = useMarks(marked ? changes : NONE, file, regions)
+  const patches = useRegions(doc, shown, base.patches, file, 'old', true)
+
+  const notes = useNotes(
+    useMemo(
+      () =>
+        compare && !clean
+          ? [...(side === 'old' ? v.request.map((a) => ({ a, rects: a.rects, pdf: a.pdf })) : []), ...v.annotations.map((a) => ({ a, rects: a.parentRects ?? a.rects, pdf: a.parentRects ? null : a.pdf }))]
+          : v.annotations.map((a) => ({ a, rects: a.rects, pdf: a.pdf })),
+      [v, side, compare, clean]
+    ),
+    file,
+    regions
+  )
+
+  const scroller = useRef<HTMLDivElement>(null)
+  const [box, setBox] = useState({ w: 0, h: 0 })
+  const [top, setTop] = useState(0)
+  useLayoutEffect(() => {
+    const el = scroller.current!
+    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const maxW = file ? Math.max(...file.sizes.map((s) => s[0])) : 612
+  const scale = zoom === 'fit' ? Math.min(1.7, Math.max(0.4, (box.w - SIDE * 2) / maxW)) : zoom
+  const layout = useMemo(() => {
+    let y = TOP
+    const tops = (file?.sizes ?? []).map(([, h]) => {
+      const t = y
+      y += h * scale + GAP
+      return t
+    })
+    return { tops, height: y + 40 }
+  }, [file, scale])
+  const width = Math.max(box.w, maxW * scale + SIDE * 2)
+  const left = (page: number) => (file ? (width - file.sizes[page - 1][0] * scale) / 2 : 0)
+
+  const key = `${doc.id}/${v.id}`
+  const listed = useRef(notes)
+  listed.current = notes
+  const before = useRef<{ file: PdfFile; scale: number; width: number; toU: (px: number) => number } | null>(null)
+  const seen = useRef({ top: 0, left: 0 })
+  useLayoutEffect(() => {
+    if (!file) return
+    const el = scroller.current!
+    const from = starts(file.sizes)
+    const page = (tops: number[], y: number) => Math.max(0, tops.findLastIndex((t) => t <= y))
+    const toU = (px: number) => {
+      const i = page(layout.tops, px)
+      const d = px - layout.tops[i]
+      const h = file.sizes[i][1]
+      return from[i] + (d < 0 ? d : Math.min(d / scale, h) + Math.max(0, d - h * scale))
+    }
+    const toPx = (u: number) => {
+      const i = Math.min(page(from, u), file.sizes.length - 1)
+      const d = u - from[i]
+      const h = file.sizes[i][1]
+      return layout.tops[i] + (d < 0 ? d : Math.min(d, h) * scale + Math.max(0, d - h))
+    }
+    panes.handles[side] = { el, file, toU, toPx, regions, has: (id) => !!(regions.get(id) ?? listed.current.find((x) => x.a.id === id)?.regions)?.length }
+    // 缩放时手指或视线所在的内容不动
+    const old = before.current
+    if (old?.file === file && old.scale !== scale) {
+      const { x, y } = panes.focus?.side === side ? panes.focus : { x: box.w / 2, y: box.h * 0.42 }
+      const { top, left } = seen.current
+      place(side, top > 0 || panes.focus ? toPx(old.toU(top + y)) - y : 0, ((left + x - old.width / 2) * scale) / old.scale + width / 2 - x)
+      seen.current = { top: el.scrollTop, left: el.scrollLeft }
+    }
+    before.current = { file, scale, width, toU }
+    if (split) bind()
+    return () => void delete panes.handles[side]
+  }, [side, split, regions, layout, file, scale, width])
+
+  const extent = (rs: Region[]) => {
+    const page = rs[0].page
+    const same = rs.filter((r) => r.page === page).flatMap((r) => r.lines)
+    const [pw, ph] = file!.sizes[page - 1]
+    return {
+      top: layout.tops[page - 1] + Math.min(...same.map((l) => l.y0)) * ph * scale,
+      bottom: layout.tops[page - 1] + Math.max(...same.map((l) => l.y1)) * ph * scale,
+      left: left(page) + Math.min(...same.map((l) => l.x0)) * pw * scale,
+      right: left(page) + Math.max(...same.map((l) => l.x1)) * pw * scale
+    }
+  }
+
+  // 切换视图后停在原来的位置
+  const done = useRef(reveal?.n ?? 0)
+  const settled = useRef(false)
+  useLayoutEffect(() => {
+    if (settled.current || !file || !box.w) return
+    settled.current = true
+    if (compare && done.current === (reveal?.n ?? 0)) restore(side, key)
+  })
+
+  useEffect(() => {
+    if (split && linked) sync()
+  }, [split, linked])
+
+  // 滚动到指定修改或批注
+  useEffect(() => {
+    if (!reveal || !file || done.current === reveal.n) return
+    const rs = reveal.kind === 'change' ? regions.get(reveal.id) : notes.find((x) => x.a.id === reveal.id)?.regions
+    if (!rs?.length) return
+    done.current = reveal.n
+    if (split && linked) {
+      // 只滚动一侧，另一侧跟随
+      const lead: Side = open?.side === 'new' ? 'new' : 'old'
+      if (side !== lead && panes.handles[lead]?.has(reveal.id)) return
+    }
+    const e = extent(rs)
+    const el = scroller.current!
+    const room = reveal.kind === 'change' && open?.side === side ? 380 : 80
+    if (e.top < el.scrollTop + TOP || e.bottom + room > el.scrollTop + el.clientHeight || split) {
+      panes.leader = side
+      delete panes.placed[side]
+      el.scrollTo({ top: Math.max(0, e.top - TOP - 26), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    }
+  }, [reveal, regions, notes, file, layout])
+
+  const locate = (e: { clientX: number; clientY: number }) => {
+    if (!file) return null
+    const el = scroller.current!.getBoundingClientRect()
+    const x = e.clientX - el.left + scroller.current!.scrollLeft
+    const y = e.clientY - el.top + scroller.current!.scrollTop
+    const i = layout.tops.findIndex((t, k) => y >= t && y <= t + file.sizes[k][1] * scale)
+    if (i < 0) return null
+    const [pw, ph] = file.sizes[i]
+    return { page: i + 1, x: (x - left(i + 1)) / (pw * scale), y: (y - layout.tops[i]) / (ph * scale) }
+  }
+
+  const under = (e: { clientX: number; clientY: number }) => {
+    const p = locate(e)
+    if (!p) return null
+    for (const [id, rs] of regions) if (rs.some((r) => hits(r, p.page, p.x, p.y))) return { change: id }
+    for (const { a, regions: rs } of notes) if (rs.some((r) => hits(r, p.page, p.x, p.y))) return { note: a }
+    return null
+  }
+
+  const canAnnotate = v.status === 'ready' && !comparing
+  const area = useRef<{ page: number; x: number; y: number } | null>(null)
+  const [lasso, setLasso] = useState<Rect | null>(null)
+  const press = useRef({ x: 0, y: 0 })
+  const inPopover = (e: PointerEvent) => !!(e.target as HTMLElement).closest('.popover')
+
+  const down = (e: PointerEvent) => {
+    if (inPopover(e) || e.button) return
+    press.current = { x: e.clientX, y: e.clientY }
+    void panes.commitDraft?.()
+    if (tool === 'area' && canAnnotate) {
+      area.current = locate(e)
+      if (area.current) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+      e.preventDefault()
+    }
+  }
+
+  const move = (e: PointerEvent) => {
+    if (area.current) {
+      const p = locate(e)
+      const a = area.current
+      if (p?.page !== a.page) return
+      const clamp = (n: number) => Math.min(1, Math.max(0, n))
+      const [x, y] = [clamp(p.x), clamp(p.y)]
+      setLasso({ page: a.page, x: Math.min(a.x, x), y: Math.min(a.y, y), w: Math.abs(x - a.x), h: Math.abs(y - a.y) })
+      return
+    }
+    if (e.buttons) return
+    const u = inPopover(e) ? null : under(e)
+    const id = u?.change ?? null
+    if (get().hover !== id) set({ hover: id })
+    scroller.current!.classList.toggle('pointing', !!u)
+  }
+
+  const up = (e: PointerEvent) => {
+    if (inPopover(e) || e.button) return
+    if (area.current) {
+      area.current = null
+      const r = lasso
+      setLasso(null)
+      if (r && file && r.w * file.sizes[r.page - 1][0] > 8 && r.h * file.sizes[r.page - 1][1] > 6) {
+        void file.index.then((index) => set({ draft: { id: null, side, kind: 'area', quote: index.textIn(r), rects: [r], comment: '' }, open: null }))
+        return
+      }
+    }
+    const still = Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) < 4
+    const point = { clientX: e.clientX, clientY: e.clientY }
+    setTimeout(() => {
+      const picked = canAnnotate && tool === 'text' ? readSelection() : null
+      if (picked) {
+        getSelection()?.removeAllRanges()
+        set({ draft: { id: null, side, kind: 'text', comment: '', ...picked }, open: null })
+        return
+      }
+      if (!still) return
+      const u = under(point)
+      if (u?.change) revealChange(u.change, side)
+      else if (u?.note && v.annotations.includes(u.note)) {
+        set({
+          open: null,
+          tab: 'notes',
+          draws: u.note.draws,
+          draft: { id: u.note.id, side, kind: u.note.kind, quote: u.note.quote, rects: regionsToRects(notes.find((x) => x.a === u.note)!.regions), comment: u.note.comment }
+        })
+      } else set({ open: null })
+    })
+  }
+
+  const readSelection = (): { quote: string; rects: Rect[] } | null => {
+    const s = getSelection()
+    if (!s || s.isCollapsed || !s.rangeCount || !file) return null
+    const range = s.getRangeAt(0)
+    const el = scroller.current!
+    if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return null
+    // 在改写处选中时，只取新文字
+    const common = range.commonAncestorContainer
+    const inside = (common instanceof Element ? common : common.parentElement)?.closest('.patch') && range.cloneContents()
+    if (inside) inside.querySelectorAll('.del').forEach((e) => e.remove())
+    const quote = (inside ? inside.textContent! : s.toString()).replace(/([\p{L}])-\n(?=\p{Ll})/gu, '$1').replace(/\s+/g, ' ').trim()
+    if (!quote) return null
+    const lines: Rect[] = []
+    for (const c of range.getClientRects()) {
+      if (c.width < 1 || c.height < 2) continue
+      const p = locate({ clientX: c.left + c.width / 2, clientY: c.top + c.height / 2 })
+      if (!p) continue
+      const [pw, ph] = file.sizes[p.page - 1]
+      const r: Rect = { page: p.page, w: c.width / (pw * scale), h: c.height / (ph * scale), x: 0, y: 0 }
+      if (r.h > 0.12 || (r.w > 0.97 && r.h > 0.05)) continue
+      r.x = p.x - r.w / 2
+      r.y = p.y - r.h / 2
+      const last = lines.at(-1)
+      const overlap = last && last.page === r.page ? Math.min(last.y + last.h, r.y + r.h) - Math.max(last.y, r.y) : 0
+      if (last && overlap > 0.4 * Math.min(last.h, r.h) && r.x < last.x + last.w + 0.06 && r.x + r.w > last.x - 0.06) {
+        const x = Math.min(last.x, r.x)
+        const y = Math.min(last.y, r.y)
+        last.w = Math.max(last.x + last.w, r.x + r.w) - x
+        last.h = Math.max(last.y + last.h, r.y + r.h) - y
+        last.x = x
+        last.y = y
+      } else lines.push(r)
+    }
+    return lines.length ? { quote, rects: lines } : null
+  }
+
+  const wheel = useRef((_: WheelEvent) => {})
+  wheel.current = (e) => {
+    if (e.ctrlKey) {
+      e.preventDefault()
+      const r = scroller.current!.getBoundingClientRect()
+      zoomTo((zoom === 'fit' ? scale : (get().zoom as number)) * Math.exp(-e.deltaY * 0.01), { side, x: e.clientX - r.left, y: e.clientY - r.top })
+    } else if (split && linked && !(e.target as HTMLElement).closest('.popover')) {
+      e.preventDefault()
+      drive(side, e.deltaX, e.deltaY)
+    }
+  }
+  useEffect(() => {
+    const el = scroller.current!
+    const on = (e: WheelEvent) => wheel.current(e)
+    el.addEventListener('wheel', on, { passive: false })
+    return () => el.removeEventListener('wheel', on)
+  }, [])
+
+  const visible = (i: number) => {
+    const t = layout.tops[i]
+    return t + file!.sizes[i][1] * scale > top - box.h * 0.8 && t < top + box.h * 1.8
+  }
+
+  const popover = (rs: Region[], w: number, node: (maxHeight: number) => ReactNode, flip = 0) => {
+    const e = extent(rs)
+    const height = e.bottom - e.top
+    const max = Math.max(300, box.h - TOP - 26 - Math.min(height, box.h * 0.4) - 34)
+    const min = scroller.current ? scroller.current.scrollLeft + 12 : 12
+    const x = Math.min(Math.max((e.left + e.right) / 2 - w / 2, min), min + box.w - w - 24)
+    // 下方放不下时移到选区上方
+    const above = flip > 0 && e.bottom + flip > scrollTop() + box.h && e.top - flip > scrollTop() + TOP - 20
+    return (
+      <div className={`popover ${above ? 'above' : ''}`} style={{ left: x, top: above ? e.top - 12 : e.bottom + 12, width: w }}>
+        {node(max)}
+      </div>
+    )
+  }
+
+  /** 修改框：重排过的地方围住新文字，其余围住原文。 */
+  const framed = (id: string): Region[] => {
+    const blocks = marked ? marks.get(id)?.blocks : null
+    return blocks?.length ? blocks.filter((b) => b.used.length).map((b) => ({ page: b.page, lines: b.used })) : (regions.get(id) ?? [])
+  }
+
+  const scrollTop = () => scroller.current?.scrollTop ?? 0
+  const opened = open?.side === side ? changes.find((c) => c.id === open.change) : undefined
+  const openedAt = opened && regions.get(opened.id)
+  const busy = v.status === 'writing' || v.status === 'compiling'
+
+  return (
+    <div
+      ref={scroller}
+      className={`pane ${tool === 'area' && canAnnotate ? 'area' : ''} ${busy ? 'busy' : ''}`}
+      data-side={side}
+      data-scale={scale}
+      data-sha={file?.sha ?? ''}
+      onScroll={(e) => {
+        const { scrollTop: top, scrollLeft: left } = e.currentTarget
+        seen.current = { top, left }
+        setTop(Math.round(top / 100) * 100)
+        scrolled(side, key)
+      }}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+    >
+      {file && (
+        <div className="pages" style={{ width, height: layout.height }}>
+          {file.sizes.map((size, i) => {
+            const n = i + 1
+            return (
+              <div
+                key={n}
+                className="page"
+                data-page={n}
+                style={
+                  { left: left(n), top: layout.tops[i], width: size[0] * scale, height: size[1] * scale, '--scale-factor': scale } as any
+                }
+              >
+                {visible(i) && (
+                  <>
+                    <PageCanvas file={file} n={n} scale={scale} />
+                    {patched &&
+                      base.patches.map((c) => {
+                        const rs = patches.get(c.id)?.filter((r) => r.page === n)
+                        return rs?.length && c.chosen >= 0 ? <Patch key={c.id} c={c} regions={patches.get(c.id)!} file={file} page={n} scale={scale} size={size} /> : null
+                      })}
+                    {marked &&
+                      changes.map((c) => {
+                        const m = marks.get(c.id)
+                        const at = regions.get(c.id)?.find((r) => r.page === n)
+                        if (!m || !at) return null
+                        return (
+                          <div key={c.id} className="mark" data-change={c.id} style={{ '--tint': tintOf(c) } as any}>
+                            <Typeset blocks={m.blocks} page={n} scale={scale} size={size} />
+                            {m.crop && <Crop doc={doc} v={v} c={c} region={at} scale={scale} size={size} />}
+                          </div>
+                        )
+                      })}
+                    <svg className="notes" viewBox={`0 0 ${size[0]} ${size[1]}`}>
+                      {notes.map(({ a, regions: rs }) => (
+                        <Highlight key={a.id} regions={rs} page={n} size={size} soft={a.submitted || changes.length > 0} area={a.kind === 'area'} />
+                      ))}
+                      {draft?.side === side && !draft.id && (
+                        <Highlight regions={rectsToRegions(draft.rects)} page={n} size={size} soft={false} area={draft.kind === 'area'} />
+                      )}
+                      {lasso && <Highlight regions={rectsToRegions([lasso])} page={n} size={size} soft={false} area />}
+                    </svg>
+                    <svg className={`boxes ${marked ? 'after' : ''} ${comparing ? 'by-line' : ''}`} viewBox={`0 0 ${size[0]} ${size[1]}`}>
+                      {marked &&
+                        changes.map((c) => {
+                          const m = marks.get(c.id)
+                          const on = (list?: Region[]) => (list ?? []).filter((r) => r.page === n).flatMap((r) => r.lines)
+                          return (
+                            <g key={`m${c.id}`} data-mark={c.id} style={{ '--tint': tintOf(c) } as any}>
+                              {on(m?.cuts).map((l, i) => (
+                                <Fragment key={i}>
+                                  <rect className="fade" x={l.x0 * size[0]} y={l.y0 * size[1]} width={(l.x1 - l.x0) * size[0]} height={(l.y1 - l.y0) * size[1]} />
+                                  <line className="cut" {...strike(l, size)} />
+                                </Fragment>
+                              ))}
+                              {on(m?.dots).map((l, i) => (
+                                <line key={`d${i}`} className="dots" x1={l.x0 * size[0]} x2={l.x1 * size[0]} y1={l.y1 * size[1]} y2={l.y1 * size[1]} />
+                              ))}
+                            </g>
+                          )
+                        })}
+                      {marked &&
+                        changes.map((c) =>
+                          marks.get(c.id)?.blocks.length
+                            ? regions
+                                .get(c.id)
+                                ?.filter((r) => r.page === n)
+                                .map((r, m) => <path key={`r${c.id}${m}`} className="rest" data-change={c.id} d={outline(r, size)} style={{ '--tint': tintOf(c) } as any} />)
+                            : null
+                        )}
+                      {changes.map((c) =>
+                        framed(c.id)
+                          .filter((r) => r.page === n && (!clean || hover === c.id || open?.change === c.id))
+                          .map((r, m) => (
+                            <path
+                              key={`${c.id}${m}`}
+                              data-change={c.id}
+                              d={outline(r, size)}
+                              style={{ '--tint': tintOf(c), ...lineOf(c) } as any}
+                              className={`${hover === c.id ? 'hover' : ''} ${open?.change === c.id ? 'open' : ''}`}
+                            />
+                          ))
+                      )}
+                    </svg>
+                    {!clean &&
+                      margins(changes, regions, file, n).map(({ c, y, left, shift }) => (
+                        <button
+                          key={c.id}
+                          className={`badge ${c.by ? 'keyed' : ''} ${hover === c.id ? 'hover' : ''} ${open?.change === c.id ? 'open' : ''}`}
+                          aria-label={c.by ? c.by.map((id) => versionOf(doc, id)?.name).join('、') : `${c.candidates.length} 个方案`}
+                          style={{ '--tint': tintOf(c), [left ? 'right' : 'left']: `calc(${(left ? 1 - file.edges[n - 1].left : file.edges[n - 1].right) * 100}% + ${8 + shift * (c.by ? 44 : 26)}px)`, top: `${y * 100}%`, transformOrigin: left ? '100% 0' : undefined, scale: String(Math.min(1, 0.5 + scale * 0.4)) } as any}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onPointerUp={(e) => e.stopPropagation()}
+                          onPointerMove={(e) => (e.stopPropagation(), get().hover !== c.id && set({ hover: c.id }))}
+                          onPointerLeave={() => set({ hover: null })}
+                          onClick={() => revealChange(c.id, side)}
+                        >
+                          {c.by ? c.by.map((id) => <LineKey key={id} id={id} />) : c.candidates.length}
+                        </button>
+                      ))}
+                  </>
+                )}
+              </div>
+            )
+          })}
+          {opened && openedAt?.length
+            ? popover(openedAt, Math.min(opened.candidates.length + opened.rolling > 1 && !split ? 760 : 460, box.w - 24), (h) => (
+                <ChangePanel doc={doc} version={v} change={opened} wide={!split && box.w > 700} maxHeight={h} />
+              ))
+            : null}
+          {draft?.side === side && draft.rects.length ? popover(rectsToRegions(draft.rects), 340, () => <Composer key={draft.id ?? draft.quote} draft={draft} file={file} />, 130) : null}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Highlight({ regions, page, size, soft, area }: { regions: Region[]; page: number; size: [number, number]; soft: boolean; area: boolean }) {
+  return (
+    <>
+      {regions
+        .filter((r) => r.page === page)
+        .flatMap((r, i) =>
+          r.lines.map((l, k) => (
+            <rect
+              key={`${i}.${k}`}
+              className={`${soft ? 'soft' : ''} ${area ? 'area' : ''}`}
+              x={l.x0 * size[0]}
+              y={l.y0 * size[1]}
+              width={(l.x1 - l.x0) * size[0]}
+              height={(l.y1 - l.y0) * size[1]}
+              rx={area ? 3 : 1.5}
+            />
+          ))
+        )}
+    </>
+  )
+}
+

@@ -1,0 +1,233 @@
+import { squash } from '../shared/merge'
+import type { Annotation, Change } from '../shared/types'
+
+export const INSTRUCTIONS = `You revise manuscripts from reviewer-style annotations made on the compiled PDF. You receive the source text and a list of annotations, and you answer with a single JSON object that matches the given schema. The source is included in the message, so do not run commands or read files.
+
+Editing
+- Change only what an annotation asks for. If an annotation implies the same change elsewhere (a renamed term, a notation switch), include those places too.
+- Write in the language of the surrounding text unless the annotation asks otherwise, and match the author's register.
+- Never introduce facts, numbers, results or references that are not in the source. Keep citations, labels, cross-references and numbers unless told to change them.
+- For LaTeX sources, the output must compile with the packages already loaded. Escape special characters.
+
+Edits
+- "original" is copied character for character from the source, including line breaks and LaTeX commands. It covers whole sentences: the smallest run of complete sentences (or the complete heading, caption, cell or equation) that contains the change, and it occurs only once in the file. Never cross a paragraph break unless the change requires it.
+- Edits must not overlap. If two annotations touch the same sentences, return one edit that lists both. If their comments contradict each other, follow the later one.
+- An annotation may point at a passage that the current source has already revised or deleted; it then states how the passage read before and how it reads now. Apply the comment to the current reading. To bring back deleted text, edit the neighbouring sentence.
+- "candidates" are full replacements for "original". To insert text, repeat the neighbouring sentence and add to it. To delete, return an empty string.
+- Each annotation states how many versions to write. If the comment itself asks for a number of versions, that number wins. When there are several versions, make them real alternatives that differ in structure, emphasis or length, not in single words.
+- Put the version you consider best first.
+
+Replies
+- If an annotation is a question, or nothing should change, add an entry to "replies" with a short direct answer in the language of the comment, and no edit.
+- Otherwise do not write replies.`
+
+export const EDIT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['edits', 'replies'],
+  properties: {
+    edits: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['annotations', 'file', 'original', 'candidates'],
+        properties: {
+          annotations: { type: 'array', items: { type: 'integer' } },
+          file: { type: 'string' },
+          original: { type: 'string' },
+          candidates: { type: 'array', items: { type: 'string' } }
+        }
+      }
+    },
+    replies: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['annotation', 'text'],
+        properties: { annotation: { type: 'integer' }, text: { type: 'string' } }
+      }
+    }
+  }
+}
+
+export const ROLL_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['candidates'],
+  properties: { candidates: { type: 'array', items: { type: 'string' } } }
+}
+
+export interface EditReply {
+  edits: { annotations: number[]; file: string; original: string; candidates: string[] }[]
+  replies: { annotation: number; text: string }[]
+}
+
+export interface Hint {
+  file: string
+  line: number
+}
+
+const fence = (name: string, text: string) => `<file path="${name}">\n${text}\n</file>`
+
+/** 全文较短时整体附上；较长时只附批注涉及的文件与主文件。 */
+export function pickSources(sources: Record<string, string>, main: string | null, hints: (Hint | null)[]): Record<string, string> {
+  const texts = Object.entries(sources).filter(([p]) => !/\.(sty|cls|bst|bbl|bib|def|clo)$/i.test(p))
+  const size = texts.reduce((n, [, t]) => n + t.length, 0)
+  if (size < 400_000 || hints.some((h) => !h)) return Object.fromEntries(texts)
+  const keep = new Set([main, ...hints.map((h) => h!.file)])
+  return Object.fromEntries(texts.filter(([p]) => keep.has(p)))
+}
+
+export function editPrompt(
+  sources: Record<string, string>,
+  annotations: Annotation[],
+  hints: (Hint | null)[],
+  overall: string,
+  bibKeys: string[],
+  earlier: Change[] = []
+): string {
+  const parts = [Object.entries(sources).map(([p, t]) => fence(p, t)).join('\n\n')]
+  if (bibKeys.length) parts.push(`Available citation keys: ${bibKeys.join(', ')}`)
+  let image = 0
+  parts.push(
+    annotations
+      .map((a, i) => {
+        const lines = [`<annotation id="${i + 1}">`, `page: ${(a.rects[0] ?? a.parentRects?.[0])?.page ?? '?'}`]
+        const h = hints[i]
+        if (h) lines.push(`source position: ${h.file}, around line ${h.line}`)
+        if (a.image) lines.push(`region: attached image ${++image}`)
+        if (a.quote) lines.push(`selected text: ${a.quote}`)
+        for (const c of earlier)
+          if (a.changeIds?.includes(c.id) && c.chosen >= 0)
+            lines.push(`passage before: ${c.original}`, `passage now: ${c.candidates[c.chosen].trim() ? c.candidates[c.chosen] : '(deleted)'}`)
+        lines.push(`versions: ${a.draws}`, `comment: ${a.comment || (overall ? 'follow the overall request' : 'improve this passage')}`, '</annotation>')
+        return lines.join('\n')
+      })
+      .join('\n\n')
+  )
+  if (overall) parts.push(`Overall request for every annotation: ${overall}`)
+  return parts.join('\n\n')
+}
+
+export function rollPrompt(source: string, change: Change, comments: string[], count: number, note: string): string {
+  const at = change.offset
+  const before = source.slice(Math.max(0, at - 3000), at)
+  const after = source.slice(at + change.original.length, at + change.original.length + 3000)
+  return [
+    `<before>\n${before}\n</before>`,
+    `<original>\n${change.original}\n</original>`,
+    `<after>\n${after}\n</after>`,
+    comments.length ? `Annotation on the original: ${comments.join(' / ')}` : '',
+    `Versions already written:\n${change.candidates.map((c, i) => `<version n="${i + 1}">\n${c}\n</version>`).join('\n')}`,
+    `Write ${count} new replacement${count > 1 ? 's' : ''} for the original. Each must be a real alternative to every version above in structure, emphasis or length.`,
+    note ? `Additional request: ${note}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+export const MERGE_INSTRUCTIONS = `You merge several versions of one manuscript into a single version. You receive the source of version A, every passage where the versions differ, and possibly a request from the author, and you answer with a single JSON object that matches the given schema. Everything needed is in the message, so do not run commands or read files.
+
+Deciding each difference
+- A difference shows the text of the common source and of every version for one passage. An empty text means the passage is absent there.
+- Put every undecided difference either in "passages" or in "open". Differences marked as decided are settled; list them again only if the request changes them, and never change what the author decided.
+- The author's request comes first. Where it says nothing, keep the work of every version: if only some versions changed the passage and their texts agree, use that text; if they changed it in ways that fit together, write one text that keeps all of the changes.
+- If the versions contradict each other in substance (different claims, numbers or conclusions, or one deletes what another rewrites) and the request does not settle it, do not guess: put the difference in "open" with one short, concrete question to the author, in the language of the request or else of the manuscript. Differences of wording alone are yours to decide.
+- In "passages", "use" is the id of the version whose text is taken as it is, or "new"; "text" is the full replacement for the passage when "use" is "new", otherwise an empty string.
+
+Other edits
+- "edits" holds changes outside the listed passages: those the request calls for, and those needed so that the merged text reads as one, such as a repeated statement, a term that is now used in two ways, or a reference to something that is gone. Leave everything else alone.
+- "original" is copied character for character from version A, covers whole sentences and occurs only once in the file; "candidates" are full replacements, the best first, an empty string to delete. Edits must not overlap a listed passage.
+
+Writing
+- Write in the language of the surrounding text and match the author's register.
+- Never introduce facts, numbers, results or references that are in none of the versions. Keep citations, labels, cross-references and numbers.
+- For LaTeX sources, the output must compile with the packages already loaded. Escape special characters.`
+
+export const MERGE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['passages', 'open', 'edits'],
+  properties: {
+    passages: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['difference', 'use', 'text'],
+        properties: { difference: { type: 'integer' }, use: { type: 'string' }, text: { type: 'string' } }
+      }
+    },
+    open: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['difference', 'question'],
+        properties: { difference: { type: 'integer' }, question: { type: 'string' } }
+      }
+    },
+    edits: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['file', 'original', 'candidates'],
+        properties: { file: { type: 'string' }, original: { type: 'string' }, candidates: { type: 'array', items: { type: 'string' } } }
+      }
+    }
+  }
+}
+
+export interface MergeReply {
+  passages: { difference: number; use: string; text: string }[]
+  open: { difference: number; question: string }[]
+  edits: { file: string; original: string; candidates: string[] }[]
+}
+
+export const letter = (i: number) => String.fromCharCode(65 + i)
+
+/** versions 的第一个是 A，即合并的基础；picked 为用户亲自选定的。 */
+export function mergePrompt(sources: Record<string, string>, versions: { id: string; name: string }[], list: Change[], picked: Set<string>, request: string): string {
+  const show = (c: Change, id: string) => {
+    const i = c.from!.findIndex((f) => f.includes(id))
+    return i < 0 ? c.original : c.candidates[i]
+  }
+  const state = (c: Change) => {
+    if (c.conflict) return 'undecided'
+    const by = c.chosen < 0 ? 0 : versions.findIndex((v) => c.from![c.chosen].includes(v.id))
+    return `decided${picked.has(c.id) ? ' by the author' : ''}: ${by < 0 ? 'new text' : letter(by)}`
+  }
+  const tag = (name: string, text: string) => `<${name}>\n${text}\n</${name.split(' ')[0]}>`
+  return [
+    Object.entries(sources).map(([p, t]) => fence(p, t)).join('\n\n'),
+    `Versions: ${versions.map((v, i) => `${letter(i)} = ${v.name}`).join('; ')}. The files above are version A.`,
+    ...list.map((c, i) => {
+      const seen: [string, string][] = c.conflict?.base ? [['common source', c.conflict.base]] : []
+      const texts = versions.map((v, k) => {
+        const text = show(c, v.id)
+        const same = seen.find(([, t]) => squash(t) === squash(text))
+        if (same) return `<version id="${letter(k)}">same as ${same[0]}</version>`
+        seen.push([letter(k), text])
+        return tag(`version id="${letter(k)}"`, text)
+      })
+      const extra = !c.conflict && c.chosen >= 0 && !c.from![c.chosen].length ? tag('decided', c.candidates[c.chosen]) : ''
+      return [
+        `<difference id="${i + 1}" file="${c.file}" state="${state(c)}">`,
+        c.conflict?.base ? tag('common-source', c.conflict.base) : '',
+        ...texts,
+        extra,
+        c.note ? `annotation behind it: ${c.note}` : '',
+        c.conflict?.question ? `you asked the author: ${c.conflict.question}` : '',
+        '</difference>'
+      ]
+        .filter(Boolean)
+        .join('\n')
+    }),
+    request ? tag('request', request) : 'The author gave no request.'
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}

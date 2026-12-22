@@ -1,0 +1,75 @@
+import { useMemo, useState } from 'react'
+import { type DiffPart, diff } from '../../shared/text'
+import type { Change, Doc, Version } from '../../shared/types'
+import { Icon } from '../icon'
+import { PLAIN } from '../locate'
+import { attempt, namesOf, revealChange, set } from '../state'
+import { TexText } from './TexText'
+import { GrowText } from './controls'
+
+interface Way {
+  index: number
+  name: string
+  text: string
+  parts: DiffPart[]
+}
+
+/** Codex 合并时拿不准的地方，逐处询问；答复后由它继续合并。 */
+export function Conflicts({ doc, v }: { doc: Doc; v: Version }) {
+  const list = v.changes.filter((c) => c.conflict)
+  const [picks, setPicks] = useState<Record<string, number>>(() => Object.fromEntries(list.flatMap((c) => (c.conflict!.pick === undefined ? [] : [[c.id, c.conflict!.pick]]))))
+  const [note, setNote] = useState('')
+  const ways = useMemo(() => new Map(list.map((c) => [c.id, waysOf(doc, v, c)])), [v.changes])
+  const names = [...new Set([...ways.values()].flat().map((w) => w.name))]
+  const ready = list.every((c) => c.id in picks) || !!note.trim()
+  const settle = () => {
+    if (ready) void attempt(window.api.settleMerge(doc.id, v.id, picks, note))
+  }
+  const all = (name: string) =>
+    setPicks({ ...picks, ...Object.fromEntries(list.flatMap((c) => ways.get(c.id)!.filter((w) => w.name === name).map((w) => [c.id, w.index]))) })
+  return (
+    <section className="request conflicts" role="group" aria-label="合并冲突">
+      <header>
+        <h3>{list.length} 处冲突</h3>
+        {list.length > 1 && (
+          <div className="choices">
+            {names.map((name) => <button key={name} className="pill" onClick={() => all(name)}>全选{name}</button>)}
+          </div>
+        )}
+      </header>
+      {v.error && <p className="trouble">{v.error}</p>}
+      <ol>
+        {list.map((c) => (
+          <li key={c.id} onMouseEnter={() => set({ hover: c.id })} onMouseLeave={() => set({ hover: null })}>
+            <button className="where" onClick={() => revealChange(c.id)}>{c.conflict!.question || c.note || excerpt(c.conflict!.base || c.original)}</button>
+            <div role="radiogroup" aria-label={c.note || '方案'}>
+              {ways.get(c.id)!.map((w) => (
+                <button key={w.index} role="radio" aria-checked={picks[c.id] === w.index} className={`way ${picks[c.id] === w.index ? 'chosen' : ''}`} onClick={() => setPicks({ ...picks, [c.id]: w.index })}>
+                  <b>{w.name}<span className="check"><Icon name="checkmark" size={0.6} /></span></b>
+                  {w.text.trim() ? <TexText parts={w.parts} raw={c.file === PLAIN} /> : <div className="tex removed">删除</div>}
+                </button>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ol>
+      <div className="answer">
+        <GrowText value={note} placeholder="告诉 Codex 如何处理" onChange={setNote} onEnter={settle} />
+        <button className="primary" disabled={!ready} onClick={settle}>继续合并</button>
+      </div>
+    </section>
+  )
+}
+
+function waysOf(doc: Doc, v: Version, c: Change): Way[] {
+  const names = namesOf(doc, v, c)!
+  const base = c.conflict!.base
+  return [c.original, ...c.candidates].map((text, i) => ({
+    index: i - 1,
+    name: i ? (names.candidates[i - 1] ?? String(i)) : names.original,
+    text,
+    parts: base ? diff(base, text).filter((p) => p.kind !== 'del') : [{ kind: 'same', text }]
+  }))
+}
+
+const excerpt = (s: string) => (s.length > 60 ? `${s.slice(0, 60).trimEnd()}…` : s)

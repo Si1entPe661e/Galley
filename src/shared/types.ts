@@ -1,0 +1,267 @@
+/** 页面坐标统一用 0–1 的比例，原点在左上角。 */
+export interface Rect {
+  page: number
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface Annotation {
+  id: string
+  kind: 'text' | 'area'
+  quote: string
+  rects: Rect[]
+  /** 在上级 PDF 上勾画时的位置。 */
+  parentRects?: Rect[]
+  /** 所选内容所在的修改。 */
+  changeIds?: string[]
+  /** rects 对应的 PDF，重新编译后据此判断是否需要重新定位。 */
+  pdf: string | null
+  pageSize: [number, number]
+  image?: string
+  comment: string
+  draws: number
+  createdAt: number
+  submitted: boolean
+}
+
+export interface Change {
+  id: string
+  annotationIds: string[]
+  file: string
+  /** 在上级源码中的起始位置。 */
+  offset: number
+  original: string
+  candidates: string[]
+  /** -1 表示保留原文。 */
+  chosen: number
+  seen: boolean
+  rolling: number
+  /** 比较或合并时，各方案分别是哪些版本的文字；空表示合并时新写的。 */
+  from?: string[][]
+  /** 比较时，相对共同来源改动过这处的版本。 */
+  by?: string[]
+  /** 比较或合并时，沿用原来那处修改的批注。 */
+  note?: string
+  /** 合并时还没有决定用哪一种。 */
+  conflict?: Conflict
+}
+
+export interface Conflict {
+  /** 共同来源的文字。 */
+  base: string
+  question?: string
+  /** 已选好但还没有合并的方案。 */
+  pick?: number
+}
+
+export interface Reply {
+  annotationId: string
+  text: string
+}
+
+export type VersionStatus = 'ready' | 'writing' | 'compiling' | 'conflict' | 'failed'
+
+export interface Version {
+  id: string
+  parentId: string | null
+  /** 合并进来的其他版本；changes 相对 parentId 而言。 */
+  merged?: string[]
+  name: string
+  createdAt: number
+  origin: 'import' | 'edit'
+  status: VersionStatus
+  error?: string
+  /** 相对路径 → 内容哈希。 */
+  sources: Record<string, string>
+  pdf: string | null
+  synctex: string | null
+  building: boolean
+  buildError?: string
+  /** 上级源码本来就有的编译错误。 */
+  knownErrors: string[]
+  /** 已编译过的选择组合，切换时直接复用。 */
+  builds: Record<string, { pdf: string | null; synctex: string | null }>
+  annotations: Annotation[]
+  /** 本版本由哪些批注产生。 */
+  request: Annotation[]
+  overall: string
+  changes: Change[]
+  replies: Reply[]
+}
+
+export interface Doc {
+  id: string
+  root: string
+  /** 相对 root 的 PDF 路径。 */
+  pdfPath: string
+  name: string
+  main: string | null
+  engine: Engine
+  versions: Version[]
+  current: string
+  /** 与文件夹内容一致的版本。 */
+  synced: string
+}
+
+export type Engine = 'pdflatex' | 'xelatex' | 'lualatex'
+
+export type FileKind = 'folder' | 'pdf' | 'image' | 'table' | 'code' | 'text' | 'archive' | 'file'
+
+export interface FileItem {
+  name: string
+  path: string
+  kind: FileKind
+}
+
+/** 正在浏览的一层目录。 */
+export interface Folder {
+  path: string
+  name: string
+  parent: string | null
+  items: FileItem[]
+  /** 随文件夹一起打开的 PDF。 */
+  open: string | null
+  /** 所选的项目文件夹，也是 Codex 对话的工作目录。 */
+  root: string
+}
+
+export type ChatItem =
+  | { id: string; type: 'user' | 'text' | 'error'; text: string }
+  | { id: string; type: 'step'; kind: 'command' | 'tool' | 'search'; title: string; detail: string; state: 'running' | 'done' | 'failed' }
+  | { id: string; type: 'files'; files: { path: string; diff: string; added: number; removed: number }[]; state: 'running' | 'done' | 'failed' }
+
+/** 需要用户决定的事。 */
+export interface ChatRequest {
+  id: string
+  kind: 'command' | 'files' | 'permission' | 'tool' | 'trust' | 'question'
+  text: string
+  reason: string | null
+  /** 可选择在本次对话中一直允许。 */
+  session: boolean
+  questions?: { id: string; text: string; options: string[]; secret: boolean }[]
+}
+
+export type ChatAnswer = 'allow' | 'session' | 'deny' | Record<string, string>
+export type Trust = 'trusted' | 'untrusted'
+
+export interface Chat {
+  root: string
+  name: string
+  threadId: string | null
+  items: ChatItem[]
+  running: boolean
+  requests: ChatRequest[]
+}
+
+export interface ChatThread {
+  id: string
+  title: string
+  at: number
+}
+
+/** 整段对话，或其中更新的几条。 */
+export type ChatUpdate = { chat: Chat } | { root: string; items: ChatItem[] }
+
+export interface ModelInfo {
+  id: string
+  name: string
+  efforts: string[]
+  defaultEffort: string
+  isDefault: boolean
+}
+
+export interface CodexState {
+  status: 'starting' | 'missing' | 'signedOut' | 'ready' | 'error'
+  email: string | null
+  plan: string | null
+  usage: { percent: number; minutes: number | null; resetsAt: number | null }[]
+  models: ModelInfo[]
+  error?: string
+  signingIn: boolean
+}
+
+export interface Settings {
+  /** 外观，未设置时跟随系统。 */
+  theme?: 'light' | 'dark'
+  model: string | null
+  effort: string
+  recents: string[]
+  /** 项目文件夹 → 上次打开的 PDF。 */
+  lastPdf: Record<string, string>
+  /** 上次浏览的目录与打开的 PDF。 */
+  dir?: string
+  pdf?: string
+  /** 项目文件夹 → 当前对话、是否信任其中的 Codex 设置。 */
+  chats?: Record<string, string>
+  trust?: Record<string, Trust>
+  /** 拖动过的面板尺寸。 */
+  layout?: Layout
+  /** Galley 提示词，附在 Chat 的每段对话中；以及每段对话当前生效的是哪一份。 */
+  prompt?: string
+  prompted?: Record<string, string>
+}
+
+export interface Layout {
+  sidebar?: number
+  inspector?: number
+  versions?: number
+  chat?: [number, number]
+}
+
+export interface NewAnnotation extends Omit<Annotation, 'id' | 'createdAt' | 'submitted' | 'image'> {
+  imageData?: Uint8Array
+}
+
+export interface Api {
+  openFolderDialog(): Promise<Folder | null>
+  folderMenu(): Promise<Folder | null>
+  restore(): Promise<Folder | null>
+  browse(path: string): Promise<Folder>
+  openFile(path: string): Promise<void>
+  openDoc(pdf: string): Promise<Doc>
+  readObject(docId: string, sha: string): Promise<Uint8Array>
+  readSource(docId: string, versionId: string, file: string): Promise<string>
+  setPlainText(docId: string, text: string): Promise<void>
+  addAnnotation(docId: string, versionId: string, a: NewAnnotation): Promise<string>
+  updateAnnotation(docId: string, versionId: string, id: string, patch: Partial<Annotation>): Promise<void>
+  removeAnnotation(docId: string, versionId: string, id: string): Promise<void>
+  submit(docId: string, versionId: string, overall: string): Promise<void>
+  retry(docId: string, versionId: string): Promise<void>
+  stop(docId: string, versionId: string): Promise<void>
+  selectVersion(docId: string, versionId: string): Promise<void>
+  renameVersion(docId: string, versionId: string, name: string): Promise<void>
+  versionMenu(docId: string, versionId: string): Promise<'rename' | null>
+  exportMenu(docId: string, versionId: string): Promise<void>
+  /** 其余版本与第一个版本逐处的差异。 */
+  compare(docId: string, ids: string[]): Promise<Change[]>
+  /** 由 Codex 合并到第一个版本之上，note 为合并要求，可以为空。 */
+  mergeVersions(docId: string, ids: string[], note: string): Promise<void>
+  settleMerge(docId: string, versionId: string, picks: Record<string, number>, note: string): Promise<void>
+  choose(docId: string, versionId: string, changeId: string, index: number): Promise<void>
+  markSeen(docId: string, versionId: string, changeId: string): Promise<void>
+  reroll(docId: string, versionId: string, changeId: string, count: number, note: string): Promise<void>
+  sourceRects(docId: string, versionId: string, file: string, start: number, end: number, size: [number, number]): Promise<Rect[]>
+  setMain(docId: string, main: string): Promise<void>
+  listTex(docId: string): Promise<string[]>
+  setEngine(docId: string, engine: Engine): Promise<void>
+  chatOpen(): Promise<Chat | null>
+  chatSend(text: string, context: string | null): Promise<void>
+  chatStop(): Promise<void>
+  chatNew(): Promise<void>
+  chatMenu(): Promise<void>
+  chatAnswer(id: string, answer: ChatAnswer): Promise<void>
+  /** 打开回复里的链接；指向 PDF 时返回其路径。 */
+  openLink(href: string): Promise<string | null>
+  getCodex(): Promise<CodexState>
+  signIn(): Promise<void>
+  cancelSignIn(): Promise<void>
+  signOut(): Promise<void>
+  getSettings(): Promise<Settings>
+  setSettings(patch: Partial<Settings>): Promise<Settings>
+  onDoc(fn: (doc: Doc) => void): () => void
+  onCodex(fn: (s: CodexState) => void): () => void
+  onChat(fn: (u: ChatUpdate) => void): () => void
+  onCommand(fn: (name: string) => void): () => void
+}

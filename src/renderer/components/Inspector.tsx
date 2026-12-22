@@ -1,0 +1,158 @@
+import { useShallow } from 'zustand/react/shallow'
+import { words } from '../../shared/text'
+import type { Annotation, Change, Doc, Version } from '../../shared/types'
+import { LAYOUT, attempt, comparable, get, namesOf, openChat, pendingOf, revealChange, revealNote, set, submit, tintOf, useApp, versionOf } from '../state'
+import { Grip } from './Grip'
+import { Legend, LineKey } from './LineKey'
+import { GrowText, IconButton, Segmented, Spinner } from './controls'
+
+export function Inspector() {
+  const { doc, tab, overall, comparing } = useApp(useShallow((s) => ({ doc: s.doc!, tab: s.tab, overall: s.overall, comparing: !!s.compare })))
+  const v = versionOf(doc)!
+  const compare = comparable(doc, v)
+  const pending = pendingOf(v)
+  const busy = v.status === 'writing' || v.status === 'compiling'
+  const clashes = v.status === 'conflict' ? v.changes.filter((c) => c.conflict).length : 0
+  const view = comparing || clashes ? 'changes' : !compare ? 'notes' : v.status !== 'ready' ? 'request' : tab
+  return (
+    <aside className="inspector glass">
+      <div className="bar">
+        {compare && v.status === 'ready' && !comparing ? (
+          <Segmented
+            label="列表"
+            value={tab}
+            options={[
+              { value: 'changes', label: '修改' },
+              { value: 'notes', label: pending.length ? `批注 ${pending.length}` : '批注' }
+            ]}
+            onChange={(t) => set({ tab: t })}
+          />
+        ) : (
+          <h2>{comparing ? '差异' : clashes ? '合并' : v.merged && view === 'request' ? '合并要求' : '批注'}</h2>
+        )}
+        <span className="space" />
+        <IconButton icon="sidebar.right" label="隐藏检查器" onClick={() => set({ inspector: false })} />
+      </div>
+      {comparing && <Legend />}
+      <div className="scroll">
+        {view === 'changes' && <Changes doc={doc} v={v} />}
+        {view === 'notes' && <Notes doc={doc} v={v} list={v.annotations} />}
+        {view === 'request' && <ul className={`rows ${busy ? 'shimmer' : ''}`}>{v.request.map((a) => <NoteRow key={a.id} a={a} />)}{v.merged && v.overall && <li className="ask">{v.overall}</li>}</ul>}
+      </div>
+      {busy && (
+        <div className="dock run">
+          <Spinner size={16} />
+          <span>{v.status !== 'writing' ? '编译中' : v.merged ? '合并中' : '修改中'}</span>
+          <span className="space" />
+          <IconButton icon="stop.fill" label="停止" size={0.7} onClick={() => void attempt(window.api.stop(doc.id, v.id))} />
+        </div>
+      )}
+      {clashes > 0 && (
+        <div className="dock run">
+          <span>{clashes} 处冲突</span>
+          <span className="space" />
+          <button className="pill tinted" onClick={() => void openChat()}>解决</button>
+        </div>
+      )}
+      {v.status === 'failed' && (
+        <div className="dock failed">
+          <p>{v.error}</p>
+          <button className="primary" onClick={() => void attempt(window.api.retry(doc.id, v.id))}>重试</button>
+        </div>
+      )}
+      {view === 'notes' && (
+        <div className="dock">
+          <GrowText value={overall} placeholder="整体要求" onChange={(s) => set({ overall: s })} />
+          <button className="primary" disabled={!pending.length} onClick={() => void submit()}>
+            {pending.length ? `提交 ${pending.length} 条` : '提交'}
+          </button>
+        </div>
+      )}
+      <Grip edge="left" label="检查器宽度" size={() => get().settings?.layout?.inspector ?? LAYOUT.inspector} range={() => [252, Math.min(640, innerWidth * 0.4)]} onSize={(inspector) => ({ inspector })} />
+    </aside>
+  )
+}
+
+function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
+  const sorted = [...list].sort((a, b) => Number(a.submitted) - Number(b.submitted) || place(a) - place(b))
+  return (
+    <ul className="rows">
+      {sorted.map((a) => (
+        <NoteRow
+          key={a.id}
+          a={a}
+          onOpen={() => revealNote(a.id)}
+          onRemove={() => void attempt(window.api.removeAnnotation(doc.id, v.id, a.id))}
+        />
+      ))}
+    </ul>
+  )
+}
+
+const place = (a: Annotation) => (a.rects[0]?.page ?? 0) * 10 + (a.rects[0]?.y ?? 0)
+
+function NoteRow({ a, onOpen, onRemove }: { a: Annotation; onOpen?: () => void; onRemove?: () => void }) {
+  return (
+    <li className={a.submitted && onOpen ? 'done' : ''}>
+      <button className="row" disabled={!onOpen} onClick={onOpen}>
+        <i className="mark" />
+        <span className="body">
+          {a.comment && <strong>{a.comment}</strong>}
+          <q>{a.quote}</q>
+        </span>
+        {a.draws > 1 && <span className="count">{a.draws}</span>}
+      </button>
+      {onRemove && <IconButton className="remove" icon="xmark" label="删除" size={0.56} onClick={onRemove} />}
+    </li>
+  )
+}
+
+function Changes({ doc, v }: { doc: Doc; v: Version }) {
+  const { open, hover, several } = useApp(useShallow((s) => ({ open: s.open, hover: s.hover, several: (s.compare?.ids.length ?? 0) > 2 })))
+  const title = (c: Change) => {
+    const names = v.merged || several ? namesOf(doc, v, c)?.candidates.filter(Boolean).join('、') : ''
+    return v.request.filter((a) => c.annotationIds.includes(a.id)).map((a) => a.comment).filter(Boolean).join('　') || c.note || names || v.overall
+  }
+  return (
+    <ul className="rows">
+      {v.changes.map((c) => (
+        <li key={c.id}>
+          <button
+            className={`row ${open?.change === c.id ? 'open' : ''} ${hover === c.id ? 'hover' : ''}`}
+            style={{ '--tint': tintOf(c) } as any}
+            onClick={() => revealChange(c.id)}
+            onMouseEnter={() => set({ hover: c.id })}
+            onMouseLeave={() => set({ hover: null })}
+          >
+            {c.by ? <span className="keys">{c.by.map((id) => <LineKey key={id} id={id} />)}</span> : <i className={`dot ${c.seen ? 'seen' : ''}`} />}
+            <span className="body">
+              {title(c) && <strong>{title(c)}</strong>}
+              <q>{excerpt(c.original)}</q>
+            </span>
+            {c.rolling ? <Spinner size={12} /> : c.candidates.length > 1 && !c.conflict && !c.by ? <span className="count">{c.candidates.length}</span> : null}
+          </button>
+        </li>
+      ))}
+      {v.replies.map((r) => {
+        const a = v.request.find((x) => x.id === r.annotationId)
+        return (
+          <li key={r.annotationId}>
+            <button className="row reply" onClick={() => a && revealNote(a.id)}>
+              <i className="mark" />
+              <span className="body">
+                <strong>{a?.comment}</strong>
+                <span>{r.text}</span>
+              </span>
+            </button>
+          </li>
+        )
+      })}
+      {v.buildError && <li className="problem">{v.buildError}</li>}
+    </ul>
+  )
+}
+
+const excerpt = (tex: string) => {
+  const s = tex.replace(/\\[a-zA-Z]*(?:cite|ref|label)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, '').replace(/\\[a-zA-Z]+\*?/g, '').replace(/[{}$~]/g, ' ')
+  return words(s).length ? s.replace(/\s+/g, ' ').trim() : tex
+}

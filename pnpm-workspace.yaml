@@ -1,0 +1,4 @@
+enableGlobalVirtualStore: true
+onlyBuiltDependencies:
+  - electron
+  - esbuild

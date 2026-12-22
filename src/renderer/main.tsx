@@ -1,0 +1,140 @@
+import 'katex/dist/katex.min.css'
+import './styles.css'
+import { useEffect } from 'react'
+import { createRoot } from 'react-dom/client'
+import { useShallow } from 'zustand/react/shallow'
+import { ChatWindow } from './components/Chat'
+import { Inspector } from './components/Inspector'
+import { Pane } from './components/Pane'
+import { Settings } from './components/Settings'
+import { Sidebar } from './components/Sidebar'
+import { Toolbar, zoomBy } from './components/Toolbar'
+import { IconButton, Segmented } from './components/controls'
+import { VersionName } from './components/LineKey'
+import { panes, zoomTo } from './components/panes'
+import { openPdf } from './pdf'
+import { LAYOUT, closeChat, comparable, cycleTheme, get, openChat, receiveChat, receiveDoc, refresh, set, showCompare, submit, togglePreview, useApp, useFolder, versionOf } from './state'
+
+function commands(name: string) {
+  const { doc, folder } = get()
+  const v = versionOf(doc)
+  switch (name) {
+    case 'open':
+      return void useFolder(window.api.openFolderDialog())
+    case 'settings':
+      return set({ sheet: !get().sheet })
+    case 'old':
+    case 'new':
+    case 'split':
+      if (comparable(doc, v) && v!.status === 'ready') set({ mode: name, preview: name !== 'old' && name !== get().mode && get().preview, open: null, draft: null })
+      return
+    case 'preview':
+      return togglePreview()
+    case 'theme':
+      return void cycleTheme()
+    case 'zoomIn':
+      return zoomBy(1.15)
+    case 'zoomOut':
+      return zoomBy(1 / 1.15)
+    case 'zoomFit':
+      return zoomTo('fit')
+    case 'sidebar':
+      return folder ? set({ sidebar: !get().sidebar }) : undefined
+    case 'chat':
+      return get().chatOpen ? closeChat() : void openChat()
+    case 'chat-open':
+      return void openChat()
+    case 'inspector':
+      return set({ inspector: !get().inspector })
+    case 'text':
+    case 'area':
+      return set({ tool: name })
+    case 'submit':
+      return void (panes.commitDraft?.() ?? Promise.resolve()).then(submit)
+  }
+}
+
+/** 对照时两侧是否一起滚动。 */
+function Link() {
+  const linked = useApp((s) => s.linked)
+  return (
+    <div className="link glass">
+      <IconButton icon={linked ? 'lock' : 'lock.open'} label={linked ? '取消同步' : '同步滚动'} size={0.78} onClick={() => set({ linked: !linked })} />
+    </div>
+  )
+}
+
+/** 比较三个以上版本时，右侧看哪一个。 */
+function Focus() {
+  const { compare, doc } = useApp(useShallow((s) => ({ compare: s.compare, doc: s.doc! })))
+  if (!compare || compare.ids.length < 3) return null
+  return (
+    <div className="focus group glass">
+      <Segmented
+        label="右侧"
+        value={compare.focus}
+        options={compare.ids.slice(1).map((id) => ({ value: id, name: versionOf(doc, id)!.name, label: <VersionName id={id} brief={compare.ids.length > 3} /> }))}
+        onChange={(focus) => showCompare({ ...compare, focus })}
+      />
+    </div>
+  )
+}
+
+function App() {
+  const s = useApp(
+    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, booted: x.booted, layout: x.settings?.layout }))
+  )
+  useEffect(() => {
+    const off = [window.api.onDoc(receiveDoc), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands)]
+    void (async () => {
+      set({ codex: await window.api.getCodex(), settings: await window.api.getSettings() })
+      await useFolder(window.api.restore())
+      set({ booted: true })
+    })()
+    addEventListener('focus', refresh)
+    return () => {
+      off.forEach((f) => f())
+      removeEventListener('focus', refresh)
+    }
+  }, [])
+
+  // 只有 PDF、没有 TeX 时，以 PDF 正文作为可修改的文本
+  const root = s.doc?.versions[0]
+  useEffect(() => {
+    const { doc } = get()
+    if (!doc || doc.main || !root?.pdf || Object.keys(root.sources).length) return
+    void openPdf(doc.id, root.pdf).then(async (f) => window.api.setPlainText(doc.id, (await f.index).plain))
+  }, [s.doc?.id, s.doc?.main])
+
+  const v = versionOf(s.doc)
+  const compare = comparable(s.doc, v)
+  const mode = !compare ? 'new' : v!.status === 'ready' ? s.mode : 'old'
+  return (
+    <div className={`app ${s.folder && s.sidebar ? 'with-sidebar' : ''} ${s.doc && s.inspector ? 'with-inspector' : ''}`} style={{ '--sidebar': `${s.layout?.sidebar ?? LAYOUT.sidebar}px`, '--inspector': `${s.layout?.inspector ?? LAYOUT.inspector}px` } as any}>
+      <main>
+        {s.doc && v ? (
+          <div className={`panes ${mode}`} key={s.doc.id}>
+            {mode !== 'new' && <Pane key="old" side="old" split={mode === 'split'} />}
+            {mode !== 'old' && <Pane key="new" side="new" split={mode === 'split'} />}
+            {mode === 'split' && <Link />}
+            {mode === 'split' && <Focus />}
+          </div>
+        ) : (
+          s.booted && !s.folder && (
+            <div className="welcome">
+              <button className="primary large" onClick={() => void useFolder(window.api.openFolderDialog())}>打开文件夹</button>
+            </div>
+          )
+        )}
+        {s.folder && <ChatWindow />}
+        <Toolbar />
+      </main>
+      {s.sidebar && <Sidebar />}
+      {s.doc && s.inspector && <Inspector />}
+      {s.sheet && <Settings />}
+      {s.toast && <div className="toast glass" role="status" onClick={() => set({ toast: null })}>{s.toast}</div>}
+    </div>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<App />)

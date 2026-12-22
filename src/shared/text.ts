@@ -1,0 +1,259 @@
+export interface Token {
+  t: string
+  s: number
+  e: number
+}
+
+const WORD = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{N}\p{M}])+/gu
+
+export function normalize(s: string): string {
+  return s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+}
+
+export function words(text: string): Token[] {
+  const out: Token[] = []
+  for (const m of text.matchAll(WORD)) out.push({ t: normalize(m[0]), s: m.index, e: m.index + m[0].length })
+  return out
+}
+
+const blank = (s: string) => s.replace(/[^\n]/g, ' ')
+const MATH_ENV = 'equation|align|gather|multline|eqnarray|displaymath|math|flalign|alignat|tikzpicture'
+
+/** 去掉 TeX 标记，只留正文；输出与输入等长，偏移量可以直接对应。 */
+export function plainTex(tex: string): string {
+  let s = tex
+  s = s.replace(/(^|[^\\])(%[^\n]*)/g, (_, a: string, b: string) => a + blank(b))
+  s = s.replace(new RegExp(`\\\\begin\\{(${MATH_ENV})\\*?\\}[\\s\\S]*?\\\\end\\{\\1\\*?\\}`, 'g'), blank)
+  const math = (m: string) => m.replace(/\\[a-zA-Z]+/g, blank).replace(/[^0-9\n]/g, ' ')
+  s = s.replace(/\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]/g, blank)
+  s = s.replace(/(?<!\\)\$(?:\\.|[^$\\])*\$|\\\([\s\S]*?\\\)/g, math)
+  s = s.replace(
+    /\\(?:[a-zA-Z]*cite[a-zA-Z]*|[a-zA-Z]*ref|label|input|include|includegraphics|bibliography|bibliographystyle|usepackage|documentclass|vspace|hspace|setlength|url|begin|end)\*?(?:\s*\[[^\]]*\])*\s*\{[^{}]*\}/g,
+    blank
+  )
+  s = s.replace(/\\footnote\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g, blank)
+  s = s.replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, blank)
+  s = s.replace(/\\[^a-zA-Z]/g, '  ')
+  return s.replace(/[{}~&#^_]/g, ' ')
+}
+
+export interface Match {
+  start: number
+  end: number
+  ratio: number
+}
+
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+const weight = (t: string) => (CJK.test(t) ? 1.2 : t.length <= 3 ? 1 : 2)
+
+/** 在 hay 中寻找与 needle 最相近的一段（局部比对），返回词下标区间 [start, end)。 */
+export function align(needle: string[], hay: string[], from = 0, to = hay.length): Match | null {
+  const n = to - from
+  if (!needle.length || n <= 0) return null
+  const HAY_GAP = 0.35
+  const NEEDLE_GAP = 0.6
+  const MISS = 1
+  let H = new Float32Array(n + 1)
+  let S = new Int32Array(n + 1)
+  let G = new Float32Array(n + 1)
+  let H2 = new Float32Array(n + 1)
+  let S2 = new Int32Array(n + 1)
+  let G2 = new Float32Array(n + 1)
+  let best = 0
+  let bestStart = 0
+  let bestEnd = 0
+  let bestGain = 0
+  let total = 0
+  for (const word of needle) {
+    const w = weight(word)
+    total += w
+    H2[0] = 0
+    for (let j = 1; j <= n; j++) {
+      const same = hay[from + j - 1] === word
+      const diag = H[j - 1] + (same ? w : -MISS)
+      const up = H[j] - NEEDLE_GAP
+      const left = H2[j - 1] - HAY_GAP
+      let h = diag
+      let st = H[j - 1] > 0 ? S[j - 1] : j - 1
+      let g = (H[j - 1] > 0 ? G[j - 1] : 0) + (same ? w : 0)
+      if (up > h) {
+        h = up
+        st = S[j]
+        g = G[j]
+      }
+      if (left > h) {
+        h = left
+        st = S2[j - 1]
+        g = G2[j - 1]
+      }
+      if (h <= 0) {
+        H2[j] = 0
+        G2[j] = 0
+        S2[j] = j
+        continue
+      }
+      H2[j] = h
+      S2[j] = st
+      G2[j] = g
+      if (h > best) {
+        best = h
+        bestStart = st
+        bestEnd = j
+        bestGain = g
+      }
+    }
+    ;[H, H2] = [H2, H]
+    ;[S, S2] = [S2, S]
+    ;[G, G2] = [G2, G]
+  }
+  if (!best) return null
+  return { start: from + bestStart, end: from + bestEnd, ratio: bestGain / total }
+}
+
+export type DiffPart = { kind: 'same' | 'add' | 'del'; text: string }
+
+const PIECE =
+  /(?<!\\)\$(?:\\.|[^$\\])*\$|\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}|\\[a-zA-Z]+\*?|\\.|\s+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{N}\p{M}’'-])+|[\s\S]/gu
+
+export function pieces(s: string): string[] {
+  return s.match(PIECE) ?? []
+}
+
+/** 词级差异，空白差异视为相同。 */
+export function diff(a: string, b: string): DiffPart[] {
+  const x = pieces(a)
+  const y = pieces(b)
+  const eq = (p: string, q: string) => p === q || (/^\s+$/.test(p) && /^\s+$/.test(q))
+  const n = x.length
+  const m = y.length
+  const w = m + 1
+  const L = new Uint16Array((n + 1) * w)
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      L[i * w + j] = eq(x[i], y[j]) ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1])
+  const raw: DiffPart[] = []
+  let i = 0
+  let j = 0
+  while (i < n || j < m) {
+    if (i < n && j < m && eq(x[i], y[j])) {
+      raw.push({ kind: 'same', text: y[j] })
+      i++
+      j++
+    } else if (j >= m || (i < n && L[(i + 1) * w + j] >= L[i * w + j + 1])) raw.push({ kind: 'del', text: x[i++] })
+    else raw.push({ kind: 'add', text: y[j++] })
+  }
+  return tidy(raw)
+}
+
+/** 两处改动之间只隔着空白或标点时合并成一处，避免碎片化。 */
+function tidy(parts: DiffPart[]): DiffPart[] {
+  const groups: { same: boolean; items: DiffPart[] }[] = []
+  for (const p of parts) {
+    const same = p.kind === 'same'
+    const last = groups.at(-1)
+    if (last && last.same === same) last.items.push(p)
+    else groups.push({ same, items: [p] })
+  }
+  const out: DiffPart[] = []
+  let del = ''
+  let add = ''
+  const flush = () => {
+    if (del) out.push({ kind: 'del', text: del })
+    if (add) out.push({ kind: 'add', text: add })
+    del = add = ''
+  }
+  groups.forEach((g, k) => {
+    const text = g.items.map((p) => p.text).join('')
+    if (g.same) {
+      const weak = k > 0 && k < groups.length - 1 && !/[\p{L}\p{N}\\$]/u.test(text)
+      if (weak) {
+        del += text
+        add += text
+      } else {
+        flush()
+        out.push({ kind: 'same', text })
+      }
+    } else
+      for (const p of g.items) {
+        if (p.kind === 'del') del += p.text
+        else add += p.text
+      }
+  })
+  flush()
+  return out
+}
+
+const HAN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu
+/** 一段相同文字有多少分量：一个汉字算 1，一个词算 2，三个字母以内的词算 1。 */
+const heft = (s: string) => (s.match(HAN)?.length ?? 0) + (s.replace(HAN, ' ').match(/[\p{L}\p{N}]+|\$/gu) ?? []).reduce((n, w) => n + (w.length > 3 ? 2 : 1), 0)
+
+/** 供连读的差异：两处改动之间零星相同的字并入改动；改动过大时视为整段换掉。 */
+export function settle(parts: DiffPart[]): DiffPart[] {
+  const text = (kind: DiffPart['kind']) => parts.filter((p) => p.kind !== kind).map((p) => p.text).join('')
+  const [before, after] = [text('add'), text('del')]
+  const out: DiffPart[] = []
+  let [del, add, kept] = ['', '', 0]
+  const flush = () => {
+    if (del) out.push({ kind: 'del', text: del })
+    if (add) out.push({ kind: 'add', text: add })
+    del = add = ''
+  }
+  parts.forEach((p, i) => {
+    if (p.kind === 'del') del += p.text
+    else if (p.kind === 'add') add += p.text
+    else if (i > 0 && i < parts.length - 1 && del && add && heft(p.text) < 4) {
+      del += p.text
+      add += p.text
+    } else {
+      flush()
+      out.push(p)
+      kept += heft(p.text)
+    }
+  })
+  flush()
+  if (before.trim() && after.trim() && kept < 0.5 * Math.min(heft(before), heft(after))) return [{ kind: 'del', text: before + ' ' }, { kind: 'add', text: after }]
+  return out
+}
+
+export interface Edit {
+  file: string
+  offset: number
+  original: string
+  text: string
+}
+
+export function applyEdits(source: string, edits: Edit[]): string {
+  let s = source
+  for (const e of [...edits].sort((a, b) => b.offset - a.offset))
+    s = s.slice(0, e.offset) + e.text + s.slice(e.offset + e.original.length)
+  return s
+}
+
+/** 定位模型返回的原文：先精确匹配，再忽略空白差异；重复出现时取离 near 最近的一处。 */
+export function locate(source: string, original: string, near?: number): { offset: number; text: string } | null {
+  if (!original.trim()) return null
+  const pick = (hits: { offset: number; text: string }[]) => {
+    if (!hits.length) return null
+    if (hits.length === 1) return hits[0]
+    if (near === undefined) return null
+    return hits.reduce((a, b) => (Math.abs(b.offset - near) < Math.abs(a.offset - near) ? b : a))
+  }
+  const exact: { offset: number; text: string }[] = []
+  for (let i = source.indexOf(original); i >= 0; i = source.indexOf(original, i + 1)) exact.push({ offset: i, text: original })
+  if (exact.length) return pick(exact)
+  const pattern = original
+    .trim()
+    .split(/\s+/)
+    .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('\\s+')
+  return pick([...source.matchAll(new RegExp(pattern, 'g'))].map((m) => ({ offset: m.index, text: m[0] })))
+}
+
+/** 模型在 JSON 里漏写一层反斜杠时，\textbf 会变成 Tab + extbf，这里还原。 */
+export function restoreEscapes(s: string): string {
+  return s
+    .replace(/\t(?=[a-zA-Z])/g, '\\t')
+    .replace(/[\b](?=[a-zA-Z])/g, '\\b')
+    .replace(/\f(?=[a-zA-Z])/g, '\\f')
+    .replace(/\r(?=[a-zA-Z])/g, '\\r')
+}

@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict'
+import { appendFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { launch, reopen } from './driver.mjs'
+
+test('停止后批注回到待提交', { timeout: 60000 }, async () => {
+  const ui = await launch({ env: { FAKE_DELAY: '6000' } })
+  const { page } = ui
+  try {
+    await ui.note('The main challenge', 'randomly assigned', '更有力')
+    await page.locator('.dock .primary').click()
+    await page.locator('.dock.run').waitFor()
+    await page.locator('.dock.run [aria-label="停止"]').click()
+    await page.waitForFunction(() => document.querySelectorAll('.tree li').length === 1)
+    assert.equal(await page.locator('.dock .primary').innerText(), '提交 1 条')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('失败可见，重启后批注与版本仍在，外部改动收为新版本', { timeout: 60000 }, async () => {
+  const ui = await launch({ env: { FAKE_FAIL: '1' } })
+  try {
+    await ui.note('The main challenge', 'randomly assigned', '更有力')
+    await ui.page.locator('.dock .primary').click()
+    await ui.page.locator('.dock.failed').waitFor()
+    assert.match(await ui.page.locator('.dock.failed p').innerText(), /额度已用完/)
+    await ui.page.waitForTimeout(300)
+  } finally {
+    await ui.close()
+  }
+
+  appendFileSync(join(ui.root, 'sections/results.tex'), '\nAn extra sentence written elsewhere.\n')
+  const again = await reopen(ui)
+  const { page } = again
+  try {
+    await page.waitForFunction(() => document.querySelectorAll('.tree li').length === 3)
+    await page.waitForFunction(() => document.querySelector('.pane .textLayer') && !document.querySelector('.tree circle.current.failed'))
+    // 失败的版本可以重试
+    await page.locator('.tree li > button:first-child').nth(1).click()
+    await page.locator('.dock.failed .primary').click()
+    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 3, null, { timeout: 20000 })
+    assert.deepEqual(again.errors, [])
+  } finally {
+    await again.close()
+  }
+})

@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict'
+import { cpSync, mkdirSync, mkdtempSync, renameSync, symlinkSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { CACHE, climb, collect, compile, findMain, guessEngine, pdfProducer, pdfToSource, sourceToPdf } from '../src/main/tex'
+import { sha256 } from '../src/main/store'
+
+const fixture = (name: string) => {
+  const dir = mkdtempSync(join(tmpdir(), 'zhupi-'))
+  cpSync(join(process.cwd(), 'test/fixtures', name), dir, { recursive: true, filter: (s) => !/\/\._/.test(s) })
+  dirs.push(dir)
+  return dir
+}
+const dirs: string[] = []
+const keys = [`test-en-${process.pid}`, `test-zh-${process.pid}`, `test-bad-${process.pid}`, `test-up-${process.pid}`, `test-up-${process.pid}.1`, `test-big-${process.pid}`]
+after(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true })
+  for (const k of keys) rmSync(join(CACHE, 'build', k), { recursive: true, force: true })
+})
+
+test('识别主文件与依赖', async () => {
+  const dir = fixture('paper')
+  assert.equal(await findMain(dir, 'main.pdf'), 'main.tex')
+  cpSync(join(dir, 'main.pdf'), join(dir, 'submission.pdf'))
+  assert.equal(await findMain(dir, 'submission.pdf'), 'main.tex')
+  assert.deepEqual(Object.keys(await collect(dir, 'main.tex')).sort(), [
+    'main.tex', 'refs.bib', 'sections/intro.tex', 'sections/method.tex', 'sections/results.tex'
+  ])
+})
+
+test('英文论文：镜像编译、SyncTeX 双向，不在原文件夹留下产物', { timeout: 60000 }, async () => {
+  const dir = fixture('paper')
+  const before = readdirSync(dir, { recursive: true }).sort()
+  const files = await collect(dir, 'main.tex')
+  assert.equal(guessEngine(files['main.tex'], pdfProducer(readFileSync(join(dir, 'main.pdf')))), 'pdflatex')
+  const r = await compile(keys[0], dir, 'main.tex', 'pdflatex', files)
+  assert.deepEqual(r.errors, [])
+  assert.ok(r.pdf && r.synctex)
+  assert.deepEqual(readdirSync(dir, { recursive: true }).sort(), before)
+  const a = join(dir, 'o.pdf')
+  const b = join(dir, 'o.gz')
+  writeFileSync(a, r.pdf)
+  writeFileSync(b, r.synctex)
+  const src = { sha: sha256(r.pdf), pdfFile: a, synctexFile: b, buildKey: keys[0], root: dir, up: 0 }
+  const line = files['sections/intro.tex'].split('\n').findIndex((l) => l.startsWith('The main challenge')) + 1
+  const rects = await sourceToPdf(src, 'sections/intro.tex', line, line, [595.276, 841.89])
+  assert.ok(rects.length > 0, 'forward search')
+  const back = await pdfToSource(src, rects[0], [595.276, 841.89])
+  assert.equal(back?.file, 'sections/intro.tex')
+  assert.ok(Math.abs(back!.line - line) <= 2, `line ${back!.line} vs ${line}`)
+})
+
+test('中文论文：XeLaTeX', { timeout: 60000 }, async () => {
+  const dir = fixture('zh')
+  const files = await collect(dir, 'lunwen.tex')
+  const engine = guessEngine(files['lunwen.tex'], '')
+  assert.equal(engine, 'xelatex')
+  const r = await compile(keys[1], dir, 'lunwen.tex', engine, files)
+  assert.ok(r.pdf)
+  assert.deepEqual(r.errors, [])
+})
+
+test('编译错误会被报告', { timeout: 60000 }, async () => {
+  const dir = fixture('paper')
+  const files = await collect(dir, 'main.tex')
+  files['sections/intro.tex'] += '\n\\undefinedmacro{x}\n'
+  const r = await compile(keys[2], dir, 'main.tex', 'pdflatex', files)
+  assert.ok(r.errors.some((e) => /sections\/intro\.tex:\d+: Undefined control sequence/.test(e)), r.errors.join('\n'))
+})
+
+test('图表在文件夹之外：按原来的层级找到，缺文件时说明缺的是什么', { timeout: 60000 }, async () => {
+  const top = fixture('paper')
+  const dir = join(top, 'Reports')
+  mkdirSync(join(dir, 'sections'), { recursive: true })
+  mkdirSync(join(top, 'tables/x'), { recursive: true })
+  renameSync(join(top, 'figures'), join(top, 'plots'))
+  writeFileSync(join(top, 'tables/x/one.tex'), 'Outside the folder.')
+  writeFileSync(join(dir, 'sections/a.tex'), 'Body text here, long enough to find.\n\n\\input{\\tabledir/one.tex}\\includegraphics[width=2cm]{../plots/event}\n')
+  const main = '\\documentclass{article}\\usepackage{graphicx}\\newcommand{\\tabledir}{../tables/x}\\begin{document}\\input{sections/a}\\end{document}\n'
+  writeFileSync(join(dir, 'main.tex'), main)
+  const files = await collect(dir, 'main.tex')
+  assert.equal(climb('main.tex', files), 1)
+  assert.equal(climb('main.tex', { 'main.tex': 'so on ... and 3..5' }), 0)
+  assert.equal(climb('sub/main.tex', files), 0)
+  const before = readdirSync(top, { recursive: true }).sort()
+  const r = await compile(keys[3], dir, 'main.tex', 'pdflatex', files)
+  assert.deepEqual(r.errors, [])
+  assert.ok(r.pdf && r.synctex)
+  assert.deepEqual(readdirSync(top, { recursive: true }).sort(), before)
+  writeFileSync(join(top, 'o.pdf'), r.pdf)
+  writeFileSync(join(top, 'o.gz'), r.synctex)
+  const src = { sha: sha256(r.pdf), pdfFile: join(top, 'o.pdf'), synctexFile: join(top, 'o.gz'), buildKey: keys[3], root: dir, up: 1 }
+  const rects = await sourceToPdf(src, 'sections/a.tex', 1, 1, [612, 792])
+  assert.ok(rects.length > 0)
+  assert.equal((await pdfToSource(src, rects[0], [612, 792]))?.file, 'sections/a.tex')
+
+  const bad = await compile(keys[3], dir, 'main.tex', 'pdflatex', { ...files, 'main.tex': main.replace('{../tables/x}', '{../tables/a_rather_long_directory_name_that_would_wrap_in_the_log}') })
+  assert.equal(bad.pdf, null)
+  assert.deepEqual(bad.errors, ['缺少文件 ../tables/a_rather_long_directory_name_that_would_wrap_in_the_log/one.tex'])
+})
+
+test('文件夹再大，编译也不写进原文件夹', { timeout: 60000 }, async () => {
+  const top = fixture('paper')
+  const dir = join(top, 'zz/paper')
+  mkdirSync(join(top, 'aa'))
+  mkdirSync(join(dir, 'parts'), { recursive: true })
+  for (let i = 0; i < 6100; i++) writeFileSync(join(top, 'aa', `${i}.csv`), '')
+  const main = '\\documentclass{article}\\begin{document}\\include{parts/a}\\end{document}\n'
+  writeFileSync(join(dir, 'main.tex'), main)
+  writeFileSync(join(dir, 'main.pdf'), 'original')
+  writeFileSync(join(dir, 'parts/a.tex'), 'Before.')
+  // 以前的版本留下的链接
+  mkdirSync(join(CACHE, 'build', keys[5]), { recursive: true })
+  symlinkSync(join(top, 'zz'), join(CACHE, 'build', keys[5], 'zz'))
+  const files = await collect(top, 'zz/paper/main.tex')
+  const r = await compile(keys[5], top, 'zz/paper/main.tex', 'pdflatex', { ...files, 'zz/paper/parts/a.tex': 'After.' })
+  assert.ok(r.pdf)
+  assert.deepEqual(readdirSync(dir, { recursive: true }).sort(), ['main.pdf', 'main.tex', 'parts', 'parts/a.tex'])
+  assert.equal(readFileSync(join(dir, 'main.pdf'), 'utf8'), 'original')
+  assert.equal(readFileSync(join(dir, 'parts/a.tex'), 'utf8'), 'Before.')
+})

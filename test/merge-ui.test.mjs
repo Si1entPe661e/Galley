@@ -1,0 +1,262 @@
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { launch, reopen } from './driver.mjs'
+
+const file = (root) => join(root, '.zhupi', readdirSync(join(root, '.zhupi')).find((f) => f.endsWith('.json') && !f.startsWith('.')))
+const state = (root) => JSON.parse(readFileSync(file(root), 'utf8'))
+const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 })
+const source = (root, v, file = 'sections/intro.tex') => readFileSync(join(root, '.zhupi/objects', v.sources[file]), 'utf8')
+const row = (page, name) => page.locator('.tree li', { hasText: name })
+const go = async (page, name) => {
+  await row(page, name).locator('button').first().click()
+  await page.locator(`.tree button[aria-current="true"]`, { hasText: name }).waitFor()
+}
+const until = async (get, what) => {
+  for (let i = 0; i < 80; i++) {
+    if (await get()) return
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  assert.fail(what)
+}
+
+/** 原稿之下两个分支：都改了首句，各自又改了别处。 */
+async function branches(ui) {
+  const { page } = ui
+  await ui.note('Airports are important', 'for cities.', '换成 Airports shape cities.')
+  await ui.note('The main challenge', 'randomly assigned', '更有力')
+  await page.locator('.dock .primary').click()
+  await ready(page, 2)
+  await go(page, '原稿')
+  await ui.note('Airports are important', 'for cities.', '换成 Airports are costly neighbors.')
+  await ui.note('The rest of the paper', 'as follows', '删除')
+  await page.locator('.dock .primary').click()
+  await ready(page, 3)
+}
+
+test('选中版本：比较两版与三版的差异', { timeout: 60000 }, async () => {
+  const ui = await launch()
+  const { page } = ui
+  try {
+    await branches(ui)
+    // 点行尾的圆圈，当前版本一并选中
+    await row(page, '版本 2').hover()
+    await row(page, '版本 2').locator('.tick').click()
+    assert.deepEqual(await page.locator('.tick[aria-checked="true"]').evaluateAll((l) => l.map((e) => e.ariaLabel)), ['选择 版本 2', '选择 版本 3'])
+    if (process.env.SHOTS) await ui.shot('pick-light')
+    await page.locator('.picked .pill').click()
+    await page.waitForFunction(() => ['old', 'new'].every((s) => new Set([...document.querySelectorAll(`.pane[data-side="${s}"] .boxes path[data-change]`)].map((p) => p.dataset.change)).size === 3))
+    assert.deepEqual(await page.locator('.toolbar .center [role=radio]').allInnerTexts(), ['版本 2', '版本 3', '对照'])
+    assert.equal(await page.locator('.rows .row').count(), 3)
+    assert.match(await page.locator('.pane[data-side="new"] .patch').first().innerText(), /costly neighbors/)
+    // 线型表示这处是哪个版本改的，两侧一致；两版都改过的首句用各自的线型，并在页边列出
+    const lines = (side) => page.locator(`.pane[data-side="${side}"] .boxes path[data-change]:not(.rest)`).evaluateAll((l) => l.map((p) => p.style.strokeDasharray.replace(/px|,/g, '')))
+    const [solid, dash, dot] = ['none', '4 4.5', '0 3.7']
+    assert.deepEqual([await lines('old'), await lines('new')], [[solid, solid, dash], [dash, solid, dash]])
+    assert.deepEqual(await page.locator('.legend li').allInnerTexts().then((l) => l.map((t) => t.replace(/\s+/g, ' '))), ['版本 2 2 处', '版本 3 2 处'])
+    for (const side of ['old', 'new']) assert.deepEqual(await page.locator(`.pane[data-side="${side}"] .badge`).evaluateAll((l) => l.map((b) => [b.ariaLabel, b.querySelectorAll('.line-key').length])), [['版本 2、版本 3', 2]])
+    assert.deepEqual(await page.locator('.rows .row').evaluateAll((l) => l.map((r) => r.querySelectorAll('.line-key').length)), [2, 1, 1])
+    // 左侧是版本 2，看到的是它改过的文字
+    await page.waitForFunction(() => /Airports shape cities/.test(document.querySelector('.pane[data-side="old"] .textLayer')?.textContent))
+    // 框落在对应的句子上，页边的线型上下排开
+    const off = await page.evaluate(() => {
+      const pane = document.querySelector('.pane[data-side="old"]')
+      const word = [...pane.querySelectorAll('.textLayer span')].find((e) => e.textContent.startsWith('Airports shape')).getBoundingClientRect()
+      const box = pane.querySelector('.boxes path[data-change]:not(.rest)').getBoundingClientRect()
+      const [a, b] = [...pane.querySelectorAll('.badge .line-key')].map((e) => e.getBoundingClientRect())
+      return { x: Math.abs(box.left - word.left), y: Math.abs((box.top + box.bottom - word.top - word.bottom) / 2), keys: b.top - a.top }
+    })
+    assert.ok(off.x < 5 && off.y < 5 && off.keys > 3, JSON.stringify(off))
+    await page.locator('.rows .row').first().click()
+    await page.locator('.change-panel').waitFor()
+    assert.deepEqual(await page.locator('.change-panel .option b').allInnerTexts(), ['版本 2', '版本 3'])
+    assert.equal(await page.locator('.change-panel footer').count(), 0)
+    if (process.env.SHOTS) for (const colorScheme of ['dark', 'light']) { await page.emulateMedia({ colorScheme }); await page.waitForTimeout(900); await ui.shot(`compare-${colorScheme}`) }
+    await page.keyboard.press('Escape')
+    await page.locator('.change-panel').waitFor({ state: 'detached' })
+    assert.equal(await page.locator('.toolbar [aria-label="结束比较"]').count(), 1, '先收起面板，比较还在')
+
+    // 加选原稿，变成三版比较，可以换右侧看哪一版
+    await row(page, '原稿').locator('.tick').click()
+    await page.locator('.focus').waitFor()
+    assert.deepEqual(await page.locator('.toolbar .center [role=radio]').allInnerTexts(), ['原稿', '版本 2', '版本 3', '对照'])
+    await page.waitForFunction(() => document.querySelectorAll('.pane[data-side="new"] .cut').length > 0)
+    // 原稿没有改动；已有版本的线型不变
+    assert.deepEqual(await page.locator('.legend li').allInnerTexts().then((l) => l.map((t) => t.replace(/\s+/g, ' '))), ['原稿', '版本 2 2 处', '版本 3 2 处'])
+    assert.deepEqual(await page.locator('.legend line').evaluateAll((l) => l.map((e) => e.style.strokeDasharray.replace(/px|,/g, ''))), [dot, solid, dash])
+    await page.locator('.focus [role=radio]').first().click()
+    await page.waitForFunction(() => [...document.querySelectorAll('.pane[data-side="new"] .patch')].some((e) => e.textContent.includes('shape cities')))
+    if (process.env.SHOTS) { await page.waitForTimeout(700); await ui.shot('compare-three') }
+    await page.keyboard.press('Escape')
+    await page.locator('.picked').waitFor({ state: 'detached' })
+    assert.equal(await page.locator('.toolbar [aria-label="结束比较"]').count(), 0)
+    assert.equal(state(ui.root).versions.length, 3, '比较不产生版本')
+
+    // 已经包含在内的版本不必合并；写了要求才可以
+    await page.keyboard.down('Meta')
+    await row(page, '原稿').locator('button').first().click()
+    await page.keyboard.up('Meta')
+    assert.ok(await page.locator('.picked .primary').isDisabled())
+    await page.locator('.picked textarea').fill('首段用原稿')
+    assert.ok(await page.locator('.picked .primary').isEnabled())
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('合并：由 Codex 合并，拿不准的在对话框里问，答复后继续', { timeout: 90000 }, async () => {
+  let ui = await launch()
+  try {
+    let { page } = ui
+    await branches(ui)
+    await row(page, '版本 2').hover()
+    await row(page, '版本 2').locator('.tick').click()
+    await page.locator('.picked .primary').click()
+    await page.locator('.chat.open .conflicts').waitFor()
+    assert.equal(await page.locator('.tree circle.conflict').count(), 1)
+    let v = state(ui.root).versions[3]
+    assert.deepEqual([v.status, v.merged.length], ['conflict', 1])
+    // 只有一边改过的已经定下，只问改法不同的首句
+    assert.equal(await page.locator('.conflicts li').count(), 1)
+    assert.match(await page.locator('.conflicts .where').innerText(), /以哪一版为准/)
+    assert.deepEqual(await page.locator('.way b').allInnerTexts(), ['版本 3', '版本 2'])
+    assert.ok(await page.locator('.conflicts .primary').isDisabled())
+    assert.equal(await page.locator('.chat > footer').isVisible(), false, '只留一个输入框')
+    if (process.env.SHOTS) for (const colorScheme of ['dark', 'light']) { await page.emulateMedia({ colorScheme }); await page.waitForTimeout(900); await ui.shot(`conflict-${colorScheme}`) }
+
+    // 重新打开后问题还在，点版本即可回到这里
+    await ui.close()
+    ui = await reopen(ui)
+    ;({ page } = ui)
+    await page.locator('.dock', { hasText: '1 处冲突' }).locator('.pill').click()
+    await page.locator('.way', { hasText: 'shape cities' }).click()
+    await page.locator('.conflicts .primary').click()
+    await ready(page, 4)
+    v = state(ui.root).versions[3]
+    const tex = source(ui.root, v)
+    assert.match(tex, /Airports shape cities\./)
+    assert.match(tex, /In short, the main challenge/)
+    assert.doesNotMatch(tex, /costly neighbors|The rest of the paper/)
+    assert.ok(v.pdf && !v.buildError, v.buildError)
+    // 两个上级都连到合并后的版本
+    assert.equal(await page.locator('.tree path').count(), 4)
+    assert.equal(await page.locator('.tree path.trail').count(), 4)
+    // 合并后的每一处仍可换回另一版
+    await page.keyboard.press('Escape')
+    await page.locator('.rows .row').first().click()
+    await page.locator('.change-panel').waitFor()
+    assert.deepEqual(await page.locator('.change-panel .option b').allInnerTexts(), ['版本 3', '版本 2'])
+    if (process.env.SHOTS) { await page.waitForTimeout(700); await ui.shot('merged-light') }
+    await page.keyboard.press('0')
+    await until(() => /costly neighbors/.test(source(ui.root, state(ui.root).versions[3])), '改选另一版后重新生成')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('按要求合并：写明取舍、改写并另外加一句；停止后回到原处', { timeout: 90000 }, async () => {
+  const ui = await launch()
+  const { page } = ui
+  try {
+    await branches(ui)
+    const merge = async (note) => {
+      await row(page, '版本 2').hover()
+      await row(page, '版本 2').locator('.tick').click()
+      await page.locator('.picked textarea').fill(note)
+      await page.keyboard.press('Enter')
+    }
+    await merge('首句改写，方法一节加一句')
+    await page.locator('.dock.run', { hasText: '合并中' }).waitFor()
+    assert.match(await page.locator('.rows .ask').innerText(), /首句改写/)
+    await ready(page, 4)
+    let v = state(ui.root).versions[3]
+    assert.match(source(ui.root, v), /Both versions agree on this point\./)
+    assert.match(source(ui.root, v, 'sections/method.tex'), /Results are robust\./)
+    assert.equal(v.overall, '首句改写，方法一节加一句')
+
+    await go(page, '版本 3')
+    await merge('都用版本 2')
+    await ready(page, 5)
+    v = state(ui.root).versions[4]
+    const flat = (x) => source(ui.root, x).replace(/\s+/g, ' ')
+    assert.equal(flat(v), flat(state(ui.root).versions[1]))
+
+    // 删掉被合并的版本，合并的结果不受影响；停止合并则撤销
+    await go(page, '版本 3')
+    await merge('改写')
+    await page.locator('.dock.run [aria-label="停止"]').click()
+    await until(() => state(ui.root).versions.length === 5, '停止后撤销')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('面板边缘可以拖动，尺寸会记住，双击恢复', { timeout: 60000 }, async () => {
+  let ui = await launch()
+  try {
+    let { page } = ui
+    await page.locator('.dock .primary').waitFor()
+    const size = (sel) => page.locator(sel).evaluate((e) => [Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)])
+    const drag = async (name, dx, dy) => {
+      const b = await page.locator(`.grip[aria-label="${name}"]`).boundingBox()
+      const [x, y] = [b.x + b.width / 2, b.y + Math.min(b.height / 2, 400)]
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 3 })
+      await page.mouse.move(x + dx, y + dy, { steps: 3 })
+      await page.mouse.up()
+    }
+    await page.waitForTimeout(500)
+    await drag('边栏宽度', 90, 0)
+    await drag('检查器宽度', -70, 0)
+    assert.equal((await size('.sidebar'))[0], 338)
+    assert.equal((await size('.inspector'))[0], 378)
+    // 页面随之让出位置
+    const [l, r] = await page.evaluate(() => [document.querySelector('main').getBoundingClientRect().left, innerWidth - document.querySelector('main').getBoundingClientRect().right])
+    assert.deepEqual([l, r], [346, 386])
+    await drag('边栏宽度', 2000, 0)
+    assert.ok((await size('.sidebar'))[0] <= 576, '有上限')
+    await drag('边栏宽度', -2000, 0)
+    assert.equal((await size('.sidebar'))[0], 208, '有下限')
+    await page.locator('.chat-button').click()
+    await page.locator('.chat.open').waitFor()
+    await page.waitForTimeout(600)
+    await drag('对话大小', 40, 180)
+    const chat = await size('.chat')
+    assert.equal(chat[0], 660)
+    await page.keyboard.press('Escape')
+    await until(() => JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8')).layout?.chat?.[0] === 660, '保存尺寸')
+    await ui.close()
+
+    // 版本很多时，版本区可以拉高
+    const doc = state(ui.root)
+    for (let i = 2; i < 18; i++) doc.versions.push({ ...doc.versions[0], id: `v${i}`, name: `版本 ${i}`, parentId: doc.versions.at(-1).id, origin: 'edit' })
+    writeFileSync(file(ui.root), JSON.stringify(doc))
+    ui = await reopen(ui)
+    ;({ page } = ui)
+    await page.waitForFunction(() => document.querySelectorAll('.tree li').length === 17)
+    await page.waitForTimeout(600)
+    const before = (await size('.versions'))[1]
+    await drag('版本区高度', 0, -120)
+    assert.equal((await size('.versions'))[1], before + 120)
+    if (process.env.SHOTS) await ui.shot('resized')
+    await drag('版本区高度', 0, -2000)
+    assert.ok((await size('.files'))[1] > 80, '文件列表仍留有位置')
+    await drag('版本区高度', 0, 2000)
+    assert.equal((await size('.versions'))[1], 96)
+    assert.deepEqual([(await size('.sidebar'))[0], (await size('.inspector'))[0]], [208, 378])
+    await page.locator('.chat-button').click()
+    await page.waitForTimeout(600)
+    assert.deepEqual(await size('.chat'), chat)
+    await page.keyboard.press('Escape')
+    await page.locator('.grip[aria-label="检查器宽度"]').dblclick({ position: { x: 4, y: 300 } })
+    await page.waitForFunction(() => Math.round(document.querySelector('.inspector').getBoundingClientRect().width) === 308)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})

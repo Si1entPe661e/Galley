@@ -1,0 +1,28 @@
+import { contextBridge, ipcRenderer } from 'electron'
+
+const METHODS = [
+  'openFolderDialog', 'folderMenu', 'restore', 'browse', 'openFile', 'openDoc', 'readObject', 'readSource', 'setPlainText',
+  'addAnnotation', 'updateAnnotation', 'removeAnnotation', 'submit', 'retry', 'stop', 'selectVersion',
+  'renameVersion', 'versionMenu', 'exportMenu', 'compare', 'mergeVersions', 'settleMerge', 'choose', 'markSeen', 'reroll', 'sourceRects', 'setMain',
+  'listTex', 'setEngine', 'chatOpen', 'chatSend', 'chatStop', 'chatNew', 'chatMenu', 'chatAnswer', 'openLink', 'getCodex', 'signIn', 'cancelSignIn', 'signOut', 'getSettings', 'setSettings'
+]
+
+const api: Record<string, unknown> = {}
+for (const name of METHODS)
+  api[name] = async (...args: unknown[]) => {
+    const r = await ipcRenderer.invoke(name, ...args)
+    if (r.error) throw new Error(r.error)
+    return r.ok
+  }
+
+const on = (channel: string) => (fn: (data: unknown) => void) => {
+  const h = (_e: unknown, data: unknown) => fn(data)
+  ipcRenderer.on(channel, h)
+  return () => ipcRenderer.off(channel, h)
+}
+api.onDoc = on('doc')
+api.onCodex = on('codex')
+api.onChat = on('chat')
+api.onCommand = on('command')
+
+contextBridge.exposeInMainWorld('api', api)
