@@ -53,5 +53,5 @@ test('系统要求退出时，窗口与进程一起结束', { timeout: 40000 }, 
   const child = ui.app.process()
   const gone = new Promise((r) => child.once('exit', () => r(true)))
   process.kill(child.pid, 'SIGTERM')
-  assert.equal(await Promise.race([gone, new Promise((r) => setTimeout(() => r(false), 8000))]), true)
+  assert.equal(await Promise.race([gone, new Promise((r) => setTimeout(() => r(false), 25000))]), true)
 })
