@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.7
+
+- Press ⌘/ to see every keyboard shortcut
+- New shortcuts: ⌘[ and ⌘] step through changes, ⌘R rerolls, ⌥⌘↑ and ⌥⌘↓ switch versions, ⌘S updates your source files, ⇧⌘E exports the PDF, ⌥⌘R shows it in Finder, and ⌘N starts a new chat
+- Right-click a file in the sidebar to open it in its default app or show it in Finder
+- Switching views with ⌘1 to ⌘4 no longer throws away a comment you were still typing
+- Esc closes Settings first, instead of the comment underneath
+
 ## 0.5.6
 
 - The interface is now in English by default. To switch to Chinese, go to Settings → Language

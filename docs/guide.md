@@ -18,12 +18,17 @@
 | Submit all comments | <kbd>⌘↩</kbd> |
 | Before / After / Side by Side | <kbd>⌘1</kbd> / <kbd>⌘2</kbd> / <kbd>⌘3</kbd> |
 | Preview, typeset and without marks | <kbd>⌘4</kbd> |
-| Step through changes | Click a box, then <kbd>←</kbd> <kbd>→</kbd> |
+| Previous / next change | <kbd>⌘[</kbd> / <kbd>⌘]</kbd>, or <kbd>←</kbd> <kbd>→</kbd> while a change is open |
 | Pick an option | <kbd>1</kbd> to <kbd>9</kbd>, or <kbd>0</kbd> for the original |
-| Chat | <kbd>⌘J</kbd> |
+| Get more options | <kbd>⌘R</kbd> |
+| Previous / next version | <kbd>⌥⌘↑</kbd> / <kbd>⌥⌘↓</kbd> |
+| Update your source files | <kbd>⌘S</kbd> |
+| Export the PDF | <kbd>⇧⌘E</kbd> |
+| Chat / new chat | <kbd>⌘J</kbd> / <kbd>⌘N</kbd> |
 | Zoom / fit width | <kbd>⌘=</kbd> <kbd>⌘-</kbd> / <kbd>⌘0</kbd> |
+| See every shortcut | <kbd>⌘/</kbd> |
 
-Open the folder that holds your paper, not the PDF by itself, so Galley can find the TeX. In the file list, a click opens a PDF or a folder, and a double-click opens any other file in its default app. Double-click "Project root" to come back to where you started.
+Open the folder that holds your paper, not the PDF by itself, so Galley can find the TeX. In the file list, a click opens a PDF or a folder, and a double-click opens any other file in its default app. Right-click a file to open it in its default app, PDFs included, or to show it in Finder. Double-click "Project root" to come back to where you started.
 
 Drag the edge of any panel to resize it, and double-click the edge to reset it. The button at the bottom left switches between automatic, dark and light. In the dark, PDFs are inverted too: hues stay the same, white is capped at a light gray, and photos are only dimmed. The files don't change.
 

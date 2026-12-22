@@ -23,6 +23,8 @@ export const panes: {
   /** 由程序设定的滚动位置，用来分辨滚动事件是不是用户触发的。 */
   placed: Partial<Record<Side, { top: number; left: number }>>
   commitDraft?: () => Promise<void>
+  /** 给打开的那处修改再抽几个方案。 */
+  reroll?: () => void
 } = { handles: {}, leader: 'old', placed: {} }
 
 const across = (s: Side): Side => (s === 'old' ? 'new' : 'old')

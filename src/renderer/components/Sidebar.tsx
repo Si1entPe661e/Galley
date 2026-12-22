@@ -40,7 +40,7 @@ export function Sidebar() {
         </>
       )}
       <div className="foot">
-        <button className="account" onClick={() => set({ sheet: true })}>
+        <button className="account" onClick={() => set({ sheet: 'settings' })}>
           <span className="avatar">{codex?.email?.[0]?.toUpperCase() ?? <Icon name="gearshape" size={0.8} />}</span>
           <span>Codex</span>
           {codex?.status === 'ready' && codex.usage[0] ? <Ring percent={100 - codex.usage[0].percent} /> : null}

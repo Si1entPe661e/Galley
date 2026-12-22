@@ -448,6 +448,18 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .sheet { width: 440px; max-height: 84%; overflow: auto; border-radius: 30px; padding: 16px; display: grid; gap: 14px; animation: pop 0.36s var(--spring); }
 .sheet header { display: flex; justify-content: space-between; align-items: center; padding-left: 8px; }
 .sheet h2 { font-size: 17px; font-weight: 600; }
+.sheet:focus-visible { outline: none; }
+.sheet.shortcuts { width: min(880px, 100% - 40px); }
+.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.columns > div { display: grid; gap: 14px; align-content: start; }
+.columns h3 { padding: 0 14px 5px; font-size: 12px; font-weight: 600; color: var(--label-2); }
+.shortcuts .card { padding: 0 14px; }
+.shortcuts .card > div { height: 30px; display: flex; align-items: center; justify-content: space-between; gap: 12px; white-space: nowrap; }
+.shortcuts .card > div + div { border-top: 0.5px solid var(--line); }
+.shortcuts dd { display: flex; gap: 12px; color: var(--label-2); }
+.shortcuts kbd { display: flex; gap: 1px; font: inherit; }
+.shortcuts kbd span { min-width: 15px; text-align: center; }
+.shortcuts kbd span:last-child { text-align: right; }
 .card { border-radius: 18px; background: var(--card); padding: 0 16px; }
 .field { min-height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 14px; }
 .field + .field { border-top: 0.5px solid var(--line); }

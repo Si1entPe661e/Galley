@@ -46,6 +46,32 @@ test('逐级浏览，PDF 蓝色其余灰色，批注跟随 PDF', { timeout: 6000
     await page.waitForTimeout(150)
     assert.equal(await ui.app.evaluate(() => globalThis.opened), join(ui.root, 'sections/intro.tex'))
 
+    // 右键：文件可以用默认应用打开或在访达中显示，文件夹只有后者
+    await ui.app.evaluate(({ Menu, shell }) => {
+      globalThis.opened = null
+      shell.showItemInFolder = (p) => (globalThis.shown = p)
+      Menu.prototype.popup = function ({ callback }) {
+        globalThis.menu = this.items.map((i) => i.label)
+        this.items.find((i) => i.label === globalThis.want)?.click()
+        callback?.()
+      }
+    })
+    const menu = async (name, want) => {
+      await ui.app.evaluate((_, w) => (globalThis.want = w), want)
+      await row(page, name).click({ button: 'right' })
+      await page.waitForTimeout(150)
+      return ui.app.evaluate(() => ({ menu: globalThis.menu, opened: globalThis.opened, shown: globalThis.shown }))
+    }
+    const both = ['用默认应用打开', '在访达中显示']
+    assert.deepEqual(await menu('intro.tex', both[0]), { menu: both, opened: join(ui.root, 'sections/intro.tex'), shown: undefined })
+    assert.equal((await menu('method.tex', both[1])).shown, join(ui.root, 'sections/method.tex'))
+    await page.locator('.up').nth(1).click()
+    await title(page, 'paper')
+    assert.deepEqual(await menu('main.pdf', both[0]), { menu: both, opened: join(ui.root, 'main.pdf'), shown: join(ui.root, 'sections/method.tex') })
+    assert.deepEqual(await menu('figures', both[1]), { menu: [both[1]], opened: join(ui.root, 'main.pdf'), shown: join(ui.root, 'figures') })
+    await row(page, 'sections').click()
+    await title(page, 'sections')
+
     // 越过最初打开的文件夹继续往上，再进入别处
     await page.locator('.up').nth(1).click()
     await title(page, 'paper')

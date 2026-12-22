@@ -107,6 +107,15 @@ test('默认英文：各处没有中文、没有裁字；设置里切换即时�
     await page.keyboard.press('Escape')
     await page.locator('.account').click()
     await check('settings')
+    const show = (label) =>
+      ui.app.evaluate(({ Menu }, label) => {
+        const all = (m) => m.items.flatMap((i) => [i, ...(i.submenu ? all(i.submenu) : [])])
+        all(Menu.getApplicationMenu()).find((i) => i.label === label).click()
+      }, label)
+    await show('Keyboard Shortcuts')
+    await page.locator('.sheet.shortcuts').waitFor()
+    await check('shortcuts')
+    await show('Settings…')
 
     // 切换
     await page.locator('.field', { hasText: 'Language' }).locator('select').selectOption('zh')

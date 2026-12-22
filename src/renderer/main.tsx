@@ -4,36 +4,53 @@ import { useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useShallow } from 'zustand/react/shallow'
 import { locale, setLanguage, tr } from '../shared/i18n'
+import type { CommandName } from '../shared/shortcuts'
 import { ChatWindow } from './components/Chat'
 import { Inspector } from './components/Inspector'
 import { Pane } from './components/Pane'
 import { Settings } from './components/Settings'
+import { Shortcuts } from './components/Shortcuts'
 import { Sidebar } from './components/Sidebar'
 import { Toolbar, zoomBy } from './components/Toolbar'
 import { IconButton, Segmented } from './components/controls'
 import { VersionName } from './components/LineKey'
 import { panes, zoomTo } from './components/panes'
 import { openPdf } from './pdf'
-import { LAYOUT, closeChat, comparable, cycleTheme, get, nameOf, openChat, receiveChat, receiveDoc, refresh, set, showCompare, submit, togglePreview, useApp, useFolder, versionOf } from './state'
+import { LAYOUT, attempt, closeChat, comparable, cycleTheme, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, set, showCompare, stepChange, stepVersion, submit, togglePreview, useApp, useFolder, versionOf } from './state'
 
-function commands(name: string) {
-  const { doc, folder } = get()
+/** 正在写的批注先存下，再离开当前视图。 */
+const leave = (go: () => void) => void (panes.commitDraft?.() ?? Promise.resolve()).then(go)
+
+function view(mode: 'old' | 'new' | 'split') {
+  const { doc, mode: now, preview } = get()
+  const v = versionOf(doc)
+  if (comparable(doc, v) && v!.status === 'ready') set({ mode, preview: mode !== 'old' && mode !== now && preview, open: null, draft: null })
+}
+
+function commands(name: CommandName | 'chat-open') {
+  const { doc, folder, sheet } = get()
   const v = versionOf(doc)
   switch (name) {
     case 'open':
       return void useFolder(window.api.openFolderDialog())
     case 'update':
-      set({ sheet: true })
+      set({ sheet: 'settings' })
       return void window.api.checkUpdate()
     case 'settings':
-      return set({ sheet: !get().sheet })
+    case 'shortcuts':
+      return set({ sheet: sheet === name ? null : name })
+    case 'source':
+      return void (doc && v && attempt(window.api.writeBack(doc.id, v.id)))
+    case 'export':
+      return void (doc && v && attempt(window.api.exportPdf(doc.id, v.id)))
+    case 'reveal':
+      return void (doc && attempt(window.api.showFile(`${doc.root}/${doc.pdfPath}`)))
     case 'old':
     case 'new':
     case 'split':
-      if (comparable(doc, v) && v!.status === 'ready') set({ mode: name, preview: name !== 'old' && name !== get().mode && get().preview, open: null, draft: null })
-      return
+      return leave(() => view(name))
     case 'preview':
-      return togglePreview()
+      return leave(togglePreview)
     case 'theme':
       return void cycleTheme()
     case 'zoomIn':
@@ -46,6 +63,8 @@ function commands(name: string) {
       return folder ? set({ sidebar: !get().sidebar }) : undefined
     case 'chat':
       return get().chatOpen ? closeChat() : void openChat()
+    case 'chatNew':
+      return void newChat()
     case 'chat-open':
       return void openChat()
     case 'inspector':
@@ -54,7 +73,15 @@ function commands(name: string) {
     case 'area':
       return set({ tool: name })
     case 'submit':
-      return void (panes.commitDraft?.() ?? Promise.resolve()).then(submit)
+      return leave(submit)
+    case 'changeBack':
+    case 'changeNext':
+      return leave(() => stepChange(name === 'changeNext' ? 1 : -1))
+    case 'reroll':
+      return panes.reroll?.()
+    case 'versionBack':
+    case 'versionNext':
+      return leave(() => stepVersion(name === 'versionNext' ? 1 : -1))
   }
 }
 
@@ -137,7 +164,8 @@ function App() {
       </main>
       {s.sidebar && <Sidebar />}
       {s.doc && s.inspector && <Inspector />}
-      {s.sheet && <Settings />}
+      {s.sheet === 'settings' && <Settings />}
+      {s.sheet === 'shortcuts' && <Shortcuts />}
       {s.toast && <div className="toast glass" role="status" onClick={() => set({ toast: null })}>{s.toast}</div>}
     </div>
   )

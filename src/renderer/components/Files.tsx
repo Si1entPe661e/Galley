@@ -95,6 +95,7 @@ function List({ folder, current }: { folder: Folder; current: string | null }) {
 function Row({ file, current }: { file: FileItem; current: boolean }) {
   const { kind, name, path } = file
   const open = kind === 'folder' ? () => void browse(path) : kind === 'pdf' ? () => void openPdfEntry(path) : undefined
+  const launch = () => void attempt(window.api.openFile(path))
   return (
     <button
       data-kind={kind}
@@ -102,7 +103,11 @@ function Row({ file, current }: { file: FileItem; current: boolean }) {
       aria-label={name}
       aria-current={current}
       onClick={open}
-      onDoubleClick={open ? undefined : () => void attempt(window.api.openFile(path))}
+      onDoubleClick={open ? undefined : launch}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        void attempt(window.api.fileMenu(path, kind)).then((r) => r === 'open' && launch())
+      }}
     >
       <span className="kind">
         <Icon name={ICONS[kind]} size={0.8} />

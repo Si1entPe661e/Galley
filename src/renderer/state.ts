@@ -52,7 +52,7 @@ interface State {
   sidebar: boolean
   inspector: boolean
   tab: 'changes' | 'notes'
-  sheet: boolean
+  sheet: 'settings' | 'shortcuts' | null
   draft: Draft | null
   open: { change: string; side: Side } | null
   hover: string | null
@@ -85,7 +85,7 @@ export const useApp = create<State>(() => ({
   sidebar: true,
   inspector: true,
   tab: 'changes',
-  sheet: false,
+  sheet: null,
   draft: null,
   open: null,
   hover: null,
@@ -180,6 +180,13 @@ export async function openPdfEntry(path: string) {
   if (!doc || n !== opening) return
   comparing++
   set({ doc, saved: doc, compare: null, picked: [], draft: null, open: null, reveal: null, overall: '', ...fresh(doc) })
+}
+
+export async function newChat() {
+  await openChat()
+  const { chat, chatOpen } = get()
+  // 正在回复时只展开，不打断
+  if (chatOpen && chat?.items.length && !chat.running) await attempt(window.api.chatNew())
 }
 
 export async function openChat() {
@@ -320,6 +327,13 @@ export async function goVersion(id: string) {
   if (versionOf(saved, id)?.status === 'conflict') void openChat()
 }
 
+/** 按版本树的顺序看上一个或下一个版本。 */
+export function stepVersion(d: 1 | -1) {
+  const { saved } = get()
+  const next = saved?.versions[saved.versions.findIndex((v) => v.id === saved.current) + d]
+  if (next) void goVersion(next.id)
+}
+
 export async function mergePicked(note: string) {
   const { saved, picked } = get()
   if (saved && picked.length > 1) await attempt(window.api.mergeVersions(saved.id, picked, note))
@@ -390,6 +404,17 @@ export function revealChange(id: string, side?: Side) {
   const { doc } = get()
   if (compare) showCompare({ ...compare, changes: compare.changes.map((c) => (c.id === id ? { ...c, seen: true } : c)) })
   else if (doc) void window.api.markSeen(doc.id, doc.current, id)
+}
+
+/** 上一处或下一处修改；都没打开时，接着刚看过的那处。 */
+export function stepChange(d: 1 | -1) {
+  const { doc, open, reveal } = get()
+  const v = versionOf(doc)
+  if (!comparable(doc, v) || (v!.status !== 'ready' && v!.status !== 'conflict') || !v!.changes.length) return
+  const { changes } = v!
+  const last = open?.change ?? (reveal?.kind === 'change' ? reveal.id : null)
+  const at = changes.findIndex((c) => c.id === last)
+  revealChange(changes[at < 0 ? (d > 0 ? 0 : changes.length - 1) : (at + d + changes.length) % changes.length].id)
 }
 
 export function revealNote(id: string) {

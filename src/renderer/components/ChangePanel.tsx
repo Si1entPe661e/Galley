@@ -4,9 +4,10 @@ import { diff } from '../../shared/text'
 import type { Change, Doc, Version } from '../../shared/types'
 import { Icon } from '../icon'
 import { PLAIN } from '../locate'
-import { attempt, get, namesOf, revealChange, set, sourcesOf, tintOf, useApp } from '../state'
+import { attempt, get, namesOf, set, sourcesOf, stepChange, tintOf, useApp } from '../state'
 import { IconButton, Spinner, Stepper } from './controls'
 import { VersionName } from './LineKey'
+import { panes } from './panes'
 import { TexText } from './TexText'
 
 export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Doc; version: Version; change: Change; wide: boolean; maxHeight: number }) {
@@ -28,10 +29,6 @@ export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Do
   const raw = change.file === PLAIN
 
   const choose = (i: number) => void (comparing || attempt(window.api.choose(doc.id, version.id, change.id, i)))
-  const step = (d: number) => {
-    const n = version.changes.length
-    revealChange(version.changes[(at + d + n) % n].id)
-  }
   const roll = () => {
     if (change.rolling) return
     void attempt(window.api.reroll(doc.id, version.id, change.id, count, note))
@@ -43,14 +40,18 @@ export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Do
       if (e.metaKey || e.ctrlKey || e.altKey || get().sheet) return
       if (e.key === 'Escape') return set({ open: null })
       if ((e.target as HTMLElement).closest?.('input, textarea, select')) return
-      if (e.key === 'ArrowLeft') step(-1)
-      else if (e.key === 'ArrowRight') step(1)
+      if (e.key === 'ArrowLeft') stepChange(-1)
+      else if (e.key === 'ArrowRight') stepChange(1)
       else if (/^[0-9]$/.test(e.key) && Number(e.key) <= change.candidates.length) choose(Number(e.key) - 1)
       else return
       e.preventDefault()
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    panes.reroll = comparing ? undefined : roll
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      panes.reroll = undefined
+    }
   })
 
   const grid = wide && change.candidates.length + change.rolling > 1
@@ -59,9 +60,9 @@ export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Do
       <header>
         <p>{comment || change.note || version.overall}</p>
         <nav>
-          <IconButton icon="chevron.left" label={tr('Previous', '上一处')} size={0.7} onClick={() => step(-1)} />
+          <IconButton icon="chevron.left" label={tr('Previous', '上一处')} size={0.7} onClick={() => stepChange(-1)} />
           <span>{at + 1}/{version.changes.length}</span>
-          <IconButton icon="chevron.right" label={tr('Next', '下一处')} size={0.7} onClick={() => step(1)} />
+          <IconButton icon="chevron.right" label={tr('Next', '下一处')} size={0.7} onClick={() => stepChange(1)} />
           <IconButton icon="xmark" label={tr('Close', '关闭')} size={0.66} onClick={() => set({ open: null })} />
         </nav>
       </header>

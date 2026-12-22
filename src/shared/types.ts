@@ -1,4 +1,5 @@
 import type { Language } from './i18n'
+import type { CommandName } from './shortcuts'
 /** 页面坐标统一用 0–1 的比例，原点在左上角。 */
 export interface Rect {
   page: number
@@ -232,6 +233,8 @@ export interface Api {
   restore(): Promise<Folder | null>
   browse(path: string): Promise<Folder>
   openFile(path: string): Promise<void>
+  showFile(path: string): Promise<void>
+  fileMenu(path: string, kind: FileKind): Promise<'open' | null>
   openDoc(pdf: string): Promise<Doc>
   readObject(docId: string, sha: string): Promise<Uint8Array>
   readSource(docId: string, versionId: string, file: string): Promise<string>
@@ -246,6 +249,9 @@ export interface Api {
   renameVersion(docId: string, versionId: string, name: string): Promise<void>
   versionMenu(docId: string, versionId: string): Promise<'rename' | null>
   exportMenu(docId: string, versionId: string): Promise<void>
+  exportPdf(docId: string, versionId: string): Promise<void>
+  /** 确认后用这个版本更新文件夹里的源文件。 */
+  writeBack(docId: string, versionId: string): Promise<void>
   /** 其余版本与第一个版本逐处的差异。 */
   compare(docId: string, ids: string[]): Promise<Change[]>
   /** 由 Codex 合并到第一个版本之上，note 为合并要求，可以为空。 */
@@ -280,5 +286,5 @@ export interface Api {
   onDoc(fn: (doc: Doc) => void): () => void
   onCodex(fn: (s: CodexState) => void): () => void
   onChat(fn: (u: ChatUpdate) => void): () => void
-  onCommand(fn: (name: string) => void): () => void
+  onCommand(fn: (name: CommandName | 'chat-open') => void): () => void
 }

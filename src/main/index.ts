@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
 import { locale, many, setLanguage, shown, tr } from '../shared/i18n'
-import type { Change, Folder, Settings } from '../shared/types'
+import { type CommandName, commands } from '../shared/shortcuts'
+import type { Change, FileKind, Folder, Settings } from '../shared/types'
 import { Chats } from './chat'
 import { Codex, message } from './codex'
 import { Docs } from './docs'
@@ -99,7 +100,9 @@ async function exportPdf(docId: string, versionId: string) {
 }
 
 async function writeBack(docId: string, versionId: string) {
-  const v = docs.get(docId).versions.find((x) => x.id === versionId)!
+  const doc = docs.get(docId)
+  const v = doc.versions.find((x) => x.id === versionId)
+  if (!doc.main || v?.status !== 'ready') return
   const files = await docs.pendingWrites(docId, versionId)
   if (!files.length) return
   const r = await dialog.showMessageBox(win!, {
@@ -142,6 +145,12 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     const error = await shell.openPath(path)
     if (error) throw new Error(tr(`Couldn’t open “${basename(path)}”`, `无法打开“${basename(path)}”`))
   },
+  showFile: (path: string) => shell.showItemInFolder(path),
+  fileMenu: (path: string, kind: FileKind) =>
+    popup<'open'>((done) => [
+      ...(kind === 'folder' ? [] : [{ label: tr('Open in Default App', '用默认应用打开'), click: () => done('open') }]),
+      { label: tr('Show in Finder', '在访达中显示'), click: () => shell.showItemInFolder(path) }
+    ]),
   folderMenu: () =>
     popup<Folder>((done) => [
       { label: tr('Open Folder…', '打开文件夹…'), accelerator: 'Cmd+O', click: () => void pickFolder().then(done) },
@@ -203,6 +212,8 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
       { label: tr('Show in Finder', '在访达中显示'), click: () => shell.showItemInFolder(join(doc.root, doc.pdfPath)) }
     ])
   },
+  exportPdf,
+  writeBack,
   compare: (id: string, ids: string[]) => docs.compare(id, ids),
   mergeVersions: (id: string, ids: string[], note: string) => docs.merge(id, ids, note),
   settleMerge: (id: string, v: string, picks: Record<string, number>, note: string) => docs.settle(id, v, picks, note),
@@ -276,9 +287,10 @@ function createWindow() {
 }
 
 function buildMenu() {
-  const command = (label: string, accelerator: string | undefined, name: string): Electron.MenuItemConstructorOptions => ({
-    label,
-    accelerator,
+  const all = commands()
+  const command = (name: CommandName): Electron.MenuItemConstructorOptions => ({
+    label: all[name].label,
+    accelerator: all[name].keys,
     click: () => send('command', name)
   })
   Menu.setApplicationMenu(
@@ -287,9 +299,9 @@ function buildMenu() {
         label: 'Galley',
         submenu: [
           { role: 'about', label: tr('About Galley', '关于 Galley') },
-          command(tr('Check for Updates…', '检查更新…'), undefined, 'update'),
+          command('update'),
           { type: 'separator' },
-          command(tr('Settings…', '设置…'), 'Cmd+,', 'settings'),
+          command('settings'),
           { type: 'separator' },
           { role: 'hide', label: tr('Hide Galley', '隐藏 Galley') },
           { role: 'hideOthers', label: tr('Hide Others', '隐藏其他') },
@@ -300,7 +312,16 @@ function buildMenu() {
       },
       {
         label: tr('File', '文件'),
-        submenu: [command(tr('Open Folder…', '打开文件夹…'), 'Cmd+O', 'open'), { type: 'separator' }, { role: 'close', label: tr('Close Window', '关闭窗口') }]
+        submenu: [
+          command('open'),
+          command('chatNew'),
+          { type: 'separator' },
+          command('source'),
+          command('export'),
+          command('reveal'),
+          { type: 'separator' },
+          { role: 'close', label: tr('Close Window', '关闭窗口') }
+        ]
       },
       {
         label: tr('Edit', '编辑'),
@@ -317,32 +338,39 @@ function buildMenu() {
       {
         label: tr('View', '显示'),
         submenu: [
-          command(tr('Before', '修改前'), 'Cmd+1', 'old'),
-          command(tr('After', '修改后'), 'Cmd+2', 'new'),
-          command(tr('Side by Side', '对照'), 'Cmd+3', 'split'),
-          command(tr('Preview', '预览'), 'Cmd+4', 'preview'),
+          command('old'),
+          command('new'),
+          command('split'),
+          command('preview'),
           { type: 'separator' },
-          command(tr('Zoom In', '放大'), 'Cmd+=', 'zoomIn'),
-          command(tr('Zoom Out', '缩小'), 'Cmd+-', 'zoomOut'),
-          command(tr('Fit Width', '适合宽度'), 'Cmd+0', 'zoomFit'),
+          command('zoomIn'),
+          command('zoomOut'),
+          command('zoomFit'),
           { type: 'separator' },
-          command('Chat', 'Cmd+J', 'chat'),
-          command(tr('Sidebar', '边栏'), 'Ctrl+Cmd+S', 'sidebar'),
-          command(tr('Inspector', '检查器'), 'Alt+Cmd+I', 'inspector'),
-          command(tr('Switch Appearance', '切换外观'), undefined, 'theme'),
+          command('chat'),
+          command('sidebar'),
+          command('inspector'),
+          command('theme'),
           { role: 'togglefullscreen', label: tr('Full Screen', '全屏') }
         ]
       },
       {
         label: tr('Comment', '批注'),
         submenu: [
-          command(tr('Text', '文字'), 'Cmd+Shift+T', 'text'),
-          command(tr('Area', '框选'), 'Cmd+Shift+R', 'area'),
+          command('text'),
+          command('area'),
           { type: 'separator' },
-          command(tr('Submit', '提交'), 'Cmd+Return', 'submit')
+          command('submit'),
+          { type: 'separator' },
+          command('reroll')
         ]
       },
-      { role: 'windowMenu', label: tr('Window', '窗口') }
+      {
+        label: tr('Go', '前往'),
+        submenu: [command('changeBack'), command('changeNext'), { type: 'separator' }, command('versionBack'), command('versionNext')]
+      },
+      { role: 'windowMenu', label: tr('Window', '窗口') },
+      { role: 'help', label: tr('Help', '帮助'), submenu: [command('shortcuts')] }
     ])
   )
 }
