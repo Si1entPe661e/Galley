@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.5.7
+## Unreleased
+
+## 0.5.7 - 2026-12-22
 
 - Press ⌘/ to see every keyboard shortcut
 - New shortcuts: ⌘[ and ⌘] step through changes, ⌘R rerolls, ⌥⌘↑ and ⌥⌘↓ switch versions, ⌘S updates your source files, ⇧⌘E exports the PDF, ⌥⌘R shows it in Finder, and ⌘N starts a new chat
@@ -8,22 +10,22 @@
 - Switching views with ⌘1 to ⌘4 no longer throws away a comment you were still typing
 - Esc closes Settings first, instead of the comment underneath
 
-## 0.5.6
+## 0.5.6 - 2026-12-22
 
 - The interface is now in English by default. To switch to Chinese, go to Settings → Language
 - The highlight in Before / After / Side by Side lines up in narrow windows
 - Rewrites that are too long for their place no longer stick out of their box
 
-## 0.5.5
+## 0.5.5 - 2026-12-22
 
 - Galley updates itself. New versions download in the background, and you click Update at the bottom left or reopen the app. You can also check from the Galley menu or in Settings
 - Quitting with ⌘Q no longer leaves a process running
 
-## 0.5.4
+## 0.5.4 - 2026-12-22
 
 - When you compare versions, the line style of a box shows which version made the change, with a legend on the right
 
-## 0.5.3
+## 0.5.3 - 2026-12-22
 
 - Select several versions and compare them
 - Merge versions with Codex, which asks in Chat about anything that contradicts

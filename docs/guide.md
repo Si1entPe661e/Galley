@@ -93,4 +93,4 @@ pnpm run package    # release/Galley-<version>.dmg
 - `src/shared`: getting prose out of TeX, diffs, aligning versions by sentence, the two interface languages
 - `src/renderer`: the interface. `locate.ts` finds edits on the page, `marks.ts` typesets them into the old layout, and `flow.ts` matches positions between two PDFs
 
-To release, change the version in `package.json`, describe it in `CHANGELOG.md` and push to `main`. GitHub Actions builds and publishes it, and installed copies pick it up. If the version hasn't changed, the push is only checked.
+Branches, version numbers and releases are covered in [Releasing](releasing.md).

@@ -25,7 +25,7 @@ jobs:
       - run: npm install -g pnpm@10.28.2
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
-      - run: pnpm test text. files. dark. merge. release. i18n.
+      - run: pnpm test text. files. dark. merge. release. i18n. keys.
 
       - name: Version
         id: version
@@ -35,8 +35,17 @@ jobs:
           if gh release view "v$v" > /dev/null 2>&1; then echo "fresh=false"; else echo "fresh=true"; fi >> "$GITHUB_OUTPUT"
 
       - name: Package
+        id: package
         if: steps.version.outputs.fresh == 'true'
-        run: pnpm run package
+        run: |
+          node scripts/package.mjs --keep > packaged.txt
+          echo "app=$(tail -1 packaged.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Update the packaged app
+        if: steps.package.outputs.app
+        env:
+          ZHUPI_APP: ${{ steps.package.outputs.app }}/Contents/MacOS/Galley
+        run: pnpm test update.
 
       - name: Publish
         if: steps.version.outputs.fresh == 'true'
@@ -44,5 +53,6 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           awk -v v="$VERSION" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
+          grep -q '^- ' notes.md
           printf '\nInstalling for the first time? See [Install](https://github.com/%s#install).\n' "$GITHUB_REPOSITORY" >> notes.md
           gh release create "v$VERSION" "release/Galley-$VERSION.dmg" --target "$GITHUB_SHA" --title "Galley $VERSION" --notes-file notes.md
