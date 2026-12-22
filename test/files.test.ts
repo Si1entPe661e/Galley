@@ -28,7 +28,7 @@ test('目录：文件夹在前，按数字顺序，不含隐藏文件', async ()
   assert.equal(f.parent, dir)
   assert.equal(firstPdf(f), join(dir, 'a/9_表.pdf'))
   assert.equal((await listFolder('/')).parent, null)
-  await assert.rejects(listFolder(join(dir, '不存在')), /无法打开“不存在”/)
+  await assert.rejects(listFolder(join(dir, '不存在')), /Couldn’t open “不存在”/)
 })
 
 test('同一个 PDF 从哪一级打开都归到同一个项目', async () => {

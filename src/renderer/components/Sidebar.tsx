@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { locale, shown, tr } from '../../shared/i18n'
 import { tips } from '../../shared/merge'
 import type { Doc, Version } from '../../shared/types'
-import { Icon } from '../icon'
-import { LAYOUT, attempt, cycleTheme, endCompare, get, goVersion, lineageOf, mergePicked, pick, set, startCompare, useApp, useFolder, versionOf } from '../state'
+import { Icon, type SymbolName } from '../icon'
+import { LAYOUT, attempt, cycleTheme, endCompare, get, goVersion, lineageOf, mergePicked, nameOf, pick, set, startCompare, useApp, useFolder, versionOf } from '../state'
 import { Files } from './Files'
 import { Grip } from './Grip'
 import { GrowText, IconButton, Spinner } from './controls'
@@ -15,7 +16,7 @@ export function Sidebar() {
   return (
     <aside className="sidebar glass">
       <div className="bar">
-        <IconButton icon="sidebar.left" label="隐藏边栏" onClick={() => set({ sidebar: false })} />
+        <IconButton icon="sidebar.left" label={tr('Hide Sidebar', '隐藏边栏')} onClick={() => set({ sidebar: false })} />
       </div>
       <button className="folder" onClick={() => void useFolder(window.api.folderMenu())}>
         <Icon name="folder" size={0.86} />
@@ -27,7 +28,7 @@ export function Sidebar() {
         <>
           <Grip
             edge="top"
-            label="版本区高度"
+            label={tr('Versions height', '版本区高度')}
             size={() => box.current!.clientHeight}
             range={() => [96, Math.min(box.current!.scrollHeight, box.current!.parentElement!.clientHeight - 330)]}
             onSize={(versions) => ({ versions })}
@@ -44,12 +45,12 @@ export function Sidebar() {
           <span>Codex</span>
           {codex?.status === 'ready' && codex.usage[0] ? <Ring percent={100 - codex.usage[0].percent} /> : null}
           {codex?.status === 'starting' ? <Spinner /> : null}
-          {codex && ['signedOut', 'missing', 'error'].includes(codex.status) ? <em>{codex.status === 'signedOut' ? '登录' : '未连接'}</em> : null}
+          {codex && ['signedOut', 'missing', 'error'].includes(codex.status) ? <em>{codex.status === 'signedOut' ? tr('Sign In', '登录') : tr('Not connected', '未连接')}</em> : null}
         </button>
         <UpdateButton />
         <Theme />
       </div>
-      <Grip edge="right" label="边栏宽度" size={() => get().settings?.layout?.sidebar ?? LAYOUT.sidebar} range={() => [208, Math.min(560, innerWidth * 0.4)]} onSize={(sidebar) => ({ sidebar })} />
+      <Grip edge="right" label={tr('Sidebar width', '边栏宽度')} size={() => get().settings?.layout?.sidebar ?? LAYOUT.sidebar} range={() => [208, Math.min(560, innerWidth * 0.4)]} onSize={(sidebar) => ({ sidebar })} />
     </aside>
   )
 }
@@ -78,46 +79,45 @@ function Picked({ doc }: { doc: Doc }) {
     void mergePicked(note.trim()).finally(() => setBusy(false))
   }
   return (
-    <div className="dock picked" role="group" aria-label="所选版本">
-      <GrowText value={note} placeholder="合并要求" onChange={setNote} onEnter={merge} />
+    <div className="dock picked" role="group" aria-label={tr('Selected versions', '所选版本')}>
+      <GrowText value={note} placeholder={tr('Merge instructions', '合并要求')} onChange={setNote} onEnter={merge} />
       <div className="actions">
-        <button className="pill" aria-pressed={comparing} onClick={() => (comparing ? endCompare() : void startCompare())}>{comparing ? '结束比较' : '比较'}</button>
+        <button className="pill" aria-pressed={comparing} onClick={() => (comparing ? endCompare() : void startCompare())}>{comparing ? tr('Done', '结束比较') : tr('Compare', '比较')}</button>
         <button
           className="primary"
           disabled={busy || (!note.trim() && heads.length < 2)}
-          title={heads.length < 2 ? `${versionOf(doc, heads[0])?.name} 已包含其余版本` : undefined}
+          title={heads.length < 2 ? tr(`${nameOf(doc, heads[0])} already includes the others`, `${nameOf(doc, heads[0])} 已包含其余版本`) : undefined}
           onClick={merge}
         >
-          合并
+          {tr('Merge', '合并')}
         </button>
       </div>
     </div>
   )
 }
 
-const THEMES = {
-  auto: { icon: 'circle.lefthalf.filled', label: '外观：自动' },
-  dark: { icon: 'moon', label: '外观：深色' },
-  light: { icon: 'sun.max', label: '外观：浅色' }
-} as const
-
-/** 点击依次切换：自动、深色、浅色。 */
 /** 新版已经下载好，点一下换上。 */
 function UpdateButton() {
   const u = useApp((s) => s.update)
   if (u?.status !== 'ready' && u?.status !== 'manual') return null
-  return <button className="pill tinted" title={`更新到 ${u.version}`} onClick={() => void attempt(window.api.installUpdate())}>更新</button>
+  return <button className="pill tinted" title={tr(`Update to ${u.version}`, `更新到 ${u.version}`)} onClick={() => void attempt(window.api.installUpdate())}>{tr('Update', '更新')}</button>
 }
 
+/** 点击依次切换：自动、深色、浅色。 */
 function Theme() {
-  const t = THEMES[useApp((s) => s.settings?.theme) ?? 'auto']
-  return <IconButton icon={t.icon} label={t.label} size={0.86} onClick={() => void cycleTheme()} />
+  const theme = useApp((s) => s.settings?.theme) ?? 'auto'
+  const [icon, name] = {
+    auto: ['circle.lefthalf.filled', tr('Auto', '自动')],
+    dark: ['moon', tr('Dark', '深色')],
+    light: ['sun.max', tr('Light', '浅色')]
+  }[theme] as [SymbolName, string]
+  return <IconButton icon={icon} label={tr(`Appearance: ${name}`, `外观：${name}`)} size={0.86} onClick={() => void cycleTheme()} />
 }
 
 function Ring({ percent }: { percent: number }) {
   const c = 2 * Math.PI * 7
   return (
-    <svg className="ring" viewBox="0 0 18 18" aria-label={`剩余 ${percent}%`}>
+    <svg className="ring" viewBox="0 0 18 18" aria-label={tr(`${percent}% left`, `剩余 ${percent}%`)}>
       <circle cx="9" cy="9" r="7" />
       <circle cx="9" cy="9" r="7" strokeDasharray={`${(c * percent) / 100} ${c}`} className={percent < 15 ? 'low' : ''} />
     </svg>
@@ -181,9 +181,9 @@ function Tree({ doc }: { doc: Doc }) {
             {editing === v.id ? (
               <input
                 autoFocus
-                defaultValue={v.name}
+                defaultValue={shown(v.name)}
                 style={{ marginLeft: indent }}
-                aria-label="名称"
+                aria-label={tr('Name', '名称')}
                 onFocus={(e) => e.currentTarget.select()}
                 onBlur={(e) => {
                   setEditing(null)
@@ -193,7 +193,7 @@ function Tree({ doc }: { doc: Doc }) {
                   if (e.nativeEvent.isComposing) return
                   if (e.key === 'Enter') e.currentTarget.blur()
                   if (e.key === 'Escape') {
-                    e.currentTarget.value = v.name
+                    e.currentTarget.value = shown(v.name)
                     e.currentTarget.blur()
                   }
                 }}
@@ -210,7 +210,7 @@ function Tree({ doc }: { doc: Doc }) {
                   void attempt(window.api.versionMenu(doc.id, v.id)).then((r) => r === 'rename' && setEditing(v.id))
                 }}
               >
-                <span>{v.name}</span>
+                <span>{shown(v.name)}</span>
                 {v.status === 'writing' || v.status === 'compiling' ? (
                   <Spinner size={12} />
                 ) : v.status === 'failed' ? (
@@ -223,7 +223,7 @@ function Tree({ doc }: { doc: Doc }) {
               </button>
             )}
             {v.status === 'ready' && doc.versions.length > 1 && editing !== v.id && (
-              <button className="tick" role="checkbox" aria-checked={picked.includes(v.id)} aria-label={`选择 ${v.name}`} onClick={() => pick(v.id)}>
+              <button className="tick" role="checkbox" aria-checked={picked.includes(v.id)} aria-label={tr(`Select ${shown(v.name)}`, `选择 ${shown(v.name)}`)} onClick={() => pick(v.id)}>
                 <Icon name="checkmark" size={0.6} />
               </button>
             )}
@@ -255,6 +255,6 @@ function stamp(t: number) {
   const d = new Date(t)
   const same = d.toDateString() === new Date().toDateString()
   return same
-    ? d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
-    : d.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+    ? d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    : d.toLocaleDateString(locale(), { month: tr('short', 'numeric'), day: 'numeric' })
 }

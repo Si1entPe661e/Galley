@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
+import { tr } from '../shared/i18n'
 import type { FileItem, FileKind, Folder } from '../shared/types'
 import { Store } from './store'
 import { walk } from './tex'
@@ -20,7 +21,7 @@ const order = new Intl.Collator('zh', { numeric: true }).compare
 export async function listFolder(path: string): Promise<Folder> {
   const name = basename(path) || path
   const entries = await readdir(path, { withFileTypes: true }).catch(() => {
-    throw new Error(`无法打开“${name}”`)
+    throw new Error(tr(`Couldn’t open “${name}”`, `无法打开“${name}”`))
   })
   const items = await Promise.all(
     entries

@@ -1,4 +1,5 @@
 import { useShallow } from 'zustand/react/shallow'
+import { beside, many, series, shown, tr } from '../../shared/i18n'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Version } from '../../shared/types'
 import { LAYOUT, attempt, comparable, get, namesOf, openChat, pendingOf, revealChange, revealNote, set, submit, tintOf, useApp, versionOf } from '../state'
@@ -19,19 +20,19 @@ export function Inspector() {
       <div className="bar">
         {compare && v.status === 'ready' && !comparing ? (
           <Segmented
-            label="列表"
+            label={tr('List', '列表')}
             value={tab}
             options={[
-              { value: 'changes', label: '修改' },
-              { value: 'notes', label: pending.length ? `批注 ${pending.length}` : '批注' }
+              { value: 'changes', label: tr('Changes', '修改') },
+              { value: 'notes', label: `${tr('Comments', '批注')}${pending.length ? ` ${pending.length}` : ''}` }
             ]}
             onChange={(t) => set({ tab: t })}
           />
         ) : (
-          <h2>{comparing ? '差异' : clashes ? '合并' : v.merged && view === 'request' ? '合并要求' : '批注'}</h2>
+          <h2>{comparing ? tr('Differences', '差异') : clashes ? tr('Merge', '合并') : v.merged && view === 'request' ? tr('Merge instructions', '合并要求') : tr('Comments', '批注')}</h2>
         )}
         <span className="space" />
-        <IconButton icon="sidebar.right" label="隐藏检查器" onClick={() => set({ inspector: false })} />
+        <IconButton icon="sidebar.right" label={tr('Hide Inspector', '隐藏检查器')} onClick={() => set({ inspector: false })} />
       </div>
       {comparing && <Legend />}
       <div className="scroll">
@@ -42,33 +43,33 @@ export function Inspector() {
       {busy && (
         <div className="dock run">
           <Spinner size={16} />
-          <span>{v.status !== 'writing' ? '编译中' : v.merged ? '合并中' : '修改中'}</span>
+          <span>{v.status !== 'writing' ? tr('Compiling', '编译中') : v.merged ? tr('Merging', '合并中') : tr('Editing', '修改中')}</span>
           <span className="space" />
-          <IconButton icon="stop.fill" label="停止" size={0.7} onClick={() => void attempt(window.api.stop(doc.id, v.id))} />
+          <IconButton icon="stop.fill" label={tr('Stop', '停止')} size={0.7} onClick={() => void attempt(window.api.stop(doc.id, v.id))} />
         </div>
       )}
       {clashes > 0 && (
         <div className="dock run">
-          <span>{clashes} 处冲突</span>
+          <span>{tr(many(clashes, 'conflict'), `${clashes} 处冲突`)}</span>
           <span className="space" />
-          <button className="pill tinted" onClick={() => void openChat()}>解决</button>
+          <button className="pill tinted" onClick={() => void openChat()}>{tr('Resolve', '解决')}</button>
         </div>
       )}
       {v.status === 'failed' && (
         <div className="dock failed">
-          <p>{v.error}</p>
-          <button className="primary" onClick={() => void attempt(window.api.retry(doc.id, v.id))}>重试</button>
+          <p>{v.error && shown(v.error)}</p>
+          <button className="primary" onClick={() => void attempt(window.api.retry(doc.id, v.id))}>{tr('Try Again', '重试')}</button>
         </div>
       )}
       {view === 'notes' && (
         <div className="dock">
-          <GrowText value={overall} placeholder="整体要求" onChange={(s) => set({ overall: s })} />
+          <GrowText value={overall} placeholder={tr('Overall instructions', '整体要求')} onChange={(s) => set({ overall: s })} />
           <button className="primary" disabled={!pending.length} onClick={() => void submit()}>
-            {pending.length ? `提交 ${pending.length} 条` : '提交'}
+            {pending.length ? tr(`Submit ${many(pending.length, 'Comment')}`, `提交 ${pending.length} 条`) : tr('Submit', '提交')}
           </button>
         </div>
       )}
-      <Grip edge="left" label="检查器宽度" size={() => get().settings?.layout?.inspector ?? LAYOUT.inspector} range={() => [252, Math.min(640, innerWidth * 0.4)]} onSize={(inspector) => ({ inspector })} />
+      <Grip edge="left" label={tr('Inspector width', '检查器宽度')} size={() => get().settings?.layout?.inspector ?? LAYOUT.inspector} range={() => [252, Math.min(640, innerWidth * 0.4)]} onSize={(inspector) => ({ inspector })} />
     </aside>
   )
 }
@@ -102,7 +103,7 @@ function NoteRow({ a, onOpen, onRemove }: { a: Annotation; onOpen?: () => void; 
         </span>
         {a.draws > 1 && <span className="count">{a.draws}</span>}
       </button>
-      {onRemove && <IconButton className="remove" icon="xmark" label="删除" size={0.56} onClick={onRemove} />}
+      {onRemove && <IconButton className="remove" icon="xmark" label={tr('Delete', '删除')} size={0.56} onClick={onRemove} />}
     </li>
   )
 }
@@ -110,8 +111,8 @@ function NoteRow({ a, onOpen, onRemove }: { a: Annotation; onOpen?: () => void; 
 function Changes({ doc, v }: { doc: Doc; v: Version }) {
   const { open, hover, several } = useApp(useShallow((s) => ({ open: s.open, hover: s.hover, several: (s.compare?.ids.length ?? 0) > 2 })))
   const title = (c: Change) => {
-    const names = v.merged || several ? namesOf(doc, v, c)?.candidates.filter(Boolean).join('、') : ''
-    return v.request.filter((a) => c.annotationIds.includes(a.id)).map((a) => a.comment).filter(Boolean).join('　') || c.note || names || v.overall
+    const names = v.merged || several ? namesOf(doc, v, c)?.candidates.filter((n) => n !== null) : []
+    return beside(v.request.filter((a) => c.annotationIds.includes(a.id)).map((a) => a.comment)) || c.note || series(names ?? []) || v.overall
   }
   return (
     <ul className="rows">
@@ -141,18 +142,18 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
               <i className="mark" />
               <span className="body">
                 <strong>{a?.comment}</strong>
-                <span>{r.text}</span>
+                <span>{shown(r.text)}</span>
               </span>
             </button>
           </li>
         )
       })}
-      {v.buildError && <li className="problem">{v.buildError}</li>}
+      {v.buildError && <li className="problem">{shown(v.buildError)}</li>}
     </ul>
   )
 }
 
 const excerpt = (tex: string) => {
-  const s = tex.replace(/\\[a-zA-Z]*(?:cite|ref|label)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, '').replace(/\\[a-zA-Z]+\*?/g, '').replace(/[{}$~]/g, ' ')
+  const s = tex.replace(/(^|[^\\])%.*$/gm, '$1').replace(/\\[a-zA-Z]*(?:cite|ref|label)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, '').replace(/\\[a-zA-Z]+\*?/g, '').replace(/[{}$~]/g, ' ')
   return words(s).length ? s.replace(/\s+/g, ' ').trim() : tex
 }

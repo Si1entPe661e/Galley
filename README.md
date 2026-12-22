@@ -1,63 +1,87 @@
-# Galley
+<p align="center">
+  <img src="docs/images/icon.png" width="128" alt="Galley icon">
+</p>
 
-在 PDF 上勾画批注，由 Codex 修改背后的 TeX，再回到旧稿上逐处对照、挑选。
+<h1 align="center">Galley</h1>
 
-## 使用
+<p align="center">Mark up the PDF. Codex fixes the TeX.</p>
 
-从 [Releases](../../releases/latest) 下载 dmg，把应用拖进“应用程序”。适用于 Apple 芯片、macOS 13 及以上，需要本机已有 [Codex CLI](https://developers.openai.com/codex/cli) 和 TeX Live / MacTeX。
+<p align="center">
+  <a href="https://github.com/Si1entPe661e/Galley/releases/latest"><b>Download for Mac</b></a> ·
+  <a href="docs/guide.md">Guide</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-安装包没有经过 Apple 公证，第一次打开会被系统拦下：到“系统设置 → 隐私与安全性”，点 Galley 旁边的“仍要打开”。之后的新版由应用自己更新。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.webp">
+  <img src="docs/images/demo-light.webp" width="100%" alt="Highlighting two sentences in a paper, commenting on them, submitting both, and choosing between three rewrites">
+</picture>
 
-| 操作 | 方式 |
+You notice problems in the PDF, but you have to fix them in the TeX. So you find the sentence on page 7, find it again somewhere in `results.tex`, fix it, recompile, and lose your place.
+
+In Galley you write on the page. Highlight a sentence, type "too hedgy", keep reading. When you get to the end, submit the whole pile at once. Codex edits the source, the paper recompiles, and every change comes back boxed on the page you marked up, right where you left the comment.
+
+## Be as blunt as you like
+
+These are comments from the paper in the animation, with what Codex actually did.
+
+| Comment | Result |
 | --- | --- |
-| 浏览 | 左侧点文件夹进入，“返回上一级”向上，双击“项目根目录”回到所选文件夹；点 PDF 打开，双击其他文件用默认应用打开 |
-| 批注 | 选中文字后直接输入，回车保存；`⇧⌘R` 框选图表 |
-| 多方案 | 批注框里调方案数，或在批注里写“写三个版本” |
-| 提交 | `⌘↩` |
-| Chat | `⌘J` 拉下或收起；Codex 在所选文件夹中工作，可以运行命令、修改文件 |
-| 切换修改前 / 修改后 / 对照 | `⌘1` / `⌘2` / `⌘3`；对照时两侧同步滚动与缩放，点下方中间的锁可分开滚动 |
-| 预览 | `⌘4` 或“对照”右侧的眼睛：没有标记、重新排好版的结果 |
-| 更新 | 新版在后台下载，左下角出现“更新”时点一下，或退出后重新打开；手动检查在菜单“Galley → 检查更新…” |
-| 外观 | 左下角按钮依次切换自动、深色、浅色 |
-| 逐处查看 | 点修改框，`←` `→` 换处，数字键选方案，`0` 选原文 |
-| 重命名、导出、更新源文件、删除 | 右键版本 |
-| 选中多个版本 | 指针移到版本上，点行尾的圆圈；或 `⌘` 点按逐个选、`⇧` 点按连选，`Esc` 取消 |
-| 比较版本 | 选中后点“比较”：以最早的版本为底，逐处列出差异；框的线型表示这处是哪个版本改的 |
-| 合并版本 | 选中后点“合并”，可先写合并要求 |
-| 调整面板 | 拖动侧栏、检查器、Chat 与版本区的边缘，双击恢复默认 |
+| Cut the throat-clearing | <del>It is very important to note that the</del> The effect is concentrated among homes that were quiet before the opening<del>, and that it is not present</del> and is absent for homes that were already noisy. |
+| Say this in half the words | Three shorter sentences to choose from. Pick one, or reroll with a hint. |
+| Does 0.61 square with Table 1? | No edit, only an answer: "A decline of 0.61 percent per decibel would imply an average exposure increase of about 6.9 decibels. The manuscript does not report that increase." |
 
-“修改后”沿用修改前的版面，只在原处标出改动。蓝框为改写与新增，红框为删除，灰框为选用原文；有多个方案时，个数标在同一行的页边。框内的西文字体随论文而定。
+## The page holds still
 
-| 改动 | 标法 |
-| --- | --- |
-| 删除 | 原字保留，画删除线 |
-| 替换、新增 | 框内排出改后的文字，删去的字画删除线，新的字着色；放不下时只排改后的文字 |
-| 只改格式 | 点状下划线 |
-| 公式、表格、图 | 框内换成新版的样子 |
+Rewrite one sentence and a normal PDF reflows until nothing is where you remember it. Galley sets the new words into the old layout instead, with deletions struck through and additions in blue. Page 7 is still page 7.
 
-修改前、修改后、预览、对照两侧的批注都归入当前版本，一起提交，生成一个新版本，之前的版本不变。批注已改写的句子时，对应到改写后的那句；几条批注落在同一句时合成一处修改，意见相反以后写的为准。
+Press <kbd>⌘4</kbd> when you want to see the paper as it will really print.
 
-比较时，每个版本固定一种线型：实线、虚线、点线、点划线、双点划线、长划线，超过六个时加粗重复。右侧“差异”顶部是图例，列出各版本改过几处；是否改过以所选版本的共同来源为准。几个版本都改过的地方，两侧的框用各自的线型，页边并列标出是哪几个。
+## Keep every draft
 
-合并由 Codex 完成：所选版本之间的每处差异连同合并要求一起发给它，措辞不同由它取舍，结论、数字等互相矛盾的地方在 Chat 里逐处询问，选定或写明处理办法后继续。合并的结果是一个新版本，原来的版本不变；每一处仍可点开换成另一版的写法。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-dark.webp">
+  <img src="docs/images/compare-light.webp" width="100%" alt="Two versions of the same paper compared on one page, with solid boxes for one version and dashed boxes for the other">
+</picture>
 
-批注产生的修改不动原 PDF 与 TeX，“更新源文件”时才写回。Chat 直接修改文件夹里的文件，改到论文的 TeX 时会收为一个新版本。Chat 的沙箱与审批沿用 `~/.codex/config.toml`；未设置时只能写所选文件夹，越界需要确认。设置中的“Galley 提示词”作为开发者指令附在 Chat 的对话里，修改后从下一条消息起生效；留空则不附加。
+Each batch of comments makes a new version and leaves the old ones alone. You can go back to any of them and try something else from there.
 
-深色外观时 PDF 随之反转：色相不变，最亮处限制在浅灰，照片只压暗；文件本身不变，框选区域发给 Codex 的仍是原色。
+Select a few versions to compare them on the page. Solid boxes are one version's changes, dashed boxes are another's. If you like parts of both, merge them. Codex does the merging, and where two versions contradict each other it asks you which one is right.
 
-版本存放在论文文件夹的 `.zhupi/`，编译在 `~/Library/Caches/Zhupi/` 进行；TeX 用 `../` 引用文件夹之外的图表时也能找到。
+## Install
 
-## 开发
+1. Download the `.dmg` from the [latest release](https://github.com/Si1entPe661e/Galley/releases/latest) and drag Galley to Applications.
+2. Open it. macOS will refuse the first time, because the app isn't notarized. Go to System Settings → Privacy & Security and click Open Anyway.
+
+You need a Mac with Apple silicon and macOS 13 or later, the [Codex CLI](https://developers.openai.com/codex/cli) with an account, and MacTeX or TeX Live. From then on Galley updates itself.
+
+## Questions
+
+**Will it mess with my files?**<br>
+Comments never change your PDF or your `.tex` files. The edited copies are kept next to the paper in a hidden `.zhupi` folder until you choose Update Source Files. The chat window (<kbd>⌘J</kbd>) is the exception: that's a full Codex session in your project folder, so it edits files directly, with whatever permissions your Codex config gives it.
+
+**What if I only have the PDF?**<br>
+You can still comment and get rewrites, drawn over the original text. There's no source to recompile, so you won't get a new typeset PDF.
+
+**Does it work with Overleaf?**<br>
+There's no sync. Download or clone the project and open the folder.
+
+**What does it cost?**<br>
+Galley uses your own Codex login, so edits count toward your plan's limits.
+
+**Does it speak Chinese?**<br>
+Yes. Papers can be in Chinese, and you can switch the interface in Settings → Language.
+
+**Why "Galley"?**<br>
+Galley proofs were the long trial sheets a printer sent back for the author to scribble on.
+
+## Build it yourself
+
+With Node 24 and pnpm:
 
 ```bash
 pnpm install
-pnpm start          # 运行
-pnpm test           # 全部测试，在后台运行；ZHUPI_LIVE=1 时包含真实 Codex
-pnpm run package    # 生成 release/Galley-<版本>.dmg
+pnpm start
 ```
 
-发布新版：改 `package.json` 里的版本号，在 `CHANGELOG.md` 写上这一版的内容，推送到 `main`。GitHub Actions 检查、打包并发布，已安装的应用随后自己更新；版本号没有变时只做检查。
-
-- `src/main`：版本存储、TeX 编译与 SyncTeX、Codex app-server 客户端、对话
-- `src/shared`：TeX 正文提取、文字比对、差异；`merge.ts` 按句对齐几个版本
-- `src/renderer`：界面；`pdf.ts`、`locate.ts` 把修改定位到页面上，`marks.ts` 生成“修改后”的标记，`flow.ts` 对应两份 PDF 的位置
+`pnpm test` runs the tests in the background without opening a window, and `pnpm run package` makes the `.dmg`. There's more about the code and releases in the [guide](docs/guide.md#development).

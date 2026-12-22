@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { beside, tr } from '../../shared/i18n'
 import { diff } from '../../shared/text'
 import type { Change, Doc, Version } from '../../shared/types'
 import { Icon } from '../icon'
@@ -20,11 +21,7 @@ export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Do
   const [peek, setPeek] = useState<number | null>(null)
   useEffect(() => (setNote(''), setPeek(null)), [change.id])
 
-  const comment = version.request
-    .filter((a) => change.annotationIds.includes(a.id))
-    .map((a) => a.comment)
-    .filter(Boolean)
-    .join('　')
+  const comment = beside(version.request.filter((a) => change.annotationIds.includes(a.id)).map((a) => a.comment))
   const parts = useMemo(() => change.candidates.map((c) => diff(change.original, c)), [change.original, change.candidates])
   const focus = peek ?? change.chosen
   const original = focus >= 0 && parts[focus] ? parts[focus].filter((p) => p.kind !== 'add') : [{ kind: 'same' as const, text: change.original }]
@@ -58,19 +55,19 @@ export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Do
 
   const grid = wide && change.candidates.length + change.rolling > 1
   return (
-    <section className={`change-panel glass ${comparing ? 'plain' : ''}`} style={{ '--tint': tintOf(change), maxHeight } as any} aria-label="修改方案">
+    <section className={`change-panel glass ${comparing ? 'plain' : ''}`} style={{ '--tint': tintOf(change), maxHeight } as any} aria-label={tr('Options', '修改方案')}>
       <header>
         <p>{comment || change.note || version.overall}</p>
         <nav>
-          <IconButton icon="chevron.left" label="上一处" size={0.7} onClick={() => step(-1)} />
+          <IconButton icon="chevron.left" label={tr('Previous', '上一处')} size={0.7} onClick={() => step(-1)} />
           <span>{at + 1}/{version.changes.length}</span>
-          <IconButton icon="chevron.right" label="下一处" size={0.7} onClick={() => step(1)} />
-          <IconButton icon="xmark" label="关闭" size={0.66} onClick={() => set({ open: null })} />
+          <IconButton icon="chevron.right" label={tr('Next', '下一处')} size={0.7} onClick={() => step(1)} />
+          <IconButton icon="xmark" label={tr('Close', '关闭')} size={0.66} onClick={() => set({ open: null })} />
         </nav>
       </header>
       <div className="options">
         <button className={`option original ${change.chosen < 0 ? 'chosen' : ''}`} aria-pressed={change.chosen < 0} onClick={() => choose(-1)}>
-          <b>{from ? title(from.original) : (names?.original ?? '原文')}<Check /></b>
+          <b>{from ? title(from.original) : (names?.original ?? tr('Original', '原文'))}<Check /></b>
           <TexText parts={original} raw={raw} />
         </button>
         <div className={grid ? 'grid' : 'list'}>
@@ -84,7 +81,7 @@ export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Do
               onMouseLeave={() => setPeek(null)}
             >
               <b>{from ? title(from.candidates[i]) : (names?.candidates[i] ?? i + 1)}<Check /></b>
-              {change.candidates[i].trim() ? <TexText parts={p.filter((x) => x.kind !== 'del')} raw={raw} /> : <div className="tex removed">删除</div>}
+              {change.candidates[i].trim() ? <TexText parts={p.filter((x) => x.kind !== 'del')} raw={raw} /> : <div className="tex removed">{tr('Removed', '删除')}</div>}
             </button>
           ))}
           {Array.from({ length: change.rolling }, (_, i) => (
@@ -95,14 +92,14 @@ export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Do
       {!comparing && <footer>
         <input
           value={note}
-          placeholder="要求"
-          aria-label="要求"
+          placeholder={tr('Instructions', '要求')}
+          aria-label={tr('Instructions', '要求')}
           onChange={(e) => setNote(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && roll()}
         />
         <Stepper value={count} onChange={setCount} max={6} />
         <button className="pill tinted" disabled={!!change.rolling} onClick={roll}>
-          {change.rolling ? <Spinner /> : null}再抽
+          {change.rolling ? <Spinner /> : null}{tr('Reroll', '再抽')}
         </button>
       </footer>}
     </section>

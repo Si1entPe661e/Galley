@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { tr } from '../../shared/i18n'
 import type { FileItem, FileKind, Folder } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
 import { attempt, browse, openPdfEntry } from '../state'
@@ -31,14 +32,14 @@ export function Files({ folder, current }: { folder: Folder; current: string | n
         <span className="kind">
           <Icon name="house" size={0.76} />
         </span>
-        <span>项目根目录</span>
+        <span>{tr('Project root', '项目根目录')}</span>
       </button>
       {folder.parent && (
         <button className="up" title={folder.parent} onClick={() => void browse(folder.parent!)}>
           <span className="kind">
             <Icon name="arrow.turn.left.up" size={0.76} />
           </span>
-          <span>返回上一级</span>
+          <span>{tr('Enclosing folder', '返回上一级')}</span>
         </button>
       )}
       <List key={folder.path} folder={folder} current={current} />

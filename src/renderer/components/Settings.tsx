@@ -1,12 +1,13 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { type Language, tr } from '../../shared/i18n'
 import type { Engine, Settings as Prefs } from '../../shared/types'
 import { Icon } from '../icon'
 import { attempt, set, useApp } from '../state'
 import { IconButton, Spinner } from './controls'
 
-const EFFORT: Record<string, string> = {
-  none: '无', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高', ultra: '超高', persistent: '持续'
+const EFFORT: Record<string, [string, string]> = {
+  none: ['None', '无'], minimal: ['Minimal', '最低'], low: ['Low', '低'], medium: ['Medium', '中'], high: ['High', '高'], xhigh: ['Extra high', '很高'], max: ['Max', '最高'], ultra: ['Ultra', '超高'], persistent: ['Persistent', '持续']
 }
 
 export function Settings() {
@@ -27,26 +28,26 @@ export function Settings() {
   const signedIn = codex.status === 'ready'
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && set({ sheet: false })}>
-      <section className="sheet glass" role="dialog" aria-label="设置">
+      <section className="sheet glass" role="dialog" aria-label={tr('Settings', '设置')}>
         <header>
-          <h2>设置</h2>
-          <IconButton icon="xmark" label="关闭" size={0.72} onClick={() => set({ sheet: false })} />
+          <h2>{tr('Settings', '设置')}</h2>
+          <IconButton icon="xmark" label={tr('Close', '关闭')} size={0.72} onClick={() => set({ sheet: false })} />
         </header>
         <div className="card">
           <Row label={codex.email ?? 'Codex'}>
             {codex.status === 'starting' ? (
               <Spinner />
             ) : codex.signingIn ? (
-              <button className="pill" onClick={() => void attempt(window.api.cancelSignIn())}>取消</button>
+              <button className="pill" onClick={() => void attempt(window.api.cancelSignIn())}>{tr('Cancel', '取消')}</button>
             ) : signedIn ? (
-              <button className="pill" onClick={() => void attempt(window.api.signOut())}>退出登录</button>
+              <button className="pill" onClick={() => void attempt(window.api.signOut())}>{tr('Sign Out', '退出登录')}</button>
             ) : codex.status === 'missing' ? (
-              <span className="value">未安装</span>
+              <span className="value">{tr('Not installed', '未安装')}</span>
             ) : (
-              <button className="pill tinted" onClick={() => void attempt(window.api.signIn())}>登录</button>
+              <button className="pill tinted" onClick={() => void attempt(window.api.signIn())}>{tr('Sign In', '登录')}</button>
             )}
           </Row>
-          {signedIn && codex.plan && <Row label="订阅"><span className="value">{PLAN[codex.plan] ?? codex.plan}</span></Row>}
+          {signedIn && codex.plan && <Row label={tr('Plan', '订阅')}><span className="value">{PLAN[codex.plan] ?? codex.plan}</span></Row>}
           {signedIn &&
             codex.usage.map((u, i) => (
               <Row key={i} label={span(u.minutes)}>
@@ -57,23 +58,23 @@ export function Settings() {
         </div>
         {signedIn && codex.models.length > 0 && (
           <div className="card">
-            <Row label="模型">
+            <Row label={tr('Model', '模型')}>
               <Select value={settings.model ?? ''} onChange={(m) => save({ model: m || null })}>
-                <option value="">默认</option>
+                <option value="">{tr('Default', '默认')}</option>
                 {codex.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </Select>
             </Row>
             {!!model?.efforts.length && (
-              <Row label="推理">
+              <Row label={tr('Reasoning', '推理')}>
                 <Select value={model.efforts.includes(settings.effort) ? settings.effort : model.defaultEffort} onChange={(effort) => save({ effort })}>
-                  {model.efforts.map((e) => <option key={e} value={e}>{EFFORT[e] ?? e}</option>)}
+                  {model.efforts.map((e) => <option key={e} value={e}>{EFFORT[e] ? tr(...EFFORT[e]) : e}</option>)}
                 </Select>
               </Row>
             )}
           </div>
         )}
         <label className="card prompt">
-          <span>Galley 提示词</span>
+          <span>{tr('Galley prompt', 'Galley 提示词')}</span>
           <textarea
             value={prompt}
             spellCheck={false}
@@ -85,13 +86,13 @@ export function Settings() {
         </label>
         {doc && mains.length > 0 && (
           <div className="card">
-            <Row label="主文件">
+            <Row label={tr('Main file', '主文件')}>
               <Select value={doc.main ?? ''} onChange={(m) => m && void attempt(window.api.setMain(doc.id, m))}>
-                {!doc.main && <option value="">无</option>}
+                {!doc.main && <option value="">{tr('None', '无')}</option>}
                 {mains.map((m) => <option key={m}>{m}</option>)}
               </Select>
             </Row>
-            <Row label="引擎">
+            <Row label={tr('Engine', '引擎')}>
               <Select value={doc.engine} onChange={(e) => void attempt(window.api.setEngine(doc.id, e as Engine))}>
                 <option value="pdflatex">pdfLaTeX</option>
                 <option value="xelatex">XeLaTeX</option>
@@ -100,11 +101,17 @@ export function Settings() {
             </Row>
           </div>
         )}
-        {update && (
-          <div className="card">
+        <div className="card">
+          <Row label={tr('Language', '语言')}>
+            <Select value={settings.language ?? 'en'} onChange={(l) => save({ language: l as Language })}>
+              <option value="en">English</option>
+              <option value="zh">中文</option>
+            </Select>
+          </Row>
+          {update && (
             <Row label={`Galley ${update.current}`}>
               {update.status === 'ready' || update.status === 'manual' ? (
-                <button className="pill tinted" onClick={() => void attempt(window.api.installUpdate())}>更新到 {update.version}</button>
+                <button className="pill tinted" onClick={() => void attempt(window.api.installUpdate())}>{tr('Update to', '更新到')} {update.version}</button>
               ) : update.status === 'checking' ? (
                 <Spinner />
               ) : update.status === 'downloading' ? (
@@ -114,13 +121,13 @@ export function Settings() {
                 </>
               ) : (
                 <>
-                  {update.status !== 'idle' && <span className="value">{update.status === 'latest' ? '已是最新' : update.error}</span>}
-                  <button className="pill" onClick={() => void attempt(window.api.checkUpdate())}>检查更新</button>
+                  {update.status !== 'idle' && <span className="value">{update.status === 'latest' ? tr('Up to date', '已是最新') : update.error}</span>}
+                  <button className="pill" onClick={() => void attempt(window.api.checkUpdate())}>{tr('Check for Updates', '检查更新')}</button>
                 </>
               )}
             </Row>
-          </div>
-        )}
+          )}
+        </div>
       </section>
     </div>
   )
@@ -130,7 +137,7 @@ const PLAN: Record<string, string> = {
   free: 'Free', go: 'Go', plus: 'Plus', pro: 'Pro', prolite: 'Pro Lite', promax: 'Pro Max', team: 'Team', business: 'Business', enterprise: 'Enterprise', edu: 'Edu', apiKey: 'API'
 }
 
-const span = (m: number | null) => (!m ? '额度' : m >= 1440 ? `${Math.round(m / 1440)} 天额度` : `${Math.round(m / 60)} 小时额度`)
+const span = (m: number | null) => (!m ? tr('Usage', '额度') : m >= 1440 ? tr(`${Math.round(m / 1440)}-day limit`, `${Math.round(m / 1440)} 天额度`) : tr(`${Math.round(m / 60)}-hour limit`, `${Math.round(m / 60)} 小时额度`))
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="field">

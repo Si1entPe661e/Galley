@@ -79,7 +79,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .pill.tinted:hover:not(:disabled) { background: color-mix(in srgb, var(--blue) 22%, transparent); }
 
 .segmented { position: relative; display: grid; grid-template-columns: repeat(var(--n), 1fr); height: 32px; border-radius: 16px; background: var(--fill); padding: 2px; }
-.segmented .thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / var(--n)); transform: translateX(calc(100% * var(--at))); border-radius: 14px; background: light-dark(#fff, rgb(118 118 126 / 0.75)); box-shadow: 0 1px 5px rgb(0 0 0 / 0.13); transition: transform 0.34s var(--spring); }
+.segmented .thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; width: var(--w, calc((100% - 4px) / var(--n))); transform: translateX(var(--x, calc(100% * var(--at)))); border-radius: 14px; background: light-dark(#fff, rgb(118 118 126 / 0.75)); box-shadow: 0 1px 5px rgb(0 0 0 / 0.13); transition: transform 0.34s var(--spring), width 0.34s var(--spring); }
 .segmented .name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 .segmented button { position: relative; padding: 0 15px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 .group .segmented { background: none; }

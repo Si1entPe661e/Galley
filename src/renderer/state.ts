@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { series, shown, tr } from '../shared/i18n'
 import { lineage } from '../shared/merge'
 import type { Annotation, Api, Change, Chat, ChatUpdate, CodexState, Doc, Folder, Layout, Rect, Settings, Update, Version } from '../shared/types'
 
@@ -278,7 +279,7 @@ export async function startCompare() {
   const ids = saved.versions.map((v) => v.id).filter((id) => picked.includes(id))
   const changes = await attempt(window.api.compare(saved.id, ids))
   if (!changes || n !== comparing) return
-  if (!changes.length) return toast('所选版本内容相同')
+  if (!changes.length) return toast(tr('The selected versions are identical', '所选版本内容相同'))
   const focus = compare && ids.indexOf(compare.focus) > 0 ? compare.focus : ids.at(-1)!
   const lines = Object.fromEntries(ids.flatMap((id) => (compare && id in compare.lines ? [[id, compare.lines[id]]] : [])))
   for (const id of ids) lines[id] ??= ids.findIndex((_, i) => !Object.values(lines).includes(i))
@@ -324,7 +325,8 @@ export async function mergePicked(note: string) {
   if (saved && picked.length > 1) await attempt(window.api.mergeVersions(saved.id, picked, note))
 }
 
-const nameOf = (doc: Doc, id: string) => versionOf(doc, id)?.name
+/** 版本的显示名称。 */
+export const nameOf = (doc: Doc | null, id: string) => shown(versionOf(doc, id)?.name ?? '')
 
 /** 比较与合并时，原文与各个方案分别是哪些版本的文字。 */
 export function sourcesOf(v: Version, c: Change): { original: string[]; candidates: string[][] } | null {
@@ -339,7 +341,7 @@ export function sourcesOf(v: Version, c: Change): { original: string[]; candidat
 /** 用版本名称称呼原文与各个方案。 */
 export function namesOf(doc: Doc, v: Version, c: Change): { original: string; candidates: (string | null)[] } | null {
   const from = sourcesOf(v, c)
-  const join = (ids: string[]) => ids.map((id) => nameOf(doc, id)).filter(Boolean).join('、')
+  const join = (ids: string[]) => series(ids.map((id) => nameOf(doc, id)).filter(Boolean))
   return from && { original: join(from.original), candidates: from.candidates.map((ids) => join(ids) || null) }
 }
 

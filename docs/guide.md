@@ -1,0 +1,91 @@
+# Guide
+
+- [Shortcuts](#shortcuts)
+- [Comments](#comments)
+- [Reading the changes](#reading-the-changes)
+- [Versions](#versions)
+- [Chat](#chat)
+- [Where things are stored](#where-things-are-stored)
+- [Development](#development)
+
+## Shortcuts
+
+| | |
+| --- | --- |
+| Open a folder | <kbd>⌘O</kbd> |
+| Comment on text | Select it and start typing, then <kbd>↩</kbd> |
+| Comment on a figure or table | <kbd>⇧⌘R</kbd>, then drag a box |
+| Submit all comments | <kbd>⌘↩</kbd> |
+| Before / After / Side by Side | <kbd>⌘1</kbd> / <kbd>⌘2</kbd> / <kbd>⌘3</kbd> |
+| Preview, typeset and without marks | <kbd>⌘4</kbd> |
+| Step through changes | Click a box, then <kbd>←</kbd> <kbd>→</kbd> |
+| Pick an option | <kbd>1</kbd> to <kbd>9</kbd>, or <kbd>0</kbd> for the original |
+| Chat | <kbd>⌘J</kbd> |
+| Zoom / fit width | <kbd>⌘=</kbd> <kbd>⌘-</kbd> / <kbd>⌘0</kbd> |
+
+Open the folder that holds your paper, not the PDF by itself, so Galley can find the TeX. In the file list, a click opens a PDF or a folder, and a double-click opens any other file in its default app. Double-click "Project root" to come back to where you started.
+
+Drag the edge of any panel to resize it, and double-click the edge to reset it. The button at the bottom left switches between automatic, dark and light. In the dark, PDFs are inverted too: hues stay the same, white is capped at a light gray, and photos are only dimmed. The files don't change.
+
+## Comments
+
+To get several versions of a sentence, raise the number next to the dice in the comment box, or ask for them in the comment itself. If the comment is a question, you get an answer in place of an edit.
+
+You can comment in any view, on either side. Everything goes to the current version and is submitted together. If you comment on a sentence that has already been rewritten, the comment follows the rewritten one. When several comments land on the same sentence they become one edit, and if they disagree, the later one wins.
+
+"Overall instructions", above the Submit button, apply to the whole batch.
+
+## Reading the changes
+
+Blue boxes are rewrites and additions, red boxes are deletions, and gray boxes are places where you kept the original. A number in the margin means there are several options.
+
+| Change | How it looks |
+| --- | --- |
+| Deleted | The old words, struck through |
+| Replaced or added | New words in color, old words struck through. If both don't fit, only the new ones are shown |
+| Formatting only | Dotted underline |
+| Equation, table or figure | Replaced with the new one |
+
+In Side by Side both pages scroll and zoom together. The lock at the bottom separates them.
+
+## Versions
+
+Right-click a version to rename it, export its PDF, update your source files with it, or delete it.
+
+To select more than one, hover over a version and click the circle at the end of its row. <kbd>⌘</kbd>-click and <kbd>⇧</kbd>-click work as well, and <kbd>Esc</kbd> clears the selection.
+
+**Compare** uses the earliest version as the base. Each version gets a line style: solid, dashed, dotted, dash-dot, dash-dot-dot, long dash, then the same six again but thicker. The legend on the right counts how many places each version changed since the versions' common ancestor. Where several versions changed the same place, the margin shows all their lines.
+
+**Merge** sends Codex every difference between the versions, plus your instructions if you wrote any. It settles differences in wording by itself. Differences in substance, such as numbers or conclusions, come back to you as questions in Chat. The result is a new version, and you can still open any change in it and switch to the other wording.
+
+## Chat
+
+Chat is a Codex session running in your project folder. It can run commands and change files. If it changes the paper's TeX, Galley records the result as a new version.
+
+Permissions come from `~/.codex/config.toml`. If you haven't set any, Codex can write inside the project folder and has to ask before it goes outside.
+
+The "Galley prompt" in Settings is sent along with every chat as developer instructions, starting with your next message. Leave it empty to send nothing.
+
+## Where things are stored
+
+Versions are in `.zhupi/` inside the paper's folder. Compiling happens in `~/Library/Caches/Zhupi/`, so no `.aux` or `.log` files end up next to your paper. Figures and tables that the TeX reaches through `../` are found as well.
+
+Galley looks for updates every few hours and downloads them in the background. Click Update at the bottom left when it appears, or quit and reopen. You can also check by hand with Galley → Check for Updates.
+
+## Development
+
+```bash
+pnpm install
+pnpm start          # run from source
+pnpm run check      # types
+pnpm test           # all tests, no windows; ZHUPI_LIVE=1 adds the ones that use the real Codex
+pnpm run package    # release/Galley-<version>.dmg
+```
+
+`pnpm test` takes file name fragments, for example `pnpm test text. merge.`.
+
+- `src/main`: versions, TeX and SyncTeX, the Codex app-server client, chat, updates
+- `src/shared`: getting prose out of TeX, diffs, aligning versions by sentence, the two interface languages
+- `src/renderer`: the interface. `locate.ts` finds edits on the page, `marks.ts` typesets them into the old layout, and `flow.ts` matches positions between two PDFs
+
+To release, change the version in `package.json`, describe it in `CHANGELOG.md` and push to `main`. GitHub Actions builds and publishes it, and installed copies pick it up. If the version hasn't changed, the push is only checked.

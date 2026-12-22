@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { tr } from '../shared/i18n'
 import type { CodexState } from '../shared/types'
 import { ready, which } from './env'
 import { CACHE } from './tex'
@@ -63,7 +64,7 @@ export class Codex extends EventEmitter {
     const bin = process.env.ZHUPI_CODEX || (await which('codex'))
     if (!bin) {
       this.patch({ status: 'missing' })
-      throw new Error('未找到 Codex')
+      throw new Error(tr('Codex not found', '未找到 Codex'))
     }
     const cwd = join(CACHE, 'codex')
     await mkdir(cwd, { recursive: true })
@@ -72,8 +73,8 @@ export class Codex extends EventEmitter {
     let stderr = ''
     proc.stderr.on('data', (d) => (stderr = (stderr + d).slice(-4000)))
     proc.stdin.on('error', () => {})
-    proc.on('error', () => this.down('Codex 无法启动'))
-    proc.on('exit', () => this.down('Codex 已退出'))
+    proc.on('error', () => this.down(tr('Codex couldn’t start', 'Codex 无法启动')))
+    proc.on('exit', () => this.down(tr('Codex quit', 'Codex 已退出')))
     createInterface({ input: proc.stdout }).on('line', (l) => this.receive(l))
     try {
       await this.call('initialize', {
@@ -117,11 +118,11 @@ export class Codex extends EventEmitter {
 
   private call(method: string, params: Json, timeout = 60000): Promise<Json> {
     return new Promise((resolve, reject) => {
-      if (!this.proc) return reject(new Error('Codex 未连接'))
+      if (!this.proc) return reject(new Error(tr('Codex isn’t connected', 'Codex 未连接')))
       const id = ++this.seq
       const timer = setTimeout(() => {
         this.pending.delete(id)
-        reject(new Error('Codex 响应超时'))
+        reject(new Error(tr('Codex took too long to respond', 'Codex 响应超时')))
       }, timeout)
       this.pending.set(id, {
         resolve: (v) => (clearTimeout(timer), resolve(v)),
@@ -153,7 +154,7 @@ export class Codex extends EventEmitter {
     if (m.id !== undefined) {
       const p = this.pending.get(m.id)
       this.pending.delete(m.id)
-      if (m.error) p?.reject(new Error(m.error.message ?? '请求失败'))
+      if (m.error) p?.reject(new Error(m.error.message ?? tr('Request failed', '请求失败')))
       else p?.resolve(m.result)
       return
     }
@@ -173,7 +174,7 @@ export class Codex extends EventEmitter {
         this.turns.delete(p.threadId)
         if (p.turn.status === 'completed') turn.resolve(turn.text)
         else if (p.turn.status === 'interrupted') turn.reject(new Stopped())
-        else turn.reject(new Error(p.turn.error?.message ?? turn.error ?? '请求失败'))
+        else turn.reject(new Error(p.turn.error?.message ?? turn.error ?? tr('Request failed', '请求失败')))
         break
       case 'account/login/completed':
         this.loginId = null
@@ -252,7 +253,7 @@ export class Codex extends EventEmitter {
 
   async thread(model: string | null, instructions: string): Promise<string> {
     await this.start()
-    if (this.state.status === 'signedOut') throw new Error('尚未登录 Codex')
+    if (this.state.status === 'signedOut') throw new Error(tr('Sign in to Codex first', '尚未登录 Codex'))
     const r = await this.call('thread/start', {
       cwd: join(CACHE, 'codex'),
       model,
@@ -296,7 +297,7 @@ export class Codex extends EventEmitter {
     try {
       const text = await done
       const body = /\{[\s\S]*\}/.exec(text)?.[0]
-      if (!body) throw new Error('返回内容无法解析')
+      if (!body) throw new Error(tr('Couldn’t read the reply from Codex', '返回内容无法解析'))
       return JSON.parse(body) as T
     } finally {
       signal?.removeEventListener('abort', abort)
@@ -306,7 +307,7 @@ export class Codex extends EventEmitter {
 
 export class Stopped extends Error {
   constructor() {
-    super('已停止')
+    super(tr('Stopped', '已停止'))
   }
 }
 

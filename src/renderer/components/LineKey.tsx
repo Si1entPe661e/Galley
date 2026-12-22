@@ -1,5 +1,6 @@
 import { useShallow } from 'zustand/react/shallow'
-import { useApp, versionOf } from '../state'
+import { many, tr } from '../../shared/i18n'
+import { useApp, nameOf } from '../state'
 
 /** 实线、虚线、点线、点划线、双点划线、长划线；再多时用同样的线型加粗。 */
 const DASHES = ['none', '4 4.5', '0 3.7', '7.5 4 0 4', '7.5 3.7 0 3.7 0 3.7', '14 5']
@@ -19,7 +20,7 @@ export function LineKey({ id }: { id: string }) {
 
 /** 线型与版本名；地方不够时只留线型。 */
 export function VersionName({ id, brief = false }: { id: string; brief?: boolean }) {
-  const name = useApp((s) => versionOf(s.saved, id)?.name)
+  const name = useApp((s) => nameOf(s.saved, id))
   return (
     <span className="version-name">
       <LineKey id={id} />
@@ -32,13 +33,13 @@ export function VersionName({ id, brief = false }: { id: string; brief?: boolean
 export function Legend() {
   const { ids, changes } = useApp(useShallow((s) => ({ ids: s.compare!.ids, changes: s.compare!.changes })))
   return (
-    <ul className="legend" aria-label="图例">
+    <ul className="legend" aria-label={tr('Legend', '图例')}>
       {ids.map((id) => {
         const n = changes.filter((c) => c.by?.includes(id)).length
         return (
           <li key={id} className={n ? '' : 'none'}>
             <VersionName id={id} />
-            {n > 0 && <span>{n} 处</span>}
+            {n > 0 && <span>{tr(many(n, 'change'), `${n} 处`)}</span>}
           </li>
         )
       })}

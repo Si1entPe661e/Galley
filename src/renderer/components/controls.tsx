@@ -1,4 +1,5 @@
 import { type ReactNode, useLayoutEffect, useRef } from 'react'
+import { tr } from '../../shared/i18n'
 import { Icon, type SymbolName } from '../icon'
 
 export function IconButton(p: {
@@ -31,8 +32,22 @@ export function Segmented<T extends string>(p: {
   label: string
 }) {
   const at = Math.max(0, p.options.findIndex((o) => o.value === p.value))
+  const root = useRef<HTMLDivElement>(null)
+  // 地方不够时各段宽度不等，底块以所选的一段为准
+  useLayoutEffect(() => {
+    const el = root.current!
+    const own = [...el.children].slice(1) as HTMLElement[]
+    const place = () => {
+      el.style.setProperty('--x', `${own[at].offsetLeft - 2}px`)
+      el.style.setProperty('--w', `${own[at].offsetWidth}px`)
+    }
+    place()
+    const watch = new ResizeObserver(place)
+    own.forEach((b) => watch.observe(b))
+    return () => watch.disconnect()
+  }, [at, p.options.length])
   return (
-    <div className="segmented" role="radiogroup" aria-label={p.label} style={{ '--n': p.options.length, '--at': at } as any}>
+    <div ref={root} className="segmented" role="radiogroup" aria-label={p.label} style={{ '--n': p.options.length, '--at': at } as any}>
       <span className="thumb" />
       {p.options.map((o) => (
         <button
@@ -54,13 +69,13 @@ export function Segmented<T extends string>(p: {
 export function Stepper(p: { value: number; onChange: (n: number) => void; min?: number; max?: number }) {
   const { min = 1, max = 8 } = p
   return (
-    <div className="stepper" role="group" aria-label="方案数" title="方案数">
+    <div className="stepper" role="group" aria-label={tr('Number of options', '方案数')} title={tr('Number of options', '方案数')}>
       <Icon name="dice" size={0.78} />
-      <button aria-label="减少" disabled={p.value <= min} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onChange(p.value - 1)}>
+      <button aria-label={tr('Fewer', '减少')} disabled={p.value <= min} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onChange(p.value - 1)}>
         <Icon name="minus" size={0.62} />
       </button>
       <output>{p.value}</output>
-      <button aria-label="增加" disabled={p.value >= max} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onChange(p.value + 1)}>
+      <button aria-label={tr('More', '增加')} disabled={p.value >= max} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onChange(p.value + 1)}>
         <Icon name="plus" size={0.62} />
       </button>
     </div>

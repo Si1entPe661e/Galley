@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { locale, many, shown, tr } from '../../shared/i18n'
 import { type DiffPart, diff } from '../../shared/text'
 import type { Change, Doc, Version } from '../../shared/types'
 import { Icon } from '../icon'
@@ -19,7 +20,7 @@ export function Conflicts({ doc, v }: { doc: Doc; v: Version }) {
   const list = v.changes.filter((c) => c.conflict)
   const [picks, setPicks] = useState<Record<string, number>>(() => Object.fromEntries(list.flatMap((c) => (c.conflict!.pick === undefined ? [] : [[c.id, c.conflict!.pick]]))))
   const [note, setNote] = useState('')
-  const ways = useMemo(() => new Map(list.map((c) => [c.id, waysOf(doc, v, c)])), [v.changes])
+  const ways = useMemo(() => new Map(list.map((c) => [c.id, waysOf(doc, v, c)])), [v.changes, locale()])
   const names = [...new Set([...ways.values()].flat().map((w) => w.name))]
   const ready = list.every((c) => c.id in picks) || !!note.trim()
   const settle = () => {
@@ -28,25 +29,25 @@ export function Conflicts({ doc, v }: { doc: Doc; v: Version }) {
   const all = (name: string) =>
     setPicks({ ...picks, ...Object.fromEntries(list.flatMap((c) => ways.get(c.id)!.filter((w) => w.name === name).map((w) => [c.id, w.index]))) })
   return (
-    <section className="request conflicts" role="group" aria-label="合并冲突">
+    <section className="request conflicts" role="group" aria-label={tr('Merge conflicts', '合并冲突')}>
       <header>
-        <h3>{list.length} 处冲突</h3>
+        <h3>{tr(many(list.length, 'conflict'), `${list.length} 处冲突`)}</h3>
         {list.length > 1 && (
           <div className="choices">
-            {names.map((name) => <button key={name} className="pill" onClick={() => all(name)}>全选{name}</button>)}
+            {names.map((name) => <button key={name} className="pill" onClick={() => all(name)}>{tr(`Use ${name} for all`, `全选${name}`)}</button>)}
           </div>
         )}
       </header>
-      {v.error && <p className="trouble">{v.error}</p>}
+      {v.error && <p className="trouble">{shown(v.error)}</p>}
       <ol>
         {list.map((c) => (
           <li key={c.id} onMouseEnter={() => set({ hover: c.id })} onMouseLeave={() => set({ hover: null })}>
             <button className="where" onClick={() => revealChange(c.id)}>{c.conflict!.question || c.note || excerpt(c.conflict!.base || c.original)}</button>
-            <div role="radiogroup" aria-label={c.note || '方案'}>
+            <div role="radiogroup" aria-label={c.note || tr('Options', '方案')}>
               {ways.get(c.id)!.map((w) => (
                 <button key={w.index} role="radio" aria-checked={picks[c.id] === w.index} className={`way ${picks[c.id] === w.index ? 'chosen' : ''}`} onClick={() => setPicks({ ...picks, [c.id]: w.index })}>
                   <b>{w.name}<span className="check"><Icon name="checkmark" size={0.6} /></span></b>
-                  {w.text.trim() ? <TexText parts={w.parts} raw={c.file === PLAIN} /> : <div className="tex removed">删除</div>}
+                  {w.text.trim() ? <TexText parts={w.parts} raw={c.file === PLAIN} /> : <div className="tex removed">{tr('Removed', '删除')}</div>}
                 </button>
               ))}
             </div>
@@ -54,8 +55,8 @@ export function Conflicts({ doc, v }: { doc: Doc; v: Version }) {
         ))}
       </ol>
       <div className="answer">
-        <GrowText value={note} placeholder="告诉 Codex 如何处理" onChange={setNote} onEnter={settle} />
-        <button className="primary" disabled={!ready} onClick={settle}>继续合并</button>
+        <GrowText value={note} placeholder={tr('Tell Codex what to do', '告诉 Codex 如何处理')} onChange={setNote} onEnter={settle} />
+        <button className="primary" disabled={!ready} onClick={settle}>{tr('Continue', '继续合并')}</button>
       </div>
     </section>
   )

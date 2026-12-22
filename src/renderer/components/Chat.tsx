@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { many, tr } from '../../shared/i18n'
 import type { ChatAnswer, ChatItem, ChatRequest } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
 import { attempt, chatContext, closeChat, useApp, versionOf } from '../state'
@@ -76,9 +77,9 @@ export function ChatWindow() {
     >
       <header>
         <h2>{name}</h2>
-        <IconButton icon="square.and.pencil" label="新对话" onClick={() => void attempt(window.api.chatNew())} disabled={!items.length} />
-        <IconButton icon="clock.arrow.circlepath" label="历史对话" onClick={() => void attempt(window.api.chatMenu())} />
-        <IconButton icon="chevron.up" label="收起" onClick={closeChat} />
+        <IconButton icon="square.and.pencil" label={tr('New Chat', '新对话')} onClick={() => void attempt(window.api.chatNew())} disabled={!items.length} />
+        <IconButton icon="clock.arrow.circlepath" label={tr('Past Chats', '历史对话')} onClick={() => void attempt(window.api.chatMenu())} />
+        <IconButton icon="chevron.up" label={tr('Close', '收起')} onClick={closeChat} />
       </header>
       {shown && (
         <div
@@ -108,20 +109,20 @@ export function ChatWindow() {
       {doc && v?.status === 'conflict' && <Conflicts key={v.id + v.changes.filter((c) => c.conflict).map((c) => c.id).join()} doc={doc} v={v} />}
       {chat?.requests[0] && <Request key={chat.requests[0].id} request={chat.requests[0]} name={name ?? ''} />}
       <footer className={running || text ? 'busy' : ''}>
-        <GrowText value={text} onChange={setText} onEnter={() => void send()} placeholder="消息" max={180} />
+        <GrowText value={text} onChange={setText} onEnter={() => void send()} placeholder={tr('Message', '消息')} max={180} />
         {running && !text.trim() ? (
-          <button className="send" aria-label="停止" title="停止" onClick={() => void attempt(window.api.chatStop())}>
+          <button className="send" aria-label={tr('Stop', '停止')} title={tr('Stop', '停止')} onClick={() => void attempt(window.api.chatStop())}>
             <Icon name="stop.fill" size={0.62} />
           </button>
         ) : (
-          <button className="send" aria-label="发送" title="发送" disabled={!text.trim() || !chat} onClick={() => void send()}>
+          <button className="send" aria-label={tr('Send', '发送')} title={tr('Send', '发送')} disabled={!text.trim() || !chat} onClick={() => void send()}>
             <Icon name="arrow.up" size={0.8} />
           </button>
         )}
       </footer>
-      <Grip edge="right" label="对话宽度" {...grip} />
-      <Grip edge="bottom" label="对话高度" size={grip.other.size} range={grip.other.range} onSize={(h) => grip.onSize(h && grip.size(), h)} />
-      <Grip edge="corner" label="对话大小" {...grip} />
+      <Grip edge="right" label={tr('Chat width', '对话宽度')} {...grip} />
+      <Grip edge="bottom" label={tr('Chat height', '对话高度')} size={grip.other.size} range={grip.other.range} onSize={(h) => grip.onSize(h && grip.size(), h)} />
+      <Grip edge="corner" label={tr('Chat size', '对话大小')} {...grip} />
     </section>
   )
 }
@@ -156,7 +157,7 @@ function Steps({ steps }: { steps: Step[] }) {
     <details className="steps">
       <summary>
         <Icon name={STEP[now.kind]} size={0.7} />
-        <span className={running ? 'shimmer' : ''}>{running || steps.length === 1 ? now.title.split('\n')[0] : `${steps.length} 个步骤`}</span>
+        <span className={running ? 'shimmer' : ''}>{running || steps.length === 1 ? now.title.split('\n')[0] : tr(many(steps.length, 'step'), `${steps.length} 个步骤`)}</span>
         <Icon name="chevron.right" size={0.5} />
       </summary>
       {steps.map((s) => (
@@ -192,7 +193,7 @@ const Files = memo(function Files({ item }: { item: FileEdits }) {
   )
 })
 
-const TITLE: Record<ChatRequest['kind'], string> = { command: '运行命令', files: '修改文件', permission: '访问权限', tool: '', trust: '', question: '' }
+const titleOf = (kind: ChatRequest['kind']) => ({ command: tr('Run this command?', '运行命令'), files: tr('Edit these files?', '修改文件'), permission: tr('Allow access?', '访问权限'), tool: '', trust: '', question: '' })[kind]
 
 function Request({ request: r, name }: { request: ChatRequest; name: string }) {
   const [answers, setAnswers] = useState<Record<string, string>>({})
@@ -218,21 +219,21 @@ function Request({ request: r, name }: { request: ChatRequest; name: string }) {
           </div>
         ))}
         <div className="actions">
-          <button className="primary" disabled={!ready} onClick={() => reply(answers)}>回答</button>
+          <button className="primary" disabled={!ready} onClick={() => reply(answers)}>{tr('Answer', '回答')}</button>
         </div>
       </div>
     )
   }
   const trust = r.kind === 'trust'
   return (
-    <div className="request" role="alertdialog" aria-label={TITLE[r.kind] || name}>
-      <h3>{trust ? `信任“${name}”中的 Codex 设置？` : r.kind === 'tool' ? r.reason : TITLE[r.kind]}</h3>
+    <div className="request" role="alertdialog" aria-label={titleOf(r.kind) || name}>
+      <h3>{trust ? tr(`Trust the Codex settings in “${name}”?`, `信任“${name}”中的 Codex 设置？`) : r.kind === 'tool' ? r.reason : titleOf(r.kind)}</h3>
       {r.text && (r.kind === 'tool' ? <p>{r.text}</p> : <pre>{r.text}</pre>)}
       {r.reason && r.kind !== 'tool' && <p>{r.reason}</p>}
       <div className="actions">
-        <button className="pill" onClick={() => reply('deny')}>{trust ? '不信任' : '拒绝'}</button>
-        {r.session && <button className="pill" onClick={() => reply('session')}>本次对话都允许</button>}
-        <button className="primary" onClick={() => reply('allow')}>{trust ? '信任' : '允许'}</button>
+        <button className="pill" onClick={() => reply('deny')}>{trust ? tr('Don’t Trust', '不信任') : tr('Deny', '拒绝')}</button>
+        {r.session && <button className="pill" onClick={() => reply('session')}>{tr('Allow for This Chat', '本次对话都允许')}</button>}
+        <button className="primary" onClick={() => reply('allow')}>{trust ? tr('Trust', '信任') : tr('Allow', '允许')}</button>
       </div>
     </div>
   )

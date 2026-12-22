@@ -1,5 +1,6 @@
 import { Fragment, type PointerEvent, type ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { many, series, tr } from '../../shared/i18n'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Rect, Version } from '../../shared/types'
 import { darken, useDark } from '../dark'
@@ -8,7 +9,7 @@ import { type PdfFile, type Region, TextLayerBuilder, openPdf, outline, rectsToR
 import { PLAIN, locateChange } from '../locate'
 import { type Block, type Mark, markOf, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
-import { type Side, attempt, basis, comparable, get, revealChange, set, tintOf, useApp, versionOf } from '../state'
+import { type Side, attempt, basis, comparable, get, nameOf, revealChange, set, tintOf, useApp, versionOf } from '../state'
 import { ChangePanel } from './ChangePanel'
 import { Composer } from './Composer'
 import { bind, drive, panes, place, restore, scrolled, sync, zoomTo } from './panes'
@@ -662,7 +663,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                         <button
                           key={c.id}
                           className={`badge ${c.by ? 'keyed' : ''} ${hover === c.id ? 'hover' : ''} ${open?.change === c.id ? 'open' : ''}`}
-                          aria-label={c.by ? c.by.map((id) => versionOf(doc, id)?.name).join('、') : `${c.candidates.length} 个方案`}
+                          aria-label={c.by ? series(c.by.map((id) => nameOf(doc, id))) : tr(many(c.candidates.length, 'option'), `${c.candidates.length} 个方案`)}
                           style={{ '--tint': tintOf(c), [left ? 'right' : 'left']: `calc(${(left ? 1 - file.edges[n - 1].left : file.edges[n - 1].right) * 100}% + ${8 + shift * (c.by ? 44 : 26)}px)`, top: `${y * 100}%`, transformOrigin: left ? '100% 0' : undefined, scale: String(Math.min(1, 0.5 + scale * 0.4)) } as any}
                           onPointerDown={(e) => e.stopPropagation()}
                           onPointerUp={(e) => e.stopPropagation()}

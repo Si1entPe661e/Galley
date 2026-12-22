@@ -1,16 +1,22 @@
-# 更新记录
+# Changelog
+
+## 0.5.6
+
+- The interface is now in English by default. To switch to Chinese, go to Settings → Language
+- The highlight in Before / After / Side by Side lines up in narrow windows
+- Rewrites that are too long for their place no longer stick out of their box
 
 ## 0.5.5
 
-- 应用内更新：新版在后台下载，点左下角的“更新”或退出后重新打开即可换上；也可以从菜单“Galley → 检查更新…”或设置里手动检查
-- 修正按 ⌘Q 退出后进程可能留在后台
+- Galley updates itself. New versions download in the background, and you click Update at the bottom left or reopen the app. You can also check from the Galley menu or in Settings
+- Quitting with ⌘Q no longer leaves a process running
 
 ## 0.5.4
 
-- 比较版本时，框的线型表示这处是哪个版本改的，右侧有图例
+- When you compare versions, the line style of a box shows which version made the change, with a legend on the right
 
 ## 0.5.3
 
-- 选中多个版本进行比较
-- 由 Codex 合并多个版本，互相矛盾的地方在 Chat 里询问
-- 面板边框可以拖动，尺寸会记住
+- Select several versions and compare them
+- Merge versions with Codex, which asks in Chat about anything that contradicts
+- Drag panel edges to resize them. Sizes are remembered

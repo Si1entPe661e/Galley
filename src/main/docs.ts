@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { beside, shown, tr } from '../shared/i18n'
 import type { Annotation, Change, Doc, Engine, NewAnnotation, Rect, Reply, Settings, Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
@@ -37,13 +38,13 @@ export class Docs extends EventEmitter {
 
   private entry(id: string): Entry {
     const e = this.entries.get(id)
-    if (!e) throw new Error('文档未打开')
+    if (!e) throw new Error(tr('This document isn’t open', '文档未打开'))
     return e
   }
 
   private version(e: Entry, id: string): Version {
     const v = e.doc.versions.find((x) => x.id === id)
-    if (!v) throw new Error('版本不存在')
+    if (!v) throw new Error(tr('This version no longer exists', '版本不存在'))
     return v
   }
 
@@ -77,7 +78,7 @@ export class Docs extends EventEmitter {
       for (const v of doc.versions) {
         if (v.status === 'writing' || v.status === 'compiling') {
           v.status = v.changes.some((c) => c.conflict) ? 'conflict' : 'failed'
-          v.error = '已中断'
+          v.error = tr('Interrupted', '已中断')
         }
         v.building = false
         for (const c of v.changes) c.rolling = 0
@@ -144,7 +145,7 @@ export class Docs extends EventEmitter {
     const pdf = await readFile(join(root, pdfPath))
     const main = await findMain(root, pdfPath)
     const files = main ? await collect(root, main) : {}
-    const first = this.blank({ name: '原稿', origin: 'import', pdf: await store.put(pdf), sources: await store.putAll(files) })
+    const first = this.blank({ name: tr('Original', '原稿'), origin: 'import', pdf: await store.put(pdf), sources: await store.putAll(files) })
     return {
       id: uid() + uid(),
       root,
@@ -192,8 +193,8 @@ export class Docs extends EventEmitter {
 
   private nextName(doc: Doc) {
     let n = doc.versions.length + 1
-    while (doc.versions.some((v) => v.name === `版本 ${n}`)) n++
-    return `版本 ${n}`
+    while (doc.versions.some((v) => v.name === `Version ${n}` || v.name === `版本 ${n}`)) n++
+    return tr(`Version ${n}`, `版本 ${n}`)
   }
 
   /** 为导入的 PDF 补上 SyncTeX，顺带预热编译缓存。 */
@@ -211,7 +212,7 @@ export class Docs extends EventEmitter {
     if (needPdf) {
       v.building = false
       if (r.pdf) v.pdf = await store.put(r.pdf)
-      else v.buildError = r.errors[0] ?? '编译失败'
+      else v.buildError = r.errors[0] ?? tr('Couldn’t compile', '编译失败')
     }
     v.knownErrors = r.errors.map(bare)
     this.commit(e)
@@ -408,7 +409,7 @@ export class Docs extends EventEmitter {
     try {
       const base = this.version(e, v.parentId!)
       const texts = await store.texts(base)
-      if (!Object.keys(texts).length) throw new Error('没有可修改的正文')
+      if (!Object.keys(texts).length) throw new Error(tr('There’s no text to edit', '没有可修改的正文'))
       const hints = await Promise.all(v.request.map((a) => this.hint(e, base, a)))
       const images: string[] = []
       for (const a of v.request)
@@ -443,12 +444,12 @@ export class Docs extends EventEmitter {
 
       const adopt = () => {
         v.changes = result.changes
-        v.replies = result.changes.length ? [...result.replies, ...result.missing.map((i) => ({ annotationId: v.request[i].id, text: '未修改' }))] : result.replies
+        v.replies = result.changes.length ? [...result.replies, ...result.missing.map((i) => ({ annotationId: v.request[i].id, text: tr('Not changed', '未修改') }))] : result.replies
         v.builds = {}
       }
       adopt()
       if (!v.changes.length) {
-        if (!v.replies.length) throw new Error('没有得到可用的修改')
+        if (!v.replies.length) throw new Error(tr('Codex returned no usable edits', '没有得到可用的修改'))
         Object.assign(v, { sources: base.sources, pdf: base.pdf, synctex: base.synctex, status: 'ready' })
         this.finish(e, v)
         return
@@ -496,7 +497,7 @@ export class Docs extends EventEmitter {
       v.pdf = r.pdf ? await store.put(r.pdf) : null
       v.synctex = r.synctex ? await store.put(r.synctex) : null
       v.knownErrors = known ?? []
-      v.buildError = r.pdf ? undefined : (fresh[0] ?? r.errors[0] ?? '编译失败')
+      v.buildError = r.pdf ? undefined : (fresh[0] ?? r.errors[0] ?? tr('Couldn’t compile', '编译失败'))
       v.builds[key(v)] = { pdf: v.pdf, synctex: v.synctex }
       break
     }
@@ -514,7 +515,7 @@ export class Docs extends EventEmitter {
   private async differences(e: Entry, ids: string[], merging: boolean): Promise<Change[]> {
     const { versions } = e.doc
     const list = ids.map((id) => this.version(e, id))
-    if (list.length < 2 || list.some((v) => v.status !== 'ready')) throw new Error('所选版本还没有完成')
+    if (list.length < 2 || list.some((v) => v.status !== 'ready')) throw new Error(tr('The selected versions aren’t finished yet', '所选版本还没有完成'))
     const source = common(versions, ids)
     const shared = lineage(versions, source)
     const [root, first, ...rest] = await Promise.all([this.version(e, source), ...list].map((v) => e.store.texts(v)))
@@ -565,7 +566,7 @@ export class Docs extends EventEmitter {
         }
       }
     }
-    return [...out].join('　')
+    return beside([...out])
   }
 
   /** 合并到第一个版本之上，由 Codex 逐处决定。 */
@@ -576,7 +577,7 @@ export class Docs extends EventEmitter {
     // 没有要求时，已经包含在其他所选版本里的不必再合并
     const all = note ? [...heads, ...ids.filter((x) => !heads.includes(x))] : heads
     const list = all.length > 1 ? await this.differences(e, all, true) : []
-    if (!note && !list.length) throw new Error('所选版本内容相同')
+    if (!note && !list.length) throw new Error(tr('The selected versions are identical', '所选版本内容相同'))
     const v = this.blank({ parentId: all[0], merged: all.slice(1), name: this.nextName(e.doc), overall: note, status: 'writing' })
     e.doc.versions.push(v)
     e.doc.current = v.id
@@ -616,7 +617,7 @@ export class Docs extends EventEmitter {
     try {
       const base = this.version(e, v.parentId!)
       const texts = await this.origin(e, v)
-      const versions = [base.id, ...v.merged!].map((id) => ({ id, name: doc.versions.find((x) => x.id === id)?.name ?? '' }))
+      const versions = [base.id, ...v.merged!].map((id) => ({ id, name: shown(doc.versions.find((x) => x.id === id)?.name ?? '') }))
       const { model, effort } = this.settings()
       const thread = await this.codex.thread(model, MERGE_INSTRUCTIONS)
       const ask = async (text: string) =>
@@ -732,7 +733,7 @@ export class Docs extends EventEmitter {
     v.builds[k] = done
     if (e.builds.get(v.id) !== ticket) return
     Object.assign(v, done)
-    v.buildError = r.pdf ? undefined : (r.errors.find((x) => !v.knownErrors.includes(bare(x))) ?? '编译失败')
+    v.buildError = r.pdf ? undefined : (r.errors.find((x) => !v.knownErrors.includes(bare(x))) ?? tr('Couldn’t compile', '编译失败'))
     v.building = false
     this.commit(e)
   }

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 const send = (m) => process.stdout.write(JSON.stringify(m) + '\n')
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+const HAN = /[\u4e00-\u9fff]/
 const LEADS = ['In short, ', 'Put differently, ', 'Taken together, ', 'More precisely, ', 'By contrast, ', 'In practice, ', 'At this stage, ', 'On balance, ']
 let n = 0
 const stopped = new Set()
@@ -66,7 +67,7 @@ async function chat(threadId, turnId, input, clientId) {
     writeFileSync(file, readFileSync(file, 'utf8').replace('Airports are important for cities.', 'Airports shape cities.'))
     emit({ type: 'fileChange', id: `m${++n}`, status: 'completed', changes: [{ path: file, kind: { type: 'update', move_path: null }, diff: '@@ -1,3 +1,3 @@\n \\section{Introduction}\n-Airports are important for cities.\n+Airports shape cities.\n' }] })
     await say('已改首句。')
-  } else await say(REPLY)
+  } else await say(HAN.test(text) ? REPLY : 'The estimate in the abstract is **4.2 percent**. Table 1, column (1) says the same.')
   const status = stopped.has(turnId) ? 'interrupted' : 'completed'
   t.turns.push({ id: turnId, items, error: null })
   if (t.save) writeFileSync(t.save, JSON.stringify([...chats]))
@@ -93,7 +94,7 @@ function answer(text) {
       if (want) out.passages.push({ difference, use: want, text: '' })
       else if (own.length === 1) out.passages.push({ difference, use: own[0][1], text: '' })
       else if (request.includes('改写')) out.passages.push({ difference, use: 'new', text: 'Both versions agree on this point.' })
-      else out.open.push({ difference, question: `第 ${difference} 处以哪一版为准？` })
+      else out.open.push({ difference, question: names['Original'] || Object.keys(names).some((k) => k.startsWith('Version')) ? `Which version should the paper follow here?` : `第 ${difference} 处以哪一版为准？` })
     }
     if (request.includes('加一句')) out.edits.push({ file: 'sections/method.tex', original: 'Standard errors are clustered by neighborhood.', candidates: ['Standard errors are clustered by neighborhood. Results are robust.'] })
     return out
@@ -108,7 +109,7 @@ function answer(text) {
     const count = Number(/versions: (\d+)/.exec(m[2])[1])
     const comment = /comment: ([\s\S]*)/.exec(m[2])[1].trim()
     if (/[?？]$/.test(comment)) {
-      replies.push({ annotation: Number(m[1]), text: '是的。' })
+      replies.push({ annotation: Number(m[1]), text: HAN.test(comment) ? '是的。' : 'Yes.' })
       continue
     }
     if (comment === '公式') {
@@ -126,7 +127,7 @@ function answer(text) {
         if (score > best.score) best = { score, path, s }
       }
     if (!best.s) continue
-    const whole = /^换成 ([\s\S]+)$/.exec(comment)
+    const whole = /^(?:换成|Change to) ([\s\S]+)$/.exec(comment)
     if (whole) {
       edits.push({ annotations: [Number(m[1])], file: best.path, original: best.s, candidates: [whole[1]] })
       continue
@@ -143,7 +144,7 @@ function answer(text) {
       continue
     }
     const body = best.s.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())
-    edits.push({ annotations: [Number(m[1])], file: best.path, original: best.s, candidates: comment === '删除' ? [''] : LEADS.slice(0, count).map((l) => l + body) })
+    edits.push({ annotations: [Number(m[1])], file: best.path, original: best.s, candidates: ['删除', 'Delete'].includes(comment) ? [''] : LEADS.slice(0, count).map((l) => l + body) })
   }
   return { edits, replies }
 }

@@ -3,6 +3,7 @@ import './styles.css'
 import { useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useShallow } from 'zustand/react/shallow'
+import { locale, setLanguage, tr } from '../shared/i18n'
 import { ChatWindow } from './components/Chat'
 import { Inspector } from './components/Inspector'
 import { Pane } from './components/Pane'
@@ -13,7 +14,7 @@ import { IconButton, Segmented } from './components/controls'
 import { VersionName } from './components/LineKey'
 import { panes, zoomTo } from './components/panes'
 import { openPdf } from './pdf'
-import { LAYOUT, closeChat, comparable, cycleTheme, get, openChat, receiveChat, receiveDoc, refresh, set, showCompare, submit, togglePreview, useApp, useFolder, versionOf } from './state'
+import { LAYOUT, closeChat, comparable, cycleTheme, get, nameOf, openChat, receiveChat, receiveDoc, refresh, set, showCompare, submit, togglePreview, useApp, useFolder, versionOf } from './state'
 
 function commands(name: string) {
   const { doc, folder } = get()
@@ -62,7 +63,7 @@ function Link() {
   const linked = useApp((s) => s.linked)
   return (
     <div className="link glass">
-      <IconButton icon={linked ? 'lock' : 'lock.open'} label={linked ? '取消同步' : '同步滚动'} size={0.78} onClick={() => set({ linked: !linked })} />
+      <IconButton icon={linked ? 'lock' : 'lock.open'} label={linked ? tr('Scroll Separately', '取消同步') : tr('Scroll Together', '同步滚动')} size={0.78} onClick={() => set({ linked: !linked })} />
     </div>
   )
 }
@@ -74,9 +75,9 @@ function Focus() {
   return (
     <div className="focus group glass">
       <Segmented
-        label="右侧"
+        label={tr('Right side', '右侧')}
         value={compare.focus}
-        options={compare.ids.slice(1).map((id) => ({ value: id, name: versionOf(doc, id)!.name, label: <VersionName id={id} brief={compare.ids.length > 3} /> }))}
+        options={compare.ids.slice(1).map((id) => ({ value: id, name: nameOf(doc, id), label: <VersionName id={id} brief={compare.ids.length > 3} /> }))}
         onChange={(focus) => showCompare({ ...compare, focus })}
       />
     </div>
@@ -85,8 +86,10 @@ function Focus() {
 
 function App() {
   const s = useApp(
-    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, booted: x.booted, layout: x.settings?.layout }))
+    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, booted: x.booted, layout: x.settings?.layout, language: x.settings?.language }))
   )
+  setLanguage(s.language)
+  useEffect(() => void (document.documentElement.lang = locale()), [s.language])
   useEffect(() => {
     const off = [window.api.onDoc(receiveDoc), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update }))]
     void (async () => {
@@ -125,7 +128,7 @@ function App() {
         ) : (
           s.booted && !s.folder && (
             <div className="welcome">
-              <button className="primary large" onClick={() => void useFolder(window.api.openFolderDialog())}>打开文件夹</button>
+              <button className="primary large" onClick={() => void useFolder(window.api.openFolderDialog())}>{tr('Open Folder', '打开文件夹')}</button>
             </div>
           )
         )}

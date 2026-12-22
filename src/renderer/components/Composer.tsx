@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { tr } from '../../shared/i18n'
 import { words } from '../../shared/text'
 import type { Rect } from '../../shared/types'
 import { Icon } from '../icon'
@@ -79,11 +80,11 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
     return () => void (panes.commitDraft = undefined)
   }, [file])
   return (
-    <section className="composer glass" aria-label="批注">
+    <section className="composer glass" aria-label={tr('Comment', '批注')}>
       <GrowText
         autoFocus
         value={draft.comment}
-        placeholder="批注"
+        placeholder={tr('Comment', '批注')}
         onChange={(comment) => set({ draft: { ...draft, comment } })}
         onEnter={save}
         onEscape={() => set({ draft: null })}
@@ -95,7 +96,7 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
         {draft.id && (
           <IconButton
             icon="trash"
-            label="删除"
+            label={tr('Delete', '删除')}
             size={0.78}
             onClick={() => {
               const { doc } = get()
@@ -104,7 +105,7 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
             }}
           />
         )}
-        <button className="send" aria-label="保存" onClick={save}>
+        <button className="send" aria-label={tr('Save', '保存')} onClick={save}>
           <Icon name="arrow.up" size={0.8} />
         </button>
       </footer>

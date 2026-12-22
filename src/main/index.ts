@@ -2,6 +2,7 @@ import { BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, s
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
+import { locale, many, setLanguage, shown, tr } from '../shared/i18n'
 import type { Change, Folder, Settings } from '../shared/types'
 import { Chats } from './chat'
 import { Codex, message } from './codex'
@@ -74,7 +75,7 @@ async function restore(): Promise<Folder | null> {
 }
 
 async function pickFolder(): Promise<Folder | null> {
-  const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], buttonLabel: '打开' })
+  const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], buttonLabel: tr('Open', '打开') })
   return r.canceled ? null : openFolder(r.filePaths[0])
 }
 
@@ -91,7 +92,7 @@ async function exportPdf(docId: string, versionId: string) {
   const v = doc.versions.find((x) => x.id === versionId)
   if (!v?.pdf) return
   const r = await dialog.showSaveDialog(win!, {
-    defaultPath: join(doc.root, `${doc.name} ${v.name}.pdf`),
+    defaultPath: join(doc.root, `${doc.name} ${shown(v.name)}.pdf`),
     filters: [{ name: 'PDF', extensions: ['pdf'] }]
   })
   if (!r.canceled && r.filePath) await writeFile(r.filePath, await docs.object(docId, v.pdf))
@@ -103,9 +104,9 @@ async function writeBack(docId: string, versionId: string) {
   if (!files.length) return
   const r = await dialog.showMessageBox(win!, {
     type: 'question',
-    message: `用「${v.name}」更新源文件？`,
+    message: tr(`Update the source files with “${shown(v.name)}”?`, `用「${shown(v.name)}」更新源文件？`),
     detail: files.map((f) => f.file).join('\n'),
-    buttons: ['更新', '取消'],
+    buttons: [tr('Update', '更新'), tr('Cancel', '取消')],
     defaultId: 0,
     cancelId: 1
   })
@@ -118,8 +119,8 @@ async function installUpdate() {
   if (docs.busy || chats.busy) {
     const r = await dialog.showMessageBox(win!, {
       type: 'question',
-      message: '现在更新会停止正在进行的修改',
-      buttons: ['更新', '取消'],
+      message: tr('Updating now stops the edits in progress', '现在更新会停止正在进行的修改'),
+      buttons: [tr('Update', '更新'), tr('Cancel', '取消')],
       defaultId: 1,
       cancelId: 1
     })
@@ -127,7 +128,7 @@ async function installUpdate() {
   }
   if (!updater.swap()) {
     await shell.openExternal(updater.page)
-    throw new Error('macOS 没有允许 Galley 替换自己，请从下载页安装')
+    throw new Error(tr('macOS didn’t let Galley replace itself. Install it from the download page.', 'macOS 没有允许 Galley 替换自己，请从下载页安装'))
   }
   updater.reopen(background)
   app.quit()
@@ -139,11 +140,11 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   browse,
   openFile: async (path: string) => {
     const error = await shell.openPath(path)
-    if (error) throw new Error(`无法打开“${basename(path)}”`)
+    if (error) throw new Error(tr(`Couldn’t open “${basename(path)}”`, `无法打开“${basename(path)}”`))
   },
   folderMenu: () =>
     popup<Folder>((done) => [
-      { label: '打开文件夹…', accelerator: 'Cmd+O', click: () => void pickFolder().then(done) },
+      { label: tr('Open Folder…', '打开文件夹…'), accelerator: 'Cmd+O', click: () => void pickFolder().then(done) },
       { type: 'separator' },
       ...settings.recents.filter((r) => existsSync(r)).map((r) => ({ label: basename(r), sublabel: r, click: () => void openFolder(r).then(done) }))
     ]),
@@ -168,20 +169,20 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     const doc = docs.get(id)
     const v = doc.versions.find((x) => x.id === versionId)!
     return popup<'rename'>((done) => [
-      { label: '重命名', click: () => done('rename') },
-      { label: '导出 PDF…', enabled: !!v.pdf, click: () => void exportPdf(id, versionId) },
-      { label: '更新源文件…', enabled: !!doc.main && v.status === 'ready', click: () => void writeBack(id, versionId) },
+      { label: tr('Rename', '重命名'), click: () => done('rename') },
+      { label: tr('Export PDF…', '导出 PDF…'), enabled: !!v.pdf, click: () => void exportPdf(id, versionId) },
+      { label: tr('Update Source Files…', '更新源文件…'), enabled: !!doc.main && v.status === 'ready', click: () => void writeBack(id, versionId) },
       { type: 'separator' },
       {
-        label: '删除',
+        label: tr('Delete', '删除'),
         enabled: !!v.parentId,
         click: async () => {
           const below = docs.descendants(id, versionId).length
           if (below) {
             const r = await dialog.showMessageBox(win!, {
               type: 'question',
-              message: `删除「${v.name}」及其后的 ${below} 个版本？`,
-              buttons: ['删除', '取消'],
+              message: tr(`Delete “${shown(v.name)}” and the ${many(below, 'version')} after it?`, `删除「${shown(v.name)}」及其后的 ${below} 个版本？`),
+              buttons: [tr('Delete', '删除'), tr('Cancel', '取消')],
               defaultId: 1,
               cancelId: 1
             })
@@ -196,10 +197,10 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     const doc = docs.get(id)
     const v = doc.versions.find((x) => x.id === versionId)!
     await popup<null>(() => [
-      { label: '导出 PDF…', enabled: !!v.pdf, click: () => void exportPdf(id, versionId) },
-      { label: '更新源文件…', enabled: !!doc.main && v.status === 'ready', click: () => void writeBack(id, versionId) },
+      { label: tr('Export PDF…', '导出 PDF…'), enabled: !!v.pdf, click: () => void exportPdf(id, versionId) },
+      { label: tr('Update Source Files…', '更新源文件…'), enabled: !!doc.main && v.status === 'ready', click: () => void writeBack(id, versionId) },
       { type: 'separator' },
-      { label: '在访达中显示', click: () => shell.showItemInFolder(join(doc.root, doc.pdfPath)) }
+      { label: tr('Show in Finder', '在访达中显示'), click: () => shell.showItemInFolder(join(doc.root, doc.pdfPath)) }
     ])
   },
   compare: (id: string, ids: string[]) => docs.compare(id, ids),
@@ -221,14 +222,14 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     const root = project()!
     const threads = await chats.threads(root)
     const id = await popup<string>((done) =>
-      threads.length ? threads.map((t) => ({ label: t.title, sublabel: new Date(t.at).toLocaleDateString('zh-CN'), click: () => done(t.id) })) : [{ label: '没有历史对话', enabled: false }]
+      threads.length ? threads.map((t) => ({ label: t.title, sublabel: new Date(t.at).toLocaleDateString(locale()), click: () => done(t.id) })) : [{ label: tr('No past chats', '没有历史对话'), enabled: false }]
     )
     if (id) await chats.load(root, id)
   },
   openLink: async (href: string) => {
     if (/^https?:\/\//i.test(href)) return void (await shell.openExternal(href)), null
     const path = resolve(project()!, decodeURIComponent(href.replace(/^file:\/\//, '')).replace(/(#L?\d+.*|:\d+(:\d+)?(-\d+)?)$/, ''))
-    if (!existsSync(path)) throw new Error(`找不到“${basename(path)}”`)
+    if (!existsSync(path)) throw new Error(tr(`Couldn’t find “${basename(path)}”`, `找不到“${basename(path)}”`))
     if (/\.pdf$/i.test(path)) return path
     shell.showItemInFolder(path)
     return null
@@ -244,6 +245,10 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   setSettings: async (patch: Partial<Settings>) => {
     const next = await saveSettings(patch)
     if ('theme' in patch) paint()
+    if ('language' in patch) {
+      setLanguage(next.language)
+      buildMenu()
+    }
     return next
   }
 }
@@ -281,63 +286,63 @@ function buildMenu() {
       {
         label: 'Galley',
         submenu: [
-          { role: 'about', label: '关于 Galley' },
-          command('检查更新…', undefined, 'update'),
+          { role: 'about', label: tr('About Galley', '关于 Galley') },
+          command(tr('Check for Updates…', '检查更新…'), undefined, 'update'),
           { type: 'separator' },
-          command('设置…', 'Cmd+,', 'settings'),
+          command(tr('Settings…', '设置…'), 'Cmd+,', 'settings'),
           { type: 'separator' },
-          { role: 'hide', label: '隐藏 Galley' },
-          { role: 'hideOthers', label: '隐藏其他' },
-          { role: 'unhide', label: '全部显示' },
+          { role: 'hide', label: tr('Hide Galley', '隐藏 Galley') },
+          { role: 'hideOthers', label: tr('Hide Others', '隐藏其他') },
+          { role: 'unhide', label: tr('Show All', '全部显示') },
           { type: 'separator' },
-          { role: 'quit', label: '退出 Galley' }
+          { role: 'quit', label: tr('Quit Galley', '退出 Galley') }
         ]
       },
       {
-        label: '文件',
-        submenu: [command('打开文件夹…', 'Cmd+O', 'open'), { type: 'separator' }, { role: 'close', label: '关闭窗口' }]
+        label: tr('File', '文件'),
+        submenu: [command(tr('Open Folder…', '打开文件夹…'), 'Cmd+O', 'open'), { type: 'separator' }, { role: 'close', label: tr('Close Window', '关闭窗口') }]
       },
       {
-        label: '编辑',
+        label: tr('Edit', '编辑'),
         submenu: [
-          { role: 'undo', label: '撤销' },
-          { role: 'redo', label: '重做' },
+          { role: 'undo', label: tr('Undo', '撤销') },
+          { role: 'redo', label: tr('Redo', '重做') },
           { type: 'separator' },
-          { role: 'cut', label: '剪切' },
-          { role: 'copy', label: '拷贝' },
-          { role: 'paste', label: '粘贴' },
-          { role: 'selectAll', label: '全选' }
+          { role: 'cut', label: tr('Cut', '剪切') },
+          { role: 'copy', label: tr('Copy', '拷贝') },
+          { role: 'paste', label: tr('Paste', '粘贴') },
+          { role: 'selectAll', label: tr('Select All', '全选') }
         ]
       },
       {
-        label: '显示',
+        label: tr('View', '显示'),
         submenu: [
-          command('修改前', 'Cmd+1', 'old'),
-          command('修改后', 'Cmd+2', 'new'),
-          command('对照', 'Cmd+3', 'split'),
-          command('预览', 'Cmd+4', 'preview'),
+          command(tr('Before', '修改前'), 'Cmd+1', 'old'),
+          command(tr('After', '修改后'), 'Cmd+2', 'new'),
+          command(tr('Side by Side', '对照'), 'Cmd+3', 'split'),
+          command(tr('Preview', '预览'), 'Cmd+4', 'preview'),
           { type: 'separator' },
-          command('放大', 'Cmd+=', 'zoomIn'),
-          command('缩小', 'Cmd+-', 'zoomOut'),
-          command('适合宽度', 'Cmd+0', 'zoomFit'),
+          command(tr('Zoom In', '放大'), 'Cmd+=', 'zoomIn'),
+          command(tr('Zoom Out', '缩小'), 'Cmd+-', 'zoomOut'),
+          command(tr('Fit Width', '适合宽度'), 'Cmd+0', 'zoomFit'),
           { type: 'separator' },
           command('Chat', 'Cmd+J', 'chat'),
-          command('边栏', 'Ctrl+Cmd+S', 'sidebar'),
-          command('检查器', 'Alt+Cmd+I', 'inspector'),
-          command('切换外观', undefined, 'theme'),
-          { role: 'togglefullscreen', label: '全屏' }
+          command(tr('Sidebar', '边栏'), 'Ctrl+Cmd+S', 'sidebar'),
+          command(tr('Inspector', '检查器'), 'Alt+Cmd+I', 'inspector'),
+          command(tr('Switch Appearance', '切换外观'), undefined, 'theme'),
+          { role: 'togglefullscreen', label: tr('Full Screen', '全屏') }
         ]
       },
       {
-        label: '批注',
+        label: tr('Comment', '批注'),
         submenu: [
-          command('文字', 'Cmd+Shift+T', 'text'),
-          command('框选', 'Cmd+Shift+R', 'area'),
+          command(tr('Text', '文字'), 'Cmd+Shift+T', 'text'),
+          command(tr('Area', '框选'), 'Cmd+Shift+R', 'area'),
           { type: 'separator' },
-          command('提交', 'Cmd+Return', 'submit')
+          command(tr('Submit', '提交'), 'Cmd+Return', 'submit')
         ]
       },
-      { role: 'windowMenu', label: '窗口' }
+      { role: 'windowMenu', label: tr('Window', '窗口') }
     ])
   )
 }
@@ -351,6 +356,7 @@ void app.whenReady().then(() => {
   try {
     settings = { ...settings, ...JSON.parse(readFileSync(settingsFile(), 'utf8')) }
   } catch {}
+  setLanguage(settings.language)
   paint()
   nativeTheme.on('updated', () => win?.setBackgroundColor(backdrop()))
   docs = new Docs(codex, app.getPath('userData'), () => settings)
@@ -361,13 +367,16 @@ void app.whenReady().then(() => {
     n.on('click', () => (win?.show(), win?.focus(), click?.()))
     n.show()
   }
-  docs.on('finished', (doc, v) => notify(`${doc.name} · ${v.name}`, `${v.changes.length} 处修改`))
-  docs.on('conflict', (doc, v) => notify(`${doc.name} · ${v.name}`, `${v.changes.filter((c: Change) => c.conflict).length} 处冲突`, () => send('command', 'chat-open')))
+  docs.on('finished', (doc, v) => notify(`${doc.name} · ${shown(v.name)}`, tr(many(v.changes.length, 'change'), `${v.changes.length} 处修改`)))
+  docs.on('conflict', (doc, v) => {
+    const n = v.changes.filter((c: Change) => c.conflict).length
+    notify(`${doc.name} · ${shown(v.name)}`, tr(many(n, 'conflict'), `${n} 处冲突`), () => send('command', 'chat-open'))
+  })
   chats.on('chat', (u) => send('chat', u))
-  chats.on('request', (c) => notify(c.name, 'Codex 等待确认', () => send('command', 'chat-open')))
+  chats.on('request', (c) => notify(c.name, tr('Codex is waiting for you', 'Codex 等待确认'), () => send('command', 'chat-open')))
   chats.on('finished', (c, touched) => {
     if (touched) void docs.pull()
-    notify(c.name, 'Codex 已回复', () => send('command', 'chat-open'))
+    notify(c.name, tr('Codex replied', 'Codex 已回复'), () => send('command', 'chat-open'))
   })
   codex.on('state', (s) => send('codex', s))
   updater.on('state', (u) => send('update', u))

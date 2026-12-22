@@ -1,3 +1,4 @@
+import type { Language } from './i18n'
 /** 页面坐标统一用 0–1 的比例，原点在左上角。 */
 export interface Rect {
   page: number
@@ -183,6 +184,8 @@ export interface CodexState {
 }
 
 export interface Settings {
+  /** 界面语言，未设置时为英文。 */
+  language?: Language
   /** 外观，未设置时跟随系统。 */
   theme?: 'light' | 'dark'
   model: string | null

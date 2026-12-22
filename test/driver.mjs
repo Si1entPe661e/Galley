@@ -8,7 +8,7 @@ import electron from 'electron'
 /** 用同一份文件夹与数据再次启动。 */
 export const reopen = (ui, env) => start(ui.base, ui.root, { ZHUPI_CODEX: resolve('test/fake-codex.mjs'), ...env }, 'light')
 
-export async function launch({ fixture = 'paper', env = {}, real = false, scheme = 'light', prepare } = {}) {
+export async function launch({ fixture = 'paper', language = 'zh', env = {}, real = false, scheme = 'light', prepare } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'zhupi-ui-'))
   process.once('exit', () => rmSync(base, { recursive: true, force: true }))
   const root = join(base, basename(fixture))
@@ -16,7 +16,7 @@ export async function launch({ fixture = 'paper', env = {}, real = false, scheme
   prepare?.(root)
   const data = join(base, 'data')
   mkdirSync(data)
-  writeFileSync(join(data, 'settings.json'), JSON.stringify({ model: null, effort: 'low', recents: [root], lastPdf: {} }))
+  writeFileSync(join(data, 'settings.json'), JSON.stringify({ model: null, effort: 'low', recents: [root], lastPdf: {}, ...(language && { language }) }))
   return start(base, root, { ...(real ? {} : { ZHUPI_CODEX: resolve('test/fake-codex.mjs') }), ...env }, scheme)
 }
 
@@ -82,8 +82,8 @@ async function start(base, root, env, scheme) {
     async note(from, to, comment, draws = 1, side) {
       await ui.select(from, to, side)
       const now = async () => Number(await page.locator('.composer output').innerText())
-      while ((await now()) < draws) await page.locator('.composer [aria-label="增加"]').click()
-      while ((await now()) > draws) await page.locator('.composer [aria-label="减少"]').click()
+      while ((await now()) < draws) await page.locator('.composer .stepper button:last-of-type').click()
+      while ((await now()) > draws) await page.locator('.composer .stepper button:first-of-type').click()
       await page.keyboard.type(comment)
       await page.keyboard.press('Enter')
       await page.locator('.composer').waitFor({ state: 'detached' })

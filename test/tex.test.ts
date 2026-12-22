@@ -97,7 +97,7 @@ test('图表在文件夹之外：按原来的层级找到，缺文件时说明�
 
   const bad = await compile(keys[3], dir, 'main.tex', 'pdflatex', { ...files, 'main.tex': main.replace('{../tables/x}', '{../tables/a_rather_long_directory_name_that_would_wrap_in_the_log}') })
   assert.equal(bad.pdf, null)
-  assert.deepEqual(bad.errors, ['缺少文件 ../tables/a_rather_long_directory_name_that_would_wrap_in_the_log/one.tex'])
+  assert.deepEqual(bad.errors, ['Missing file ../tables/a_rather_long_directory_name_that_would_wrap_in_the_log/one.tex'])
 })
 
 test('文件夹再大，编译也不写进原文件夹', { timeout: 60000 }, async () => {

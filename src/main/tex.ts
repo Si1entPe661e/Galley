@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from 'node:path'
+import { tr } from '../shared/i18n'
 import type { Engine, Rect } from '../shared/types'
 import { run, which } from './env'
 
@@ -219,7 +220,7 @@ async function mirror(root: string, dir: string, main: string, sources: Record<s
   const home = (await realpath(CACHE)) + sep
   for (const d of ['', ...own]) {
     await mkdir(join(dir, d), { recursive: true })
-    if (!(await realpath(join(dir, d))).startsWith(home)) throw new Error('无法建立编译目录')
+    if (!(await realpath(join(dir, d))).startsWith(home)) throw new Error(tr('Couldn’t create the build folder', '无法建立编译目录'))
   }
   for (const [p, text] of Object.entries(sources)) {
     const f = join(dir, p)
@@ -272,7 +273,7 @@ async function build(
     await run(latexmk, [mode, '-f', '-g', ...flags, file], cwd, 300000, env)
   } else {
     const tex = await which(engine)
-    if (!tex) return { pdf: null, synctex: null, errors: ['未找到 TeX'] }
+    if (!tex) return { pdf: null, synctex: null, errors: [tr('TeX not found', '未找到 TeX')] }
     await run(tex, [...flags, file], cwd, undefined, env)
     const biber = existsSync(join(cwd, stem + '.bcf')) && (await which('biber'))
     const bibtex = /\\bibdata/.test(await readFile(join(cwd, stem + '.aux'), 'utf8').catch(() => '')) && (await which('bibtex'))
@@ -291,7 +292,7 @@ async function build(
 
 /** 日志里的错误。缺文件时 TeX 随后报的“Emergency stop”没有信息，只留缺的是什么。 */
 export function problems(log: string): string[] {
-  const missing = [...log.matchAll(/^! (?:LaTeX Error: File|I can't find file) [`'"](.+?)['"](?: not found|\.)/gm)].map((m) => `缺少文件 ${m[1]}`)
+  const missing = [...log.matchAll(/^! (?:LaTeX Error: File|I can't find file) [`'"](.+?)['"](?: not found|\.)/gm)].map((m) => tr(`Missing file ${m[1]}`, `缺少文件 ${m[1]}`))
   const lines = [...log.matchAll(/^(?:\.\/)?([^:\n]+\.\w+):(\d+): (.+)$/gm)].filter((m) => !missing.length || !/^(Emergency stop|\s*==> Fatal)/.test(m[3]))
   return [...new Set([...missing, ...lines.map((m) => `${m[1]}:${m[2]}: ${m[3]}`)])]
 }

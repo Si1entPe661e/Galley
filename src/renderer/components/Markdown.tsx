@@ -1,7 +1,8 @@
 import katex from 'katex'
 import { Marked, type Token, type Tokens } from 'marked'
 import { Fragment, type ReactNode, memo, useMemo } from 'react'
-import { attempt, openPdfEntry } from '../state'
+import { tr } from '../../shared/i18n'
+import { attempt, openPdfEntry, useApp } from '../state'
 import { IconButton } from './controls'
 
 const math = (name: string, level: 'block' | 'inline', rules: RegExp[], start: RegExp, display: boolean) => ({
@@ -69,7 +70,7 @@ function one(t: Token): ReactNode {
     case 'code':
       return (
         <div className="code">
-          <IconButton icon="doc.on.doc" label="拷贝" size={0.7} onClick={() => void navigator.clipboard.writeText(t.text)} />
+          <IconButton icon="doc.on.doc" label={tr('Copy', '拷贝')} size={0.7} onClick={() => void navigator.clipboard.writeText(t.text)} />
           <pre>{t.text}</pre>
         </div>
       )
@@ -122,6 +123,7 @@ function one(t: Token): ReactNode {
 }
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  useApp((s) => s.settings?.language)
   const tokens = useMemo(() => marked.lexer(text), [text])
   return <div className="markdown">{render(tokens)}</div>
 })

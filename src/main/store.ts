@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { access, constants, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { tr } from '../shared/i18n'
 import type { Doc, Version } from '../shared/types'
 
 export const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex')
@@ -60,7 +61,7 @@ export class Store {
   }
 
   get(sha: string): Promise<Buffer> {
-    if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error('无效对象')
+    if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error(tr('Invalid object', '无效对象'))
     return readFile(this.objectPath(sha))
   }
 

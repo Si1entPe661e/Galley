@@ -240,9 +240,10 @@ function flowInto(frames: Frame[], list: string[], face: string, ratio: number, 
       n = lo
     }
     const last = spans.slice(0, n).findLast((e) => e.textContent!.trim())
-    const used = last ? fill(f, el, last.getBoundingClientRect(), leading) : []
     const end = from + n === list.length
     const final = i === frames.length - 1
+    // 截断时文字占满整处
+    const used = final && !end ? f.cover : last ? fill(f, el, last.getBoundingClientRect(), leading) : []
     if (final && !end && !force) return null
     out.push({ page: f.page, cover: f.cover, used, left: f.left, top: f.top, width: f.width, height: f.height, font, leading, html: { __html: head + list.slice(from, final && !end ? undefined : from + n).join('') }, lang: el.lang, face, clipped: final && !end })
     from += n
