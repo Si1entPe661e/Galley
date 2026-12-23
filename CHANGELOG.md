@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.12 - 2026-12-23
+
 - Tables kept outside the paper's folder, or whose file names are put together by a macro, now go to Codex like the rest of the paper. Before, it never saw them and tried to change their words with macros instead, which could make the paper too slow to compile. Files in the folder that the paper doesn't use are left out
 - A request for the whole of a long paper is split up: Codex reads everything once to settle the wording, then edits several parts at the same time
 - Codex changes only the cells that need it, so the numbers in a table aren't typed out again. All changes to one table still show as one
