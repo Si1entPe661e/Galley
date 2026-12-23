@@ -1,7 +1,7 @@
 import type { Annotation, Ink, Pen } from './types'
 
 export const PENS: Pen[] = ['highlight', 'underline', 'strike']
-export const INKS: Ink[] = ['yellow', 'red', 'green', 'blue', 'purple']
+export const INKS: Ink[] = ['yellow', 'red', 'green', 'blue', 'purple', 'pink', 'orange', 'gray']
 
 /** 在页面上的先后：先上后下，同一行从左到右。 */
 const place = (a: Annotation) => {

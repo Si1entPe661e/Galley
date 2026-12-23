@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Highlight, underline or strike through text, in five colors, from the new tools at the right edge of the page. Strike something out without a comment and Codex deletes it. There's also a plain selection tool, for copying text without starting a comment
+- Highlight, underline or strike through text, in eight colors, from the new tools at the right edge of the page. Strike something out without a comment and Codex deletes it. There's also a plain selection tool, for copying text without starting a comment
 - Comments are numbered from the top of the page down, both in the list and next to the marks, so you can write "same as 3"
 - Type @ in a comment or in the overall instructions to point Codex at a skill or a file in your project
 - New Skills window, opened from the puzzle piece at the bottom left. See what Codex has, turn skills on or off, and find a few recommended writing skills on GitHub

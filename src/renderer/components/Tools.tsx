@@ -7,7 +7,7 @@ import { Icon, type SymbolName } from '../icon'
 import { type Tool, setInk, setTool, useApp } from '../state'
 
 const ICON: Record<Tool, SymbolName> = { select: 'character.cursor.ibeam', highlight: 'highlighter', underline: 'underline', strike: 'strikethrough', area: 'rectangle.dashed' }
-const inkName = (ink: Ink) => ({ yellow: tr('Yellow', '黄色'), red: tr('Red', '红色'), green: tr('Green', '绿色'), blue: tr('Blue', '蓝色'), purple: tr('Purple', '紫色') })[ink]
+const inkName = (ink: Ink) => ({ yellow: tr('Yellow', '黄色'), red: tr('Red', '红色'), green: tr('Green', '绿色'), blue: tr('Blue', '蓝色'), purple: tr('Purple', '紫色'), pink: tr('Pink', '粉色'), orange: tr('Orange', '橙色'), gray: tr('Gray', '灰色') })[ink]
 
 /** 页面右侧的标注工具与颜色。批注框打开时，改的是正在写的这一条。 */
 export function Tools() {

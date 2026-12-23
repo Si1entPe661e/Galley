@@ -38,7 +38,7 @@ Drag the edge of any panel to resize it, and double-click the edge to reset it. 
 
 ## Comments
 
-The tools at the right edge of the page set how your marks look: highlight, underline or strikethrough, in one of five colors. Galley remembers the last ones you used. While a comment is open they change that comment, so you can also click an old mark and give it another color. If you strike something out and leave the comment empty, Codex deletes it.
+The tools at the right edge of the page set how your marks look: highlight, underline or strikethrough, in one of eight colors. Galley remembers the last ones you used. While a comment is open they change that comment, so you can also click an old mark and give it another color. If you strike something out and leave the comment empty, Codex deletes it.
 
 Comments are numbered from the top of the page down, and the same number sits next to the mark. Codex sees the numbers and the colors too, so "same as 3" or "shorten everything in green" works. Adding a comment further up shifts the numbers below it.
 

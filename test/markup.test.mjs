@@ -13,6 +13,7 @@ test('标注：四种工具与颜色，序号与列表和 Codex 收到的一致�
   const numbers = () => page.locator('.numbers text').evaluateAll((all) => all.map((t) => `${t.textContent} ${t.dataset.ink}`).sort())
   try {
     assert.equal(await tool('高亮').getAttribute('aria-checked'), 'true')
+    assert.equal(new Set(await page.locator('.tools .inks i').evaluateAll((all) => all.map((i) => getComputedStyle(i).backgroundColor))).size, 8)
     // 先标下面的，再标上面的
     await tool('绿色').click()
     await ui.note('This paper look at', 'what happens', '改语法')

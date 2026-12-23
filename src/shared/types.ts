@@ -11,7 +11,7 @@ export interface Rect {
 
 /** 文字上的标法与颜色。 */
 export type Pen = 'highlight' | 'underline' | 'strike'
-export type Ink = 'yellow' | 'red' | 'green' | 'blue' | 'purple'
+export type Ink = 'yellow' | 'red' | 'green' | 'blue' | 'purple' | 'pink' | 'orange' | 'gray'
 
 export interface Annotation {
   id: string

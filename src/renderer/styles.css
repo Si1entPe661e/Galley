@@ -59,7 +59,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .tools button:hover { background: var(--fill); }
 .tools button[aria-checked='true'] { background: light-dark(rgb(120 120 128 / 0.16), rgb(140 140 148 / 0.36)); }
 .tools .inks { padding: 5px 0 3px; border-top: 0.5px solid var(--line); }
-.tools .inks button { height: 25px; background: none; }
+.tools .inks button { height: 24px; background: none; }
 .tools .inks i { width: 15px; height: 15px; border-radius: 50%; background: rgb(var(--ink-c)); transition: box-shadow 0.18s; }
 .tools .inks button:hover i { box-shadow: 0 0 0 3px var(--fill-2); }
 .tools .inks button[aria-checked='true'] i { box-shadow: 0 0 0 2px light-dark(#fff, #2c2c30), 0 0 0 3.5px rgb(var(--ink-c)); }
@@ -233,10 +233,13 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .notes { mix-blend-mode: multiply; }
 @media (prefers-color-scheme: dark) { .notes { mix-blend-mode: normal; } }
 [data-ink='yellow'] { --ink-c: 255 214 10; --ink-a: 0.52; --ink-d: light-dark(rgb(222 160 0), rgb(255 204 20)); }
-[data-ink='red'] { --ink-c: 255 69 58; --ink-a: 0.28; --ink-d: light-dark(rgb(235 48 40), rgb(255 105 97)); }
-[data-ink='green'] { --ink-c: 52 199 89; --ink-a: 0.34; --ink-d: light-dark(rgb(30 156 62), rgb(72 218 110)); }
-[data-ink='blue'] { --ink-c: 0 136 255; --ink-a: 0.26; --ink-d: light-dark(rgb(0 118 230), rgb(90 175 255)); }
-[data-ink='purple'] { --ink-c: 175 82 222; --ink-a: 0.27; --ink-d: light-dark(rgb(158 62 208), rgb(208 132 245)); }
+[data-ink='red'] { --ink-c: 255 95 87; --ink-a: 0.32; --ink-d: light-dark(rgb(226 58 50), rgb(255 118 110)); }
+[data-ink='green'] { --ink-c: 76 190 84; --ink-a: 0.36; --ink-d: light-dark(rgb(38 148 52), rgb(96 212 104)); }
+[data-ink='blue'] { --ink-c: 48 160 246; --ink-a: 0.3; --ink-d: light-dark(rgb(0 122 214), rgb(98 184 255)); }
+[data-ink='purple'] { --ink-c: 146 124 236; --ink-a: 0.34; --ink-d: light-dark(rgb(112 88 214), rgb(172 154 250)); }
+[data-ink='pink'] { --ink-c: 234 104 222; --ink-a: 0.3; --ink-d: light-dark(rgb(196 58 184), rgb(242 136 232)); }
+[data-ink='orange'] { --ink-c: 255 150 36; --ink-a: 0.38; --ink-d: light-dark(rgb(214 108 0), rgb(255 170 76)); }
+[data-ink='gray'] { --ink-c: 142 142 150; --ink-a: 0.3; --ink-d: light-dark(rgb(112 112 120), rgb(172 172 180)); }
 .notes rect { fill: rgb(var(--ink-c) / calc(var(--ink-a) * var(--ink-k, 1))); transition: fill 0.25s; }
 .notes rect.soft { --ink-k: 0.46; }
 .notes rect.area { --ink-k: 0.28; stroke: var(--ink-d); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
