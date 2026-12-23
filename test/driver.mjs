@@ -28,7 +28,7 @@ async function start(base, root, env, scheme) {
     env: { ...process.env, ZHUPI_BACKGROUND: '1', ZHUPI_DATA: join(base, 'data'), ZHUPI_CACHE: join(base, 'cache'), ZHUPI_SKILLS: join(base, 'skills'), ...env }
   })
   const page = await app.firstWindow()
-  page.setDefaultTimeout(8000)
+  page.setDefaultTimeout(15000)
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))

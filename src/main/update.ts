@@ -13,7 +13,7 @@ import { type Release, newer, parseRelease } from '../shared/release'
 import type { Update } from '../shared/types'
 import { message } from './codex'
 import { run } from './env'
-import { CACHE } from './tex'
+import { CACHE } from './home'
 
 const FEED = process.env.ZHUPI_FEED ?? 'https://api.github.com/repos/Si1entPe661e/Galley/releases/latest'
 const PAGE = 'https://github.com/Si1entPe661e/Galley/releases/latest'

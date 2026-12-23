@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { launch, reopen } from './driver.mjs'
@@ -54,4 +54,38 @@ test('系统要求退出时，窗口与进程一起结束', { timeout: 40000 }, 
   const gone = new Promise((r) => child.once('exit', () => r(true)))
   process.kill(child.pid, 'SIGTERM')
   assert.equal(await Promise.race([gone, new Promise((r) => setTimeout(() => r(false), 25000))]), true)
+})
+
+test('升级：设置、批注与缓存从 Zhupi 带到 Galley，旧版本照样能定位', { timeout: 60000 }, async () => {
+  const at = (base, name) => ({ data: join(base, 'lib/Application Support', name), cache: join(base, 'lib/Caches', name) })
+  let ui = await launch()
+  const old = at(ui.base, 'Zhupi')
+  const now = at(ui.base, 'Galley')
+  await ui.close()
+  mkdirSync(join(ui.base, 'lib/Application Support'), { recursive: true })
+  mkdirSync(join(ui.base, 'lib/Caches'), { recursive: true })
+  renameSync(join(ui.base, 'data'), old.data)
+  const settings = JSON.parse(readFileSync(join(old.data, 'settings.json'), 'utf8'))
+  ui = await reopen(ui, { ZHUPI_DATA: old.data, ZHUPI_CACHE: old.cache })
+  try {
+    await ui.note('The main challenge', 'randomly assigned', '更有力')
+    await ui.page.locator('.dock .primary').click()
+    await ui.page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 })
+  } finally {
+    await ui.close()
+  }
+  ui = await reopen(ui, { ZHUPI_DATA: '', ZHUPI_CACHE: '', ZHUPI_LIBRARY: join(ui.base, 'lib') })
+  try {
+    assert.equal(await ui.app.evaluate(({ app }) => app.getPath('userData')), now.data)
+    await ui.page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2)
+    assert.deepEqual(JSON.parse(readFileSync(join(now.data, 'settings.json'), 'utf8')).recents, settings.recents)
+    assert.ok(existsSync(join(now.cache, 'build')))
+    assert.ok(!existsSync(old.data) && !existsSync(old.cache))
+    await ui.note('Our estimate', 'one-decibel', '再短一点')
+    await ui.page.locator('.dock .primary').click()
+    await ui.page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 3, null, { timeout: 25000 })
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
 })

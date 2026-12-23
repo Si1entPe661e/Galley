@@ -9,7 +9,9 @@ import { Chats } from './chat'
 import { Codex, message } from './codex'
 import { Docs } from './docs'
 import { firstPdf, listFolder, rootFor } from './files'
+import { OLD_STORES, moveIn } from './home'
 import { listSkills } from './skills'
+import { fillStores } from './store'
 import { projectFiles } from './tex'
 import { Updater } from './update'
 
@@ -18,8 +20,7 @@ const background = !!process.env.ZHUPI_BACKGROUND
 if (background) app.setActivationPolicy('prohibited')
 
 app.setName('Galley')
-// 数据沿用改名前的位置
-app.setPath('userData', process.env.ZHUPI_DATA ?? join(app.getPath('appData'), 'Zhupi'))
+app.setPath('userData', process.env.ZHUPI_DATA || moveIn())
 if (!process.env.ZHUPI_DATA && !app.requestSingleInstanceLock()) app.quit()
 
 const settingsFile = () => join(app.getPath('userData'), 'settings.json')
@@ -392,11 +393,12 @@ app.on('second-instance', () => {
   win?.focus()
 })
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   try {
     settings = { ...settings, ...JSON.parse(readFileSync(settingsFile(), 'utf8')) }
   } catch {}
   setLanguage(settings.language)
+  if (OLD_STORES) await fillStores(OLD_STORES, join(app.getPath('userData'), 'stores'))
   paint()
   nativeTheme.on('updated', () => win?.setBackgroundColor(backdrop()))
   docs = new Docs(codex, app.getPath('userData'), () => settings)

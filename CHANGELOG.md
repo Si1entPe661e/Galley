@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Versions are now kept in a hidden `.galley` folder next to the paper, instead of `.zhupi`. An existing folder is renamed when you open the paper, with your comments and versions in it. Galley 0.5.9 and earlier won't find them after that, so update every Mac that shares the folder
+- Galley's own settings and build cache move from `Zhupi` to `Galley` in your Library folder the first time you open this version
 
 ## 0.5.9 - 2026-12-22
 

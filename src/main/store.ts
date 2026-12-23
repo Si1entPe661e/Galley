@@ -12,6 +12,32 @@ const FOLDER = '.galley'
 /** 0.5.9 及以前用的名字。 */
 const OLD = '.zhupi'
 
+/** 补上 to 里没有的内容与记录，from 不动。先补内容，中途断掉也不会有缺内容的记录。 */
+async function fill(from: string, to: string): Promise<void> {
+  const missing = async (from: string, to: string, pick: (name: string) => boolean) => {
+    await mkdir(to, { recursive: true })
+    const have = new Set(await readdir(to))
+    for (const name of await readdir(from)) {
+      if (have.has(name) || !pick(name)) continue
+      const tmp = join(to, `${name}.${uid()}`)
+      await copyFile(join(from, name), tmp)
+      await rename(tmp, join(to, name))
+    }
+  }
+  try {
+    await missing(join(from, 'objects'), join(to, 'objects'), (name) => /^[0-9a-f]{64}$/.test(name))
+    await missing(from, to, (name) => name.endsWith('.json') && !name.startsWith('.'))
+  } catch {
+    // 下次打开再补
+  }
+}
+
+/** 应用数据里的版本：旧目录还在时，把其中新目录没有的补过来。 */
+export async function fillStores(from: string, to: string): Promise<void> {
+  if (from === to) return
+  for (const name of await readdir(from).catch(() => [])) if (/^[0-9a-f]{16}$/.test(name)) await fill(join(from, name), join(to, name))
+}
+
 /** 旧文件夹改用新名字，返回实际用的那个；改不了名就照旧使用。两个都在时，补上新文件夹里没有的记录，旧的留着。 */
 async function settle(root: string): Promise<string> {
   const dir = join(root, FOLDER)
@@ -21,23 +47,7 @@ async function settle(root: string): Promise<string> {
     await rename(old, dir).catch(() => {})
     return existsSync(dir) ? dir : old
   }
-  try {
-    const missing = async (from: string, to: string, pick: (name: string) => boolean) => {
-      await mkdir(to, { recursive: true })
-      const have = new Set(await readdir(to))
-      for (const name of await readdir(from)) {
-        if (have.has(name) || !pick(name)) continue
-        const tmp = join(to, `${name}.${uid()}`)
-        await copyFile(join(from, name), tmp)
-        await rename(tmp, join(to, name))
-      }
-    }
-    // 先补内容再补记录，中途断掉也不会有缺内容的记录
-    await missing(join(old, 'objects'), join(dir, 'objects'), (name) => /^[0-9a-f]{64}$/.test(name))
-    await missing(old, dir, (name) => name.endsWith('.json') && !name.startsWith('.'))
-  } catch {
-    // 下次打开再补
-  }
+  await fill(old, dir)
   return dir
 }
 

@@ -3,7 +3,9 @@ import { cpSync, mkdirSync, mkdtempSync, renameSync, symlinkSync, readFileSync, 
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { CACHE, climb, collect, compile, findMain, guessEngine, pdfProducer, pdfToSource, sourceToPdf } from '../src/main/tex'
+import { gunzipSync, gzipSync } from 'node:zlib'
+import { CACHE, OLD_CACHE } from '../src/main/home'
+import { climb, collect, compile, findMain, guessEngine, pdfProducer, pdfToSource, sourceToPdf } from '../src/main/tex'
 import { sha256 } from '../src/main/store'
 
 const fixture = (name: string) => {
@@ -49,6 +51,13 @@ test('英文论文：镜像编译、SyncTeX 双向，不在原文件夹留下产
   const back = await pdfToSource(src, rects[0], [595.276, 841.89])
   assert.equal(back?.file, 'sections/intro.tex')
   assert.ok(Math.abs(back!.line - line) <= 2, `line ${back!.line} vs ${line}`)
+  // 缓存目录改名以前编译的，里面记的是旧路径
+  const c = join(dir, 'old.gz')
+  writeFileSync(c, gzipSync(Buffer.from(gunzipSync(r.synctex).toString('latin1').replaceAll(Buffer.from(CACHE).toString('latin1'), Buffer.from(OLD_CACHE).toString('latin1')), 'latin1')))
+  assert.ok(gunzipSync(readFileSync(c)).includes(OLD_CACHE))
+  const old = { ...src, sha: sha256('old' + r.pdf.length), synctexFile: c }
+  assert.deepEqual(await sourceToPdf(old, 'sections/intro.tex', line, line, [595.276, 841.89]), rects)
+  assert.deepEqual(await pdfToSource(old, rects[0], [595.276, 841.89]), back)
 })
 
 test('中文论文：XeLaTeX', { timeout: 60000 }, async () => {

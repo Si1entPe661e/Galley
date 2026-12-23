@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 import { tr } from '../shared/i18n'
 import type { CodexState } from '../shared/types'
 import { ready, which } from './env'
-import { CACHE } from './tex'
+import { CACHE } from './home'
 
 type Json = any
 

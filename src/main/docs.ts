@@ -9,8 +9,9 @@ import { applyEdits, locate, restoreEscapes } from '../shared/text'
 import { type Codex, Stopped, message } from './codex'
 import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, ROLL_SCHEMA, editPrompt, letter, mergePrompt, pickSources, rollPrompt, wish } from './prompt'
 import { references } from './skills'
+import { CACHE } from './home'
 import { Store, sha256, uid } from './store'
-import { CACHE, type SyncSource, climb, collect, compile, findMain, guessEngine, listMains, pdfProducer, pdfToSource, sourceToPdf } from './tex'
+import { type SyncSource, climb, collect, compile, findMain, guessEngine, listMains, pdfProducer, pdfToSource, sourceToPdf } from './tex'
 
 interface Entry {
   doc: Doc

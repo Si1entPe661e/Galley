@@ -1,12 +1,11 @@
 import { existsSync } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import { tr } from '../shared/i18n'
 import type { Engine, Rect } from '../shared/types'
 import { run, which } from './env'
-
-export const CACHE = process.env.ZHUPI_CACHE ?? join(homedir(), 'Library/Caches/Zhupi')
+import { CACHE, OLD_CACHE } from './home'
 
 const AUX =
   /\.(aux|log|out|toc|lof|lot|blg|bcf|fls|fdb_latexmk|synctex\.gz|synctex|nav|snm|vrb|run\.xml|xdv|dvi|idx|ilg|ind|thm|loe|acn|acr|alg|glg|glo|gls|ist)$/i
@@ -159,10 +158,10 @@ export function climb(main: string, sources: Record<string, string>): number {
 const segments = (root: string) => root.split('/').filter(Boolean)
 
 /** 镜像中与原文件夹对应的位置。引用到上级时，上级各层也按原名排好。 */
-function mirrorOf(key: string, root: string, up: number): string {
+function mirrorOf(key: string, root: string, up: number, cache = CACHE): string {
   const s = segments(root)
   const n = Math.min(up, s.length - 1)
-  return join(CACHE, 'build', n ? `${key}.${n}` : key, ...s.slice(s.length - n))
+  return join(cache, 'build', n ? `${key}.${n}` : key, ...s.slice(s.length - n))
 }
 
 const link = async (target: string, at: string) => {
@@ -351,7 +350,10 @@ export async function sourceToPdf(s: SyncSource, file: string, from: number, to:
   if (!bin) return []
   const dir = await syncDir(s.sha, s.pdfFile, s.synctexFile)
   const seen = new Map<string, Rect>()
-  const bases = [...new Set([mirrorOf(s.buildKey, s.root, s.up), mirrorOf(s.buildKey, s.root, 0)])]
+  // 里面记的是编译时的完整路径，缓存目录改名以前的仍是旧路径
+  const made = await readFile(s.synctexFile).then((b) => gunzipSync(b)).catch(() => null)
+  const cache = made?.includes(join(OLD_CACHE, 'build') + sep) ? OLD_CACHE : CACHE
+  const bases = [...new Set([mirrorOf(s.buildKey, s.root, s.up, cache), mirrorOf(s.buildKey, s.root, 0, cache)])]
   const names = bases.flatMap((base) => [join(base, file), `${base}/./${file}`])
   for (let line = from; line <= Math.min(to, from + 40); line++) {
     for (const name of names) {
