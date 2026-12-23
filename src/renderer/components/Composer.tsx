@@ -83,6 +83,7 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
     <section className="composer glass" aria-label={tr('Comment', '批注')}>
       <GrowText
         autoFocus
+        mention
         value={draft.comment}
         placeholder={tr('Comment', '批注')}
         onChange={(comment) => set({ draft: { ...draft, comment } })}

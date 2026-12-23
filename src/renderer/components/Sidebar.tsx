@@ -48,6 +48,7 @@ export function Sidebar() {
           {codex && ['signedOut', 'missing', 'error'].includes(codex.status) ? <em>{codex.status === 'signedOut' ? tr('Sign In', '登录') : tr('Not connected', '未连接')}</em> : null}
         </button>
         <UpdateButton />
+        <IconButton icon="puzzlepiece.extension" label={tr('Skills', 'Skill')} size={0.86} onClick={() => set({ sheet: 'skills' })} />
         <Theme />
       </div>
       <Grip edge="right" label={tr('Sidebar width', '边栏宽度')} size={() => get().settings?.layout?.sidebar ?? LAYOUT.sidebar} range={() => [208, Math.min(560, innerWidth * 0.4)]} onSize={(sidebar) => ({ sidebar })} />

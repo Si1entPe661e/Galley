@@ -4,7 +4,7 @@ const METHODS = [
   'openFolderDialog', 'folderMenu', 'restore', 'browse', 'openFile', 'showFile', 'fileMenu', 'openDoc', 'readObject', 'readSource', 'setPlainText',
   'addAnnotation', 'updateAnnotation', 'removeAnnotation', 'submit', 'retry', 'stop', 'selectVersion',
   'renameVersion', 'versionMenu', 'exportMenu', 'exportPdf', 'writeBack', 'compare', 'mergeVersions', 'settleMerge', 'choose', 'markSeen', 'reroll', 'sourceRects', 'setMain',
-  'listTex', 'setEngine', 'chatOpen', 'chatSend', 'chatStop', 'chatNew', 'chatMenu', 'chatAnswer', 'openLink', 'getCodex', 'signIn', 'cancelSignIn', 'signOut', 'getSettings', 'setSettings', 'getUpdate', 'checkUpdate', 'installUpdate'
+  'listTex', 'setEngine', 'chatOpen', 'chatSend', 'chatStop', 'chatNew', 'chatMenu', 'chatAnswer', 'openLink', 'listSkills', 'setSkill', 'listFiles', 'getCodex', 'signIn', 'cancelSignIn', 'signOut', 'getSettings', 'setSettings', 'getUpdate', 'checkUpdate', 'installUpdate'
 ]
 
 const api: Record<string, unknown> = {}

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 界面测试用的 app-server 替身：按批注找到最相近的句子，返回可预期的改写。
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 const send = (m) => process.stdout.write(JSON.stringify(m) + '\n')
@@ -72,6 +72,18 @@ async function chat(threadId, turnId, input, clientId) {
   t.turns.push({ id: turnId, items, error: null })
   if (t.save) writeFileSync(t.save, JSON.stringify([...chats]))
   send({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status, error: null } } })
+}
+
+// Skill：列出测试目录里的，停用的只记在内存
+const off = new Set()
+const skills = () => {
+  const home = process.env.ZHUPI_SKILLS
+  if (!home || !existsSync(home)) return []
+  return readdirSync(home).filter((n) => existsSync(join(home, n, 'SKILL.md'))).map((n) => {
+    const path = join(realpathSync(join(home, n)), 'SKILL.md')
+    const text = readFileSync(path, 'utf8')
+    return { name: /^name: (.+)$/m.exec(text)[1], description: /^description: (.+)$/m.exec(text)[1].replace(/^"|"$/g, ''), path, scope: 'user', enabled: !off.has(path), pluginId: null }
+  })
 }
 
 const bag = (s) => new Set(s.toLowerCase().match(/[a-z]{3,}|[\u4e00-\u9fff]/g) ?? [])
@@ -161,6 +173,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   else if (method === 'account/rateLimits/read') ok({ rateLimits: { primary: { usedPercent: 27, windowDurationMins: 300 }, secondary: { usedPercent: 61, windowDurationMins: 10080 } } })
   else if (method === 'model/list')
     ok({ data: [{ id: 'gpt-x', displayName: 'GPT-X', isDefault: true, defaultReasoningEffort: 'medium', supportedReasoningEfforts: ['low', 'medium', 'high'].map((reasoningEffort) => ({ reasoningEffort })) }] })
+  else if (method === 'skills/list') ok({ data: [{ cwd: params.cwds[0], skills: skills(), errors: [] }] })
+  else if (method === 'skills/config/write') (params.enabled ? off.delete(params.path) : off.add(params.path), ok({ effectiveEnabled: params.enabled }))
   else if (method === 'thread/start' && params.sandbox !== 'read-only') {
     const key = `chat${Date.now()}`
     chats.set(key, { cwd: params.cwd, config: params.config, told: [params.developerInstructions ?? null], turns: [], save })
@@ -180,6 +194,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   else if (method === 'turn/start') {
     const { threadId, input } = params
     ok({ turn: { id: `u${++n}` } })
+    if (process.env.ZHUPI_DATA) appendFileSync(join(process.env.ZHUPI_DATA, 'asked.jsonl'), JSON.stringify(input) + '\n')
     await wait(Number(process.env.FAKE_DELAY ?? 700))
     if (stopped.has(threadId)) return
     if (process.env.FAKE_FAIL) return send({ method: 'turn/completed', params: { threadId, turn: { status: 'failed', error: { message: '额度已用完' } } } })

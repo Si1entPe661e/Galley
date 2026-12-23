@@ -52,7 +52,7 @@ interface State {
   sidebar: boolean
   inspector: boolean
   tab: 'changes' | 'notes'
-  sheet: 'settings' | 'shortcuts' | null
+  sheet: 'settings' | 'skills' | 'shortcuts' | null
   draft: Draft | null
   open: { change: string; side: Side } | null
   hover: string | null

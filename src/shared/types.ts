@@ -205,6 +205,17 @@ export interface Settings {
   /** Galley 提示词，附在 Chat 的每段对话中；以及每段对话当前生效的是哪一份。 */
   prompt?: string
   prompted?: Record<string, string>
+  /** 收起了推荐的 Skill。 */
+  picksClosed?: boolean
+}
+
+/** Codex 能用的 Skill。path 指向它的 SKILL.md。 */
+export interface Skill {
+  name: string
+  description: string
+  path: string
+  scope: 'project' | 'user' | 'plugin' | 'system'
+  enabled: boolean
 }
 
 /** 应用自身的更新；manual 表示有新版，但这份应用不能替换自己。 */
@@ -272,6 +283,11 @@ export interface Api {
   chatAnswer(id: string, answer: ChatAnswer): Promise<void>
   /** 打开回复里的链接；指向 PDF 时返回其路径。 */
   openLink(href: string): Promise<string | null>
+  /** 当前项目里可用的；给出文档时，以论文所在的文件夹为准。 */
+  listSkills(docId?: string): Promise<Skill[]>
+  setSkill(path: string, enabled: boolean): Promise<void>
+  /** 可以用 @ 引用的文件，相对于论文所在的文件夹。 */
+  listFiles(docId: string): Promise<string[]>
   getCodex(): Promise<CodexState>
   signIn(): Promise<void>
   cancelSignIn(): Promise<void>

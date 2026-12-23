@@ -9,6 +9,8 @@ import { Chats } from './chat'
 import { Codex, message } from './codex'
 import { Docs } from './docs'
 import { firstPdf, listFolder, rootFor } from './files'
+import { listSkills } from './skills'
+import { projectFiles } from './tex'
 import { Updater } from './update'
 
 // 测试时在后台运行：不显示窗口，不进程序坞，不发通知
@@ -245,6 +247,9 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     shell.showItemInFolder(path)
     return null
   },
+  listSkills: (id?: string) => listSkills(codex, id ? docs.get(id).root : project()),
+  listFiles: (id: string) => projectFiles(docs.get(id).root),
+  setSkill: (path: string, enabled: boolean) => codex.rpc('skills/config/write', { path, enabled }),
   getCodex: () => codex.state,
   signIn: () => codex.signIn(),
   cancelSignIn: () => codex.cancelSignIn(),
@@ -302,6 +307,7 @@ function buildMenu() {
           command('update'),
           { type: 'separator' },
           command('settings'),
+          command('skills'),
           { type: 'separator' },
           { role: 'hide', label: tr('Hide Galley', '隐藏 Galley') },
           { role: 'hideOthers', label: tr('Hide Others', '隐藏其他') },

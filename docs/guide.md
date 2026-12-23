@@ -2,6 +2,7 @@
 
 - [Shortcuts](#shortcuts)
 - [Comments](#comments)
+- [Skills](#skills)
 - [Reading the changes](#reading-the-changes)
 - [Versions](#versions)
 - [Chat](#chat)
@@ -15,6 +16,7 @@
 | Open a folder | <kbd>⌘O</kbd> |
 | Comment on text | Select it and start typing, then <kbd>↩</kbd> |
 | Comment on a figure or table | <kbd>⇧⌘R</kbd>, then drag a box |
+| Mention a skill or a file | <kbd>@</kbd> in a comment |
 | Submit all comments | <kbd>⌘↩</kbd> |
 | Before / After / Side by Side | <kbd>⌘1</kbd> / <kbd>⌘2</kbd> / <kbd>⌘3</kbd> |
 | Preview, typeset and without marks | <kbd>⌘4</kbd> |
@@ -39,6 +41,14 @@ To get several versions of a sentence, raise the number next to the dice in the 
 You can comment in any view, on either side. Everything goes to the current version and is submitted together. If you comment on a sentence that has already been rewritten, the comment follows the rewritten one. When several comments land on the same sentence they become one edit, and if they disagree, the later one wins.
 
 "Overall instructions", above the Submit button, apply to the whole batch.
+
+Type <kbd>@</kbd> in a comment or in the overall instructions to bring in a skill or a file from the paper's folder, for example "rewrite with @humanizer" or "add the sample size from @notes/data.md". A mention in a comment counts for that comment, and one in the overall instructions for all of them. Rerolls use the same mentions. Files can be text, images or PDFs.
+
+## Skills
+
+The puzzle piece at the bottom left lists the skills Codex can use, including the ones that belong to the project. Switch one off and Codex stops using it everywhere, not only in Galley. Click a skill to read its description, open it or show it in Finder.
+
+Above the list are a few skills for writing, each with a link to its GitHub page. Click the heading to fold them away.
 
 ## Reading the changes
 

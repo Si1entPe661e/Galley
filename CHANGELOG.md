@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Type @ in a comment or in the overall instructions to point Codex at a skill or a file in your project
+- New Skills window, opened from the puzzle piece at the bottom left. See what Codex has, turn skills on or off, and find a few recommended writing skills on GitHub
+
 ## 0.5.7 - 2026-12-22
 
 - Press ⌘/ to see every keyboard shortcut

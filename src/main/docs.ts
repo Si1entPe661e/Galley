@@ -7,6 +7,7 @@ import { common, compareSources, lineage, squash, tips } from '../shared/merge'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
 import { type Codex, Stopped, message } from './codex'
 import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, ROLL_SCHEMA, editPrompt, letter, mergePrompt, pickSources, rollPrompt } from './prompt'
+import { references } from './skills'
 import { Store, sha256, uid } from './store'
 import { CACHE, type SyncSource, climb, collect, compile, findMain, guessEngine, listMains, pdfProducer, pdfToSource, sourceToPdf } from './tex'
 
@@ -423,12 +424,14 @@ export class Docs extends EventEmitter {
         .filter(([p]) => p.endsWith('.bib'))
         .flatMap(([, t]) => [...t.matchAll(/@\w+\s*\{\s*([^,\s]+)\s*,/g)].map((m) => m[1]))
         .slice(0, 800)
+      const given = pickSources(texts, doc.main, hints)
+      const refs = await references(this.codex, doc.root, [...v.request.map((a) => a.comment), v.overall], given, images.length)
       const { model, effort } = this.settings()
       const thread = await this.codex.thread(model, INSTRUCTIONS)
       const ask = (text: string, imgs?: string[]) =>
         this.codex.ask<EditReply>(thread, { text, images: imgs }, EDIT_SCHEMA, this.effort(model, effort), signal)
 
-      let reply = await ask(editPrompt(pickSources(texts, doc.main, hints), v.request, hints, v.overall, bib, base.changes), images)
+      let reply = await ask(editPrompt(given, v.request, hints, v.overall, bib, base.changes, refs.text), [...images, ...refs.images])
       let result = resolve(reply, texts, v.request, hints)
       let repairs = 0
       const wrong = () => [...result.problems, ...result.missing.map((i) => `annotation ${i + 1} has neither an edit nor a reply.`)]
@@ -751,11 +754,12 @@ export class Docs extends EventEmitter {
       const comments = v.request.filter((a) => c.annotationIds.includes(a.id)).map((a) => a.comment)
       if (c.note) comments.push(c.note)
       if (v.overall) comments.push(v.overall)
+      const refs = await references(this.codex, e.doc.root, [...comments, note], {})
       const { model, effort } = this.settings()
       const thread = await this.codex.thread(model, INSTRUCTIONS)
       const r = await this.codex.ask<{ candidates: string[] }>(
         thread,
-        { text: rollPrompt(source, c, comments.filter(Boolean), count, note.trim()) },
+        { text: rollPrompt(source, c, comments.filter(Boolean), count, note.trim(), refs.text), images: refs.images },
         ROLL_SCHEMA,
         this.effort(model, effort)
       )

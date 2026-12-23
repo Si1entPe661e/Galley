@@ -10,6 +10,7 @@ import { Inspector } from './components/Inspector'
 import { Pane } from './components/Pane'
 import { Settings } from './components/Settings'
 import { Shortcuts } from './components/Shortcuts'
+import { Skills } from './components/Skills'
 import { Sidebar } from './components/Sidebar'
 import { Toolbar, zoomBy } from './components/Toolbar'
 import { IconButton, Segmented } from './components/controls'
@@ -37,6 +38,7 @@ function commands(name: CommandName | 'chat-open') {
       set({ sheet: 'settings' })
       return void window.api.checkUpdate()
     case 'settings':
+    case 'skills':
     case 'shortcuts':
       return set({ sheet: sheet === name ? null : name })
     case 'source':
@@ -165,6 +167,7 @@ function App() {
       {s.sidebar && <Sidebar />}
       {s.doc && s.inspector && <Inspector />}
       {s.sheet === 'settings' && <Settings />}
+      {s.sheet === 'skills' && <Skills />}
       {s.sheet === 'shortcuts' && <Shortcuts />}
       {s.toast && <div className="toast glass" role="status" onClick={() => set({ toast: null })}>{s.toast}</div>}
     </div>

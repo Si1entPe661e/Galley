@@ -63,7 +63,7 @@ export function Inspector() {
       )}
       {view === 'notes' && (
         <div className="dock">
-          <GrowText value={overall} placeholder={tr('Overall instructions', '整体要求')} onChange={(s) => set({ overall: s })} />
+          <GrowText mention value={overall} placeholder={tr('Overall instructions', '整体要求')} onChange={(s) => set({ overall: s })} />
           <button className="primary" disabled={!pending.length} onClick={() => void submit()}>
             {pending.length ? tr(`Submit ${many(pending.length, 'Comment')}`, `提交 ${pending.length} 条`) : tr('Submit', '提交')}
           </button>

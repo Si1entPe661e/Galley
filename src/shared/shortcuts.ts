@@ -12,6 +12,7 @@ export const commands = () =>
   define({
     update: { label: tr('Check for Updates…', '检查更新…') },
     settings: { label: tr('Settings…', '设置…'), keys: 'Cmd+,' },
+    skills: { label: tr('Skills…', 'Skill…') },
     shortcuts: { label: tr('Keyboard Shortcuts', '快捷键'), keys: 'Cmd+/' },
     open: { label: tr('Open Folder…', '打开文件夹…'), keys: 'Cmd+O' },
     source: { label: tr('Update Source Files…', '更新源文件…'), keys: 'Cmd+S' },
@@ -66,7 +67,7 @@ export function shortcuts(): ShortcutGroup[][] {
       { title: 'Galley', rows: [row('settings'), row('shortcuts')] }
     ],
     [
-      { title: tr('Comments', '批注'), rows: [row('text'), row('area'), key(tr('Save', '保存'), ['↩']), key(tr('New Line', '换行'), ['⇧', '↩']), row('submit')] },
+      { title: tr('Comments', '批注'), rows: [row('text'), row('area'), key(tr('Save', '保存'), ['↩']), key(tr('New Line', '换行'), ['⇧', '↩']), key(tr('Skill or File', '引用 Skill 或文件'), ['@']), row('submit')] },
       {
         title: tr('Changes', '修改'),
         rows: [row('changeBack', ['←']), row('changeNext', ['→']), key(tr('Pick an Option', '选择方案'), ['1–9']), key(tr('Keep Original', '保留原文'), ['0']), row('reroll'), key(tr('Close', '关闭'), ['esc'])]

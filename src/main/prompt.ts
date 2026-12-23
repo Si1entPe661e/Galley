@@ -1,13 +1,18 @@
 import { squash } from '../shared/merge'
 import type { Annotation, Change } from '../shared/types'
 
-export const INSTRUCTIONS = `You revise manuscripts from reviewer-style annotations made on the compiled PDF. You receive the source text and a list of annotations, and you answer with a single JSON object that matches the given schema. The source is included in the message, so do not run commands or read files.
+export const INSTRUCTIONS = `You revise manuscripts from reviewer-style annotations made on the compiled PDF. You receive the source text and a list of annotations, and you answer with a single JSON object that matches the given schema. The source is included in the message, so do not run commands or read files, except for what <references> points to.
 
 Editing
 - Change only what an annotation asks for. If an annotation implies the same change elsewhere (a renamed term, a notation switch), include those places too.
 - Write in the language of the surrounding text unless the annotation asks otherwise, and match the author's register.
 - Never introduce facts, numbers, results or references that are not in the source. Keep citations, labels, cross-references and numbers unless told to change them.
 - For LaTeX sources, the output must compile with the packages already loaded. Escape special characters.
+
+References
+- An annotation or request may mention a skill or a file as @name. Its content is under <references>. A mention in an annotation counts for that annotation only, a mention in the overall request for all of them.
+- A skill is advice on writing. Apply what bears on the edits asked for, and skip its instructions about workflow, output format or asking the user. If it relies on other files in its folder, read the ones you need.
+- A file is material from the author. You may use facts from it, but do not edit it unless it is one of the source files.
 
 Edits
 - "original" is copied character for character from the source, including line breaks and LaTeX commands. It covers whole sentences: the smallest run of complete sentences (or the complete heading, caption, cell or equation) that contains the change, and it occurs only once in the file. Never cross a paragraph break unless the change requires it.
@@ -86,10 +91,12 @@ export function editPrompt(
   hints: (Hint | null)[],
   overall: string,
   bibKeys: string[],
-  earlier: Change[] = []
+  earlier: Change[] = [],
+  references = ''
 ): string {
   const parts = [Object.entries(sources).map(([p, t]) => fence(p, t)).join('\n\n')]
   if (bibKeys.length) parts.push(`Available citation keys: ${bibKeys.join(', ')}`)
+  if (references) parts.push(references)
   let image = 0
   parts.push(
     annotations
@@ -111,11 +118,12 @@ export function editPrompt(
   return parts.join('\n\n')
 }
 
-export function rollPrompt(source: string, change: Change, comments: string[], count: number, note: string): string {
+export function rollPrompt(source: string, change: Change, comments: string[], count: number, note: string, references = ''): string {
   const at = change.offset
   const before = source.slice(Math.max(0, at - 3000), at)
   const after = source.slice(at + change.original.length, at + change.original.length + 3000)
   return [
+    references,
     `<before>\n${before}\n</before>`,
     `<original>\n${change.original}\n</original>`,
     `<after>\n${after}\n</after>`,

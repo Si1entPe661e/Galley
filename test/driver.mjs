@@ -25,7 +25,7 @@ async function start(base, root, env, scheme) {
   const app = await _electron.launch({
     executablePath: packaged ?? electron,
     args: packaged ? [] : [resolve('.')],
-    env: { ...process.env, ZHUPI_BACKGROUND: '1', ZHUPI_DATA: join(base, 'data'), ZHUPI_CACHE: join(base, 'cache'), ...env }
+    env: { ...process.env, ZHUPI_BACKGROUND: '1', ZHUPI_DATA: join(base, 'data'), ZHUPI_CACHE: join(base, 'cache'), ZHUPI_SKILLS: join(base, 'skills'), ...env }
   })
   const page = await app.firstWindow()
   page.setDefaultTimeout(8000)

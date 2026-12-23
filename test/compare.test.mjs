@@ -333,7 +333,7 @@ test('外观按钮依次切换自动、深色、浅色，并记住', { timeout: 
   let ui = await launch()
   const source = () => ui.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)
   const dark = () => ui.page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)
-  const button = () => ui.page.locator('.foot .icon-button')
+  const button = () => ui.page.locator('.foot [aria-label^="外观"]')
   try {
     await ui.page.emulateMedia({ colorScheme: null })
     assert.equal(await source(), 'system')

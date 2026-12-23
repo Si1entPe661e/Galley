@@ -76,6 +76,14 @@ export async function listMains(root: string): Promise<string[]> {
   return texs.filter((_, i) => hit[i]).sort()
 }
 
+/** 文件夹里可以引用的文件，不含编译产生的；离得近的在前。 */
+export async function projectFiles(root: string): Promise<string[]> {
+  const out: string[] = []
+  await walk(root, (p) => !AUX.test(p) && out.push(p))
+  const depth = (p: string) => p.split('/').length
+  return out.sort((a, b) => depth(a) - depth(b) || a.localeCompare(b, 'zh', { numeric: true }))
+}
+
 /** 从主文件出发收集它实际用到的源文件。 */
 export async function collect(root: string, main: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {}

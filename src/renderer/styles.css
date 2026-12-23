@@ -187,7 +187,10 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .account:hover { background: var(--fill); }
 .account > span:nth-child(2) { flex: 1; text-align: left; }
 .foot .pill { flex: none; margin-right: 4px; animation: pop 0.3s var(--spring); }
-.account em { font-style: normal; color: var(--blue); }
+.account em { min-width: 0; font-style: normal; color: var(--blue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account > :is(.avatar, .ring, .spinner) { flex: none; }
+/* 有更新时让出位置 */
+.foot:has(.pill) .account > span:nth-child(2) { display: none; }
 .avatar { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--fill-2); font-weight: 600; }
 .ring { width: 18px; height: 18px; transform: rotate(-90deg); fill: none; stroke-width: 2.6; stroke: var(--fill-2); }
 .ring circle:last-child { stroke: var(--green); stroke-linecap: round; }
@@ -460,6 +463,42 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .shortcuts kbd { display: flex; gap: 1px; font: inherit; }
 .shortcuts kbd span { min-width: 15px; text-align: center; }
 .shortcuts kbd span:last-child { text-align: right; }
+.sheet.skills { width: min(560px, 100% - 40px); }
+.skills > section { display: grid; gap: 7px; }
+.skills > .spinner { justify-self: center; margin: 12px 0; }
+.skills h3, .fold { padding-left: 8px; font-size: 13px; font-weight: 600; color: var(--label-2); }
+.fold { justify-self: start; display: flex; align-items: center; gap: 7px; height: 24px; padding-right: 8px; border-radius: 8px; }
+.fold:hover { color: var(--label); }
+.fold .icon { transition: transform 0.2s var(--spring); }
+.fold[aria-expanded='true'] .icon { transform: rotate(90deg); }
+.skills .card { padding: 0; overflow: hidden; }
+.skills li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 0 14px 0 16px; }
+.skills li + li { border-top: 0.5px solid var(--line); }
+.skills .about { flex: 1; min-width: 0; padding: 9px 0; text-align: left; display: grid; gap: 1px; }
+.skills .about b { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.skills .about span { color: var(--label-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skills .open .about span { white-space: pre-line; overflow-wrap: anywhere; }
+.skills .switch { align-self: flex-start; margin-top: 17px; }
+.skills .off .about { opacity: 0.5; }
+.skills .pick .icon-button { margin-right: -6px; }
+.skills .actions { width: 100%; display: flex; gap: 8px; padding: 2px 0 12px; }
+.find { display: flex; align-items: center; gap: 8px; height: 34px; border-radius: 17px; padding: 0 13px; background: var(--fill); color: var(--label-2); }
+.find input { flex: 1; min-width: 0; color: var(--label); user-select: text; }
+.switch { flex: none; width: 40px; height: 24px; border-radius: 12px; padding: 2px; background: var(--fill-2); transition: background 0.22s; }
+.switch i { display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.24); transition: transform 0.26s var(--spring); }
+.switch[aria-checked='true'] { background: var(--green); }
+.switch[aria-checked='true'] i { transform: translateX(16px); }
+/* @ 菜单 */
+.mention { position: fixed; z-index: 25; overflow: auto; border-radius: 18px; padding: 6px; background: light-dark(rgb(251 251 253 / 0.92), rgb(44 44 48 / 0.94)); animation: appear 0.14s; }
+.mention::-webkit-scrollbar { width: 0; }
+.mention h3 { padding: 5px 10px 3px; font-size: 11.5px; font-weight: 600; color: var(--label-2); }
+.mention [role='option'] { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-radius: 12px; white-space: nowrap; }
+.mention [role='option'] .icon { color: var(--label-2); }
+.mention [role='option'] b { flex: none; max-width: 70%; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.mention [role='option'] span { min-width: 0; color: var(--label-2); overflow: hidden; text-overflow: ellipsis; }
+.mention [aria-selected='true'] { background: var(--blue); color: #fff; }
+.mention [aria-selected='true'] :is(.icon, span) { color: inherit; }
+.mention [aria-selected='true'] .icon { background: #fff; }
 .card { border-radius: 18px; background: var(--card); padding: 0 16px; }
 .field { min-height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 14px; }
 .field + .field { border-top: 0.5px solid var(--line); }

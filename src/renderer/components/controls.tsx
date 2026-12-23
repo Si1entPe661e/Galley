@@ -1,6 +1,7 @@
 import { type ReactNode, useLayoutEffect, useRef } from 'react'
 import { tr } from '../../shared/i18n'
 import { Icon, type SymbolName } from '../icon'
+import { useMention } from './Mention'
 
 export function IconButton(p: {
   icon: SymbolName
@@ -86,7 +87,7 @@ export function Spinner({ size = 14 }: { size?: number }) {
   return <span className="spinner" style={{ width: size, height: size }} role="progressbar" />
 }
 
-/** 随内容增高的输入框；回车提交，Shift+回车换行。 */
+/** 随内容增高的输入框；回车提交，Shift+回车换行。mention 时可以用 @ 引用 Skill 和文件。 */
 export function GrowText(p: {
   value: string
   onChange: (s: string) => void
@@ -95,9 +96,11 @@ export function GrowText(p: {
   onCopyEmpty?: () => string
   placeholder: string
   autoFocus?: boolean
+  mention?: boolean
   max?: number
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
+  const mention = useMention(ref, p.value, p.onChange)
   useLayoutEffect(() => {
     const el = ref.current!
     el.style.height = '0'
@@ -107,30 +110,38 @@ export function GrowText(p: {
     if (p.autoFocus) ref.current!.focus({ preventScroll: true })
   }, [p.autoFocus])
   return (
-    <textarea
-      ref={ref}
-      rows={1}
-      value={p.value}
-      placeholder={p.placeholder}
-      aria-label={p.placeholder}
-      onChange={(e) => p.onChange(e.target.value)}
-      onCopy={(e) => {
-        const t = e.currentTarget
-        if (p.onCopyEmpty && t.selectionStart === t.selectionEnd) {
-          e.clipboardData.setData('text/plain', p.onCopyEmpty())
-          e.preventDefault()
-        }
-      }}
-      onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing) return
-        if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && p.onEnter) {
-          e.preventDefault()
-          p.onEnter()
-        } else if (e.key === 'Escape' && p.onEscape) {
-          e.stopPropagation()
-          p.onEscape()
-        }
-      }}
-    />
+    <>
+      <textarea
+        ref={ref}
+        rows={1}
+        value={p.value}
+        placeholder={p.placeholder}
+        aria-label={p.placeholder}
+        onChange={(e) => {
+          p.onChange(e.target.value)
+          if (p.mention) mention.follow()
+        }}
+        onSelect={p.mention ? mention.follow : undefined}
+        onBlur={mention.close}
+        onCopy={(e) => {
+          const t = e.currentTarget
+          if (p.onCopyEmpty && t.selectionStart === t.selectionEnd) {
+            e.clipboardData.setData('text/plain', p.onCopyEmpty())
+            e.preventDefault()
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || mention.onKey(e)) return
+          if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && p.onEnter) {
+            e.preventDefault()
+            p.onEnter()
+          } else if (e.key === 'Escape' && p.onEscape) {
+            e.stopPropagation()
+            p.onEscape()
+          }
+        }}
+      />
+      {mention.menu}
+    </>
   )
 }
