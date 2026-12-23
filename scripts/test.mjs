@@ -21,6 +21,7 @@ if (ts.length) await build({
   format: 'esm',
   logLevel: 'error'
 })
-const r = spawnSync(process.execPath, ['--test', ...files.map((f) => (f.endsWith('.ts') ? join(out, f.replace('.ts', '.mjs')) : join('test', f)))], { stdio: 'inherit', env: { ...process.env, ZHUPI_CACHE: join(out, 'cache') } })
+// 同时开太多应用时，界面测试会等到超时
+const r = spawnSync(process.execPath, ['--test', '--test-concurrency=4', ...files.map((f) => (f.endsWith('.ts') ? join(out, f.replace('.ts', '.mjs')) : join('test', f)))], { stdio: 'inherit', env: { ...process.env, ZHUPI_CACHE: join(out, 'cache') } })
 rmSync(out, { recursive: true, force: true })
 process.exit(r.status ?? 1)
