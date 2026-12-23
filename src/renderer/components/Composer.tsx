@@ -1,23 +1,28 @@
 import { useEffect, useRef } from 'react'
 import { tr } from '../../shared/i18n'
+import { groupName, openGroups } from '../../shared/notes'
 import { words } from '../../shared/text'
 import type { Rect } from '../../shared/types'
 import { Icon } from '../icon'
 import { locateChange, touching } from '../locate'
 import { type PdfFile, type Region, cropPng, openPdf, regionsToRects } from '../pdf'
-import { type Draft, attempt, basis, comparable, get, set, versionOf } from '../state'
+import { type Draft, attempt, basis, comparable, get, set, startGroup, versionOf } from '../state'
 import { GrowText, IconButton, Stepper } from './controls'
 import { panes } from './panes'
 
-/** 保存当前批注，同时换算出它在另一份排版中的位置。 */
-export async function saveDraft(draft: Draft, file: PdfFile) {
+/** 保存当前批注，同时换算出它在另一份排版中的位置。返回批注的 id。 */
+export async function saveDraft(draft: Draft, file: PdfFile): Promise<string | undefined> {
   const { doc, draws } = get()
   const v = versionOf(doc)
   if (!doc || !v) return
   set({ draft: null })
+  const join = async (id: string) => {
+    if (draft.groups.join() !== (draft.id ? draft.was.join() : '')) await attempt(window.api.joinGroups(doc.id, v.id, id, draft.groups))
+  }
   if (draft.id) {
     await attempt(window.api.updateAnnotation(doc.id, v.id, draft.id, { comment: draft.comment.trim(), draws, pen: draft.pen, ink: draft.ink, submitted: false }))
-    return
+    await join(draft.id)
+    return draft.id
   }
   const page = draft.rects[0].page
   let { rects } = draft
@@ -46,7 +51,7 @@ export async function saveDraft(draft: Draft, file: PdfFile) {
       pdf = target?.sha ?? pdf
     }
   }
-  await attempt(
+  const id = await attempt(
     window.api.addAnnotation(doc.id, v.id, {
       kind: draft.kind,
       pen: draft.kind === 'text' ? draft.pen : undefined,
@@ -62,11 +67,18 @@ export async function saveDraft(draft: Draft, file: PdfFile) {
       imageData: draft.kind === 'area' ? await cropPng(file, draft.rects[0]) : undefined
     })
   )
+  if (id) await join(id)
   set({ tab: 'notes' })
+  return id
 }
 
 export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
   const draws = get().draws
+  const groups = openGroups(versionOf(get().doc)!)
+  const toggle = (id: string) => {
+    const next = draft.groups.includes(id) ? draft.groups.filter((x) => x !== id) : [...draft.groups, id]
+    set({ draft: { ...draft, groups: next }, ...(!draft.id && { into: next }) })
+  }
   const latest = useRef(draft)
   latest.current = draft
   const save = () => void saveDraft(latest.current, file)
@@ -75,9 +87,9 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
       const d = latest.current
       const { doc, draws } = get()
       const old = d.id ? versionOf(doc)?.annotations.find((a) => a.id === d.id) : undefined
-      // 删除线本身就是要求，不写批注也留下
+      // 删除线本身就是要求，不写批注也留下；特意选了组的也留下
       const same = old ? old.comment === d.comment.trim() && old.draws === draws && (old.pen ?? 'highlight') === d.pen && (old.ink ?? 'yellow') === d.ink : !d.comment.trim() && d.pen !== 'strike'
-      if (same) set({ draft: null })
+      if (same && d.groups.join() === d.was.join()) set({ draft: null })
       else await saveDraft(d, file)
     }
     return () => void (panes.commitDraft = undefined)
@@ -94,6 +106,14 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
         onEscape={() => set({ draft: null })}
         onCopyEmpty={() => draft.quote}
       />
+      {groups.length > 0 && (
+        <div className="joins" role="group" aria-label={tr('Groups', '分组')} onMouseDown={(e) => e.preventDefault()}>
+          {groups.map((g) => (
+            <button key={g.id} className="tag" aria-pressed={draft.groups.includes(g.id)} title={g.comment || undefined} onClick={() => toggle(g.id)}>{groupName(g)}</button>
+          ))}
+          <IconButton icon="plus" label={tr('New Group', '新建分组')} size={0.6} onClick={() => void saveDraft(latest.current, file).then((id) => id && startGroup([id]))} />
+        </div>
+      )}
       <footer>
         <Stepper value={draws} onChange={(n) => set({ draws: n, draft: { ...draft } })} />
         <span className="space" />

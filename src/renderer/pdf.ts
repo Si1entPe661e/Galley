@@ -77,6 +77,15 @@ export class TextIndex {
     this.first.push(this.words.length)
   }
 
+  /** 正文的左边界，页从 1 起；零星靠外的文字不算。 */
+  left(page: number): number | null {
+    const count = new Map<number, number>()
+    for (const it of this.pages[page - 1]?.items ?? []) if (it.str.trim()) count.set(Math.round(it.x * 100), (count.get(Math.round(it.x * 100)) ?? 0) + 1)
+    const all = [...count].sort((a, b) => a[0] - b[0])
+    const at = all.find(([, n]) => n > 2) ?? all[0]
+    return at ? at[0] / 100 : null
+  }
+
   static async build(doc: PDFDocumentProxy, sizes: [number, number][]): Promise<TextIndex> {
     const pages = await Promise.all(
       sizes.map(async ([pw, ph], i): Promise<PageText> => {

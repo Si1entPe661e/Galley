@@ -40,7 +40,7 @@ Drag the edge of any panel to resize it, and double-click the edge to reset it. 
 
 The tools at the right edge of the page set how your marks look: highlight, underline or strikethrough, in one of eight colors. Galley remembers the last ones you used. While a comment is open they change that comment, so you can also click an old mark and give it another color. If you strike something out and leave the comment empty, Codex deletes it.
 
-Comments are numbered from the top of the page down, and the same number sits next to the mark. Codex sees the numbers and the colors too, so "same as 3" or "shorten everything in green" works. Adding a comment further up shifts the numbers below it.
+Comments are numbered from the top of the page down, and the same numbers run down the left margin of the page. Codex sees the numbers and the colors too, so "same as 3" or "shorten everything in green" works. Adding a comment further up shifts the numbers below it.
 
 To get several versions of a sentence, raise the number next to the dice in the comment box, or ask for them in the comment itself. If the comment is a question, you get an answer in place of an edit.
 
@@ -48,9 +48,19 @@ You can comment in any view, on either side. Everything goes to the current vers
 
 "Overall instructions", above the Submit button, apply to the whole batch.
 
-To give one instruction to some of the comments, click Group next to the Submit button. Pick comments in the list or on the page, or click a color or a kind of mark to take all of them at once, then write the instruction. The comments keep what you wrote on each of them, and a comment can be in more than one group. To mark passages only for a group, press <kbd>Return</kbd> in the empty comment box. Struck-out text that belongs to a group follows the group's instruction and isn't deleted.
+### Groups
 
-Groups are listed above the overall instructions. Click one to change it.
+To give one instruction to some of the comments, click Group next to the Submit button. Pick comments in the list or on the page, or click a color or a kind of mark to take all of them at once, then write the instruction. The comments keep what you wrote on each of them, and a comment can be in more than one group.
+
+A group can also have a name. Without one it goes by a letter. The name shows under each comment in the list and next to its number on the page, and Codex knows it too, so the overall instructions can say "leave the Tone group for later".
+
+You can create a group before it has any comments. Once there is one, the comment box lists your groups, and you click the ones the comment belongs to. The next comment starts with the same groups selected. Click an existing mark to change its groups. The + saves the comment and starts a new group with it.
+
+A comment in a group doesn't need any text of its own. Struck-out text in a group with an instruction follows that instruction and isn't deleted.
+
+Groups are listed above the overall instructions. Click one to change it. A group that is still empty when you submit moves on to the new version.
+
+### Skills and files
 
 Type <kbd>@</kbd> in a comment or in the overall instructions to bring in a skill or a file from the paper's folder, for example "rewrite with @humanizer" or "add the sample size from @notes/data.md". A mention in a comment counts for that comment, one in a group for that group, and one in the overall instructions for all of them. Rerolls use the same mentions. Files can be text, images or PDFs.
 

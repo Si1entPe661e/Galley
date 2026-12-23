@@ -1,5 +1,5 @@
 import { squash } from '../shared/merge'
-import { groupAsks } from '../shared/notes'
+import { groupAsks, groupName } from '../shared/notes'
 import type { Annotation, Change, Group } from '../shared/types'
 
 export const INSTRUCTIONS = `You revise manuscripts from reviewer-style annotations made on the compiled PDF. You receive the source text and a list of annotations, and you answer with a single JSON object that matches the given schema. The source is included in the message, so do not run commands or read files, except for what <references> points to.
@@ -21,7 +21,7 @@ Edits
 - An annotation may point at a passage that the current source has already revised or deleted; it then states how the passage read before and how it reads now. Apply the comment to the current reading. To bring back deleted text, edit the neighbouring sentence.
 - "candidates" are full replacements for "original". To insert text, repeat the neighbouring sentence and add to it. To delete, return an empty string.
 - "mark" is how the author marked the passage on the page. It carries no instruction of its own, except that a passage struck out without a comment or a group request is to be deleted. The author may refer to annotations by mark, color or number (the id).
-- A group request covers every annotation listed in the group, in addition to their own comments. If it relates the passages to each other (make them consistent, vary the wording, avoid repetition), revise them with each other in view. Where it contradicts an annotation's own comment, the annotation's own comment wins.
+- Annotations may be collected in groups. A group has a name, which the author may use to refer to it, and usually a request. A group without a request asks for nothing by itself. A group request covers every annotation listed in the group, in addition to their own comments. If it relates the passages to each other (make them consistent, vary the wording, avoid repetition), revise them with each other in view. Where it contradicts an annotation's own comment, the annotation's own comment wins.
 - Each annotation states how many versions to write. If the comment itself asks for a number of versions, that number wins. When there are several versions, make them real alternatives that differ in structure, emphasis or length, not in single words.
 - Put the version you consider best first.
 
@@ -124,7 +124,7 @@ export function editPrompt(
       })
       .join('\n\n')
   )
-  for (const g of groups) parts.push(`<group annotations="${annotations.flatMap((a, i) => (g.notes.includes(a.id) ? [i + 1] : [])).join(', ')}">\n${g.comment}\n</group>`)
+  for (const g of groups) parts.push(`<group name="${groupName(g)}" annotations="${annotations.flatMap((a, i) => (g.notes.includes(a.id) ? [i + 1] : [])).join(', ')}">\n${g.comment || '(no request)'}\n</group>`)
   if (overall) parts.push(`Overall request for every annotation: ${overall}`)
   return parts.join('\n\n')
 }

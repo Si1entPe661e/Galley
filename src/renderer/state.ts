@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { series, shown, tr } from '../shared/i18n'
 import { lineage } from '../shared/merge'
-import { inOrder } from '../shared/notes'
+import { groupName, inOrder, openGroups } from '../shared/notes'
 import type { Annotation, Api, Change, Chat, ChatUpdate, CodexState, Doc, Folder, Ink, Layout, Pen, Rect, Settings, Update, Version } from '../shared/types'
 
 declare global {
@@ -24,10 +24,14 @@ export interface Draft {
   quote: string
   rects: Rect[]
   comment: string
+  /** 所在的组，与打开时所在的组。 */
+  groups: string[]
+  was: string[]
 }
 
 export interface GroupDraft {
   id: string | null
+  name: string
   /** 组所在的版本。 */
   version: string
   notes: string[]
@@ -75,6 +79,8 @@ interface State {
   overall: string
   /** 正在挑选批注、写共同批注的一组。 */
   group: GroupDraft | null
+  /** 新批注加入的组，沿用上一次选的。 */
+  into: string[]
   toast: string | null
   update: Update | null
   chat: Chat | null
@@ -108,6 +114,7 @@ export const useApp = create<State>(() => ({
   draws: 1,
   overall: '',
   group: null,
+  into: [],
   toast: null,
   update: null,
   chat: null,
@@ -153,10 +160,12 @@ export function setInk(ink: Ink) {
   remember({ ink })
 }
 
-/** 新批注的标法与颜色。 */
-export const penNow = (): { pen: Pen; ink: Ink } => {
-  const { tool, settings } = get()
-  return { pen: isPen(tool) ? tool : 'highlight', ink: settings?.ink ?? 'yellow' }
+/** 新批注的标法、颜色与所在的组。 */
+export const penNow = (): Pick<Draft, 'pen' | 'ink' | 'groups' | 'was'> => {
+  const { tool, settings, doc, into } = get()
+  const v = versionOf(doc)
+  const groups = v ? openGroups(v).map((g) => g.id).filter((id) => into.includes(id)) : []
+  return { pen: isPen(tool) ? tool : 'highlight', ink: settings?.ink ?? 'yellow', groups, was: groups }
 }
 
 /** 批注的序号，与右侧列表一致。 */
@@ -225,7 +234,7 @@ export async function openPdfEntry(path: string) {
   const doc = await attempt(window.api.openDoc(path))
   if (!doc || n !== opening) return
   comparing++
-  set({ doc, saved: doc, compare: null, picked: [], draft: null, open: null, reveal: null, overall: '', group: null, ...fresh(doc) })
+  set({ doc, saved: doc, compare: null, picked: [], draft: null, open: null, reveal: null, overall: '', group: null, into: [], ...fresh(doc) })
 }
 
 export async function newChat() {
@@ -437,6 +446,20 @@ export function groupingOf(s: State): GroupDraft | null {
   return listed && s.group?.version === v?.id ? s.group : null
 }
 
+/** 新建一组。 */
+export const startGroup = (notes: string[] = []) => {
+  const { doc } = get()
+  if (doc) set({ group: { id: null, version: doc.current, name: '', notes, comment: '' }, draft: null, inspector: true, tab: 'notes' })
+}
+
+/** 每条批注所在各组的名称。 */
+export function groupsOf(doc: Doc, v: Version): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  for (const g of (comparable(doc, v) && v.status !== 'ready' ? v.asked : v.groups) ?? [])
+    for (const id of g.notes) out.set(id, [...(out.get(id) ?? []), groupName(g)])
+  return out
+}
+
 /** 加入或移出几条；全都在组里时移出。 */
 export function toggleGrouped(ids: string[]) {
   const { group } = get()
@@ -447,20 +470,17 @@ export function toggleGrouped(ids: string[]) {
 
 export async function saveGroup() {
   const { doc, group } = get()
-  if (!doc || !group?.notes.length || !group.comment.trim()) return
+  if (!doc || !group || !(group.name.trim() || group.comment.trim())) return
   set({ group: null })
-  await attempt(window.api.saveGroup(doc.id, group.version, { id: group.id, notes: group.notes, comment: group.comment }))
+  await attempt(window.api.saveGroup(doc.id, group.version, { id: group.id, name: group.name, notes: group.notes, comment: group.comment }))
 }
 
 export async function submit() {
   const { doc, overall, group } = get()
   const v = versionOf(doc)
   if (!doc || !v || !pendingOf(v).length) return
-  // 写到一半的组：选好了的一起提交，还没选的留着
-  if (group?.version === v.id && group.comment.trim()) {
-    if (!group.notes.length) return
-    await saveGroup()
-  }
+  // 写到一半的组一起提交
+  if (group?.version === v.id) await saveGroup()
   set({ overall: '', group: null, draft: null, open: null })
   await attempt(window.api.submit(doc.id, v.id, overall))
 }

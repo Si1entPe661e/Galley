@@ -172,6 +172,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   updateAnnotation: (id, v, a, p) => docs.updateAnnotation(id, v, a, p),
   removeAnnotation: (id, v, a) => docs.removeAnnotation(id, v, a),
   saveGroup: (id, v, g) => docs.saveGroup(id, v, g),
+  joinGroups: (id, v, a, g) => docs.joinGroups(id, v, a, g),
   removeGroup: (id, v, g) => docs.removeGroup(id, v, g),
   submit: (id, v, o) => docs.submit(id, v, o),
   retry: (id, v) => docs.retry(id, v),

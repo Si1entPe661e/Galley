@@ -1,9 +1,9 @@
 import { useShallow } from 'zustand/react/shallow'
 import { beside, many, series, shown, tr } from '../../shared/i18n'
-import { askedOf, inOrder, within } from '../../shared/notes'
+import { askedOf, inOrder, openGroups } from '../../shared/notes'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Version } from '../../shared/types'
-import { LAYOUT, attempt, comparable, get, groupingOf, namesOf, numbersOf, openChat, pendingOf, revealChange, revealNote, set, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
+import { LAYOUT, attempt, comparable, get, groupingOf, groupsOf, namesOf, numbersOf, openChat, pendingOf, revealChange, revealNote, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
 import { Grip } from './Grip'
 import { GroupBody, Grouping, Groups, Unit } from './Groups'
 import { Legend, LineKey } from './LineKey'
@@ -16,6 +16,7 @@ export function Inspector() {
   const pending = pendingOf(v)
   const grouping = useApp(groupingOf)
   const numbers = numbersOf(doc, v)
+  const names = groupsOf(doc, v)
   const busy = v.status === 'writing' || v.status === 'compiling'
   const clashes = v.status === 'conflict' ? v.changes.filter((c) => c.conflict).length : 0
   const view = comparing || clashes ? 'changes' : !compare ? 'notes' : v.status !== 'ready' ? 'request' : tab
@@ -42,7 +43,7 @@ export function Inspector() {
       <div className="scroll">
         {view === 'changes' && <Changes doc={doc} v={v} />}
         {view === 'notes' && <Notes doc={doc} v={v} list={v.annotations} />}
-        {view === 'request' && <ul className={`rows ${busy ? 'shimmer' : ''}`}>{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{v.merged && v.overall && <li className="ask">{v.overall}</li>}</ul>}
+        {view === 'request' && <ul className={`rows ${busy ? 'shimmer' : ''}`}>{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} groups={names.get(a.id)} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{v.merged && v.overall && <li className="ask">{v.overall}</li>}</ul>}
       </div>
       {busy && (
         <div className="dock run">
@@ -68,10 +69,10 @@ export function Inspector() {
       {view === 'notes' && grouping && <Grouping group={grouping} pending={pending} />}
       {view === 'notes' && !grouping && (
         <div className="dock">
-          <Groups doc={doc} v={v} groups={within(v.groups, pending)} numbers={numbers} />
+          <Groups doc={doc} v={v} groups={openGroups(v)} numbers={numbers} />
           <GrowText mention value={overall} placeholder={tr('Overall instructions', '整体要求')} onChange={(s) => set({ overall: s })} />
           <div className="actions">
-            {pending.length > 1 && <button className="pill" onClick={() => set({ group: { id: null, version: v.id, notes: [], comment: '' }, draft: null })}>{tr('Group', '分组')}</button>}
+            <button className="pill" onClick={() => startGroup()}>{tr('Group', '分组')}</button>
             <button className="primary" disabled={!pending.length} onClick={() => void submit()}>
               {pending.length ? tr(`Submit ${pending.length}`, `提交 ${pending.length} 条`) : tr('Submit', '提交')}
               <Unit n={pending.length} />
@@ -86,6 +87,7 @@ export function Inspector() {
 
 function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
   const grouping = useApp(groupingOf)
+  const names = groupsOf(doc, v)
   return (
     <ul className="rows">
       {inOrder(list).map((a, i) => (
@@ -93,6 +95,7 @@ function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
           key={a.id}
           a={a}
           n={i + 1}
+          groups={names.get(a.id)}
           picked={grouping && !a.submitted ? grouping.notes.includes(a.id) : undefined}
           onOpen={() => (!grouping ? revealNote(a.id) : !a.submitted && toggleGrouped([a.id]))}
           onRemove={grouping ? undefined : () => void attempt(window.api.removeAnnotation(doc.id, v.id, a.id))}
@@ -102,7 +105,7 @@ function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
   )
 }
 
-function NoteRow({ a, n, picked, onOpen, onRemove }: { a: Annotation; n: number; picked?: boolean; onOpen?: () => void; onRemove?: () => void }) {
+function NoteRow({ a, n, groups, picked, onOpen, onRemove }: { a: Annotation; n: number; groups?: string[]; picked?: boolean; onOpen?: () => void; onRemove?: () => void }) {
   return (
     <li className={a.submitted && onOpen ? 'done' : ''}>
       <button className={`row ${picked ? 'open' : ''}`} disabled={!onOpen} aria-pressed={picked} onMouseDown={(e) => picked !== undefined && e.preventDefault()} onClick={onOpen}>
@@ -110,6 +113,7 @@ function NoteRow({ a, n, picked, onOpen, onRemove }: { a: Annotation; n: number;
         <span className="body">
           {a.comment && <strong>{a.comment}</strong>}
           <q className={a.pen}>{a.quote}</q>
+          {groups && <span className="tags">{groups.map((g, i) => <span key={i} className="tag">{g}</span>)}</span>}
         </span>
         {a.draws > 1 && <span className="count">{a.draws}</span>}
       </button>

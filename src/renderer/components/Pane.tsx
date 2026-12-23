@@ -1,15 +1,16 @@
 import { Fragment, type PointerEvent, type ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { many, series, tr } from '../../shared/i18n'
+import { openGroups } from '../../shared/notes'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
 import { darken, useDark } from '../dark'
 import { GAP, starts } from '../flow'
-import { type PdfFile, type Region, TextLayerBuilder, openPdf, outline, rectsToRegions, regionsToRects } from '../pdf'
+import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, outline, rectsToRegions, regionsToRects } from '../pdf'
 import { PLAIN, locateChange } from '../locate'
 import { type Block, type Mark, markOf, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
-import { type Side, attempt, basis, comparable, get, groupingOf, nameOf, numbersOf, penNow, revealChange, set, tintOf, toggleGrouped, useApp, versionOf } from '../state'
+import { type Side, attempt, basis, comparable, get, groupingOf, groupsOf, nameOf, numbersOf, penNow, revealChange, set, tintOf, toggleGrouped, useApp, versionOf } from '../state'
 import { ChangePanel } from './ChangePanel'
 import { Composer } from './Composer'
 import { bind, drive, panes, place, restore, scrolled, sync, zoomTo } from './panes'
@@ -280,6 +281,14 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   )
 
   const numbers = useMemo(() => numbersOf(doc, v), [doc, v])
+  const names = useMemo(() => groupsOf(doc, v), [doc, v])
+  const [index, setIndex] = useState<TextIndex | null>(null)
+  useEffect(() => {
+    let on = true
+    setIndex(null)
+    void file?.index.then((x) => on && setIndex(x))
+    return () => void (on = false)
+  }, [file])
   const grouping = useApp(groupingOf)
   /** 分组时没有选中的。 */
   const leftOut = (a: Annotation) => !!grouping?.notes.length && !grouping.notes.includes(a.id)
@@ -412,6 +421,12 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     return a ? { note: a } : null
   }
 
+  /** 一条批注现在所在的组。 */
+  const joined = (id: string) => {
+    const groups = openGroups(v).filter((g) => g.notes.includes(id)).map((g) => g.id)
+    return { groups, was: groups }
+  }
+
   const canAnnotate = v.status === 'ready' && !comparing
   const area = useRef<{ page: number; x: number; y: number } | null>(null)
   const [lasso, setLasso] = useState<Rect | null>(null)
@@ -476,7 +491,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
           open: null,
           tab: 'notes',
           draws: u.note.draws,
-          draft: { id: u.note.id, side, kind: u.note.kind, pen: u.note.pen ?? 'highlight', ink: u.note.ink ?? 'yellow', quote: u.note.quote, rects: regionsToRects(notes.find((x) => x.a === u.note)!.regions), comment: u.note.comment }
+          draft: { id: u.note.id, side, kind: u.note.kind, pen: u.note.pen ?? 'highlight', ink: u.note.ink ?? 'yellow', quote: u.note.quote, rects: regionsToRects(notes.find((x) => x.a === u.note)!.regions), comment: u.note.comment, ...joined(u.note.id) }
         })
       } else set({ open: null })
     })
@@ -628,7 +643,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                       )}
                       {lasso && <Highlight regions={rectsToRegions([lasso])} page={n} size={size} soft={false} area ink={penNow().ink} />}
                     </svg>
-                    <Numbers notes={notes} numbers={numbers} page={n} size={size} scale={scale} />
+                    <Numbers notes={notes} numbers={numbers} names={names} faded={leftOut} index={index} page={n} size={size} scale={scale} />
                     <svg className={`boxes ${marked ? 'after' : ''} ${comparing ? 'by-line' : ''}`} viewBox={`0 0 ${size[0]} ${size[1]}`}>
                       {marked &&
                         changes.map((c) => {
@@ -697,7 +712,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                 <ChangePanel doc={doc} version={v} change={opened} wide={!split && box.w > 700} maxHeight={h} />
               ))
             : null}
-          {draft?.side === side && draft.rects.length ? popover(rectsToRegions(draft.rects), 340, () => <Composer key={draft.id ?? draft.quote} draft={draft} file={file} />, 130) : null}
+          {draft?.side === side && draft.rects.length ? popover(rectsToRegions(draft.rects), 340, () => <Composer key={draft.id ?? draft.quote} draft={draft} file={file} />, 165) : null}
         </div>
       )}
     </div>
@@ -730,26 +745,62 @@ function Highlight({ regions, page, size: [w, h], soft, out, area, pen = 'highli
   )
 }
 
-/** 标注开头左上方的序号。缩得很小时字号不再变小；开头重合的依次排开。 */
-function Numbers({ notes, numbers, page, size: [w, h], scale }: { notes: { a: Annotation; regions: Region[] }[]; numbers: Map<string, number>; page: number; size: [number, number]; scale: number }) {
-  const font = Math.max(7.4, 10 / scale)
-  const out: { n: number; ink: Ink; soft: boolean; x: number; y: number }[] = []
-  for (const { a, regions } of notes) {
-    const n = numbers.get(a.id)
-    if (!n || regions[0]?.page !== page) continue
-    const l = regions[0].lines[0]
-    let x = l.x0 * w
-    const y = l.y0 * h
-    while (out.some((o) => Math.abs(o.x - x) < font * 1.2 && Math.abs(o.y - y) < font)) x += font * 1.3
-    out.push({ n, ink: a.ink ?? 'yellow', soft: a.submitted, x, y })
+interface NumbersProps {
+  notes: { a: Annotation; regions: Region[] }[]
+  numbers: Map<string, number>
+  names: Map<string, string[]>
+  faded: (a: Annotation) => boolean
+  index: TextIndex | null
+  page: number
+  size: [number, number]
+  scale: number
+}
+
+/** 正文左侧的一列序号与所在的组，与标注的第一行对齐。页面缩小时字号相对放大；同一行的并排。 */
+function Numbers({ notes, numbers, names, faded, index, page, size: [w, h], scale }: NumbersProps) {
+  const font = Math.max(7.8, Math.min(14, 10.5 / scale))
+  const here = notes
+    .filter(({ a, regions }) => numbers.has(a.id) && regions[0]?.page === page)
+    .map(({ a, regions: [{ lines: [l] }] }) => ({ a, n: numbers.get(a.id)!, x: l.x0 * w, y: (a.kind === 'area' ? l.y0 * h + font * 0.6 : ((l.y0 + l.y1) / 2) * h) }))
+    .sort((a, b) => a.n - b.n)
+  if (!here.length) return null
+  const edge = (index?.left(page) ?? Math.min(...here.map((o) => o.x / w))) * w - font * 0.7
+  const rows: (typeof here)[] = []
+  for (const o of here) {
+    const row = rows.find((r) => Math.abs(r[0].y - o.y) < font * 0.85)
+    if (row) row.push(o)
+    else rows.push([o])
   }
   return (
     <svg className="numbers" viewBox={`0 0 ${w} ${h}`} style={{ fontSize: font }}>
-      {out.map((o) => (
-        <text key={o.n} data-ink={o.ink} className={o.soft ? 'soft' : ''} x={o.x} y={o.y + font * 0.12} dx={-font * 0.1} textAnchor="end">
-          {o.n}
-        </text>
-      ))}
+      {rows.map((row) => {
+        const grouped = row.filter((o) => names.has(o.a.id)).length
+        const digits = row.reduce((sum, o) => sum + (String(o.n).length * 0.62 + 0.45) * font, 0)
+        const room = (edge - digits - font * 0.6) / grouped / font - 0.4
+        return (
+          <text key={row[0].n} x={edge} y={row[0].y + font * 0.35} textAnchor="end">
+            {row.map((o, i) => {
+              const name = clip(names.get(o.a.id)?.join('·') ?? '', room)
+              const tone = `${o.a.submitted ? 'soft' : ''} ${faded(o.a) ? 'out' : ''}`
+              return (
+                <Fragment key={o.n}>
+                  {name && <tspan className={`name ${tone}`} dx={i ? font * 0.6 : 0}>{name}</tspan>}
+                  <tspan data-ink={o.a.ink ?? 'yellow'} className={tone} dx={i || name ? font * 0.4 : 0}>{o.n}</tspan>
+                </Fragment>
+              )
+            })}
+          </text>
+        )
+      })}
     </svg>
   )
+}
+
+/** 按大致宽度（以字号计）截短；剩不下几个字的不显示。 */
+function clip(text: string, room: number): string {
+  const wide = (s: string) => [...s].reduce((sum, c) => sum + (/[\u2e80-\uffef]/.test(c) ? 1 : 0.58), 0)
+  if (wide(text) <= room) return text
+  const kept = [...text]
+  while (kept.length && wide(kept.join('')) > room - 0.8) kept.pop()
+  return wide(kept.join('')) > 1.7 ? `${kept.join('')}…` : ''
 }

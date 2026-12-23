@@ -72,9 +72,12 @@ export interface Reply {
 
 export type VersionStatus = 'ready' | 'writing' | 'compiling' | 'conflict' | 'failed'
 
-/** 几条批注合在一起，另有一条共同的批注。 */
+/** 几条批注合在一起，可以有一条共同的批注。先建好、还没有批注的也算。 */
 export interface Group {
   id: string
+  /** 没有起名时用字母称呼。 */
+  name: string
+  letter: string
   /** 批注的 id。 */
   notes: string[]
   comment: string
@@ -276,7 +279,9 @@ export interface Api {
   updateAnnotation(docId: string, versionId: string, id: string, patch: Partial<Annotation>): Promise<void>
   removeAnnotation(docId: string, versionId: string, id: string): Promise<void>
   /** id 为空时新建一组。 */
-  saveGroup(docId: string, versionId: string, group: Omit<Group, 'id'> & { id: string | null }): Promise<void>
+  saveGroup(docId: string, versionId: string, group: Omit<Group, 'id' | 'letter'> & { id: string | null }): Promise<void>
+  /** 让一条批注正好属于这几组。 */
+  joinGroups(docId: string, versionId: string, annotationId: string, groupIds: string[]): Promise<void>
   removeGroup(docId: string, versionId: string, id: string): Promise<void>
   submit(docId: string, versionId: string, overall: string): Promise<void>
   retry(docId: string, versionId: string): Promise<void>

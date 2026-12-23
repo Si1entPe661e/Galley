@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path'
 import { beside, shown, tr } from '../shared/i18n'
 import type { Annotation, Change, Doc, Engine, Group, NewAnnotation, Rect, Reply, Settings, Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
-import { askedOf, groupAsks, inOrder, within } from '../shared/notes'
+import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
 import { type Codex, Stopped, message } from './codex'
 import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, ROLL_SCHEMA, editPrompt, letter, mergePrompt, pickSources, rollPrompt, wish } from './prompt'
@@ -288,18 +288,36 @@ export class Docs extends EventEmitter {
   removeAnnotation(id: string, versionId: string, annotationId: string) {
     const e = this.entry(id)
     const v = this.version(e, versionId)
+    const pending = openGroups(v).map((g) => g.id)
     v.annotations = v.annotations.filter((a) => a.id !== annotationId)
-    v.groups = within(v.groups, v.annotations)
+    // 待提交的组空了也留着，还可以再加
+    v.groups = v.groups?.map((g) => ({ ...g, notes: g.notes.filter((n) => n !== annotationId) })).filter((g) => g.notes.length || pending.includes(g.id))
     this.commit(e)
   }
 
-  saveGroup(id: string, versionId: string, { id: groupId, notes, comment }: Omit<Group, 'id'> & { id: string | null }) {
+  saveGroup(id: string, versionId: string, { id: groupId, name, notes, comment }: Omit<Group, 'id' | 'letter'> & { id: string | null }) {
     const e = this.entry(id)
     const v = this.version(e, versionId)
-    const [group] = within([{ id: groupId ?? uid(), notes, comment: comment.trim() }], v.annotations.filter((a) => !a.submitted))
-    if (!group?.comment) return
     const groups = v.groups ?? []
-    v.groups = groups.some((g) => g.id === group.id) ? groups.map((g) => (g.id === group.id ? group : g)) : [...groups, group]
+    const old = groups.find((g) => g.id === groupId)
+    const group: Group = {
+      id: old?.id ?? uid(),
+      letter: old?.letter ?? nextLetter(openGroups(v)),
+      name: name.trim(),
+      comment: comment.trim(),
+      notes: notes.filter((n) => v.annotations.some((a) => a.id === n && !a.submitted))
+    }
+    v.groups = old ? groups.map((g) => (g === old ? group : g)) : [...groups, group]
+    this.commit(e)
+  }
+
+  joinGroups(id: string, versionId: string, annotationId: string, groupIds: string[]) {
+    const e = this.entry(id)
+    const v = this.version(e, versionId)
+    v.groups = v.groups?.map((g) => {
+      const rest = g.notes.filter((n) => n !== annotationId)
+      return { ...g, notes: groupIds.includes(g.id) ? [...rest, annotationId] : rest }
+    })
     this.commit(e)
   }
 
@@ -368,6 +386,8 @@ export class Docs extends EventEmitter {
       status: 'writing',
       request: structuredClone(inOrder(batch)),
       asked: within(base.groups, batch),
+      // 还空着的组带到新版本接着用
+      groups: structuredClone(base.groups?.filter((g) => !g.notes.length)),
       overall: overall.trim()
     })
     e.doc.versions.push(v)

@@ -251,8 +251,11 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .notes g.out { opacity: 0.3; }
 @media (prefers-color-scheme: dark) { .notes [data-ink='yellow'] { --ink-a: 0.3; } }
 .numbers { font-family: ui-rounded, -apple-system, sans-serif; font-weight: 700; font-variant-numeric: tabular-nums; }
-.numbers text { fill: var(--ink-d); stroke: var(--paper); stroke-width: 0.22em; stroke-linejoin: round; paint-order: stroke; opacity: 0.85; }
-.numbers text.soft { opacity: 0.5; }
+.numbers text { stroke: var(--paper); stroke-width: 0.22em; stroke-linejoin: round; paint-order: stroke; }
+.numbers [data-ink] { fill: var(--ink-d); }
+.numbers .name { font-weight: 500; fill: var(--label-2); }
+.numbers .soft { fill-opacity: 0.5; }
+.numbers .out { fill-opacity: 0.3; }
 .pane.busy .notes :is(rect, line) { animation: breathe 1.8s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: 0.45; } }
 .boxes { --wash: 0%; --rim-tint: 48%; }
@@ -381,6 +384,14 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .dock .actions .primary { flex: 1; min-width: 0; padding: 0 12px; white-space: nowrap; }
 .dock .actions .pill { height: 38px; border-radius: 19px; padding: 0 14px; font-size: 14px; }
 .row[aria-pressed='true'] .number { color: light-dark(#fff, #1c1c1e); background: var(--ink-d); }
+.tag { flex: none; max-width: 100%; height: 20px; border-radius: 6px; padding: 0 7px; font-size: 11.5px; line-height: 20px; font-weight: 500; color: var(--label-2); background: var(--fill); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.joins { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 10px 0 0 -3px; }
+.joins .tag { height: 24px; line-height: 24px; border-radius: 12px; padding: 0 10px; font-size: 12px; transition: background 0.18s, color 0.18s; }
+.joins .tag:hover { background: var(--fill-2); }
+.joins .tag[aria-pressed='true'] { color: #fff; background: var(--blue); }
+.joins .icon-button { width: 24px; height: 24px; }
+.dock input { width: 100%; font-size: 14px; line-height: 20px; user-select: text; }
 .groups { margin: -6px -6px 0; max-height: 30vh; overflow: auto; }
 .groups li, .rows li:has(> .cohort) { position: relative; }
 .row.cohort { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 7px 8px; border-radius: 12px; }

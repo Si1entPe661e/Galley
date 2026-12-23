@@ -17,8 +17,24 @@ export const inOrder = (list: Annotation[]): Annotation[] =>
 export const within = (groups: Group[] | undefined, list: Annotation[]): Group[] =>
   (groups ?? []).map((g) => ({ ...g, notes: g.notes.filter((id) => list.some((a) => a.id === id)) })).filter((g) => g.notes.length)
 
+/** 还没有提交的各组，只列待提交的批注；空着的也在内。 */
+export const openGroups = (v: Version): Group[] => {
+  const pending = v.annotations.filter((a) => !a.submitted)
+  return (v.groups ?? []).flatMap((g) => (g.notes.length ? within([g], pending) : [g]))
+}
+
+export const groupName = (g: Group) => g.name || g.letter
+
+/** 第一个没有用到的字母。 */
+export const nextLetter = (groups: Group[]): string => {
+  for (let i = 0; ; i++) {
+    const letter = String.fromCharCode(65 + (i % 26)).repeat(Math.floor(i / 26) + 1)
+    if (!groups.some((g) => g.letter === letter)) return letter
+  }
+}
+
 /** 几条批注所在各组的共同批注。 */
-export const groupAsks = (groups: Group[] | undefined, ids: string[]): string[] => (groups ?? []).filter((g) => g.notes.some((id) => ids.includes(id))).map((g) => g.comment)
+export const groupAsks = (groups: Group[] | undefined, ids: string[]): string[] => (groups ?? []).filter((g) => g.notes.some((id) => ids.includes(id))).map((g) => g.comment).filter(Boolean)
 
 /** 这些批注各自的和共同的要求。 */
 export const askedOf = (v: Version, ids: string[]): string[] => [...v.request.filter((a) => ids.includes(a.id)).map((a) => a.comment), ...groupAsks(v.asked, ids)]

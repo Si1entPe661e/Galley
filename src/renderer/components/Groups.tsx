@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { tr } from '../../shared/i18n'
-import { INKS, PENS } from '../../shared/notes'
+import { INKS, PENS, groupName } from '../../shared/notes'
 import { commands } from '../../shared/shortcuts'
 import type { Annotation, Doc, Group, Version } from '../../shared/types'
 import { Icon } from '../icon'
@@ -19,11 +19,12 @@ export function GroupBody({ group, list, numbers, onOpen }: { group: Group; list
   return (
     <button className="row cohort" disabled={!onOpen} onClick={onOpen}>
       <span className="members">
+        <span className="tag">{groupName(group)}</span>
         {notes.map((a) => (
           <span key={a.id} className="number" data-ink={a.ink ?? 'yellow'}>{numbers.get(a.id)}</span>
         ))}
       </span>
-      <strong>{group.comment}</strong>
+      {group.comment && <strong>{group.comment}</strong>}
     </button>
   )
 }
@@ -53,9 +54,9 @@ export function Grouping({ group, pending }: { group: GroupDraft; pending: Annot
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-  // 在页面上点选之后接着写
-  const dock = useRef<HTMLDivElement>(null)
-  useEffect(() => dock.current!.querySelector('textarea')!.focus({ preventScroll: true }), [group.notes])
+  // 在页面上点选之后接着写，光标回到刚才的一栏
+  const field = useRef<HTMLElement | null>(null)
+  useEffect(() => field.current?.focus({ preventScroll: true }), [group.notes])
   const all = commands()
   const n = pending.filter((a) => group.notes.includes(a.id)).length
   const kinds = [
@@ -63,19 +64,27 @@ export function Grouping({ group, pending }: { group: GroupDraft; pending: Annot
     ...([...PENS, 'area'] as Tool[]).map((t) => ({ key: t, label: all[t].label, ink: undefined, icon: ICON[t], notes: pending.filter((a) => toolOf(a) === t) }))
   ].filter((k) => k.notes.length)
   return (
-    <div ref={dock} className="dock">
-      <div className="kinds" role="group" aria-label={tr('Select by color or mark', '按颜色或标法选择')} onMouseDown={(e) => e.preventDefault()}>
+    <div className="dock" onFocus={(e) => (e.target as HTMLElement).matches('input, textarea') && (field.current = e.target as HTMLElement)}>
+      {kinds.length > 0 && <div className="kinds" role="group" aria-label={tr('Select by color or mark', '按颜色或标法选择')} onMouseDown={(e) => e.preventDefault()}>
         {kinds.map((k) => (
           <button key={k.key} data-ink={k.ink} aria-pressed={k.notes.every((a) => group.notes.includes(a.id))} aria-label={k.label} title={k.label} onClick={() => toggleGrouped(k.notes.map((a) => a.id))}>
             {k.icon ? <Icon name={k.icon} size={0.72} /> : <i />}
           </button>
         ))}
-      </div>
+      </div>}
+      <input
+        value={group.name}
+        maxLength={24}
+        placeholder={tr('Name', '名称')}
+        aria-label={tr('Name', '名称')}
+        onChange={(e) => set({ group: { ...get().group!, name: e.target.value } })}
+        onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void saveGroup()}
+      />
       <GrowText autoFocus mention value={group.comment} placeholder={tr('Comment for the group', '这一组的批注')} onChange={(comment) => set({ group: { ...get().group!, comment } })} onEnter={() => void saveGroup()} />
       <div className="actions">
         <button className="pill" onClick={() => set({ group: null })}>{tr('Cancel', '取消')}</button>
-        <button className="primary" disabled={!n || !group.comment.trim()} onClick={() => void saveGroup()}>
-          {n ? tr(`Group ${n}`, `${n} 条归为一组`) : tr('Group', '分组')}
+        <button className="primary" disabled={!group.name.trim() && !group.comment.trim()} onClick={() => void saveGroup()}>
+          {n ? tr(`Group ${n}`, `${n} 条归为一组`) : group.id ? tr('Save', '保存') : tr('New Group', '新建分组')}
           <Unit n={n} />
         </button>
       </div>
