@@ -10,7 +10,7 @@ export const reopen = (ui, env) => start(ui.base, ui.root, { ZHUPI_CODEX: resolv
 
 export async function launch({ fixture = 'paper', language = 'zh', env = {}, real = false, scheme = 'light', prepare } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'zhupi-ui-'))
-  process.once('exit', () => rmSync(base, { recursive: true, force: true }))
+  process.once('exit', () => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
   const root = join(base, basename(fixture))
   cpSync(resolve('test/fixtures', fixture), root, { recursive: true, filter: (s) => !/\/\._/.test(s) })
   prepare?.(root)
