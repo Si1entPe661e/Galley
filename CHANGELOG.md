@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.8 - 2026-12-22
+
 - Highlight, underline or strike through text, in eight colors, from the new tools at the right edge of the page. Strike something out without a comment and Codex deletes it. There's also a plain selection tool, for copying text without starting a comment
 - Comments are numbered from the top of the page down, both in the list and next to the marks, so you can write "same as 3"
 - Type @ in a comment or in the overall instructions to point Codex at a skill or a file in your project
