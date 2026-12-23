@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { align, applyEdits, diff, locate, plainTex, restoreEscapes, words, settle } from '../src/shared/text'
+import { spans } from '../src/shared/notes'
 
 const toks = (s: string) => words(s).map((w) => w.t)
 
@@ -62,4 +63,11 @@ test('settle：小改动逐词标出，整句改写不逐字穿插', () => {
   assert.deepEqual(show('全美4878条记录以已运行的单体设施为主，规划与在建项目合计约占三成。', '投运年份缺失是主要局限。'), ['-全美4878条记录以已运行的单体设施为主，规划与在建项目合计约占三成。', '+投运年份缺失是主要局限。'])
   assert.deepEqual(show('This paper look at prices.', 'This paper looks at prices.'), ['This paper', '-look', '+looks', 'at prices.'])
   assert.deepEqual(show('Airports matter.', 'Airports matter. They shape cities and prices.'), ['Airports matter.', '+They shape cities and prices.'])
+})
+
+test('分组的序号：三个以上相连的写成一段', () => {
+  assert.equal(spans([]), '')
+  assert.equal(spans([1, 2]), '1, 2')
+  assert.equal(spans([1, 2, 3, 5, 7, 8]), '1–3, 5, 7, 8')
+  assert.equal(spans([2, 9, 10, 11, 12]), '2, 9–12')
 })

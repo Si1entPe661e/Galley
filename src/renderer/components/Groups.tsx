@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { tr } from '../../shared/i18n'
-import { INKS, PENS, groupName } from '../../shared/notes'
+import { INKS, PENS, groupName, spans } from '../../shared/notes'
 import { commands } from '../../shared/shortcuts'
 import type { Annotation, Doc, Group, Version } from '../../shared/types'
 import { Icon } from '../icon'
@@ -18,13 +18,11 @@ export function GroupBody({ group, list, numbers, onOpen }: { group: Group; list
   const notes = list.filter((a) => group.notes.includes(a.id)).sort((a, b) => numbers.get(a.id)! - numbers.get(b.id)!)
   return (
     <button className="row cohort" disabled={!onOpen} onClick={onOpen}>
-      <span className="members">
-        <span className="tag">{groupName(group)}</span>
-        {notes.map((a) => (
-          <span key={a.id} className="number" data-ink={a.ink ?? 'yellow'}>{numbers.get(a.id)}</span>
-        ))}
+      <span className="head">
+        <strong>{groupName(group)}</strong>
+        <span className="members">{spans(notes.map((a) => numbers.get(a.id)!))}</span>
       </span>
-      {group.comment && <strong>{group.comment}</strong>}
+      {group.comment && <span className="wish">{group.comment}</span>}
     </button>
   )
 }
@@ -59,19 +57,23 @@ export function Grouping({ group, pending }: { group: GroupDraft; pending: Annot
   useEffect(() => field.current?.focus({ preventScroll: true }), [group.notes])
   const all = commands()
   const n = pending.filter((a) => group.notes.includes(a.id)).length
-  const kinds = [
-    ...INKS.map((ink) => ({ key: ink, label: inkName(ink), ink, icon: null, notes: pending.filter((a) => (a.ink ?? 'yellow') === ink) })),
-    ...([...PENS, 'area'] as Tool[]).map((t) => ({ key: t, label: all[t].label, ink: undefined, icon: ICON[t], notes: pending.filter((a) => toolOf(a) === t) }))
-  ].filter((k) => k.notes.length)
+  const colors = INKS.map((ink) => ({ key: ink, label: inkName(ink), look: <i />, notes: pending.filter((a) => (a.ink ?? 'yellow') === ink) }))
+  const marks = ([...PENS, 'area'] as Tool[]).map((t) => ({ key: t, label: all[t].label, look: <Icon name={ICON[t]} size={0.72} />, notes: pending.filter((a) => toolOf(a) === t) }))
   return (
     <div className="dock" onFocus={(e) => (e.target as HTMLElement).matches('input, textarea') && (field.current = e.target as HTMLElement)}>
-      {kinds.length > 0 && <div className="kinds" role="group" aria-label={tr('Select by color or mark', '按颜色或标法选择')} onMouseDown={(e) => e.preventDefault()}>
-        {kinds.map((k) => (
-          <button key={k.key} data-ink={k.ink} aria-pressed={k.notes.every((a) => group.notes.includes(a.id))} aria-label={k.label} title={k.label} onClick={() => toggleGrouped(k.notes.map((a) => a.id))}>
-            {k.icon ? <Icon name={k.icon} size={0.72} /> : <i />}
-          </button>
-        ))}
-      </div>}
+      {pending.length > 0 && (
+        <div className="kinds" role="group" aria-label={tr('Select by color or mark', '按颜色或标法选择')} onMouseDown={(e) => e.preventDefault()}>
+          {[colors, marks].map((list, i) => (
+            <div key={i} className={i ? '' : 'inks'}>
+              {list.filter((k) => k.notes.length).map((k) => (
+                <button key={k.key} data-ink={i ? undefined : k.key} aria-pressed={k.notes.every((a) => group.notes.includes(a.id))} aria-label={k.label} title={k.label} onClick={() => toggleGrouped(k.notes.map((a) => a.id))}>
+                  {k.look}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
       <input
         value={group.name}
         maxLength={24}

@@ -109,7 +109,7 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
       {groups.length > 0 && (
         <div className="joins" role="group" aria-label={tr('Groups', '分组')} onMouseDown={(e) => e.preventDefault()}>
           {groups.map((g) => (
-            <button key={g.id} className="tag" aria-pressed={draft.groups.includes(g.id)} title={g.comment || undefined} onClick={() => toggle(g.id)}>{groupName(g)}</button>
+            <button key={g.id} className="pill" aria-pressed={draft.groups.includes(g.id)} title={g.comment || undefined} onClick={() => toggle(g.id)}>{groupName(g)}</button>
           ))}
           <IconButton icon="plus" label={tr('New Group', '新建分组')} size={0.6} onClick={() => void saveDraft(latest.current, file).then((id) => id && startGroup([id]))} />
         </div>

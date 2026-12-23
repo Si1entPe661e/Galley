@@ -17,7 +17,7 @@ test('分组：按颜色、标法、序号或在页面上挑选，写一条共�
   const rows = () => page.locator('.inspector .rows .row')
   const start = () => page.locator('.dock .pill', { hasText: '分组' }).click()
   const picked = () => page.locator('.inspector .rows .row[aria-pressed=true] .number').allInnerTexts()
-  const groups = () => page.locator('.groups li').evaluateAll((all) => all.map((li) => [[...li.querySelectorAll('.number')].map((n) => n.textContent).join(), li.querySelector('strong')?.textContent ?? '']))
+  const groups = () => page.locator('.groups li').evaluateAll((all) => all.map((li) => [li.querySelector('.members').textContent, li.querySelector('.wish')?.textContent ?? '']))
   /** 点击带有该快捷键的菜单项。 */
   const command = (keys) =>
     ui.app.evaluate(({ Menu }, keys) => {
@@ -46,7 +46,7 @@ test('分组：按颜色、标法、序号或在页面上挑选，写一条共�
     if (process.env.SHOTS) await page.waitForTimeout(400), await ui.shot('group-pick')
     await page.keyboard.press('Enter')
     await page.locator('.groups li').waitFor()
-    assert.deepEqual(await groups(), [['1,4', '语气一致']])
+    assert.deepEqual(await groups(), [['1, 4', '语气一致']])
 
     // 在页面上点
     await start()
@@ -67,7 +67,7 @@ test('分组：按颜色、标法、序号或在页面上挑选，写一条共�
     await page.keyboard.press('End')
     await page.keyboard.type('、简短')
     await page.keyboard.press('Enter')
-    await page.waitForFunction(() => document.querySelector('.groups strong')?.textContent === '语气一致、简短')
+    await page.waitForFunction(() => document.querySelector('.groups .wish')?.textContent === '语气一致、简短')
     await start()
     await kind('红色').click()
     await page.keyboard.press('Escape')
@@ -76,7 +76,7 @@ test('分组：按颜色、标法、序号或在页面上挑选，写一条共�
     await rows().first().hover()
     await page.locator('.inspector .rows .remove').first().click()
     await page.waitForFunction(() => document.querySelectorAll('.inspector .rows .row').length === 4)
-    assert.deepEqual(await groups(), [['3,4', '语气一致、简短'], ['1,2', '不要重复']])
+    assert.deepEqual(await groups(), [['3, 4', '语气一致、简短'], ['1, 2', '不要重复']])
     if (process.env.SHOTS) await page.waitForTimeout(400), await ui.shot('group-list')
 
     // 重启后还在
@@ -122,10 +122,10 @@ test('分组：先建好再边标边加，名称显示在标注旁与列表里�
   const ui = await launch()
   const { page } = ui
   const pill = () => page.locator('.dock .pill')
-  const chip = (name) => page.locator('.joins .tag', { hasText: name })
+  const chip = (name) => page.locator('.joins .pill', { hasText: name })
   const composer = () => page.locator('.composer')
   const saved = () => composer().waitFor({ state: 'detached' })
-  const margin = () => page.locator('.numbers .name').evaluateAll((all) => all.map((t) => `${t.textContent} ${t.dataset.ink}`))
+  const margin = () => page.locator('.numbers .name').evaluateAll((all) => all.map((t) => t.textContent))
   const until = (n) => page.waitForFunction((n) => document.querySelectorAll('.inspector .rows .row').length === n, n)
   const make = async (name, comment = '') => {
     const n = await page.locator('.groups li').count()
@@ -148,7 +148,7 @@ test('分组：先建好再边标边加，名称显示在标注旁与列表里�
     await page.keyboard.type('改短')
     await page.keyboard.press('Enter')
     await page.waitForFunction(() => document.querySelectorAll('.groups li').length === 3)
-    assert.deepEqual(await page.locator('.groups .tag').allInnerTexts(), ['语气', '术语', 'C'])
+    assert.deepEqual(await page.locator('.groups strong').allInnerTexts(), ['语气', '术语', 'C'])
 
     // 选了组，不写批注也留下；下一条沿用
     await ui.select('Airports are important', 'for cities.')
@@ -175,7 +175,7 @@ test('分组：先建好再边标边加，名称显示在标注旁与列表里�
     await saved()
     await until(3)
     await page.waitForFunction(() => document.querySelectorAll('.numbers text:not(.name)').length === 3)
-    assert.deepEqual(await margin(), ['语气 yellow', '语气 · 术语 yellow'])
+    assert.deepEqual(await margin(), ['语气', '语气 · 术语'])
     assert.deepEqual(await page.locator('.inspector .rows .row').evaluateAll((all) => all.map((r) => [...r.querySelectorAll('.tag')].map((t) => t.textContent).join())), ['语气', '语气,术语', ''])
     // 序号排成一列，在正文左边；组名在标注开头
     const right = await page.locator('.numbers text:not(.name)').evaluateAll((all) => all.map((t) => Math.round(t.getBoundingClientRect().right)))
@@ -197,7 +197,7 @@ test('分组：先建好再边标边加，名称显示在标注旁与列表里�
     await page.keyboard.type('开头')
     await page.keyboard.press('Enter')
     await page.waitForFunction(() => document.querySelectorAll('.groups li').length === 4)
-    assert.deepEqual(await margin(), ['开头 yellow', '语气 · 术语 yellow'])
+    assert.deepEqual(await margin(), ['开头', '语气 · 术语'])
 
     // 删掉批注后，空了的组还在
     await page.locator('.inspector .rows .row').first().hover()
@@ -212,7 +212,7 @@ test('分组：先建好再边标边加，名称显示在标注旁与列表里�
     // 空着的组带到新版本
     await page.locator('.inspector [role=radio]').nth(1).click()
     await page.waitForFunction(() => document.querySelectorAll('.groups li').length === 2)
-    assert.deepEqual(await page.locator('.groups .tag').allInnerTexts(), ['C', '开头'])
+    assert.deepEqual(await page.locator('.groups strong').allInnerTexts(), ['C', '开头'])
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()

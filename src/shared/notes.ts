@@ -23,6 +23,17 @@ export const openGroups = (v: Version): Group[] => {
   return (v.groups ?? []).flatMap((g) => (g.notes.length ? within([g], pending) : [g]))
 }
 
+/** 从小到大的序号，三个以上相连的写成一段：1–3, 5。 */
+export const spans = (numbers: number[]): string => {
+  const runs: number[][] = []
+  for (const n of numbers) {
+    const last = runs.at(-1)
+    if (last && n === last.at(-1)! + 1) last.push(n)
+    else runs.push([n])
+  }
+  return runs.map((r) => (r.length > 2 ? `${r[0]}–${r.at(-1)}` : r.join(', '))).join(', ')
+}
+
 export const groupName = (g: Group) => g.name || g.letter
 
 /** 第一个没有用到的字母。 */

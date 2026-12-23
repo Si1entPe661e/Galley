@@ -758,7 +758,7 @@ interface NumbersProps {
 
 /** 正文左侧的一列序号，与标注的第一行对齐，同一行的并排；所在的组写在标注开头与上一行之间的空隙里。页面缩小时字号相对放大。 */
 function Numbers({ notes, numbers, names, faded, index, page, size: [w, h], scale }: NumbersProps) {
-  const font = Math.max(7.8, Math.min(14, 10.5 / scale))
+  const font = Math.max(7.4, Math.min(13, 10 / scale))
   const small = Math.max(5.6, Math.min(7.6, 7.6 / scale))
   const here = notes
     .filter(({ a, regions }) => numbers.has(a.id) && regions[0]?.page === page)
@@ -786,13 +786,13 @@ function Numbers({ notes, numbers, names, faded, index, page, size: [w, h], scal
       {rows.map((row) => (
         <text key={row[0].n} x={edge} y={row[0].y + font * 0.35} textAnchor="end">
           {row.map((o, i) => (
-            <tspan key={o.n} data-ink={o.a.ink ?? 'yellow'} className={o.tone} dx={i ? font * 0.4 : 0}>{o.n}</tspan>
+            <tspan key={o.n} className={o.tone} dx={i ? font * 0.5 : 0}>{o.n}</tspan>
           ))}
         </text>
       ))}
       {here.map((o) => {
         const name = clip(names.get(o.a.id)?.join(' · ') ?? '', room(o) / small)
-        return name && <text key={`g${o.n}`} data-ink={o.a.ink ?? 'yellow'} className={`name ${o.tone}`} x={o.x} y={o.top + small * 0.52} style={{ fontSize: small }}>{name}</text>
+        return name && <text key={`g${o.n}`} className={`name ${o.tone}`} x={o.x} y={o.top + small * 0.52} style={{ fontSize: small }}>{name}</text>
       })}
     </svg>
   )

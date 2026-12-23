@@ -10,7 +10,7 @@ test('标注：四种工具与颜色，序号与列表和 Codex 收到的一致�
   const tool = (name) => page.locator(`.tools [aria-label="${name}"]`)
   const composer = () => page.locator('.composer')
   const saved = () => composer().waitFor({ state: 'detached' })
-  const numbers = () => page.locator('.numbers tspan').evaluateAll((all) => all.map((t) => `${t.textContent} ${t.dataset.ink}`).sort())
+  const numbers = () => page.locator('.numbers tspan').allTextContents()
   try {
     assert.equal(await tool('高亮').getAttribute('aria-checked'), 'true')
     assert.equal(new Set(await page.locator('.tools .inks i').evaluateAll((all) => all.map((i) => getComputedStyle(i).backgroundColor))).size, 8)
@@ -26,7 +26,8 @@ test('标注：四种工具与颜色，序号与列表和 Codex 收到的一致�
     await page.keyboard.type('具体些')
     await page.keyboard.press('Enter')
     await saved()
-    assert.deepEqual(await numbers(), ['1 blue', '2 green'])
+    assert.deepEqual(await numbers(), ['1', '2'])
+    assert.deepEqual(await page.locator('.inspector .rows .mark').evaluateAll((all) => all.map((i) => i.dataset.ink)), ['blue', 'green'])
     assert.deepEqual(await page.locator('.inspector .number').allInnerTexts(), ['1', '2'])
     assert.deepEqual(await page.locator('.inspector .rows strong').allInnerTexts(), ['再具体些', '改语法'])
 

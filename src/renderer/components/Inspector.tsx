@@ -4,6 +4,7 @@ import { askedOf, inOrder, openGroups } from '../../shared/notes'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Version } from '../../shared/types'
 import { LAYOUT, attempt, comparable, get, groupingOf, groupsOf, namesOf, numbersOf, openChat, pendingOf, revealChange, revealNote, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
+import { Icon } from '../icon'
 import { Grip } from './Grip'
 import { GroupBody, Grouping, Groups, Unit } from './Groups'
 import { Legend, LineKey } from './LineKey'
@@ -108,14 +109,15 @@ function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
 function NoteRow({ a, n, groups, picked, onOpen, onRemove }: { a: Annotation; n: number; groups?: string[]; picked?: boolean; onOpen?: () => void; onRemove?: () => void }) {
   return (
     <li className={a.submitted && onOpen ? 'done' : ''}>
-      <button className={`row ${picked ? 'open' : ''}`} disabled={!onOpen} aria-pressed={picked} onMouseDown={(e) => picked !== undefined && e.preventDefault()} onClick={onOpen}>
-        <span className="number" data-ink={a.ink ?? 'yellow'}>{n}</span>
+      <button className={`row ${picked ? 'on' : ''}`} disabled={!onOpen} aria-pressed={picked} onMouseDown={(e) => picked !== undefined && e.preventDefault()} onClick={onOpen}>
+        <span className="number">{n}</span>
+        <i className="mark" data-ink={a.ink ?? 'yellow'} />
         <span className="body">
           {a.comment && <strong>{a.comment}</strong>}
           <q className={a.pen}>{a.quote}</q>
           {groups && <span className="tags">{groups.map((g, i) => <span key={i} className="tag">{g}</span>)}</span>}
         </span>
-        {a.draws > 1 && <span className="count">{a.draws}</span>}
+        {picked !== undefined ? <span className="tick"><Icon name="checkmark" size={0.56} /></span> : a.draws > 1 && <span className="count">{a.draws}</span>}
       </button>
       {onRemove && <IconButton className="remove" icon="xmark" label={tr('Delete', '删除')} size={0.56} onClick={onRemove} />}
     </li>
