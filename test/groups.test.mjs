@@ -175,14 +175,17 @@ test('分组：先建好再边标边加，名称显示在标注旁与列表里�
     await saved()
     await until(3)
     await page.waitForFunction(() => document.querySelectorAll('.numbers text:not(.name)').length === 3)
-    assert.deepEqual(await margin(), ['语气', '语气 · 术语'])
+    assert.deepEqual(await margin(), ['语气', '语气', '术语'])
     assert.deepEqual(await page.locator('.inspector .rows .row').evaluateAll((all) => all.map((r) => [...r.querySelectorAll('.tag')].map((t) => t.textContent).join())), ['语气', '语气,术语', ''])
-    // 序号排成一列，在正文左边；组名在标注开头
+    // 序号排成一列，在正文左边；组名在正文右边，与标注同一行，圆点是标注的颜色
     const right = await page.locator('.numbers text:not(.name)').evaluateAll((all) => all.map((t) => Math.round(t.getBoundingClientRect().right)))
     assert.equal(new Set(right).size, 1, right.join())
     assert.ok(right[0] < (await page.locator('.notes rect').first().boundingBox()).x)
     const near = await page.evaluate(() => ['.numbers .name', '.notes rect'].map((q) => document.querySelector(q).getBoundingClientRect()).map((b) => [b.left, b.top]))
-    assert.ok(Math.abs(near[0][0] - near[1][0]) < 3 && Math.abs(near[0][1] - near[1][1]) < 8, near.join())
+    assert.ok(near[0][0] > near[1][0] && Math.abs(near[0][1] - near[1][1]) < 8, near.join())
+    const text = await page.evaluate(() => Math.max(...[...document.querySelector('.page').querySelectorAll('.textLayer span')].filter((s) => s.textContent.trim()).map((s) => s.getBoundingClientRect().right)))
+    assert.ok(near[0][0] > text, `${near[0][0]} ${text}`)
+    assert.deepEqual(await page.locator('.numbers circle').evaluateAll((all) => all.map((c) => c.dataset.ink)), ['yellow', 'yellow', 'yellow'])
     if (process.env.SHOTS) await page.waitForTimeout(400), await ui.shot('group-names')
 
     // 点开旧的改组；从批注框新建一组
@@ -197,7 +200,7 @@ test('分组：先建好再边标边加，名称显示在标注旁与列表里�
     await page.keyboard.type('开头')
     await page.keyboard.press('Enter')
     await page.waitForFunction(() => document.querySelectorAll('.groups li').length === 4)
-    assert.deepEqual(await margin(), ['开头', '语气 · 术语'])
+    assert.deepEqual(await margin(), ['开头', '语气', '术语'])
 
     // 删掉批注后，空了的组还在
     await page.locator('.inspector .rows .row').first().hover()

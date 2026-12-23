@@ -643,7 +643,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                       )}
                       {lasso && <Highlight regions={rectsToRegions([lasso])} page={n} size={size} soft={false} area ink={penNow().ink} />}
                     </svg>
-                    <Numbers notes={notes} numbers={numbers} names={names} faded={leftOut} index={index} page={n} size={size} scale={scale} />
+                    <Numbers notes={notes} numbers={numbers} names={names} faded={leftOut} index={index} page={n} size={size} scale={scale} badges={clean ? [] : margins(changes, regions, file, n)} />
                     <svg className={`boxes ${marked ? 'after' : ''} ${comparing ? 'by-line' : ''}`} viewBox={`0 0 ${size[0]} ${size[1]}`}>
                       {marked &&
                         changes.map((c) => {
@@ -754,33 +754,40 @@ interface NumbersProps {
   page: number
   size: [number, number]
   scale: number
+  /** 页边已有的方案数，序号与组名让到它们外侧。 */
+  badges: ReturnType<typeof margins>
 }
 
-/** 正文左侧的一列序号，与标注的第一行对齐，同一行的并排；所在的组写在标注开头与上一行之间的空隙里。页面缩小时字号相对放大。 */
-function Numbers({ notes, numbers, names, faded, index, page, size: [w, h], scale }: NumbersProps) {
+/** 正文左侧的一列序号，与标注的第一行对齐，同一行的并排；所在的组列在右侧页边，圆点是标注的颜色。页面缩小时字号相对放大。 */
+function Numbers({ notes, numbers, names, faded, index, page, size: [w, h], scale, badges }: NumbersProps) {
   const font = Math.max(7.4, Math.min(13, 10 / scale))
-  const small = Math.max(5.6, Math.min(7.6, 7.6 / scale))
   const here = notes
     .filter(({ a, regions }) => numbers.has(a.id) && regions[0]?.page === page)
     .map(({ a, regions: [{ lines: [l] }] }) => ({
       a,
       n: numbers.get(a.id)!,
-      x: l.x0 * w,
-      top: l.y0 * h,
       y: a.kind === 'area' ? l.y0 * h + font * 0.6 : ((l.y0 + l.y1) / 2) * h,
-      tone: `${a.submitted ? 'soft' : ''} ${faded(a) ? 'out' : ''}`
+      tone: `${a.submitted ? 'soft' : ''} ${faded(a) ? 'out' : ''}`,
+      names: names.get(a.id) ?? []
     }))
     .sort((a, b) => a.n - b.n)
   if (!here.length) return null
-  const edge = (index?.left(page) ?? Math.min(...here.map((o) => o.x / w))) * w - font * 0.7
+  const [left, right] = index?.sides(page) ?? [0.12, 0.88]
+  const taken = (side: boolean) => Math.max(0, ...badges.filter((b) => !!b.left === side).map((b) => (12 + (b.shift + 1) * (b.c.by ? 44 : 26)) / scale))
+  const edge = left * w - Math.max(taken(true), Math.min(font * 2.6, left * w * 0.4))
+  const start = right * w + Math.max(taken(false), Math.min(font * 1.6, (1 - right) * w * 0.25))
   const rows: (typeof here)[] = []
   for (const o of here) {
     const row = rows.find((r) => Math.abs(r[0].y - o.y) < font * 0.85)
     if (row) row.push(o)
     else rows.push([o])
   }
-  /** 到同一行下一处标注或页边为止的宽度。 */
-  const room = (o: (typeof here)[number]) => Math.min(w - 8, ...here.filter((x) => x.x > o.x && Math.abs(x.top - o.top) < small).map((x) => x.x - small)) - o.x
+  // 一行一个组名，同一行上同组的合在一起；挤不下时依次往下排
+  const tags: { y: number; name: string; notes: typeof here }[] = []
+  for (const row of [...rows].sort((a, b) => a[0].y - b[0].y))
+    for (const name of new Set(row.flatMap((o) => o.names)))
+      tags.push({ y: Math.max(row[0].y, (tags.at(-1)?.y ?? -h) + font * 1.3), name, notes: row.filter((o) => o.names.includes(name)) })
+  const dot = font * 0.27
   return (
     <svg className="numbers" viewBox={`0 0 ${w} ${h}`} style={{ fontSize: font }}>
       {rows.map((row) => (
@@ -790,19 +797,31 @@ function Numbers({ notes, numbers, names, faded, index, page, size: [w, h], scal
           ))}
         </text>
       ))}
-      {here.map((o) => {
-        const name = clip(names.get(o.a.id)?.join(' · ') ?? '', room(o) / small)
-        return name && <text key={`g${o.n}`} className={`name ${o.tone}`} x={o.x} y={o.top + small * 0.52} style={{ fontSize: small }}>{name}</text>
+      {tags.map(({ y, name, notes }) => {
+        const x = start + dot * 2 + (notes.length - 1) * dot * 2.6 + font * 0.45
+        const text = clip(name, (w - font * 0.6 - x) / (font * 0.92))
+        if (!text) return null
+        return (
+          <g key={`${notes[0].n} ${name}`}>
+            {notes.map((o, i) => (
+              <circle key={o.n} data-ink={o.a.ink ?? 'yellow'} className={o.tone} cx={start + dot + i * dot * 2.6} cy={y} r={dot} />
+            ))}
+            <text className={`name ${notes.every((o) => faded(o.a)) ? 'out' : notes.every((o) => o.a.submitted) ? 'soft' : ''}`} x={x} y={y + font * 0.33}>{text}</text>
+          </g>
+        )
       })}
     </svg>
   )
 }
 
-/** 按大致宽度（以字号计）截短；剩不下几个字的不显示。 */
+const ruler = document.createElement('canvas').getContext('2d')!
+
+/** 按宽度（以字号计）截短；剩不下几个字的不显示。 */
 function clip(text: string, room: number): string {
-  const wide = (s: string) => [...s].reduce((sum, c) => sum + (/[\u2e80-\uffef]/.test(c) ? 1 : 0.58), 0)
+  ruler.font = '500 100px -apple-system, sans-serif'
+  const wide = (s: string) => ruler.measureText(s).width / 100
   if (wide(text) <= room) return text
   const kept = [...text]
-  while (kept.length && wide(kept.join('')) > room - 0.8) kept.pop()
-  return wide(kept.join('')) > 1.7 ? `${kept.join('')}…` : ''
+  while (kept.length && wide(`${kept.join('').trimEnd()}…`) > room) kept.pop()
+  return wide(kept.join('')) > 1.7 ? `${kept.join('').trimEnd()}…` : ''
 }

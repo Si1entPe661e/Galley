@@ -77,13 +77,17 @@ export class TextIndex {
     this.first.push(this.words.length)
   }
 
-  /** 正文的左边界，页从 1 起；零星靠外的文字不算。 */
-  left(page: number): number | null {
-    const count = new Map<number, number>()
-    for (const it of this.pages[page - 1]?.items ?? []) if (it.str.trim()) count.set(Math.round(it.x * 100), (count.get(Math.round(it.x * 100)) ?? 0) + 1)
-    const all = [...count].sort((a, b) => a[0] - b[0])
-    const at = all.find(([, n]) => n > 2) ?? all[0]
-    return at ? at[0] / 100 : null
+  /** 正文的左右边界，页从 1 起；零星靠外的文字不算。 */
+  sides(page: number): [number, number] | null {
+    const items = (this.pages[page - 1]?.items ?? []).filter((it) => it.str.trim())
+    if (!items.length) return null
+    const edge = (at: number[], side: 1 | -1) => {
+      const count = new Map<number, number>()
+      for (const x of at) count.set(Math.round(x * 100), (count.get(Math.round(x * 100)) ?? 0) + 1)
+      const all = [...count].sort((a, b) => (a[0] - b[0]) * side)
+      return (all.find(([, n]) => n > 2) ?? all[0])[0] / 100
+    }
+    return [edge(items.map((it) => it.x), 1), edge(items.map((it) => it.x + it.w), -1)]
   }
 
   static async build(doc: PDFDocumentProxy, sizes: [number, number][]): Promise<TextIndex> {

@@ -252,7 +252,9 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 @media (prefers-color-scheme: dark) { .notes [data-ink='yellow'] { --ink-a: 0.3; } }
 .numbers { font-weight: 500; font-variant-numeric: tabular-nums; }
 .numbers text { fill: var(--label-2); }
-.numbers tspan, .numbers .name { transition: fill-opacity 0.2s; }
+.numbers .name { font-size: 0.92em; }
+.numbers circle { fill: rgb(var(--ink-c)); }
+.numbers :is(tspan, .name, circle) { transition: fill-opacity 0.2s; }
 .numbers .soft { fill-opacity: 0.55; }
 .numbers .out { fill-opacity: 0.35; }
 .pane.busy .notes :is(rect, line) { animation: breathe 1.8s ease-in-out infinite; }
