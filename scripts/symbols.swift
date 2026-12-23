@@ -9,6 +9,7 @@ let names = [
   "doc.plaintext", "doc.zipper", "doc", "bubble.left", "square.and.pencil", "clock.arrow.circlepath", "terminal",
   "magnifyingglass", "puzzlepiece.extension", "house", "doc.on.doc", "chevron.up",
   "circle.lefthalf.filled", "sun.max", "moon", "lock", "lock.open", "eye", "questionmark.circle",
+  "highlighter", "underline", "strikethrough",
 ]
 let scale: CGFloat = 4
 var out: [String: [String: Any]] = [:]

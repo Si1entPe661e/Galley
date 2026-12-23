@@ -37,7 +37,7 @@ async function start(base, root, env, scheme) {
     app, page, root, base, errors,
     shot: (name) => page.screenshot({ path: `${process.env.SHOTS ?? base}/${name}.png` }),
     /** 从 from 的开头拖到 to 的结尾。 */
-    async select(from, to = from, side = '') {
+    async select(from, to = from, side = '', opens = true) {
       const pane = side ? `.pane[data-side="${side}"]` : '.pane'
       const at = async (text, end) => {
         const p = await page.evaluate(([pane, text, end]) => {
@@ -77,7 +77,7 @@ async function start(base, root, env, scheme) {
       await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 })
       await page.mouse.move(b.x, b.y, { steps: 4 })
       await page.mouse.up()
-      await page.locator('.composer').waitFor({ timeout: 4000 })
+      if (opens) await page.locator('.composer').waitFor({ timeout: 4000 })
     },
     async note(from, to, comment, draws = 1, side) {
       await ui.select(from, to, side)

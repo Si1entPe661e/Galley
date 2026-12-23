@@ -4,9 +4,10 @@ import { basename, dirname, join } from 'node:path'
 import { beside, shown, tr } from '../shared/i18n'
 import type { Annotation, Change, Doc, Engine, NewAnnotation, Rect, Reply, Settings, Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
+import { inOrder } from '../shared/notes'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
 import { type Codex, Stopped, message } from './codex'
-import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, ROLL_SCHEMA, editPrompt, letter, mergePrompt, pickSources, rollPrompt } from './prompt'
+import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, ROLL_SCHEMA, editPrompt, letter, mergePrompt, pickSources, rollPrompt, wish } from './prompt'
 import { references } from './skills'
 import { Store, sha256, uid } from './store'
 import { CACHE, type SyncSource, climb, collect, compile, findMain, guessEngine, listMains, pdfProducer, pdfToSource, sourceToPdf } from './tex'
@@ -347,7 +348,7 @@ export class Docs extends EventEmitter {
       parentId: base.id,
       name: this.nextName(e.doc),
       status: 'writing',
-      request: structuredClone(batch),
+      request: structuredClone(inOrder(batch)),
       overall: overall.trim()
     })
     e.doc.versions.push(v)
@@ -751,7 +752,7 @@ export class Docs extends EventEmitter {
     try {
       const base = this.version(e, v.parentId!)
       const source = await e.store.text(base.sources[c.file])
-      const comments = v.request.filter((a) => c.annotationIds.includes(a.id)).map((a) => a.comment)
+      const comments = v.request.filter((a) => c.annotationIds.includes(a.id)).map(wish)
       if (c.note) comments.push(c.note)
       if (v.overall) comments.push(v.overall)
       const refs = await references(this.codex, e.doc.root, [...comments, note], {})

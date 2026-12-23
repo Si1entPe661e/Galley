@@ -2,14 +2,14 @@ import { Fragment, type PointerEvent, type ReactNode, memo, useEffect, useLayout
 import { useShallow } from 'zustand/react/shallow'
 import { many, series, tr } from '../../shared/i18n'
 import { words } from '../../shared/text'
-import type { Annotation, Change, Doc, Rect, Version } from '../../shared/types'
+import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
 import { darken, useDark } from '../dark'
 import { GAP, starts } from '../flow'
 import { type PdfFile, type Region, TextLayerBuilder, openPdf, outline, rectsToRegions, regionsToRects } from '../pdf'
 import { PLAIN, locateChange } from '../locate'
 import { type Block, type Mark, markOf, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
-import { type Side, attempt, basis, comparable, get, nameOf, revealChange, set, tintOf, useApp, versionOf } from '../state'
+import { type Side, attempt, basis, comparable, get, nameOf, numbersOf, penNow, revealChange, set, tintOf, useApp, versionOf } from '../state'
 import { ChangePanel } from './ChangePanel'
 import { Composer } from './Composer'
 import { bind, drive, panes, place, restore, scrolled, sync, zoomTo } from './panes'
@@ -279,6 +279,8 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     regions
   )
 
+  const numbers = useMemo(() => numbersOf(doc, v), [doc, v])
+
   const scroller = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
   const [top, setTop] = useState(0)
@@ -445,17 +447,17 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       const r = lasso
       setLasso(null)
       if (r && file && r.w * file.sizes[r.page - 1][0] > 8 && r.h * file.sizes[r.page - 1][1] > 6) {
-        void file.index.then((index) => set({ draft: { id: null, side, kind: 'area', quote: index.textIn(r), rects: [r], comment: '' }, open: null }))
+        void file.index.then((index) => set({ draft: { id: null, side, kind: 'area', ...penNow(), pen: 'highlight', quote: index.textIn(r), rects: [r], comment: '' }, open: null }))
         return
       }
     }
     const still = Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) < 4
     const point = { clientX: e.clientX, clientY: e.clientY }
     setTimeout(() => {
-      const picked = canAnnotate && tool === 'text' ? readSelection() : null
+      const picked = canAnnotate && tool !== 'area' && tool !== 'select' ? readSelection() : null
       if (picked) {
         getSelection()?.removeAllRanges()
-        set({ draft: { id: null, side, kind: 'text', comment: '', ...picked }, open: null })
+        set({ draft: { id: null, side, kind: 'text', comment: '', ...penNow(), ...picked }, open: null })
         return
       }
       if (!still) return
@@ -466,7 +468,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
           open: null,
           tab: 'notes',
           draws: u.note.draws,
-          draft: { id: u.note.id, side, kind: u.note.kind, quote: u.note.quote, rects: regionsToRects(notes.find((x) => x.a === u.note)!.regions), comment: u.note.comment }
+          draft: { id: u.note.id, side, kind: u.note.kind, pen: u.note.pen ?? 'highlight', ink: u.note.ink ?? 'yellow', quote: u.note.quote, rects: regionsToRects(notes.find((x) => x.a === u.note)!.regions), comment: u.note.comment }
         })
       } else set({ open: null })
     })
@@ -531,12 +533,14 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     return t + file!.sizes[i][1] * scale > top - box.h * 0.8 && t < top + box.h * 1.8
   }
 
+  /** 右侧工具占的宽度。 */
+  const rail = !comparing && (!split || side === 'new') ? 50 : 0
   const popover = (rs: Region[], w: number, node: (maxHeight: number) => ReactNode, flip = 0) => {
     const e = extent(rs)
     const height = e.bottom - e.top
     const max = Math.max(300, box.h - TOP - 26 - Math.min(height, box.h * 0.4) - 34)
     const min = scroller.current ? scroller.current.scrollLeft + 12 : 12
-    const x = Math.min(Math.max((e.left + e.right) / 2 - w / 2, min), min + box.w - w - 24)
+    const x = Math.max(min, Math.min((e.left + e.right) / 2 - w / 2, min + box.w - w - 24 - rail))
     // 下方放不下时移到选区上方
     const above = flip > 0 && e.bottom + flip > scrollTop() + box.h && e.top - flip > scrollTop() + TOP - 20
     return (
@@ -609,13 +613,14 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                       })}
                     <svg className="notes" viewBox={`0 0 ${size[0]} ${size[1]}`}>
                       {notes.map(({ a, regions: rs }) => (
-                        <Highlight key={a.id} regions={rs} page={n} size={size} soft={a.submitted || changes.length > 0} area={a.kind === 'area'} />
+                        <Highlight key={a.id} regions={rs} page={n} size={size} soft={a.submitted || changes.length > 0} area={a.kind === 'area'} {...(draft?.id === a.id ? draft : { pen: a.pen, ink: a.ink })} />
                       ))}
                       {draft?.side === side && !draft.id && (
-                        <Highlight regions={rectsToRegions(draft.rects)} page={n} size={size} soft={false} area={draft.kind === 'area'} />
+                        <Highlight regions={rectsToRegions(draft.rects)} page={n} size={size} soft={false} area={draft.kind === 'area'} pen={draft.pen} ink={draft.ink} />
                       )}
-                      {lasso && <Highlight regions={rectsToRegions([lasso])} page={n} size={size} soft={false} area />}
+                      {lasso && <Highlight regions={rectsToRegions([lasso])} page={n} size={size} soft={false} area ink={penNow().ink} />}
                     </svg>
+                    <Numbers notes={notes} numbers={numbers} page={n} size={size} scale={scale} />
                     <svg className={`boxes ${marked ? 'after' : ''} ${comparing ? 'by-line' : ''}`} viewBox={`0 0 ${size[0]} ${size[1]}`}>
                       {marked &&
                         changes.map((c) => {
@@ -680,7 +685,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
             )
           })}
           {opened && openedAt?.length
-            ? popover(openedAt, Math.min(opened.candidates.length + opened.rolling > 1 && !split ? 760 : 460, box.w - 24), (h) => (
+            ? popover(openedAt, Math.min(opened.candidates.length + opened.rolling > 1 && !split ? 760 : 460, box.w - 24 - rail), (h) => (
                 <ChangePanel doc={doc} version={v} change={opened} wide={!split && box.w > 700} maxHeight={h} />
               ))
             : null}
@@ -691,25 +696,51 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   )
 }
 
-function Highlight({ regions, page, size, soft, area }: { regions: Region[]; page: number; size: [number, number]; soft: boolean; area: boolean }) {
+interface HighlightProps {
+  regions: Region[]
+  page: number
+  size: [number, number]
+  soft: boolean
+  area: boolean
+  pen?: Pen
+  ink?: Ink
+}
+
+function Highlight({ regions, page, size: [w, h], soft, area, pen = 'highlight', ink = 'yellow' }: HighlightProps) {
+  const lines = regions.filter((r) => r.page === page).flatMap((r) => r.lines)
+  if (!lines.length) return null
   return (
-    <>
-      {regions
-        .filter((r) => r.page === page)
-        .flatMap((r, i) =>
-          r.lines.map((l, k) => (
-            <rect
-              key={`${i}.${k}`}
-              className={`${soft ? 'soft' : ''} ${area ? 'area' : ''}`}
-              x={l.x0 * size[0]}
-              y={l.y0 * size[1]}
-              width={(l.x1 - l.x0) * size[0]}
-              height={(l.y1 - l.y0) * size[1]}
-              rx={area ? 3 : 1.5}
-            />
-          ))
-        )}
-    </>
+    <g data-ink={ink}>
+      {lines.map((l, i) => {
+        if (area || pen === 'highlight')
+          return <rect key={i} className={`${soft ? 'soft' : ''} ${area ? 'area' : ''}`} x={l.x0 * w} y={l.y0 * h} width={(l.x1 - l.x0) * w} height={(l.y1 - l.y0) * h} rx={area ? 3 : 1.5} />
+        const y = (pen === 'strike' ? l.y0 + (l.y1 - l.y0) * 0.58 : l.y1) * h
+        return <line key={i} className={`${pen} ${soft ? 'soft' : ''}`} x1={l.x0 * w} x2={l.x1 * w} y1={y} y2={y} />
+      })}
+    </g>
   )
 }
 
+/** 标注开头左上方的序号。缩得很小时字号不再变小；开头重合的依次排开。 */
+function Numbers({ notes, numbers, page, size: [w, h], scale }: { notes: { a: Annotation; regions: Region[] }[]; numbers: Map<string, number>; page: number; size: [number, number]; scale: number }) {
+  const font = Math.max(7.4, 10 / scale)
+  const out: { n: number; ink: Ink; soft: boolean; x: number; y: number }[] = []
+  for (const { a, regions } of notes) {
+    const n = numbers.get(a.id)
+    if (!n || regions[0]?.page !== page) continue
+    const l = regions[0].lines[0]
+    let x = l.x0 * w
+    const y = l.y0 * h
+    while (out.some((o) => Math.abs(o.x - x) < font * 1.2 && Math.abs(o.y - y) < font)) x += font * 1.3
+    out.push({ n, ink: a.ink ?? 'yellow', soft: a.submitted, x, y })
+  }
+  return (
+    <svg className="numbers" viewBox={`0 0 ${w} ${h}`} style={{ fontSize: font }}>
+      {out.map((o) => (
+        <text key={o.n} data-ink={o.ink} className={o.soft ? 'soft' : ''} x={o.x} y={o.y + font * 0.12} dx={-font * 0.1} textAnchor="end">
+          {o.n}
+        </text>
+      ))}
+    </svg>
+  )
+}

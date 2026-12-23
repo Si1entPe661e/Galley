@@ -12,12 +12,13 @@ import { Settings } from './components/Settings'
 import { Shortcuts } from './components/Shortcuts'
 import { Skills } from './components/Skills'
 import { Sidebar } from './components/Sidebar'
+import { Tools } from './components/Tools'
 import { Toolbar, zoomBy } from './components/Toolbar'
 import { IconButton, Segmented } from './components/controls'
 import { VersionName } from './components/LineKey'
 import { panes, zoomTo } from './components/panes'
 import { openPdf } from './pdf'
-import { LAYOUT, attempt, closeChat, comparable, cycleTheme, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, set, showCompare, stepChange, stepVersion, submit, togglePreview, useApp, useFolder, versionOf } from './state'
+import { LAYOUT, attempt, closeChat, comparable, cycleTheme, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, useApp, useFolder, versionOf } from './state'
 
 /** 正在写的批注先存下，再离开当前视图。 */
 const leave = (go: () => void) => void (panes.commitDraft?.() ?? Promise.resolve()).then(go)
@@ -71,9 +72,12 @@ function commands(name: CommandName | 'chat-open') {
       return void openChat()
     case 'inspector':
       return set({ inspector: !get().inspector })
-    case 'text':
+    case 'select':
+    case 'highlight':
+    case 'underline':
+    case 'strike':
     case 'area':
-      return set({ tool: name })
+      return setTool(name)
     case 'submit':
       return leave(submit)
     case 'changeBack':
@@ -115,7 +119,7 @@ function Focus() {
 
 function App() {
   const s = useApp(
-    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, booted: x.booted, layout: x.settings?.layout, language: x.settings?.language }))
+    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, comparing: !!x.compare, booted: x.booted, layout: x.settings?.layout, language: x.settings?.language }))
   )
   setLanguage(s.language)
   useEffect(() => void (document.documentElement.lang = locale()), [s.language])
@@ -123,6 +127,7 @@ function App() {
     const off = [window.api.onDoc(receiveDoc), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update }))]
     void (async () => {
       set({ codex: await window.api.getCodex(), settings: await window.api.getSettings(), update: await window.api.getUpdate() })
+      set({ tool: get().settings?.pen ?? 'highlight' })
       await useFolder(window.api.restore())
       set({ booted: true })
     })()
@@ -163,6 +168,7 @@ function App() {
         )}
         {s.folder && <ChatWindow />}
         <Toolbar />
+        {s.doc && v && !s.comparing && <Tools />}
       </main>
       {s.sidebar && <Sidebar />}
       {s.doc && s.inspector && <Inspector />}

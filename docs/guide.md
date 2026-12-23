@@ -15,6 +15,8 @@
 | --- | --- |
 | Open a folder | <kbd>⌘O</kbd> |
 | Comment on text | Select it and start typing, then <kbd>↩</kbd> |
+| Highlight / underline / strike through | <kbd>⇧⌘H</kbd> / <kbd>⇧⌘U</kbd> / <kbd>⇧⌘X</kbd> |
+| Select text without commenting | <kbd>⇧⌘T</kbd> |
 | Comment on a figure or table | <kbd>⇧⌘R</kbd>, then drag a box |
 | Mention a skill or a file | <kbd>@</kbd> in a comment |
 | Submit all comments | <kbd>⌘↩</kbd> |
@@ -35,6 +37,10 @@ Open the folder that holds your paper, not the PDF by itself, so Galley can find
 Drag the edge of any panel to resize it, and double-click the edge to reset it. The button at the bottom left switches between automatic, dark and light. In the dark, PDFs are inverted too: hues stay the same, white is capped at a light gray, and photos are only dimmed. The files don't change.
 
 ## Comments
+
+The tools at the right edge of the page set how your marks look: highlight, underline or strikethrough, in one of five colors. Galley remembers the last ones you used. While a comment is open they change that comment, so you can also click an old mark and give it another color. If you strike something out and leave the comment empty, Codex deletes it.
+
+Comments are numbered from the top of the page down, and the same number sits next to the mark. Codex sees the numbers and the colors too, so "same as 3" or "shorten everything in green" works. Adding a comment further up shifts the numbers below it.
 
 To get several versions of a sentence, raise the number next to the dice in the comment box, or ask for them in the comment itself. If the comment is a question, you get an answer in place of an edit.
 

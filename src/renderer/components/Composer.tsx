@@ -16,7 +16,7 @@ export async function saveDraft(draft: Draft, file: PdfFile) {
   if (!doc || !v) return
   set({ draft: null })
   if (draft.id) {
-    await attempt(window.api.updateAnnotation(doc.id, v.id, draft.id, { comment: draft.comment.trim(), draws, submitted: false }))
+    await attempt(window.api.updateAnnotation(doc.id, v.id, draft.id, { comment: draft.comment.trim(), draws, pen: draft.pen, ink: draft.ink, submitted: false }))
     return
   }
   const page = draft.rects[0].page
@@ -49,6 +49,8 @@ export async function saveDraft(draft: Draft, file: PdfFile) {
   await attempt(
     window.api.addAnnotation(doc.id, v.id, {
       kind: draft.kind,
+      pen: draft.kind === 'text' ? draft.pen : undefined,
+      ink: draft.ink,
       quote: draft.quote,
       rects,
       parentRects,
@@ -73,7 +75,8 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
       const d = latest.current
       const { doc, draws } = get()
       const old = d.id ? versionOf(doc)?.annotations.find((a) => a.id === d.id) : undefined
-      const same = old ? old.comment === d.comment.trim() && old.draws === draws : !d.comment.trim()
+      // 删除线本身就是要求，不写批注也留下
+      const same = old ? old.comment === d.comment.trim() && old.draws === draws && (old.pen ?? 'highlight') === d.pen && (old.ink ?? 'yellow') === d.ink : !d.comment.trim() && d.pen !== 'strike'
       if (same) set({ draft: null })
       else await saveDraft(d, file)
     }

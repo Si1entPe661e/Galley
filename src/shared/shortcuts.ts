@@ -30,7 +30,10 @@ export const commands = () =>
     theme: { label: tr('Switch Appearance', '切换外观') },
     chat: { label: 'Chat', keys: 'Cmd+J' },
     chatNew: { label: tr('New Chat', '新对话'), keys: 'Cmd+N' },
-    text: { label: tr('Text', '文字'), keys: 'Shift+Cmd+T' },
+    select: { label: tr('Select Text', '选择文字'), keys: 'Shift+Cmd+T' },
+    highlight: { label: tr('Highlight', '高亮'), keys: 'Shift+Cmd+H' },
+    underline: { label: tr('Underline', '下划线'), keys: 'Shift+Cmd+U' },
+    strike: { label: tr('Strikethrough', '删除线'), keys: 'Shift+Cmd+X' },
     area: { label: tr('Area', '框选'), keys: 'Shift+Cmd+R' },
     submit: { label: tr('Submit', '提交'), keys: 'Cmd+Return' },
     changeBack: { label: tr('Previous Change', '上一处修改'), keys: 'Cmd+[' },
@@ -64,17 +67,18 @@ export function shortcuts(): ShortcutGroup[][] {
   return [
     [
       { title: tr('View', '显示'), rows: [row('old'), row('new'), row('split'), row('preview'), row('zoomIn'), row('zoomOut'), row('zoomFit'), row('sidebar'), row('inspector')] },
+      { title: tr('Versions', '版本'), rows: [row('versionBack'), row('versionNext'), key(tr('Select Several', '多选'), ['⌘', click], ['⇧', click])] }
+    ],
+    [
+      { title: tr('Mark Up', '标注'), rows: [row('select'), row('highlight'), row('underline'), row('strike'), row('area')] },
+      { title: tr('Comments', '批注'), rows: [key(tr('Save', '保存'), ['↩']), key(tr('New Line', '换行'), ['⇧', '↩']), key(tr('Skill or File', '引用 Skill 或文件'), ['@']), row('submit')] },
       { title: 'Galley', rows: [row('settings'), row('shortcuts')] }
     ],
     [
-      { title: tr('Comments', '批注'), rows: [row('text'), row('area'), key(tr('Save', '保存'), ['↩']), key(tr('New Line', '换行'), ['⇧', '↩']), key(tr('Skill or File', '引用 Skill 或文件'), ['@']), row('submit')] },
       {
         title: tr('Changes', '修改'),
         rows: [row('changeBack', ['←']), row('changeNext', ['→']), key(tr('Pick an Option', '选择方案'), ['1–9']), key(tr('Keep Original', '保留原文'), ['0']), row('reroll'), key(tr('Close', '关闭'), ['esc'])]
-      }
-    ],
-    [
-      { title: tr('Versions', '版本'), rows: [row('versionBack'), row('versionNext'), key(tr('Select Several', '多选'), ['⌘', click], ['⇧', click])] },
+      },
       { title: tr('File', '文件'), rows: [row('open'), row('source'), row('export'), row('reveal')] },
       { title: 'Chat', rows: [{ ...row('chat'), label: tr('Show or Hide', '展开或收起') }, row('chatNew')] }
     ]

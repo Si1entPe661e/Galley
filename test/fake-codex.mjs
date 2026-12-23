@@ -156,7 +156,7 @@ function answer(text) {
       continue
     }
     const body = best.s.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())
-    edits.push({ annotations: [Number(m[1])], file: best.path, original: best.s, candidates: ['删除', 'Delete'].includes(comment) ? [''] : LEADS.slice(0, count).map((l) => l + body) })
+    edits.push({ annotations: [Number(m[1])], file: best.path, original: best.s, candidates: (['删除', 'Delete'].includes(comment) || comment.startsWith('delete “')) ? [''] : LEADS.slice(0, count).map((l) => l + body) })
   }
   return { edits, replies }
 }

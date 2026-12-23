@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { series, shown, tr } from '../shared/i18n'
 import { lineage } from '../shared/merge'
-import type { Annotation, Api, Change, Chat, ChatUpdate, CodexState, Doc, Folder, Layout, Rect, Settings, Update, Version } from '../shared/types'
+import { inOrder } from '../shared/notes'
+import type { Annotation, Api, Change, Chat, ChatUpdate, CodexState, Doc, Folder, Ink, Layout, Pen, Rect, Settings, Update, Version } from '../shared/types'
 
 declare global {
   interface Window {
@@ -12,10 +13,14 @@ declare global {
 export type Mode = 'old' | 'new' | 'split'
 export type Side = 'old' | 'new'
 
+export type Tool = 'select' | Pen | 'area'
+
 export interface Draft {
   id: string | null
   side: Side
   kind: 'text' | 'area'
+  pen: Pen
+  ink: Ink
   quote: string
   rects: Rect[]
   comment: string
@@ -45,7 +50,7 @@ interface State {
   mode: Mode
   /** “修改后”显示重新排版、没有标记的结果。 */
   preview: boolean
-  tool: 'text' | 'area'
+  tool: Tool
   zoom: number | 'fit'
   /** 对照时两侧一起滚动。 */
   linked: boolean
@@ -79,7 +84,7 @@ export const useApp = create<State>(() => ({
   booted: false,
   mode: 'old',
   preview: false,
-  tool: 'text',
+  tool: 'highlight',
   zoom: 'fit',
   linked: true,
   sidebar: true,
@@ -116,6 +121,36 @@ export const attempt = async <T>(p: Promise<T>): Promise<T | undefined> => {
     toast(e instanceof Error ? e.message.replace(/^Error invoking.*?: /, '') : String(e))
   }
 }
+
+const isPen = (t: Tool): t is Pen => t !== 'select' && t !== 'area'
+const remember = (patch: Partial<Settings>) => void attempt(window.api.setSettings(patch)).then((settings) => settings && set({ settings }))
+
+/** 换工具；正在写批注时，同时改这一条的标法。改已有的批注时不影响下一条。 */
+export function setTool(tool: Tool) {
+  const { draft } = get()
+  if (draft?.kind === 'text' && isPen(tool)) set({ draft: { ...draft, pen: tool } })
+  if (draft?.id) return
+  set({ tool })
+  if (isPen(tool)) remember({ pen: tool })
+}
+
+export function setInk(ink: Ink) {
+  const { draft, settings } = get()
+  if (draft) set({ draft: { ...draft, ink } })
+  if (draft?.id || !settings) return
+  set({ settings: { ...settings, ink } })
+  remember({ ink })
+}
+
+/** 新批注的标法与颜色。 */
+export const penNow = (): { pen: Pen; ink: Ink } => {
+  const { tool, settings } = get()
+  return { pen: isPen(tool) ? tool : 'highlight', ink: settings?.ink ?? 'yellow' }
+}
+
+/** 批注的序号，与右侧列表一致。 */
+export const numbersOf = (doc: Doc, v: Version): Map<string, number> =>
+  new Map((comparable(doc, v) && v.status !== 'ready' ? v.request : inOrder(v.annotations)).map((a, i) => [a.id, i + 1]))
 
 const NEXT_THEME = { auto: 'dark', dark: 'light', light: undefined } as const
 

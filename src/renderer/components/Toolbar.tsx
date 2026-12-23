@@ -13,8 +13,8 @@ export function zoomBy(f: number) {
 }
 
 export function Toolbar() {
-  const { folder, doc, comparing, mode, preview, tool, zoom, sidebar, inspector } = useApp(
-    useShallow((s) => ({ folder: s.folder, doc: s.doc, comparing: s.compare, mode: s.mode, preview: s.preview, tool: s.tool, zoom: s.zoom, sidebar: s.sidebar, inspector: s.inspector }))
+  const { folder, doc, comparing, mode, preview, zoom, sidebar, inspector } = useApp(
+    useShallow((s) => ({ folder: s.folder, doc: s.doc, comparing: s.compare, mode: s.mode, preview: s.preview, zoom: s.zoom, sidebar: s.sidebar, inspector: s.inspector }))
   )
   const v = versionOf(doc)
   const compare = comparable(doc, v)
@@ -68,17 +68,6 @@ export function Toolbar() {
       <div className="cluster end">
         {doc && v && (
           <>
-            {!comparing && <div className="group glass">
-              <Segmented
-                label={tr('Tool', '工具')}
-                value={tool}
-                options={[
-                  { value: 'text', label: <Icon name="character.cursor.ibeam" size={0.8} />, name: tr('Text', '文字') },
-                  { value: 'area', label: <Icon name="rectangle.dashed" size={0.8} />, name: tr('Area', '框选') }
-                ]}
-                onChange={(t) => set({ tool: t })}
-              />
-            </div>}
             <div className="group glass zoom">
               <IconButton icon="minus" label={tr('Zoom Out', '缩小')} size={0.78} onClick={() => zoomBy(1 / 1.15)} />
               <IconButton icon="plus" label={tr('Zoom In', '放大')} size={0.78} onClick={() => zoomBy(1.15)} disabled={zoom !== 'fit' && zoom >= 4} />

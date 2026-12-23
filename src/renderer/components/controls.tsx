@@ -44,7 +44,7 @@ export function Segmented<T extends string>(p: {
     }
     place()
     const watch = new ResizeObserver(place)
-    own.forEach((b) => watch.observe(b))
+    own.forEach((b) => watch.observe(b, { box: 'border-box' }))
     return () => watch.disconnect()
   }, [at, p.options.length])
   return (

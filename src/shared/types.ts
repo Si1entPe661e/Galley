@@ -9,9 +9,16 @@ export interface Rect {
   h: number
 }
 
+/** 文字上的标法与颜色。 */
+export type Pen = 'highlight' | 'underline' | 'strike'
+export type Ink = 'yellow' | 'red' | 'green' | 'blue' | 'purple'
+
 export interface Annotation {
   id: string
   kind: 'text' | 'area'
+  /** 未设置时为黄色高亮。 */
+  pen?: Pen
+  ink?: Ink
   quote: string
   rects: Rect[]
   /** 在上级 PDF 上勾画时的位置。 */
@@ -205,6 +212,9 @@ export interface Settings {
   /** Galley 提示词，附在 Chat 的每段对话中；以及每段对话当前生效的是哪一份。 */
   prompt?: string
   prompted?: Record<string, string>
+  /** 上次用的标法与颜色。 */
+  pen?: Pen
+  ink?: Ink
   /** 收起了推荐的 Skill。 */
   picksClosed?: boolean
 }

@@ -1,5 +1,6 @@
 import { useShallow } from 'zustand/react/shallow'
 import { beside, many, series, shown, tr } from '../../shared/i18n'
+import { inOrder } from '../../shared/notes'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Version } from '../../shared/types'
 import { LAYOUT, attempt, comparable, get, namesOf, openChat, pendingOf, revealChange, revealNote, set, submit, tintOf, useApp, versionOf } from '../state'
@@ -38,7 +39,7 @@ export function Inspector() {
       <div className="scroll">
         {view === 'changes' && <Changes doc={doc} v={v} />}
         {view === 'notes' && <Notes doc={doc} v={v} list={v.annotations} />}
-        {view === 'request' && <ul className={`rows ${busy ? 'shimmer' : ''}`}>{v.request.map((a) => <NoteRow key={a.id} a={a} />)}{v.merged && v.overall && <li className="ask">{v.overall}</li>}</ul>}
+        {view === 'request' && <ul className={`rows ${busy ? 'shimmer' : ''}`}>{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} />)}{v.merged && v.overall && <li className="ask">{v.overall}</li>}</ul>}
       </div>
       {busy && (
         <div className="dock run">
@@ -75,13 +76,13 @@ export function Inspector() {
 }
 
 function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
-  const sorted = [...list].sort((a, b) => Number(a.submitted) - Number(b.submitted) || place(a) - place(b))
   return (
     <ul className="rows">
-      {sorted.map((a) => (
+      {inOrder(list).map((a, i) => (
         <NoteRow
           key={a.id}
           a={a}
+          n={i + 1}
           onOpen={() => revealNote(a.id)}
           onRemove={() => void attempt(window.api.removeAnnotation(doc.id, v.id, a.id))}
         />
@@ -90,16 +91,14 @@ function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
   )
 }
 
-const place = (a: Annotation) => (a.rects[0]?.page ?? 0) * 10 + (a.rects[0]?.y ?? 0)
-
-function NoteRow({ a, onOpen, onRemove }: { a: Annotation; onOpen?: () => void; onRemove?: () => void }) {
+function NoteRow({ a, n, onOpen, onRemove }: { a: Annotation; n: number; onOpen?: () => void; onRemove?: () => void }) {
   return (
     <li className={a.submitted && onOpen ? 'done' : ''}>
       <button className="row" disabled={!onOpen} onClick={onOpen}>
-        <i className="mark" />
+        <span className="number" data-ink={a.ink ?? 'yellow'}>{n}</span>
         <span className="body">
           {a.comment && <strong>{a.comment}</strong>}
-          <q>{a.quote}</q>
+          <q className={a.pen}>{a.quote}</q>
         </span>
         {a.draws > 1 && <span className="count">{a.draws}</span>}
       </button>
@@ -139,7 +138,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
         return (
           <li key={r.annotationId}>
             <button className="row reply" onClick={() => a && revealNote(a.id)}>
-              <i className="mark" />
+              <i className="mark" data-ink={a?.ink ?? 'yellow'} />
               <span className="body">
                 <strong>{a?.comment}</strong>
                 <span>{shown(r.text)}</span>

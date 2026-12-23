@@ -363,7 +363,10 @@ function buildMenu() {
       {
         label: tr('Comment', '批注'),
         submenu: [
-          command('text'),
+          command('select'),
+          command('highlight'),
+          command('underline'),
+          command('strike'),
           command('area'),
           { type: 'separator' },
           command('submit'),

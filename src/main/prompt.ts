@@ -16,9 +16,10 @@ References
 
 Edits
 - "original" is copied character for character from the source, including line breaks and LaTeX commands. It covers whole sentences: the smallest run of complete sentences (or the complete heading, caption, cell or equation) that contains the change, and it occurs only once in the file. Never cross a paragraph break unless the change requires it.
-- Edits must not overlap. If two annotations touch the same sentences, return one edit that lists both. If their comments contradict each other, follow the later one.
+- Edits must not overlap. If two annotations touch the same sentences, return one edit that lists both. If their comments contradict each other, follow the one that was added last.
 - An annotation may point at a passage that the current source has already revised or deleted; it then states how the passage read before and how it reads now. Apply the comment to the current reading. To bring back deleted text, edit the neighbouring sentence.
 - "candidates" are full replacements for "original". To insert text, repeat the neighbouring sentence and add to it. To delete, return an empty string.
+- "mark" is how the author marked the passage on the page. It carries no instruction of its own, except that a passage struck out without a comment is to be deleted. The author may refer to annotations by mark, color or number (the id).
 - Each annotation states how many versions to write. If the comment itself asks for a number of versions, that number wins. When there are several versions, make them real alternatives that differ in structure, emphasis or length, not in single words.
 - Put the version you consider best first.
 
@@ -74,6 +75,11 @@ export interface Hint {
   line: number
 }
 
+/** 批注要求的事；只划了删除线的，要求就是删掉。 */
+export const wish = (a: Annotation) => a.comment || (a.pen === 'strike' ? `delete “${a.quote}”` : '')
+
+const MARK = { highlight: 'highlight', underline: 'underline', strike: 'strikethrough' }
+
 const fence = (name: string, text: string) => `<file path="${name}">\n${text}\n</file>`
 
 /** 全文较短时整体附上；较长时只附批注涉及的文件与主文件。 */
@@ -98,10 +104,11 @@ export function editPrompt(
   if (bibKeys.length) parts.push(`Available citation keys: ${bibKeys.join(', ')}`)
   if (references) parts.push(references)
   let image = 0
+  const added = [...annotations].sort((a, b) => a.createdAt - b.createdAt)
   parts.push(
     annotations
       .map((a, i) => {
-        const lines = [`<annotation id="${i + 1}">`, `page: ${(a.rects[0] ?? a.parentRects?.[0])?.page ?? '?'}`]
+        const lines = [`<annotation id="${i + 1}">`, `added: ${added.indexOf(a) + 1}`, `page: ${(a.rects[0] ?? a.parentRects?.[0])?.page ?? '?'}`, `mark: ${a.ink ?? 'yellow'} ${a.kind === 'area' ? 'box' : MARK[a.pen ?? 'highlight']}`]
         const h = hints[i]
         if (h) lines.push(`source position: ${h.file}, around line ${h.line}`)
         if (a.image) lines.push(`region: attached image ${++image}`)
@@ -109,7 +116,7 @@ export function editPrompt(
         for (const c of earlier)
           if (a.changeIds?.includes(c.id) && c.chosen >= 0)
             lines.push(`passage before: ${c.original}`, `passage now: ${c.candidates[c.chosen].trim() ? c.candidates[c.chosen] : '(deleted)'}`)
-        lines.push(`versions: ${a.draws}`, `comment: ${a.comment || (overall ? 'follow the overall request' : 'improve this passage')}`, '</annotation>')
+        lines.push(`versions: ${a.draws}`, `comment: ${wish(a) || (overall ? 'follow the overall request' : 'improve this passage')}`, '</annotation>')
         return lines.join('\n')
       })
       .join('\n\n')
