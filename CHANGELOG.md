@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.9 - 2026-12-22
+
 - Group comments and write one instruction for all of them. Click Group next to Submit, then pick comments from the list or on the page, or take a whole color or kind of mark at once
 - Groups can have a name, shown in the list and in the right margin of the page. Set up a group first if you like, then add comments to it as you write them
 - Comment numbers now line up in the left margin instead of sitting on the text
