@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.11 - 2026-12-23
+
 - While Codex is editing, you can see what it's doing: its current thought, each rewrite as it's being written under its comment, and how long it has been running. If the connection drops, that shows too
 - Tables, equations and figures are now shown the way they're typeset. A changed table gets one frame around the whole thing, point at it to see the new version, and the options panel compares before and after as pictures with the changed cells marked. Tables that go through your own macros work too
 - Submit works without any comments: write what you want in the overall instructions, such as "translate all tables into English", and Codex goes through the whole paper
