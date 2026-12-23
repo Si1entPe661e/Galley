@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { drafted } from '../src/main/prompt'
+import { partial } from '../src/shared/partial'
+import type { Annotation } from '../src/shared/types'
+
+test('写到任何一处都能读出已有的部分', () => {
+  const whole = { edits: [{ annotations: [1, 12], candidates: ['A \\emph{b} "c"\n中文 \\\\', ''], file: 'a.tex', original: 'x, {y]' }], replies: [{ annotation: 2, text: 'Yes.' }] }
+  for (const text of [JSON.stringify(whole), JSON.stringify(whole, null, 2), JSON.stringify(whole).replace('中', '\\u4e2d')]) {
+    let last = 0
+    for (let i = 1; i <= text.length; i++) {
+      const got = partial(text.slice(0, i))
+      assert.ok(got, text.slice(0, i))
+      const e = got.edits?.[0]
+      assert.ok((e?.annotations ?? []).every((n: number, k: number) => n === [1, 12][k]), text.slice(0, i))
+      const c = e?.candidates?.[0] ?? ''
+      assert.ok(whole.edits[0].candidates[0].startsWith(c), text.slice(0, i))
+      assert.ok(c.length >= last, `不倒退：${text.slice(0, i)}`)
+      last = c.length
+    }
+    assert.deepEqual(partial(text), whole)
+  }
+  assert.equal(partial('Let me look'), null)
+})
+
+test('草稿对应到批注：正在写的显示最新方案，写完的显示第一个', () => {
+  const request = [{ id: 'a' }, { id: 'b' }, { id: 'c' }] as Annotation[]
+  const text = '{"edits":[{"annotations":[1,2],"candidates":["One","Two"],"file":"f","original":"o"},{"annotations":[3],"candidates":["Three","Fo'
+  assert.deepEqual(drafted(partial(text), request), { a: 'One', b: 'One', c: 'Fo' })
+  assert.deepEqual(drafted(partial(`${text}ur"]}],"replies":[]}`), request), { a: 'One', b: 'One', c: 'Three' })
+  assert.deepEqual(drafted(null, request), {})
+})

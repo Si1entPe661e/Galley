@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- While Codex is editing, you can see what it's doing: its current thought, each rewrite as it's being written under its comment, and how long it has been running. If the connection drops, that shows too
+
 ## 0.5.10 - 2026-12-22
 
 - Versions are now kept in a hidden `.galley` folder next to the paper, instead of `.zhupi`. An existing folder is renamed when you open the paper, with your comments and versions in it. Galley 0.5.9 and earlier won't find them after that, so update every Mac that shares the folder

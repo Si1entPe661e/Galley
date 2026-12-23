@@ -4,14 +4,23 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { tr } from '../shared/i18n'
-import type { CodexState } from '../shared/types'
+import type { CodexState, Progress } from '../shared/types'
 import { ready, which } from './env'
 import { CACHE } from './home'
 
 type Json = any
 
-interface Turn {
+/** 一轮进行到哪里；text 是已经写出的部分。 */
+export interface Stream {
+  step: Progress['step']
+  thought: string
   text: string
+}
+
+interface Turn extends Stream {
+  /** thought 属于哪一段概括。 */
+  part: string
+  watch?: (s: Stream) => void
   error: string | null
   resolve(text: string): void
   reject(err: Error): void
@@ -38,6 +47,7 @@ export class Codex extends EventEmitter {
   private pending = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>()
   private turns = new Map<string, Turn>()
   private overrides: Record<string, Json> = {}
+  private summary = 'auto'
   private loginId: string | null = null
   private openUrl: (url: string) => void
   /** 处理 Codex 发来的审批等请求；返回 null 表示不支持。 */
@@ -83,6 +93,7 @@ export class Codex extends EventEmitter {
       })
       this.send({ method: 'initialized' })
       const { config } = await this.call('config/read', {})
+      this.summary = config?.model_reasoning_summary ?? 'auto'
       this.overrides = { notify: [], 'features.hooks': false }
       for (const name of Object.keys(config?.mcp_servers ?? {})) this.overrides[`mcp_servers.${name}.enabled`] = false
       await this.refresh()
@@ -160,7 +171,8 @@ export class Codex extends EventEmitter {
     }
     const p = m.params
     const turn = p?.threadId ? this.turns.get(p.threadId) : undefined
-    if (!turn) this.emit('event', m.method, p)
+    if (turn) this.follow(turn, m.method, p)
+    else this.emit('event', m.method, p)
     switch (m.method) {
       case 'item/completed':
         if (turn && p.item?.type === 'agentMessage') turn.text = p.item.text
@@ -185,6 +197,37 @@ export class Codex extends EventEmitter {
         if (this.state.status === 'ready' || this.state.status === 'signedOut') void this.readAccount()
         break
     }
+  }
+
+  /** 把进行中的一轮告诉 watch。 */
+  private follow(t: Turn, method: string, p: Json) {
+    switch (method) {
+      case 'turn/started':
+        t.step = 'thinking'
+        break
+      case 'item/started':
+        if (p.item?.type === 'agentMessage') t.text = ''
+        else if (p.item?.type === 'commandExecution') Object.assign(t, { step: 'thinking', part: p.item.id, thought: unwrap(p.item.command) })
+        else if (p.item?.type === 'reasoning') t.step = 'thinking'
+        else return
+        break
+      case 'item/reasoning/summaryTextDelta': {
+        const part = `${p.itemId}/${p.summaryIndex}`
+        Object.assign(t, { step: 'thinking', part, thought: (t.part === part ? t.thought : '') + p.delta })
+        break
+      }
+      case 'item/agentMessage/delta':
+        t.step = 'writing'
+        t.text += p.delta
+        break
+      case 'error':
+        if (!p.willRetry) return
+        t.step = 'retrying'
+        break
+      default:
+        return
+    }
+    t.watch?.(t)
   }
 
   async refresh(): Promise<void> {
@@ -266,17 +309,19 @@ export class Codex extends EventEmitter {
     return r.thread.id
   }
 
-  async ask<T>(threadId: string, input: AskInput, schema: Json, effort: string | null, signal?: AbortSignal): Promise<T> {
+  async ask<T>(threadId: string, input: AskInput, schema: Json, effort: string | null, signal?: AbortSignal, watch?: (s: Stream) => void): Promise<T> {
     if (signal?.aborted) throw new Stopped()
     const done = new Promise<string>((resolve, reject) =>
-      this.turns.set(threadId, { text: '', error: null, resolve, reject })
+      this.turns.set(threadId, { step: 'sending', thought: '', part: '', text: '', error: null, watch, resolve, reject })
     )
     done.catch(() => {})
+    watch?.({ step: 'sending', thought: '', text: '' })
     let turnId: string
     try {
       const r = await this.call('turn/start', {
         threadId,
         effort,
+        summary: this.summary,
         outputSchema: schema,
         input: [
           { type: 'text', text: input.text, text_elements: [] },
@@ -309,6 +354,14 @@ export class Stopped extends Error {
   constructor() {
     super(tr('Stopped', '已停止'))
   }
+}
+
+/** 去掉命令外面包的一层 shell。 */
+export const unwrap = (command: string) => {
+  const m = /^\S*\/?(?:zsh|bash|sh) -l?c ([\s\S]+)$/.exec(command)
+  if (!m) return command
+  const q = m[1]
+  return /^'[\s\S]*'$/.test(q) ? q.slice(1, -1).replace(/'\\''|'"'"'/g, "'") : /^"[\s\S]*"$/.test(q) ? q.slice(1, -1).replace(/\\(["\\$`])/g, '$1') : q
 }
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e))

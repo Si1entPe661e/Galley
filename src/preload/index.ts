@@ -4,7 +4,7 @@ const METHODS = [
   'openFolderDialog', 'folderMenu', 'restore', 'browse', 'openFile', 'showFile', 'fileMenu', 'openDoc', 'readObject', 'readSource', 'setPlainText',
   'addAnnotation', 'updateAnnotation', 'removeAnnotation', 'saveGroup', 'joinGroups', 'removeGroup', 'submit', 'retry', 'stop', 'selectVersion',
   'renameVersion', 'versionMenu', 'exportMenu', 'exportPdf', 'writeBack', 'compare', 'mergeVersions', 'settleMerge', 'choose', 'markSeen', 'reroll', 'sourceRects', 'setMain',
-  'listTex', 'setEngine', 'chatOpen', 'chatSend', 'chatStop', 'chatNew', 'chatMenu', 'chatAnswer', 'openLink', 'listSkills', 'setSkill', 'listFiles', 'getCodex', 'signIn', 'cancelSignIn', 'signOut', 'getSettings', 'setSettings', 'getUpdate', 'checkUpdate', 'installUpdate'
+  'listTex', 'setEngine', 'chatOpen', 'chatSend', 'chatStop', 'chatNew', 'chatMenu', 'chatAnswer', 'openLink', 'listSkills', 'setSkill', 'listFiles', 'getProgress', 'getCodex', 'signIn', 'cancelSignIn', 'signOut', 'getSettings', 'setSettings', 'getUpdate', 'checkUpdate', 'installUpdate'
 ]
 
 const api: Record<string, unknown> = {}
@@ -21,6 +21,7 @@ const on = (channel: string) => (fn: (data: unknown) => void) => {
   return () => ipcRenderer.off(channel, h)
 }
 api.onDoc = on('doc')
+api.onProgress = on('progress')
 api.onCodex = on('codex')
 api.onChat = on('chat')
 api.onCommand = on('command')

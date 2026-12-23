@@ -2,12 +2,13 @@ import { EventEmitter } from 'node:events'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { beside, shown, tr } from '../shared/i18n'
-import type { Annotation, Change, Doc, Engine, Group, NewAnnotation, Rect, Reply, Settings, Version } from '../shared/types'
+import type { Annotation, Change, Doc, Engine, Group, NewAnnotation, Progress, Rect, Reply, Settings, Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
 import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
+import { partial } from '../shared/partial'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
-import { type Codex, Stopped, message } from './codex'
-import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, ROLL_SCHEMA, editPrompt, letter, mergePrompt, pickSources, rollPrompt, wish } from './prompt'
+import { type Codex, Stopped, type Stream, message } from './codex'
+import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, ROLL_SCHEMA, drafted, editPrompt, letter, mergePrompt, pickSources, rollPrompt, settled, wish } from './prompt'
 import { references } from './skills'
 import { CACHE } from './home'
 import { Store, sha256, uid } from './store'
@@ -28,6 +29,8 @@ const bare = (e: string) => e.replace(/^[^:]+:\d+: /, '')
 
 export class Docs extends EventEmitter {
   private entries = new Map<string, Entry>()
+  private progress = new Map<string, Progress>()
+  private timer: NodeJS.Timeout | null = null
   private codex: Codex
   private userData: string
   private settings: () => Settings
@@ -54,6 +57,39 @@ export class Docs extends EventEmitter {
   private commit(e: Entry) {
     void e.store.save(e.doc)
     this.emit('doc', e.doc)
+  }
+
+  // 进度
+
+  get running(): Progress[] {
+    return [...this.progress.values()]
+  }
+
+  private begin(e: Entry, v: Version, total: number) {
+    this.progress.set(v.id, { doc: e.doc.id, version: v.id, since: Date.now(), step: 'reading', thought: '', drafts: {}, done: 0, total })
+    this.emit('progress', this.running)
+  }
+
+  private end(v: Version) {
+    this.progress.delete(v.id)
+    this.emit('progress', this.running)
+  }
+
+  /** 逐字到达的内容合并发送。 */
+  private report(v: Version, patch: Partial<Progress>) {
+    const p = this.progress.get(v.id)
+    if (!p) return
+    Object.assign(p, patch)
+    this.timer ??= setTimeout(() => {
+      this.timer = null
+      this.emit('progress', this.running)
+    }, 80)
+  }
+
+  /** 读出已经写好的部分；改正时，还没重写到的沿用上一次的。 */
+  private watch = (v: Version, read: (reply: any) => Record<string, string>) => ({ step, thought, text }: Stream) => {
+    const now = step === 'writing' ? read(partial(text)) : {}
+    this.report(v, { step, thought: thought.replace(/\*\*/g, '').trim(), done: Object.keys(now).length, drafts: { ...this.progress.get(v.id)?.drafts, ...now } })
   }
 
   get(id: string): Doc {
@@ -447,6 +483,7 @@ export class Docs extends EventEmitter {
     const { signal } = abort
     v.status = 'writing'
     v.error = undefined
+    this.begin(e, v, v.request.length)
     this.commit(e)
     try {
       const base = this.version(e, v.parentId!)
@@ -468,9 +505,10 @@ export class Docs extends EventEmitter {
       const given = pickSources(texts, doc.main, hints)
       const refs = await references(this.codex, doc.root, [...askedOf(v, v.request.map((a) => a.id)), v.overall], given, images.length)
       const { model, effort } = this.settings()
+      this.report(v, { step: 'sending' })
       const thread = await this.codex.thread(model, INSTRUCTIONS)
       const ask = (text: string, imgs?: string[]) =>
-        this.codex.ask<EditReply>(thread, { text, images: imgs }, EDIT_SCHEMA, this.effort(model, effort), signal)
+        this.codex.ask<EditReply>(thread, { text, images: imgs }, EDIT_SCHEMA, this.effort(model, effort), signal, this.watch(v, (r) => drafted(r, v.request)))
 
       let reply = await ask(editPrompt(given, v.request, hints, v.overall, bib, base.changes, refs.text, v.asked), [...images, ...refs.images])
       let result = resolve(reply, texts, v.request, hints)
@@ -519,7 +557,10 @@ export class Docs extends EventEmitter {
       v.error = message(err)
       this.commit(e)
     } finally {
-      if (e.aborts.get(v.id) === abort) e.aborts.delete(v.id)
+      if (e.aborts.get(v.id) === abort) {
+        e.aborts.delete(v.id)
+        this.end(v)
+      }
     }
   }
 
@@ -531,6 +572,7 @@ export class Docs extends EventEmitter {
     this.commit(e)
     let known: string[] | null = null
     for (let repairs = 0; ; repairs++) {
+      this.report(v, { step: 'compiling' })
       const next = this.applied(texts, v.changes)
       const r = await compile(doc.id, doc.root, main, doc.engine, next)
       if (signal.aborted) throw new Stopped()
@@ -657,15 +699,17 @@ export class Docs extends EventEmitter {
     const { signal } = abort
     v.status = 'writing'
     v.error = undefined
+    this.begin(e, v, list.length)
     this.commit(e)
     try {
       const base = this.version(e, v.parentId!)
       const texts = await this.origin(e, v)
       const versions = [base.id, ...v.merged!].map((id) => ({ id, name: shown(doc.versions.find((x) => x.id === id)?.name ?? '') }))
       const { model, effort } = this.settings()
+      this.report(v, { step: 'sending' })
       const thread = await this.codex.thread(model, MERGE_INSTRUCTIONS)
       const ask = async (text: string) =>
-        arrange(await this.codex.ask<MergeReply>(thread, { text }, MERGE_SCHEMA, this.effort(model, effort), signal), texts, list, versions.map((x) => x.id), picked)
+        arrange(await this.codex.ask<MergeReply>(thread, { text }, MERGE_SCHEMA, this.effort(model, effort), signal, this.watch(v, settled)), texts, list, versions.map((x) => x.id), picked)
       const hints = list.map((c): Hint => ({ file: c.file, line: 1 }))
       let got = await ask(mergePrompt(pickSources(texts, doc.main, hints), versions, list, picked, note))
       for (let n = 0; got.problems.length && n < MAX_REPAIRS; n++)
@@ -696,7 +740,10 @@ export class Docs extends EventEmitter {
       v.error = message(err)
       this.commit(e)
     } finally {
-      if (e.aborts.get(v.id) === abort) e.aborts.delete(v.id)
+      if (e.aborts.get(v.id) === abort) {
+        e.aborts.delete(v.id)
+        this.end(v)
+      }
     }
   }
 

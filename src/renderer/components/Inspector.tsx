@@ -1,13 +1,15 @@
+import { useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { beside, many, series, shown, tr } from '../../shared/i18n'
 import { askedOf, inOrder, openGroups } from '../../shared/notes'
 import { words } from '../../shared/text'
-import type { Annotation, Change, Doc, Version } from '../../shared/types'
+import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
 import { LAYOUT, attempt, comparable, get, groupingOf, groupsOf, namesOf, numbersOf, openChat, pendingOf, revealChange, revealNote, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
 import { Icon } from '../icon'
 import { Grip } from './Grip'
 import { GroupBody, Grouping, Groups, Unit } from './Groups'
 import { Legend, LineKey } from './LineKey'
+import { TexText } from './TexText'
 import { GrowText, IconButton, Segmented, Spinner } from './controls'
 
 export function Inspector() {
@@ -19,6 +21,8 @@ export function Inspector() {
   const numbers = numbersOf(doc, v)
   const names = groupsOf(doc, v)
   const busy = v.status === 'writing' || v.status === 'compiling'
+  const progress = useApp((s) => s.progress.find((p) => p.doc === doc.id && p.version === v.id))
+  const drafts = busy ? progress?.drafts : undefined
   const clashes = v.status === 'conflict' ? v.changes.filter((c) => c.conflict).length : 0
   const view = comparing || clashes ? 'changes' : !compare ? 'notes' : v.status !== 'ready' ? 'request' : tab
   return (
@@ -44,14 +48,16 @@ export function Inspector() {
       <div className="scroll">
         {view === 'changes' && <Changes doc={doc} v={v} />}
         {view === 'notes' && <Notes doc={doc} v={v} list={v.annotations} />}
-        {view === 'request' && <ul className={`rows ${busy ? 'shimmer' : ''}`}>{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} groups={names.get(a.id)} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{v.merged && v.overall && <li className="ask">{v.overall}</li>}</ul>}
+        {view === 'request' && <ul className="rows">{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} groups={names.get(a.id)} waiting={busy && drafts?.[a.id] === undefined} draft={drafts?.[a.id]} raw={!doc.main} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{v.merged && v.overall && <li className="ask">{v.overall}</li>}{v.merged && drafts && Object.entries(drafts).map(([k, t]) => t.trim() && <li key={k} className="draft"><Draft text={t} raw={!doc.main} /></li>)}</ul>}
       </div>
       {busy && (
         <div className="dock run">
           <Spinner size={16} />
-          <span>{v.status !== 'writing' ? tr('Compiling', '编译中') : v.merged ? tr('Merging', '合并中') : tr('Editing', '修改中')}</span>
+          <span>{(progress ? progress.step === 'compiling' : v.status !== 'writing') ? tr('Compiling', '编译中') : v.merged ? tr('Merging', '合并中') : tr('Editing', '修改中')}</span>
           <span className="space" />
+          {progress && <Clock since={progress.since} />}
           <IconButton icon="stop.fill" label={tr('Stop', '停止')} size={0.7} onClick={() => void attempt(window.api.stop(doc.id, v.id))} />
+          {progress && progress.step !== 'compiling' && <p>{doing(progress)}</p>}
         </div>
       )}
       {clashes > 0 && (
@@ -86,6 +92,27 @@ export function Inspector() {
   )
 }
 
+/** Codex 此刻在做什么。 */
+function doing({ step, thought, done, total }: Progress) {
+  if (step === 'reading') return tr('Reading the source', '正在读取源码')
+  if (step === 'sending') return tr('Sending to Codex', '正在发给 Codex')
+  if (step === 'retrying') return tr('Reconnecting to Codex', '正在重新连接 Codex')
+  if (step === 'thinking') return thought || tr('Codex is thinking', 'Codex 正在思考')
+  return done ? tr(`Codex is writing ${done} of ${total}`, `Codex 正在写 ${done}/${total}`) : tr('Codex is writing', 'Codex 正在写')
+}
+
+function Clock({ since }: { since: number }) {
+  const [now, tick] = useState(Date.now)
+  useEffect(() => {
+    const t = setInterval(() => tick(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const s = Math.max(0, Math.floor((now - since) / 1000))
+  return <time>{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}</time>
+}
+
+const Draft = ({ text, raw }: { text: string; raw: boolean }) => <TexText parts={[{ kind: 'same', text }]} raw={raw} />
+
 function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
   const grouping = useApp(groupingOf)
   const names = groupsOf(doc, v)
@@ -106,9 +133,9 @@ function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
   )
 }
 
-function NoteRow({ a, n, groups, picked, onOpen, onRemove }: { a: Annotation; n: number; groups?: string[]; picked?: boolean; onOpen?: () => void; onRemove?: () => void }) {
+function NoteRow({ a, n, groups, picked, waiting, draft, raw, onOpen, onRemove }: { a: Annotation; n: number; groups?: string[]; picked?: boolean; waiting?: boolean; draft?: string; raw?: boolean; onOpen?: () => void; onRemove?: () => void }) {
   return (
-    <li className={a.submitted && onOpen ? 'done' : ''}>
+    <li className={waiting ? 'shimmer' : a.submitted && onOpen ? 'done' : ''}>
       <button className={`row ${picked ? 'on' : ''}`} disabled={!onOpen} aria-pressed={picked} onMouseDown={(e) => picked !== undefined && e.preventDefault()} onClick={onOpen}>
         <span className="number">{n}</span>
         <i className="mark" data-ink={a.ink ?? 'yellow'} />
@@ -116,6 +143,7 @@ function NoteRow({ a, n, groups, picked, onOpen, onRemove }: { a: Annotation; n:
           {a.comment && <strong>{a.comment}</strong>}
           <q className={a.pen}>{a.quote}</q>
           {groups && <span className="tags">{groups.map((g, i) => <span key={i} className="tag">{g}</span>)}</span>}
+          {draft?.trim() && <Draft text={draft} raw={!!raw} />}
         </span>
         {picked !== undefined ? <span className="tick"><Icon name="checkmark" size={0.56} /></span> : a.draws > 1 && <span className="count">{a.draws}</span>}
       </button>

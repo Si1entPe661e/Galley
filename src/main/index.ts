@@ -254,6 +254,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   listSkills: (id?: string) => listSkills(codex, id ? docs.get(id).root : project()),
   listFiles: (id: string) => projectFiles(docs.get(id).root),
   setSkill: (path: string, enabled: boolean) => codex.rpc('skills/config/write', { path, enabled }),
+  getProgress: () => docs.running,
   getCodex: () => codex.state,
   signIn: () => codex.signIn(),
   cancelSignIn: () => codex.cancelSignIn(),
@@ -403,6 +404,7 @@ void app.whenReady().then(async () => {
   nativeTheme.on('updated', () => win?.setBackgroundColor(backdrop()))
   docs = new Docs(codex, app.getPath('userData'), () => settings)
   docs.on('doc', (d) => send('doc', d))
+  docs.on('progress', (list) => send('progress', list))
   const notify = (title: string, body: string, click?: () => void) => {
     if (background || win?.isFocused() || !Notification.isSupported()) return
     const n = new Notification({ title, body })

@@ -419,6 +419,11 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .kinds .inks button[aria-pressed='true'] i { box-shadow: 0 0 0 2px light-dark(#fff, #2c2c30), 0 0 0 3.5px rgb(var(--ink-c)); }
 .dock input { width: 100%; padding-bottom: 9px; border-bottom: 0.5px solid var(--line); font-size: 14px; font-weight: 600; line-height: 20px; user-select: text; }
 .dock.run { display: flex; align-items: center; padding: 8px 8px 8px 14px; font-weight: 500; }
+.dock.run { flex-wrap: wrap; row-gap: 0; }
+.dock.run time { color: var(--label-2); font-variant-numeric: tabular-nums; }
+.dock.run p { flex-basis: 100%; min-width: 0; padding: 0 8px 5px 26px; font-weight: 400; color: var(--label-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.row .tex { margin-top: 4px; }
+.rows .draft { padding: 10px; }
 .dock.failed p { overflow-wrap: anywhere; max-height: 120px; overflow: auto; user-select: text; }
 
 /* 其他 */

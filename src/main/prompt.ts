@@ -72,6 +72,24 @@ export interface EditReply {
   replies: { annotation: number; text: string }[]
 }
 
+/** 每条批注已经写出的文字；reply 可以是还没写完的。 */
+export function drafted(reply: Partial<EditReply> | null, request: Annotation[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  const put = (n: number, text?: string) => request[n - 1] && (out[request[n - 1].id] = text ?? '')
+  // 正在写的一处显示写到的那个方案，写完的显示第一个
+  reply?.edits?.forEach((e, i, all) => e.annotations?.forEach((n) => put(n, i === all.length - 1 && !reply.replies ? e.candidates?.at(-1) : e.candidates?.[0])))
+  reply?.replies?.forEach((r) => put(r.annotation, r.text))
+  return out
+}
+
+/** 合并时每处差异已经写出的文字或问题。 */
+export function settled(reply: Partial<MergeReply> | null): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const p of reply?.passages ?? []) if (p.difference) out[p.difference] = p.text ?? ''
+  for (const o of reply?.open ?? []) if (o.difference) out[o.difference] = o.question ?? ''
+  return out
+}
+
 export interface Hint {
   file: string
   line: number

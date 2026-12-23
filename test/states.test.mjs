@@ -89,3 +89,29 @@ test('升级：设置、批注与缓存从 Zhupi 带到 Galley，旧版本照样
     await ui.close()
   }
 })
+
+test('修改时看得到 Codex 的进展，完成后收起', { timeout: 60000 }, async () => {
+  const ui = await launch({ env: { FAKE_DELAY: '6000', FAKE_DROP: '1' } })
+  const { page } = ui
+  try {
+    await ui.note('The main challenge', 'randomly assigned', '更有力')
+    await ui.note('Our estimate', 'one-decibel', '再短一点')
+    await page.locator('.dock .primary').click()
+    await page.locator('.dock.run p', { hasText: '正在重新连接 Codex' }).waitFor()
+    await page.locator('.dock.run p', { hasText: 'Weighing the opening sentence' }).waitFor()
+    assert.equal(await page.locator('.rows li.shimmer').count(), 2)
+    await ui.shot('progress-thinking')
+    await page.locator('.dock.run p', { hasText: 'Codex 正在写 1/2' }).waitFor()
+    await page.locator('.rows .tex', { hasText: 'In short' }).first().waitFor()
+    assert.match(await page.locator('.dock.run time').innerText(), /^\d:(?!00)\d\d$/)
+    await page.locator('.dock.run p', { hasText: '2/2' }).waitFor()
+    await page.waitForFunction(() => document.querySelectorAll('.rows .tex').length === 2)
+    await ui.shot('progress-writing')
+    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 })
+    assert.equal(await page.locator('.dock.run').count(), 0)
+    assert.deepEqual(await page.evaluate(() => window.api.getProgress()), [])
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})

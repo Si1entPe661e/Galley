@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { basename, isAbsolute, join, relative } from 'node:path'
 import { tr } from '../shared/i18n'
 import type { Chat, ChatAnswer, ChatItem, ChatRequest, ChatThread, Settings, Trust } from '../shared/types'
-import { type Codex, message } from './codex'
+import { type Codex, message, unwrap } from './codex'
 
 type Json = any
 
@@ -36,12 +36,6 @@ const request = (text: string) => text.slice(text.lastIndexOf(REQUEST) + 1 && te
 const within = (root: string, path: string) => {
   const r = isAbsolute(path) ? relative(root, path) : path
   return r.startsWith('..') ? path : r
-}
-const unwrap = (command: string) => {
-  const m = /^\S*\/?(?:zsh|bash|sh) -l?c ([\s\S]+)$/.exec(command)
-  if (!m) return command
-  const q = m[1]
-  return /^'[\s\S]*'$/.test(q) ? q.slice(1, -1).replace(/'\\''|'"'"'/g, "'") : /^"[\s\S]*"$/.test(q) ? q.slice(1, -1).replace(/\\(["\\$`])/g, '$1') : q
 }
 const stateOf = (status: string) => (status === 'inProgress' ? 'running' : status === 'completed' ? 'done' : 'failed')
 

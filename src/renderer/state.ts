@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { series, shown, tr } from '../shared/i18n'
 import { lineage } from '../shared/merge'
 import { groupName, inOrder, openGroups } from '../shared/notes'
-import type { Annotation, Api, Change, Chat, ChatUpdate, CodexState, Doc, Folder, Ink, Layout, Pen, Rect, Settings, Update, Version } from '../shared/types'
+import type { Annotation, Api, Change, Chat, ChatUpdate, CodexState, Doc, Folder, Ink, Layout, Pen, Progress, Rect, Settings, Update, Version } from '../shared/types'
 
 declare global {
   interface Window {
@@ -54,6 +54,8 @@ interface State {
   /** 实际的文档。 */
   saved: Doc | null
   compare: Compare | null
+  /** 正在进行的修改与合并。 */
+  progress: Progress[]
   /** 版本树里选中的版本，第一个是合并的基础。 */
   picked: string[]
   codex: CodexState | null
@@ -94,6 +96,7 @@ export const useApp = create<State>(() => ({
   doc: null,
   saved: null,
   compare: null,
+  progress: [],
   picked: [],
   codex: null,
   settings: null,

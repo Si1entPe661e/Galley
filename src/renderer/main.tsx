@@ -124,9 +124,9 @@ function App() {
   setLanguage(s.language)
   useEffect(() => void (document.documentElement.lang = locale()), [s.language])
   useEffect(() => {
-    const off = [window.api.onDoc(receiveDoc), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update }))]
+    const off = [window.api.onDoc(receiveDoc), window.api.onProgress((progress) => set({ progress })), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update }))]
     void (async () => {
-      set({ codex: await window.api.getCodex(), settings: await window.api.getSettings(), update: await window.api.getUpdate() })
+      set({ codex: await window.api.getCodex(), settings: await window.api.getSettings(), update: await window.api.getUpdate(), progress: await window.api.getProgress() })
       set({ tool: get().settings?.pen ?? 'highlight' })
       await useFolder(window.api.restore())
       set({ booted: true })

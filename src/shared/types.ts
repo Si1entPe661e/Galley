@@ -115,6 +115,21 @@ export interface Version {
   replies: Reply[]
 }
 
+/** 一个版本正在进行的修改或合并。 */
+export interface Progress {
+  doc: string
+  version: string
+  /** 开始的时间。 */
+  since: number
+  step: 'reading' | 'sending' | 'thinking' | 'writing' | 'retrying' | 'compiling'
+  /** Codex 对当前思考的概括，不一定有。 */
+  thought: string
+  /** 批注的 id（合并时为差异的序号）→ 已经写出的文字。 */
+  drafts: Record<string, string>
+  done: number
+  total: number
+}
+
 export interface Doc {
   id: string
   root: string
@@ -330,6 +345,8 @@ export interface Api {
   installUpdate(): Promise<void>
   onUpdate(fn: (u: Update) => void): () => void
   onDoc(fn: (doc: Doc) => void): () => void
+  getProgress(): Promise<Progress[]>
+  onProgress(fn: (list: Progress[]) => void): () => void
   onCodex(fn: (s: CodexState) => void): () => void
   onChat(fn: (u: ChatUpdate) => void): () => void
   onCommand(fn: (name: CommandName | 'chat-open') => void): () => void

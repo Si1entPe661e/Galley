@@ -195,10 +195,27 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const { threadId, input } = params
     ok({ turn: { id: `u${++n}` } })
     if (process.env.ZHUPI_DATA) appendFileSync(join(process.env.ZHUPI_DATA, 'asked.jsonl'), JSON.stringify(input) + '\n')
-    await wait(Number(process.env.FAKE_DELAY ?? 700))
+    const half = Number(process.env.FAKE_DELAY ?? 700) / 2
+    const note = (method, p) => send({ method, params: { threadId, ...p } })
+    note('turn/started', { turn: { id: 'turn' } })
+    if (process.env.FAKE_DROP) {
+      note('error', { willRetry: true, error: { message: 'Reconnecting... 1/5' } })
+      await wait(half)
+    }
+    note('item/reasoning/summaryTextDelta', { itemId: 'r', summaryIndex: 0, delta: '**Weighing the opening' })
+    note('item/reasoning/summaryTextDelta', { itemId: 'r', summaryIndex: 0, delta: ' sentence**' })
+    await wait(half)
+    const reply = process.env.FAKE_FAIL ? '' : JSON.stringify(answer(input[0].text))
+    if (reply) note('item/started', { item: { type: 'agentMessage', id: 'm', text: '' } })
+    const size = Math.ceil(reply.length / 20) || 1
+    for (let i = 0; i < 20; i++) {
+      if (stopped.has(threadId)) return
+      if (reply) note('item/agentMessage/delta', { itemId: 'm', delta: reply.slice(i * size, (i + 1) * size) })
+      await wait(half / 20)
+    }
     if (stopped.has(threadId)) return
     if (process.env.FAKE_FAIL) return send({ method: 'turn/completed', params: { threadId, turn: { status: 'failed', error: { message: '额度已用完' } } } })
-    send({ method: 'item/completed', params: { threadId, item: { type: 'agentMessage', text: JSON.stringify(answer(input[0].text)) } } })
+    send({ method: 'item/completed', params: { threadId, item: { type: 'agentMessage', text: reply } } })
     send({ method: 'turn/completed', params: { threadId, turn: { status: 'completed', error: null } } })
   } else if (id !== undefined) ok({})
 })
