@@ -10,7 +10,7 @@ test('标注：四种工具与颜色，序号与列表和 Codex 收到的一致�
   const tool = (name) => page.locator(`.tools [aria-label="${name}"]`)
   const composer = () => page.locator('.composer')
   const saved = () => composer().waitFor({ state: 'detached' })
-  const numbers = () => page.locator('.numbers [data-ink]').evaluateAll((all) => all.map((t) => `${t.textContent} ${t.dataset.ink}`).sort())
+  const numbers = () => page.locator('.numbers tspan').evaluateAll((all) => all.map((t) => `${t.textContent} ${t.dataset.ink}`).sort())
   try {
     assert.equal(await tool('高亮').getAttribute('aria-checked'), 'true')
     assert.equal(new Set(await page.locator('.tools .inks i').evaluateAll((all) => all.map((i) => getComputedStyle(i).backgroundColor))).size, 8)

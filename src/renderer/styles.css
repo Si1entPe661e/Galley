@@ -253,7 +253,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .numbers { font-family: ui-rounded, -apple-system, sans-serif; font-weight: 700; font-variant-numeric: tabular-nums; }
 .numbers text { stroke: var(--paper); stroke-width: 0.22em; stroke-linejoin: round; paint-order: stroke; }
 .numbers [data-ink] { fill: var(--ink-d); }
-.numbers .name { font-weight: 500; fill: var(--label-2); }
+.numbers .name { font-weight: 600; stroke-width: 0.12em; }
 .numbers .soft { fill-opacity: 0.5; }
 .numbers .out { fill-opacity: 0.3; }
 .pane.busy .notes :is(rect, line) { animation: breathe 1.8s ease-in-out infinite; }

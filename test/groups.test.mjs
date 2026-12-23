@@ -118,14 +118,14 @@ test('分组：按颜色、标法、序号或在页面上挑选，写一条共�
   }
 })
 
-test('分组：先建好再边标边加，名称显示在页面左侧与列表里，空了也留着', { timeout: 120000 }, async () => {
+test('分组：先建好再边标边加，名称显示在标注旁与列表里，空了也留着', { timeout: 120000 }, async () => {
   const ui = await launch()
   const { page } = ui
   const pill = () => page.locator('.dock .pill')
   const chip = (name) => page.locator('.joins .tag', { hasText: name })
   const composer = () => page.locator('.composer')
   const saved = () => composer().waitFor({ state: 'detached' })
-  const margin = () => page.locator('.numbers text').evaluateAll((all) => all.map((t) => [...t.children].map((c) => c.textContent).join(' ')))
+  const margin = () => page.locator('.numbers .name').evaluateAll((all) => all.map((t) => `${t.textContent} ${t.dataset.ink}`))
   const until = (n) => page.waitForFunction((n) => document.querySelectorAll('.inspector .rows .row').length === n, n)
   const make = async (name, comment = '') => {
     const n = await page.locator('.groups li').count()
@@ -174,13 +174,15 @@ test('分组：先建好再边标边加，名称显示在页面左侧与列表�
     await page.keyboard.press('Enter')
     await saved()
     await until(3)
-    await page.waitForFunction(() => document.querySelectorAll('.numbers text').length === 3)
-    assert.deepEqual(await margin(), ['语气 1', '语气·术语 2', '3'])
+    await page.waitForFunction(() => document.querySelectorAll('.numbers text:not(.name)').length === 3)
+    assert.deepEqual(await margin(), ['语气 yellow', '语气 · 术语 yellow'])
     assert.deepEqual(await page.locator('.inspector .rows .row').evaluateAll((all) => all.map((r) => [...r.querySelectorAll('.tag')].map((t) => t.textContent).join())), ['语气', '语气,术语', ''])
-    // 排成一列，在正文左边
-    const right = await page.locator('.numbers text').evaluateAll((all) => all.map((t) => Math.round(t.getBoundingClientRect().right)))
+    // 序号排成一列，在正文左边；组名在标注开头
+    const right = await page.locator('.numbers text:not(.name)').evaluateAll((all) => all.map((t) => Math.round(t.getBoundingClientRect().right)))
     assert.equal(new Set(right).size, 1, right.join())
     assert.ok(right[0] < (await page.locator('.notes rect').first().boundingBox()).x)
+    const near = await page.evaluate(() => ['.numbers .name', '.notes rect'].map((q) => document.querySelector(q).getBoundingClientRect()).map((b) => [b.left, b.top]))
+    assert.ok(Math.abs(near[0][0] - near[1][0]) < 3 && Math.abs(near[0][1] - near[1][1]) < 8, near.join())
     if (process.env.SHOTS) await page.waitForTimeout(400), await ui.shot('group-names')
 
     // 点开旧的改组；从批注框新建一组
@@ -195,7 +197,7 @@ test('分组：先建好再边标边加，名称显示在页面左侧与列表�
     await page.keyboard.type('开头')
     await page.keyboard.press('Enter')
     await page.waitForFunction(() => document.querySelectorAll('.groups li').length === 4)
-    assert.deepEqual(await margin(), ['开头 1', '语气·术语 2', '3'])
+    assert.deepEqual(await margin(), ['开头 yellow', '语气 · 术语 yellow'])
 
     // 删掉批注后，空了的组还在
     await page.locator('.inspector .rows .row').first().hover()

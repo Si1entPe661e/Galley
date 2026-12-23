@@ -52,7 +52,7 @@ You can comment in any view, on either side. Everything goes to the current vers
 
 To give one instruction to some of the comments, click Group next to the Submit button. Pick comments in the list or on the page, or click a color or a kind of mark to take all of them at once, then write the instruction. The comments keep what you wrote on each of them, and a comment can be in more than one group.
 
-A group can also have a name. Without one it goes by a letter. The name shows under each comment in the list and next to its number on the page, and Codex knows it too, so the overall instructions can say "leave the Tone group for later".
+A group can also have a name. Without one it goes by a letter. The name shows under each comment in the list and at the start of its mark on the page, and Codex knows it too, so the overall instructions can say "leave the Tone group for later".
 
 You can create a group before it has any comments. Once there is one, the comment box lists your groups, and you click the ones the comment belongs to. The next comment starts with the same groups selected. Click an existing mark to change its groups. The + saves the comment and starts a new group with it.
 

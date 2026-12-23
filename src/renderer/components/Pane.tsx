@@ -756,12 +756,20 @@ interface NumbersProps {
   scale: number
 }
 
-/** 正文左侧的一列序号与所在的组，与标注的第一行对齐。页面缩小时字号相对放大；同一行的并排。 */
+/** 正文左侧的一列序号，与标注的第一行对齐，同一行的并排；所在的组写在标注开头与上一行之间的空隙里。页面缩小时字号相对放大。 */
 function Numbers({ notes, numbers, names, faded, index, page, size: [w, h], scale }: NumbersProps) {
   const font = Math.max(7.8, Math.min(14, 10.5 / scale))
+  const small = Math.max(5.6, Math.min(7.6, 7.6 / scale))
   const here = notes
     .filter(({ a, regions }) => numbers.has(a.id) && regions[0]?.page === page)
-    .map(({ a, regions: [{ lines: [l] }] }) => ({ a, n: numbers.get(a.id)!, x: l.x0 * w, y: (a.kind === 'area' ? l.y0 * h + font * 0.6 : ((l.y0 + l.y1) / 2) * h) }))
+    .map(({ a, regions: [{ lines: [l] }] }) => ({
+      a,
+      n: numbers.get(a.id)!,
+      x: l.x0 * w,
+      top: l.y0 * h,
+      y: a.kind === 'area' ? l.y0 * h + font * 0.6 : ((l.y0 + l.y1) / 2) * h,
+      tone: `${a.submitted ? 'soft' : ''} ${faded(a) ? 'out' : ''}`
+    }))
     .sort((a, b) => a.n - b.n)
   if (!here.length) return null
   const edge = (index?.left(page) ?? Math.min(...here.map((o) => o.x / w))) * w - font * 0.7
@@ -771,26 +779,20 @@ function Numbers({ notes, numbers, names, faded, index, page, size: [w, h], scal
     if (row) row.push(o)
     else rows.push([o])
   }
+  /** 到同一行下一处标注或页边为止的宽度。 */
+  const room = (o: (typeof here)[number]) => Math.min(w - 8, ...here.filter((x) => x.x > o.x && Math.abs(x.top - o.top) < small).map((x) => x.x - small)) - o.x
   return (
     <svg className="numbers" viewBox={`0 0 ${w} ${h}`} style={{ fontSize: font }}>
-      {rows.map((row) => {
-        const grouped = row.filter((o) => names.has(o.a.id)).length
-        const digits = row.reduce((sum, o) => sum + (String(o.n).length * 0.62 + 0.45) * font, 0)
-        const room = (edge - digits - font * 0.6) / grouped / font - 0.4
-        return (
-          <text key={row[0].n} x={edge} y={row[0].y + font * 0.35} textAnchor="end">
-            {row.map((o, i) => {
-              const name = clip(names.get(o.a.id)?.join('·') ?? '', room)
-              const tone = `${o.a.submitted ? 'soft' : ''} ${faded(o.a) ? 'out' : ''}`
-              return (
-                <Fragment key={o.n}>
-                  {name && <tspan className={`name ${tone}`} dx={i ? font * 0.6 : 0}>{name}</tspan>}
-                  <tspan data-ink={o.a.ink ?? 'yellow'} className={tone} dx={i || name ? font * 0.4 : 0}>{o.n}</tspan>
-                </Fragment>
-              )
-            })}
-          </text>
-        )
+      {rows.map((row) => (
+        <text key={row[0].n} x={edge} y={row[0].y + font * 0.35} textAnchor="end">
+          {row.map((o, i) => (
+            <tspan key={o.n} data-ink={o.a.ink ?? 'yellow'} className={o.tone} dx={i ? font * 0.4 : 0}>{o.n}</tspan>
+          ))}
+        </text>
+      ))}
+      {here.map((o) => {
+        const name = clip(names.get(o.a.id)?.join(' · ') ?? '', room(o) / small)
+        return name && <text key={`g${o.n}`} data-ink={o.a.ink ?? 'yellow'} className={`name ${o.tone}`} x={o.x} y={o.top + small * 0.52} style={{ fontSize: small }}>{name}</text>
       })}
     </svg>
   )
