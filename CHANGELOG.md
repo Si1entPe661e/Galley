@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Tables kept outside the paper's folder, or whose file names are put together by a macro, now go to Codex like the rest of the paper. Before, it never saw them and tried to change their words with macros instead, which could make the paper too slow to compile. Files in the folder that the paper doesn't use are left out
+- A request for the whole of a long paper is split up: Codex reads everything once to settle the wording, then edits several parts at the same time
+- Codex changes only the cells that need it, so the numbers in a table aren't typed out again. All changes to one table still show as one
+- When there are no comments, the list says what changed in each place instead of repeating your request
+- A change to a macro no longer puts a frame around an unrelated part of the page
+- Changes show up while Codex is still writing. Each finished table, equation or figure is typeset on its own within seconds, so you can compare it with the old one right away, and the whole paper compiles again in the background as more parts come in. A table that doesn't compile goes back to Codex at once instead of at the end
+- The time limit for compiling now follows how long your paper usually takes on your computer. If a compile is stopped, it says so, and Codex gets a chance to fix it
+- Stopping a compile also stops the TeX programs it had started
+- Papers whose `latexmkrc` sends the PDF to another folder now compile
+- Fixed comments disappearing when you sent them. This happened in versions whose compile had been stopped partway, leaving half a PDF. Galley now recognizes those and compiles them again, and a comment that can't be saved stays in the box
+
 ## 0.5.11 - 2026-12-23
 
 - While Codex is editing, you can see what it's doing: its current thought, each rewrite as it's being written under its comment, and how long it has been running. If the connection drops, that shows too

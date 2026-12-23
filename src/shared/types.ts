@@ -99,6 +99,10 @@ export interface Version {
   synctex: string | null
   building: boolean
   buildError?: string
+  /** 上次编译太久被停掉，不自动再试。 */
+  late?: boolean
+  /** 还在修改时已经排好的。 */
+  proofs?: Proof[]
   /** 上级源码本来就有的编译错误。 */
   knownErrors: string[]
   /** 已编译过的选择组合，切换时直接复用。 */
@@ -113,6 +117,16 @@ export interface Version {
   overall: string
   changes: Change[]
   replies: Reply[]
+}
+
+/** 还没有全部改完时，先排出来的一份。 */
+export interface Proof {
+  pdf: string
+  synctex: string | null
+  /** 用到了哪几处修改。 */
+  ids: string[]
+  /** 看得到哪几处；全文的都看得到，没有这一项。 */
+  only?: string[]
 }
 
 /** 一个版本正在进行的修改或合并。 */
@@ -138,6 +152,10 @@ export interface Doc {
   name: string
   main: string | null
   engine: Engine
+  /** 编译时实际读到的 TeX 文件；还没编译成功过时没有。 */
+  inputs?: string[]
+  /** 编译一次全文大约多少毫秒。 */
+  pace?: number
   versions: Version[]
   current: string
   /** 与文件夹内容一致的版本。 */

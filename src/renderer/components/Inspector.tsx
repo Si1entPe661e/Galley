@@ -4,8 +4,9 @@ import { beside, many, series, shown, tr } from '../../shared/i18n'
 import { askedOf, inOrder, openGroups } from '../../shared/notes'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
-import { LAYOUT, attempt, comparable, get, groupingOf, groupsOf, namesOf, numbersOf, openChat, pendingOf, revealChange, revealNote, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
+import { LAYOUT, attempt, comparable, get, groupingOf, groupsOf, namesOf, numbersOf, openChat, partway, pendingOf, revealChange, revealNote, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
 import { Icon } from '../icon'
+import { defines } from '../figure'
 import { Grip } from './Grip'
 import { GroupBody, Grouping, Groups, Unit } from './Groups'
 import { Legend, LineKey } from './LineKey'
@@ -24,7 +25,9 @@ export function Inspector() {
   const progress = useApp((s) => s.progress.find((p) => p.doc === doc.id && p.version === v.id))
   const drafts = busy ? progress?.drafts : undefined
   const clashes = v.status === 'conflict' ? v.changes.filter((c) => c.conflict).length : 0
-  const view = comparing || clashes ? 'changes' : !compare ? 'notes' : v.status !== 'ready' ? 'request' : tab
+  // 针对全文的，改好一处就列出一处
+  const growing = partway(v) && !v.request.length
+  const view = comparing || clashes || growing ? 'changes' : !compare ? 'notes' : v.status !== 'ready' ? 'request' : tab
   return (
     <aside className="inspector glass">
       <div className="bar">
@@ -39,7 +42,7 @@ export function Inspector() {
             onChange={(t) => set({ tab: t })}
           />
         ) : (
-          <h2>{comparing ? tr('Differences', '差异') : clashes ? tr('Merge', '合并') : v.merged && view === 'request' ? tr('Merge instructions', '合并要求') : tr('Comments', '批注')}</h2>
+          <h2>{comparing ? tr('Differences', '差异') : clashes ? tr('Merge', '合并') : v.merged && view === 'request' ? tr('Merge instructions', '合并要求') : growing ? tr('Changes', '修改') : tr('Comments', '批注')}</h2>
         )}
         <span className="space" />
         <IconButton icon="sidebar.right" label={tr('Hide Inspector', '隐藏检查器')} onClick={() => set({ inspector: false })} />
@@ -47,6 +50,7 @@ export function Inspector() {
       {comparing && <Legend />}
       <div className="scroll">
         {view === 'changes' && <Changes doc={doc} v={v} />}
+        {growing && drafts && <ul className="rows">{latest(drafts, v).map(([k, t]) => <li key={k} className="draft"><q>{excerpt(t)}</q></li>)}</ul>}
         {view === 'notes' && <Notes doc={doc} v={v} list={v.annotations} />}
         {view === 'request' && <ul className="rows">{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} groups={names.get(a.id)} waiting={busy && drafts?.[a.id] === undefined} draft={drafts?.[a.id]} raw={!doc.main} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{(v.merged || !v.request.length) && v.overall && <li className="ask">{v.overall}</li>}{(v.merged || !v.request.length) && drafts && Object.entries(drafts).map(([k, t]) => t.trim() && <li key={k} className="draft"><Draft text={t} raw={!doc.main} /></li>)}</ul>}
       </div>
@@ -118,6 +122,10 @@ function Clock({ since }: { since: number }) {
   return <time>{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}</time>
 }
 
+/** 每一路正在写的那一处，已经列出的不算。 */
+const latest = (drafts: Record<string, string>, v: Version) =>
+  [...new Map(Object.entries(drafts).map(([k, t]) => [k.split('#')[0], [k, t] as [string, string]])).values()].filter(([, t]) => t.trim() && !v.changes.some((c) => c.candidates.some((x) => x.includes(t.trim()))))
+
 const Draft = ({ text, raw }: { text: string; raw: boolean }) => <TexText parts={[{ kind: 'same', text }]} raw={raw} />
 
 function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
@@ -163,10 +171,11 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
   const { open, hover, several } = useApp(useShallow((s) => ({ open: s.open, hover: s.hover, several: (s.compare?.ids.length ?? 0) > 2 })))
   const title = (c: Change) => {
     const names = v.merged || several ? namesOf(doc, v, c)?.candidates.filter((n) => n !== null) : []
-    return beside(askedOf(v, c.annotationIds)) || c.note || series(names ?? []) || v.overall
+    return beside(askedOf(v, c.annotationIds)) || c.note || series(names ?? [])
   }
   return (
     <ul className="rows">
+      {v.overall && v.changes.some((c) => !title(c)) && <li className="ask">{v.overall}</li>}
       {v.changes.map((c) => (
         <li key={c.id}>
           <button
@@ -178,8 +187,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
           >
             {c.by ? <span className="keys">{c.by.map((id) => <LineKey key={id} id={id} />)}</span> : <i className={`dot ${c.seen ? 'seen' : ''}`} />}
             <span className="body">
-              {title(c) && <strong>{title(c)}</strong>}
-              <q>{excerpt(c.original)}</q>
+              {title(c) ? <><strong>{title(c)}</strong><q>{briefOf(c)[0]}</q></> : <Brief c={c} />}
             </span>
             {c.rolling ? <Spinner size={12} /> : c.candidates.length > 1 && !c.conflict && !c.by ? <span className="count">{c.candidates.length}</span> : null}
           </button>
@@ -204,7 +212,37 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
   )
 }
 
+/** 没有批注的修改：先写改成什么，再写原来是什么。 */
+function Brief({ c }: { c: Change }) {
+  const [before, after] = briefOf(c)
+  return after ? <><span className="brief">{after}</span>{before && <q>{before}</q>}</> : <q className={defines(c) ? '' : 'strike'}>{before}</q>
+}
+
+const briefs = new Map<string, [string, string]>()
+
+/** 一处修改前后的摘要；表格一类的只取改动的字。 */
+function briefOf(c: Change): [string, string] {
+  if (defines(c)) return [tr('Layout command', '排版命令'), '']
+  const next = c.candidates[c.chosen] ?? c.candidates[0] ?? ''
+  const id = `${c.id} ${c.chosen} ${next.length} ${c.original.length}`
+  let hit = briefs.get(id)
+  if (!hit) {
+    hit = [excerpt(c.original), next.trim() && excerpt(next)]
+    if (/\\begin\{\w*tab(?:ular|le|u)|\\begin\{\w*tblr/.test(c.original) && next.trim()) {
+      const [a, b] = [cells(c.original), cells(next)]
+      const only = (x: string[], y: string[]) => [...new Set(x)].filter((s) => !y.includes(s)).slice(0, 12).join(' · ')
+      hit = [only(a, b), only(b, a) || tr('Layout', '排版')]
+    }
+    briefs.set(id, hit)
+    if (briefs.size > 2000) briefs.delete(briefs.keys().next().value!)
+  }
+  return hit
+}
+
+/** 表格各格的文字。 */
+const cells = (tex: string) => tex.split(/(?<!\\)&|\\\\|\n/).filter((s) => !/=[{\d]/.test(s) && words(s.replace(/\\[a-zA-Z]+/g, '')).length).map(excerpt)
+
 const excerpt = (tex: string) => {
   const s = tex.replace(/(^|[^\\])%.*$/gm, '$1').replace(/\\(?:begin|end)\{[^{}]*\}(?:\[[^\]]*\])?(?:\{[lcrpmbXS@|.\d\s]*\})?/g, ' ').replace(/(^|[^\\])&|\\\\(?:\[[^\]]*\])?/g, '$1 ').replace(/\\[a-zA-Z]*(?:cite|ref|label)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, '').replace(/\{[\w./-]*[_:/][\w:./-]*\}/g, ' ').replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, '').replace(/[{}$~]/g, ' ')
-  return words(s).length ? s.replace(/\s+/g, ' ').trim() : tex
+  return words(s).length ? s.replace(/\\([%&#_])/g, '$1').replace(/\s+/g, ' ').trim() : tex
 }

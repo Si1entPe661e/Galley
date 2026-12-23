@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
+import { pictured } from '../shared/looks'
 import type { Change, Doc, Version } from '../shared/types'
-import { PLAIN, placed } from './locate'
+import { placed } from './locate'
 import { lcs } from './marks'
 import { type PdfFile, type Region, type TextIndex, enclose, openPdf } from './pdf'
-import { attempt, basis, get, versionOf } from './state'
+import { attempt, basis, get, partway, versionOf } from './state'
 
 // 表格、公式、图和自定义的排版命令无法用文字重排，改为截取重新排好的 PDF。
 
@@ -77,6 +78,10 @@ const choices = (v: Version, c: Change, i: number) => v.changes.map((x) => (x.id
 
 /** 改选第 i 个方案时的版本；还没有排版过则为 null。 */
 export function variant(doc: Doc, v: Version, c: Change, i: number): Version | null {
+  if (partway(v)) {
+    const p = i === c.chosen ? v.proofs?.find((x) => (x.only ?? x.ids).includes(c.id)) : undefined
+    return p ? { ...v, pdf: p.pdf, synctex: p.synctex, changes: v.changes.filter((x) => p.ids.includes(x.id)) } : null
+  }
   if (i === c.chosen) return v.building || !v.pdf ? null : v
   const changes = v.changes.map((x) => (x.id === c.id ? { ...x, chosen: i } : x))
   if (get().compare) {
@@ -106,7 +111,8 @@ export function useFigure(doc: Doc, v: Version, c: Change, i: number, on = true)
 
 /** 打开一处修改时，在后台把没有选中的方案也排出来。 */
 export function usePreviews(doc: Doc, v: Version, c: Change, on: boolean) {
-  const next = on && !get().compare && doc.main && !v.building && v.pdf ? c.candidates.findIndex((t, i) => t.trim() && i !== c.chosen && !(choices(v, c, i).join() in v.builds)) : -1
+  // 还没收尾时要不到，等它就绪
+  const next = on && !get().compare && doc.main && v.status === 'ready' && !v.building && v.pdf ? c.candidates.findIndex((t, i) => t.trim() && i !== c.chosen && !(choices(v, c, i).join() in v.builds)) : -1
   useEffect(() => {
     if (next < 0) return
     const timer = setTimeout(() => void attempt(window.api.preview(doc.id, v.id, c.id, next)), 400)
@@ -125,15 +131,4 @@ export function fitting({ old, before, fresh, after }: Figure, k: number): { reg
   return { regions, fit: Math.min(1, room.w / Math.max(1, ...need.map((s) => s.w)), room.h / (need.reduce((n, s) => n + s.h, 0) || 1)) }
 }
 
-/** 常见的带两个以上参数的命令，不算自定义的排版命令。 */
-const INLINE = /^(?:begin|end|multicolumn|multirow|makecell|parbox|rule|textcolor|colorbox|fcolorbox|href|SI|SIrange|qty|qtyrange|texorpdfstring|frac|dfrac|tfrac|binom|setcounter|addtocounter|setlength|raisebox|hyperref|foreignlanguage|newcommand|renewcommand)$/
-const GRAPHIC = /\\begin\{(?!itemize|enumerate|description|quote|quotation|abstract|center)|\\\[|\$\$|\\(?:includegraphics|input|include)\b|(?:^|[^\\])&|\\(?:top|mid|bottom|h)(?:rule|line)\b/
-const CALL = /\\([a-zA-Z]+)\*?\s*(?:\[[^\]]*\]\s*)*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}\s*\{/g
-
-const sourceOf = (c: Change) => [c.original, ...c.candidates].join('\n').replace(/(^|[^\\])%[^\n]*/g, '$1')
-
-/** 用到了带两个以上参数的自定义排版命令。 */
-export const called = (c: Change) => c.file !== PLAIN && [...sourceOf(c).replace(/(?<!\\)\$(?:\\.|[^$\\])*\$/g, '').matchAll(CALL)].some((m) => !INLINE.test(m[1]))
-
-/** 看排好的样子才看得懂的修改。 */
-export const pictured = (c: Change) => c.file !== PLAIN && (GRAPHIC.test(sourceOf(c)) || called(c))
+export { called, defines, pictured } from '../shared/looks'

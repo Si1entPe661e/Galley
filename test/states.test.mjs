@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { launch, reopen, slow } from './driver.mjs'
@@ -45,6 +45,28 @@ test('失败可见，重启后批注与版本仍在，外部改动收为新版�
     assert.deepEqual(again.errors, [])
   } finally {
     await again.close()
+  }
+})
+
+test('新版 PDF 打不开时，批注照样留下', { timeout: 90000 * slow }, async () => {
+  let ui = await launch()
+  const at = () => join(ui.root, '.galley')
+  const state = () => JSON.parse(readFileSync(join(at(), readdirSync(at()).find((f) => f.endsWith('.json') && !f.startsWith('.'))), 'utf8'))
+  try {
+    await ui.note('Airports are important', 'for cities.', '换成 Airports shape cities.')
+    await ui.page.locator('.dock .primary').click()
+    await ui.page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 * slow })
+    await ui.close()
+    writeFileSync(join(at(), 'objects', state().versions[1].pdf), 'broken\n%%EOF\n')
+    ui = await reopen(ui)
+    await ui.note('The main challenge', 'randomly assigned', '更有力')
+    await ui.page.locator('.rows .row', { hasText: '更有力' }).waitFor()
+    for (let i = 0; i < 50 && !state().versions[1].annotations.length; i++) await new Promise((r) => setTimeout(r, 100))
+    const [a] = state().versions[1].annotations
+    assert.equal(a.comment, '更有力')
+    assert.ok(a.parentRects.length)
+  } finally {
+    await ui.close()
   }
 })
 

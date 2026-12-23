@@ -103,7 +103,7 @@ The "Galley prompt" in Settings is sent along with every chat as developer instr
 
 ## Where things are stored
 
-Versions are in `.galley/` inside the paper's folder. Up to version 0.5.9 the folder was called `.zhupi/`, and Galley renames it when you open the paper. Compiling happens in `~/Library/Caches/Galley/`, so no `.aux` or `.log` files end up next to your paper. Figures and tables that the TeX reaches through `../` are found as well.
+Versions are in `.galley/` inside the paper's folder. Up to version 0.5.9 the folder was called `.zhupi/`, and Galley renames it when you open the paper. Compiling happens in `~/Library/Caches/Galley/`, so no `.aux` or `.log` files end up next to your paper. Figures and tables that the TeX reaches through `../` are found as well. Tables found that way can be edited too, and Update Source Files writes them back to where they are. If a script generates them, running it again replaces your changes.
 
 Galley looks for updates every few hours and downloads them in the background. Click Update at the bottom left when it appears, or quit and reopen. You can also check by hand with Galley → Check for Updates.
 

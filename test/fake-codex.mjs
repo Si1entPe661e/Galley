@@ -96,13 +96,21 @@ const bag = (s) => new Set(s.toLowerCase().match(/[a-z]{3,}|[\u4e00-\u9fff]/g) ?
 
 const ENGLISH = { 变量: 'Variable', 观测值: 'Observations', 均值: 'Mean', 标准差: 'SD', 中位数: 'Median', 借阅量: 'Loans', 晚间到馆人数: 'Evening visitors', 到馆人数: 'Visitors', 续借比例: 'Share of renewals', '周开放时间（小时）': 'Opening hours per week', '馆藏年龄（年）': 'Age of the collection (years)', 册: 'items', 人: 'people' }
 
-/** 针对整篇的要求：“全文改写”改七十句，“表格换成英文”把表格整个换掉。 */
+/** 针对整篇的要求：“全文改写”改七十句，“表格换成英文”把表格整个换掉，“逐格换成英文”一行一处，另改一个宏。 */
 function broad(text, files) {
   const annotations = text.includes('<annotation id="1">') ? [1] : []
   const edits = []
   if (text.includes('全文改写'))
     for (const [, file, body] of files.filter((f) => f[1].endsWith('body.tex')))
       for (const s of sentences(body).slice(0, 70)) edits.push({ annotations, file, original: s, candidates: [s.replace('在第', '就第').replace(/个观察窗口内/, '个窗口期而言').replace('，而', '；')] })
+  if (text.includes('逐格换成英文'))
+    for (const [, file, body] of files) {
+      const own = /\\newcommand\{\\papertable\}/.exec(body)
+      if (own) edits.push({ annotations, file, original: '\\newcommand{\\papertable}[5][\\small]{%', candidates: ['\\newcommand{\\papertable}[5][\\footnotesize]{%'] })
+      const table = /\\begin\{tabular\}[\s\S]*?\\end\{tabular\}/.exec(body)?.[0]
+      for (const row of table?.split('\n').filter((l) => Object.keys(ENGLISH).some((w) => l.includes(w))) ?? [])
+        edits.push({ annotations, file, original: row, candidates: [Object.entries(ENGLISH).reduce((t, [zh, en]) => t.replaceAll(zh, en), row)] })
+    }
   if (text.includes('表格换成英文')) {
     for (const [, file, body] of files) {
       const table = /\\begin\{tabular\}[\s\S]*?\\end\{tabular\}/.exec(body)?.[0]
@@ -237,8 +245,16 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     await wait(half)
     const reply = process.env.FAKE_FAIL ? '' : JSON.stringify(answer(input[0].text))
     if (reply) note('item/started', { item: { type: 'agentMessage', id: 'm', text: '' } })
+    // 各处都写完了，但整个答复还没有结束
+    const hold = process.env.FAKE_HOLD ? reply.indexOf('"replies":[') + 11 : 0
+    if (hold > 11) {
+      note('item/agentMessage/delta', { itemId: 'm', delta: reply.slice(0, hold - 1) })
+      await wait(1500)
+      note('item/agentMessage/delta', { itemId: 'm', delta: reply.slice(hold - 1, hold) })
+      while (!stopped.has(threadId) && !existsSync(join(process.env.ZHUPI_DATA, 'go'))) await wait(20)
+    }
     const size = Math.ceil(reply.length / 20) || 1
-    for (let i = 0; i < 20; i++) {
+    for (let i = hold ? 20 : 0; i < 20; i++) {
       if (stopped.has(threadId)) return
       if (reply) note('item/agentMessage/delta', { itemId: 'm', delta: reply.slice(i * size, (i + 1) * size) })
       await wait(half / 20)

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -37,13 +37,48 @@ export async function which(name: string): Promise<string | null> {
 export interface RunResult {
   code: number
   out: string
+  /** 超过时限，被停掉。 */
+  late: boolean
 }
 
-export function run(cmd: string, args: string[], cwd: string, timeout = 180000, env?: Record<string, string>): Promise<RunResult> {
+/** 正在运行的命令；应用退出时一起停掉。 */
+const running = new Set<ChildProcess>()
+process.on('exit', () => running.forEach((c) => halt(c, 'SIGKILL')))
+
+/** latexmk 一类会再启动别的程序，连同它们一起停。 */
+function halt(child: ChildProcess, signal: NodeJS.Signals) {
+  try {
+    if (process.platform === 'win32') child.kill(signal)
+    else process.kill(-child.pid!, signal)
+  } catch {}
+}
+
+const MOST = 32 << 20
+
+export function run(cmd: string, args: string[], cwd: string, timeout = 180000, env?: Record<string, string>, signal?: AbortSignal): Promise<RunResult> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout, env: { ...process.env, ...env }, maxBuffer: 32 << 20, encoding: 'latin1' }, (err, stdout, stderr) => {
-      const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0
-      resolve({ code, out: stdout + stderr })
-    })
+    if (signal?.aborted) return resolve({ code: 1, out: '', late: false })
+    const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
+    running.add(child)
+    let out = ''
+    let err = ''
+    let late = false
+    let force: NodeJS.Timeout | undefined
+    const stop = () => {
+      halt(child, 'SIGTERM')
+      force ??= setTimeout(() => halt(child, 'SIGKILL'), 2000)
+    }
+    const timer = setTimeout(() => ((late = true), stop()), timeout)
+    signal?.addEventListener('abort', stop, { once: true })
+    child.stdout.setEncoding('latin1').on('data', (s: string) => out.length < MOST && (out += s))
+    child.stderr.setEncoding('latin1').on('data', (s: string) => err.length < MOST && (err += s))
+    const end = (code: number | null) => {
+      clearTimeout(timer)
+      clearTimeout(force)
+      signal?.removeEventListener('abort', stop)
+      running.delete(child)
+      resolve({ code: code ?? 1, out: out + err, late })
+    }
+    child.on('error', () => end(1)).on('close', end)
   })
 }

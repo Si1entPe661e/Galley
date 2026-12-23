@@ -9,10 +9,11 @@ Editing
 - Write in the language of the surrounding text unless the annotation asks otherwise, and match the author's register.
 - Never introduce facts, numbers, results or references that are not in the source. Keep citations, labels, cross-references and numbers unless told to change them.
 - For LaTeX sources, the output must compile with the packages already loaded. Escape special characters.
+- Never bring a change of wording about with code. Do not add or alter macros, dictionaries of terms, regular expressions or other commands that rewrite, translate, merge or hide text while the paper compiles. Change a macro only when the request is about what that macro prints or how it lays things out, and keep it as plain as it is now.
 
 Requests for the whole document
 - When there are no annotations, <request> applies to the whole document. Work through every file from beginning to end, find every place the request concerns, and return one edit for each, with an empty "annotations" list. Do not stop after a few examples, and leave everything else alone.
-- Tables, figures and captions may be in files of their own or go through macros defined in the source. Edit them where their text is written.
+- Tables, figures and captions may be in files of their own or go through macros defined in the source. The files the paper reads while compiling are all included, wherever they are. Edit the words where they are written, file by file.
 - Write one version of each edit unless the request asks for more, and no replies.
 
 References
@@ -22,7 +23,8 @@ References
 
 Edits
 - "original" is copied character for character from the source, including line breaks and LaTeX commands. It covers whole sentences: the smallest run of complete sentences (or the complete heading, caption, cell or equation) that contains the change, and it occurs only once in the file. Never cross a paragraph break unless the change requires it.
-- When more than one cell of a table changes, or its layout, return one edit whose "original" is the whole tabular environment (from \\begin to \\end), never separate edits for its cells. Do the same for a figure, an algorithm or a multi-line equation.
+- In a table, return one edit for every cell that changes, with an "original" just long enough to occur once in the file: the cell with its neighbours, or the row. The edits of one table are shown to the author together, so give them the same annotations and the same number of candidates. Do not repeat cells or numbers that stay as they are. Only when rows, columns or the layout change, replace the whole tabular environment, from \\begin to \\end, in one edit.
+- For a figure, an algorithm or a multi-line equation, "original" is the whole environment.
 - Edits must not overlap. If two annotations touch the same sentences, return one edit that lists both. If their comments contradict each other, follow the one that was added last.
 - An annotation may point at a passage that the current source has already revised or deleted; it then states how the passage read before and how it reads now. Apply the comment to the current reading. To bring back deleted text, edit the neighbouring sentence.
 - "candidates" are full replacements for "original". To insert text, repeat the neighbouring sentence and add to it. To delete, return an empty string.
@@ -64,6 +66,61 @@ export const EDIT_SCHEMA = {
       }
     }
   }
+}
+
+/** 大致的 token 数：汉字一字一个，其余约两三个字符一个。 */
+export const weigh = (text: string) => {
+  const han = text.match(/[\u3000-\u9fff\uff00-\uffef]/g)?.length ?? 0
+  return Math.round(han + (text.length - han) / 2.6)
+}
+
+/** 全文超过这么多时，针对全文的要求分给几路同时改。 */
+export const WHOLE = 60_000
+/** 每一路分到的上限。小一些，几路才能同时写完。 */
+const SHARE = 8_000
+
+export const PLAN_INSTRUCTIONS = `You prepare the revision of a long manuscript. Several editors will carry out the author's request at the same time, each on some of the files and without seeing the others' work. You read the whole manuscript, decide what has to be the same everywhere, and answer with a single JSON object that matches the given schema. The source is included in the message, so do not run commands or read files, except for what <references> points to. In tables, cells without words are shown as they are or left out as "…".
+
+- "files": the path of every file in which the request requires a change, and no others.
+- "decisions": what the editors must do in the same way. Give the exact wording for every term, variable name, heading, row or column label, note and abbreviation that occurs in more than one place, as "old → new", one per line, and settle how to treat recurring layouts. Say what to leave alone when that is easy to get wrong. Leave out what only concerns one file.
+- Follow the request closely, the conventions of leading journals in the field where it refers to them, and the wording the manuscript already uses.`
+
+export const PLAN_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['decisions', 'files'],
+  properties: { decisions: { type: 'string' }, files: { type: 'array', items: { type: 'string' } } }
+}
+
+/** 表格里只有数字的格子对统一用词没有用处，通读时略去。 */
+const lean = (text: string) => text.replace(/^.*(?<!\\)&.*$/gm, (row) => row.split(/(?<!\\)&/).map((x) => (/\p{L}{2}|\p{Script=Han}/u.test(x) ? x : '…')).join('&').replace(/…(?:&…)+/g, '…'))
+
+export function planPrompt(sources: Record<string, string>, overall: string, references = ''): string {
+  return [Object.entries(sources).map(([p, t]) => fence(p, lean(t))).join('\n\n'), references, `<request scope="whole document">\n${overall}\n</request>`].filter(Boolean).join('\n\n')
+}
+
+export function partPrompt(sources: Record<string, string>, overall: string, decisions: string, references = ''): string {
+  return [
+    editPrompt(sources, [], [], overall, [], [], references),
+    `<decisions>\n${decisions}\n</decisions>`,
+    'These files are one part of the manuscript; the rest is being edited at the same time. Edit only the files given here, and follow the decisions to the letter so that the parts agree.'
+  ].join('\n\n')
+}
+
+/** 按原来的先后分成几份，每份不太大；单个文件不拆开。 */
+export function shares(sources: Record<string, string>): Record<string, string>[] {
+  const out: Record<string, string>[] = []
+  let size = Infinity
+  for (const [p, t] of Object.entries(sources)) {
+    const n = weigh(t)
+    if (size + n > SHARE) {
+      out.push({})
+      size = 0
+    }
+    out.at(-1)![p] = t
+    size += n
+  }
+  return out
 }
 
 export const ROLL_SCHEMA = {

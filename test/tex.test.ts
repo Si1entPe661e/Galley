@@ -44,7 +44,7 @@ test('英文论文：镜像编译、SyncTeX 双向，不在原文件夹留下产
   const b = join(dir, 'o.gz')
   writeFileSync(a, r.pdf)
   writeFileSync(b, r.synctex)
-  const src = { sha: sha256(r.pdf), pdfFile: a, synctexFile: b, buildKey: keys[0], root: dir, up: 0 }
+  const src = { sha: sha256(r.pdf), pdfFile: a, synctexFile: b, buildKey: keys[0], root: dir, up: 0, main: 'main.tex' }
   const line = files['sections/intro.tex'].split('\n').findIndex((l) => l.startsWith('The main challenge')) + 1
   const rects = await sourceToPdf(src, 'sections/intro.tex', line, line, [595.276, 841.89])
   assert.ok(rects.length > 0, 'forward search')
@@ -99,7 +99,7 @@ test('图表在文件夹之外：按原来的层级找到，缺文件时说明�
   assert.deepEqual(readdirSync(top, { recursive: true }).sort(), before)
   writeFileSync(join(top, 'o.pdf'), r.pdf)
   writeFileSync(join(top, 'o.gz'), r.synctex)
-  const src = { sha: sha256(r.pdf), pdfFile: join(top, 'o.pdf'), synctexFile: join(top, 'o.gz'), buildKey: keys[3], root: dir, up: 1 }
+  const src = { sha: sha256(r.pdf), pdfFile: join(top, 'o.pdf'), synctexFile: join(top, 'o.gz'), buildKey: keys[3], root: dir, up: 1, main: 'main.tex' }
   const rects = await sourceToPdf(src, 'sections/a.tex', 1, 1, [612, 792])
   assert.ok(rects.length > 0)
   assert.equal((await pdfToSource(src, rects[0], [612, 792]))?.file, 'sections/a.tex')

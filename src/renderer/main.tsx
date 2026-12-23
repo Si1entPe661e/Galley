@@ -18,7 +18,7 @@ import { IconButton, Segmented } from './components/controls'
 import { VersionName } from './components/LineKey'
 import { panes, zoomTo } from './components/panes'
 import { openPdf } from './pdf'
-import { LAYOUT, attempt, closeChat, comparable, cycleTheme, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, useApp, useFolder, versionOf } from './state'
+import { LAYOUT, attempt, closeChat, comparable, cycleTheme, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, useApp, useFolder, versionOf, viewable } from './state'
 
 /** 正在写的批注先存下，再离开当前视图。 */
 const leave = (go: () => void) => void (panes.commitDraft?.() ?? Promise.resolve()).then(go)
@@ -26,7 +26,7 @@ const leave = (go: () => void) => void (panes.commitDraft?.() ?? Promise.resolve
 function view(mode: 'old' | 'new' | 'split') {
   const { doc, mode: now, preview } = get()
   const v = versionOf(doc)
-  if (comparable(doc, v) && v!.status === 'ready') set({ mode, preview: mode !== 'old' && mode !== now && preview, open: null, draft: null })
+  if (comparable(doc, v) && viewable(v)) set({ mode, preview: mode !== 'old' && mode !== now && preview, open: null, draft: null })
 }
 
 function commands(name: CommandName | 'chat-open') {
@@ -148,7 +148,7 @@ function App() {
 
   const v = versionOf(s.doc)
   const compare = comparable(s.doc, v)
-  const mode = !compare ? 'new' : v!.status === 'ready' ? s.mode : 'old'
+  const mode = !compare ? 'new' : viewable(v) ? s.mode : 'old'
   return (
     <div className={`app ${s.folder && s.sidebar ? 'with-sidebar' : ''} ${s.doc && s.inspector ? 'with-inspector' : ''}`} style={{ '--sidebar': `${s.layout?.sidebar ?? LAYOUT.sidebar}px`, '--inspector': `${s.layout?.inspector ?? LAYOUT.inspector}px` } as any}>
       <main>

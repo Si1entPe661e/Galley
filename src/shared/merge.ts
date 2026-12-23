@@ -10,7 +10,7 @@ export interface Unit {
 }
 
 const BLOCK =
-  /\\begin\{(equation|align|alignat|flalign|gather|multline|eqnarray|displaymath|math|tabular[xy]?|longtable|tabulary|table|figure|wrapfigure|sidewaystable|sidewaysfigure|tikzpicture|algorithm|lstlisting|verbatim|minted)(\*?)\}[\s\S]*?\\end\{\1\2\}|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/y
+  /\\begin\{(equation|align|alignat|flalign|gather|multline|eqnarray|displaymath|math|tabular[xy]?|longtable|tabulary|(?:long|tall)?tblr|table|figure|wrapfigure|sidewaystable|sidewaysfigure|tikzpicture|algorithm|lstlisting|verbatim|minted)(\*?)\}[\s\S]*?\\end\{\1\2\}|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/y
 const HEAD =
   /\\(?:part|chapter|(?:sub)*section|(?:sub)?paragraph|title|author|date|input|include|bibliography|bibliographystyle)\*?(?:\[[^\]]*\])?\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|\\(?:begin|end)\{[^{}]*\}(?:\[[^\]]*\])?(?:\{[^{}]*\})*|%[^\n]*/y
 const BREAK = /[ \t]*\n[ \t]*\n\s*/y

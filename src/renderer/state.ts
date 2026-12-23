@@ -187,7 +187,7 @@ export async function cycleTheme() {
 export function togglePreview() {
   const { doc, mode, preview } = get()
   const v = versionOf(doc)
-  if (!comparable(doc, v) || v!.status !== 'ready') return
+  if (!comparable(doc, v) || !viewable(v)) return
   const on = mode === 'old' || !preview
   set({ preview: on, mode: mode === 'old' ? 'new' : mode, open: null, draft: null })
 }
@@ -196,6 +196,25 @@ export const versionOf = (doc: Doc | null, id?: string | null): Version | undefi
   doc?.versions.find((v) => v.id === (id === undefined ? doc.current : id))
 
 export const comparable = (doc: Doc | null, v?: Version): boolean => !!doc && !!v?.parentId && (v.origin === 'edit' || v.changes.length > 0)
+
+/** 还在修改，但已经有改好的几处可以看。 */
+export const partway = (v?: Version): boolean => !!v && (v.status === 'writing' || v.status === 'compiling') && !v.merged && v.changes.length > 0
+
+/** 可以看修改前后。 */
+export const viewable = (v?: Version): boolean => v?.status === 'ready' || partway(v)
+
+const proofs = new WeakMap<Version, Version>()
+
+/** 还在修改时，后台最近排好的全文，只含排它时已有的几处。 */
+export function proofed(v: Version): Version {
+  if (!partway(v)) return v
+  let hit = proofs.get(v)
+  if (!hit) {
+    const p = v.proofs?.findLast((x) => !x.only)
+    proofs.set(v, (hit = p ? { ...v, pdf: p.pdf, synctex: p.synctex, changes: v.changes.filter((c) => p.ids.includes(c.id)) } : { ...v, changes: [] }))
+  }
+  return hit
+}
 
 /** 没有自己 PDF 的版本沿用最近上级的 PDF，改动以覆盖文字呈现。 */
 export function basis(doc: Doc, v: Version): { version: Version; pdf: string | null; patches: Change[] } {
@@ -507,7 +526,7 @@ export function revealChange(id: string, side?: Side) {
 export function stepChange(d: 1 | -1) {
   const { doc, open, reveal } = get()
   const v = versionOf(doc)
-  if (!comparable(doc, v) || (v!.status !== 'ready' && v!.status !== 'conflict') || !v!.changes.length) return
+  if (!comparable(doc, v) || (!viewable(v) && v!.status !== 'conflict') || !v!.changes.length) return
   const { changes } = v!
   const last = open?.change ?? (reveal?.kind === 'change' ? reveal.id : null)
   const at = changes.findIndex((c) => c.id === last)

@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { access, constants, copyFile, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
+import { access, constants, copyFile, mkdir, open, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { tr } from '../shared/i18n'
 import type { Doc, Version } from '../shared/types'
+import { whole } from './tex'
 
 export const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex')
 export const uid = () => randomUUID().slice(0, 8)
@@ -106,6 +107,20 @@ export class Store {
   get(sha: string): Promise<Buffer> {
     if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error(tr('Invalid object', '无效对象'))
     return readFile(this.objectPath(sha))
+  }
+
+  /** 存下的 PDF 是否完整。 */
+  async intact(sha: string): Promise<boolean> {
+    const f = await open(this.objectPath(sha)).catch(() => null)
+    if (!f) return false
+    try {
+      const { size } = await f.stat()
+      const end = Buffer.alloc(Math.min(1024, size))
+      await f.read(end, 0, end.length, size - end.length)
+      return whole(end)
+    } finally {
+      await f.close()
+    }
   }
 
   async text(sha: string): Promise<string> {

@@ -1,16 +1,17 @@
 import { plainTex, words } from '../shared/text'
 import { squash } from '../shared/merge'
+import { PLAIN, called, defines, pictured } from '../shared/looks'
 import type { Change, Doc, Rect, Version } from '../shared/types'
-import { called, pictured } from './figure'
 import { type PdfFile, type Region, enclose, rectsToRegions, snap } from './pdf'
 import { type Side, basis, versionOf } from './state'
 
-export const PLAIN = 'document.txt'
+export { PLAIN }
 
 const tokensOf = (file: string, text: string) => (file === PLAIN ? words(text).map((w) => w.t) : null)
 
 /** 一处修改在旧版或新版 PDF 中的位置。 */
 export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean): Promise<Region[]> {
+  if (defines(c)) return []
   const index = await file.index
   const notes = v.request.filter((a) => c.annotationIds.includes(a.id))
   let near: number | undefined = notes.flatMap((a) => a.rects)[0]?.page

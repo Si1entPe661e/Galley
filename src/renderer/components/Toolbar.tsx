@@ -1,7 +1,7 @@
 import { useShallow } from 'zustand/react/shallow'
 import { tr } from '../../shared/i18n'
 import { VersionName } from './LineKey'
-import { attempt, closeChat, comparable, endCompare, get, nameOf, openChat, set, showCompare, togglePreview, useApp, versionOf } from '../state'
+import { attempt, closeChat, comparable, endCompare, get, nameOf, openChat, partway, proofed, set, showCompare, togglePreview, useApp, versionOf, viewable } from '../state'
 import { IconButton, Segmented, Spinner } from './controls'
 import { Icon } from '../icon'
 import { zoomTo } from './panes'
@@ -46,8 +46,8 @@ export function Toolbar() {
               value={mode}
               options={[
                 { value: 'old', label: tr('Before', '修改前') },
-                { value: 'new', label: tr('After', '修改后'), disabled: v.status !== 'ready' },
-                { value: 'split', label: tr('Side by Side', '对照'), disabled: v.status !== 'ready' }
+                { value: 'new', label: tr('After', '修改后'), disabled: !viewable(v) },
+                { value: 'split', label: tr('Side by Side', '对照'), disabled: !viewable(v) }
               ]}
               onChange={(m) => set({ mode: m, preview: m !== 'old' && m !== mode && preview, open: null, draft: null })}
             />}
@@ -56,7 +56,7 @@ export function Toolbar() {
               aria-label={tr('Preview', '预览')}
               title={tr('Preview', '预览')}
               aria-pressed={preview}
-              disabled={v.status !== 'ready'}
+              disabled={!viewable(v) || (partway(v) && !!doc.main && !proofed(v).pdf)}
               onClick={togglePreview}
             >
               {v.building ? <Spinner size={13} /> : <Icon name="eye" size={0.84} />}

@@ -1,18 +1,19 @@
 import { EventEmitter } from 'node:events'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { beside, shown, tr } from '../shared/i18n'
+import { beside, many, shown, tr } from '../shared/i18n'
 import type { Annotation, Change, Doc, Engine, Group, NewAnnotation, Progress, Rect, Reply, Settings, Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
 import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
 import { partial } from '../shared/partial'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
 import { type Codex, Stopped, type Stream, message } from './codex'
-import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, ROLL_SCHEMA, drafted, editPrompt, letter, mergePrompt, pickSources, rollPrompt, settled, wish } from './prompt'
+import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, PLAN_INSTRUCTIONS, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
+import { Press, type Sheet } from './press'
 import { references } from './skills'
 import { CACHE } from './home'
 import { Store, sha256, uid } from './store'
-import { type SyncSource, climb, collect, compile, findMain, guessEngine, listMains, pdfProducer, pdfToSource, sourceToPdf } from './tex'
+import { type BuildResult, type BuildOptions, type SyncSource, climb, collect, compile, findMain, guessEngine, listMains, pdfProducer, pdfToSource, patience, sourceToPdf, syncAt } from './tex'
 
 interface Entry {
   doc: Doc
@@ -23,10 +24,18 @@ interface Entry {
   retried: Set<string>
   /** 正在后台排的方案。 */
   previews: Map<string, Promise<void>>
+  /** 原稿的编译，论文由哪些文件组成要等它。 */
+  base: Promise<void>
+  /** 正在边写边排的版本。 */
+  presses: Map<string, Press>
+  /** 先排出来的 PDF，以及排它时的源文件。 */
+  proofs: Map<string, { version: string; at: string; synctex: string | null; texts: Record<string, string>; files: Map<string, string>; key: string; up: number }>
 }
 
 export const PLAIN = 'document.txt'
 const MAX_REPAIRS = 2
+/** 同时改几份。 */
+const HANDS = 6
 const bare = (e: string) => e.replace(/^[^:]+:\d+: /, '')
 
 export class Docs extends EventEmitter {
@@ -94,6 +103,27 @@ export class Docs extends EventEmitter {
     this.report(v, { step, thought: thought.replace(/\*\*/g, '').trim(), done: Object.keys(now).length, drafts: { ...this.progress.get(v.id)?.drafts, ...now } })
   }
 
+  /** 几路同时在写时合起来报告；写好的可能有几千处，只带最近的几处。 */
+  private watchers(v: Version, n: number) {
+    const all = Array.from({ length: n }, () => ({ step: '', count: 0, recent: [] as [string, string][], at: 0 }))
+    return all.map((mine, k) => ({
+      watch: ({ step, thought, text }: Stream) => {
+        // 越写越长，不必每个字都重读一遍
+        if (step === 'writing' && step === mine.step && Date.now() - mine.at < 400) return
+        const now = step === 'writing' ? Object.entries(drafted(partial(text), [])) : []
+        Object.assign(mine, { step, at: Date.now() })
+        if (now.length >= mine.count) Object.assign(mine, { count: now.length, recent: now.slice(-6).map(([id, t]) => [`${k} ${id}`, t]) })
+        this.report(v, {
+          step: all.some((x) => x.step === 'writing') ? 'writing' : step,
+          thought: thought.replace(/\*\*/g, '').trim(),
+          done: all.reduce((sum, x) => sum + x.count, 0),
+          drafts: Object.fromEntries(all.flatMap((x) => x.recent))
+        })
+      },
+      end: () => void (mine.step = 'done')
+    }))
+  }
+
   get(id: string): Doc {
     return this.entry(id).doc
   }
@@ -120,19 +150,44 @@ export class Docs extends EventEmitter {
         if (v.status === 'writing' || v.status === 'compiling') {
           v.status = v.changes.some((c) => c.conflict) ? 'conflict' : 'failed'
           v.error = tr('Interrupted', '已中断')
+          if (v.status === 'failed' && !v.merged) v.changes = []
         }
+        v.proofs = undefined
         v.building = false
         for (const c of v.changes) c.rolling = 0
       }
+      await this.mend(store, doc)
     } else doc = await this.create(store, root, pdfPath)
-    const e: Entry = { doc, store, aborts: new Map(), builds: new Map(), retried: new Set(), previews: new Map() }
+    const e: Entry = { doc, store, aborts: new Map(), builds: new Map(), retried: new Set(), previews: new Map(), base: Promise.resolve(), presses: new Map(), proofs: new Map() }
     this.entries.set(doc.id, e)
+    await this.sweep(doc.id)
     return this.reopen(e)
+  }
+
+  /** 上次还没改完就退出时，缓存里留下的先排的几份。 */
+  private async sweep(id: string) {
+    const dir = join(CACHE, 'proofs', id)
+    const left = await readdir(dir).catch(() => [])
+    await Promise.all(left.filter((f) => !f.endsWith('.synctex')).map((f) => rm(syncAt(sha256(`${f}${join(dir, f)}.synctex`)), { force: true, recursive: true }).catch(() => {})))
+    await rm(dir, { force: true, recursive: true }).catch(() => {})
+  }
+
+  /** 以前编译到一半被停掉的，存下了不完整的 PDF：当作没有编译成功。 */
+  private async mend(store: Store, doc: Doc): Promise<void> {
+    const made = doc.versions.filter((v) => v.origin === 'edit')
+    const all = new Set(made.flatMap((v) => [v.pdf, ...Object.values(v.builds).map((b) => b.pdf)]))
+    const broken = new Set<string | null>()
+    await Promise.all([...all].map(async (sha) => sha && !(await store.intact(sha)) && broken.add(sha)))
+    if (!broken.size) return
+    for (const v of made) {
+      v.builds = Object.fromEntries(Object.entries(v.builds).filter(([, b]) => !broken.has(b.pdf)))
+      if (broken.has(v.pdf)) Object.assign(v, { pdf: null, synctex: null })
+    }
   }
 
   private async reopen(e: Entry): Promise<Doc> {
     await this.pullFolder(e)
-    void this.baseline(e)
+    e.base = this.baseline(e)
     this.recompile(e)
     await e.store.save(e.doc)
     return e.doc
@@ -141,7 +196,7 @@ export class Docs extends EventEmitter {
   /** 之前没有编译成功的版本，看到它时再试一次。 */
   private recompile(e: Entry) {
     const v = e.doc.versions.find((x) => x.id === e.doc.current)
-    if (!e.doc.main || !v?.parentId || v.origin !== 'edit' || v.status !== 'ready' || v.pdf || v.building || !v.changes.length || e.retried.has(v.id)) return
+    if (!e.doc.main || !v?.parentId || v.origin !== 'edit' || v.status !== 'ready' || v.pdf || v.building || !v.changes.length || e.retried.has(v.id) || v.late) return
     e.retried.add(v.id)
     void this.rebuild(e, v)
   }
@@ -155,7 +210,7 @@ export class Docs extends EventEmitter {
       await this.pullFolder(e, asked)
       if (e.doc.versions.length === count && e.doc.synced === synced) continue
       this.commit(e)
-      void this.baseline(e)
+      e.base = this.baseline(e)
     }
   }
 
@@ -204,14 +259,17 @@ export class Docs extends EventEmitter {
   private async pullFolder(e: Entry, asked = ''): Promise<void> {
     const { doc, store } = e
     if (!doc.main) return
-    const files = await collect(doc.root, doc.main)
+    const files = await collect(doc.root, doc.main, doc.inputs)
     if (!(doc.main in files)) return
-    const now = Object.fromEntries(Object.entries(files).map(([p, t]) => [p, sha256(t)]))
-    const same = (v: Version) => {
-      const a = Object.keys(now)
-      return a.length === Object.keys(v.sources).length && a.every((p) => v.sources[p] === now[p])
-    }
     const synced = doc.versions.find((v) => v.id === doc.synced)
+    // 以前收进来、论文没有用到的文件，没有删掉就照样带着
+    for (const p of Object.keys(synced?.sources ?? {}))
+      if (!(p in files)) {
+        const text = await readFile(join(doc.root, p), 'utf8').catch(() => null)
+        if (text !== null) files[p] = text
+      }
+    const now = Object.fromEntries(Object.entries(files).map(([p, t]) => [p, sha256(t)]))
+    const same = (v: Version) => Object.keys({ ...now, ...v.sources }).every((p) => v.sources[p] === now[p] || !part(doc, p))
     if (synced && same(synced)) return
     const known = [...doc.versions].reverse().find(same)
     if (known) {
@@ -259,14 +317,15 @@ export class Docs extends EventEmitter {
   private async baseline(e: Entry): Promise<void> {
     const { doc, store } = e
     const v = doc.versions.find((x) => x.id === doc.current && x.origin === 'import') ?? doc.versions[0]
-    if (!doc.main || v.synctex || v.building) return
+    if (!doc.main || (v.synctex && doc.inputs) || v.building) return
     const needPdf = !v.pdf
     if (needPdf) {
       v.building = true
       this.commit(e)
     }
-    const r = await compile(doc.id, doc.root, doc.main, doc.engine, await store.texts(v))
-    if (r.synctex) v.synctex = await store.put(r.synctex)
+    const r = await this.typeset(e, await store.texts(v))
+    if (r.synctex && !v.synctex) v.synctex = await store.put(r.synctex)
+    await this.learn(e, r)
     if (needPdf) {
       v.building = false
       if (r.pdf) v.pdf = await store.put(r.pdf)
@@ -275,6 +334,32 @@ export class Docs extends EventEmitter {
     v.knownErrors = r.errors.map(bare)
     if (v.changes.length && v.pdf) v.builds[key(v)] = { pdf: v.pdf, synctex: v.synctex }
     this.commit(e)
+  }
+
+  /** 编译全文，并记下用了多久。 */
+  private async typeset({ doc }: Entry, texts: Record<string, string>, options: BuildOptions = {}): Promise<BuildResult> {
+    const r = await compile(doc.id, doc.root, doc.main!, doc.engine, texts, { limit: patience(doc.pace), ...options })
+    if (r.pdf) doc.pace = r.took
+    return r
+  }
+
+  /** 记下论文由哪些文件组成。新认识的文件各个版本都没有改过，按文件夹里现在的内容补上。 */
+  private async learn({ doc, store }: Entry, r: BuildResult): Promise<void> {
+    if (!r.pdf && !doc.inputs) return
+    const more = r.inputs.filter((p) => !doc.inputs?.includes(p))
+    doc.inputs = [...(doc.inputs ?? []), ...more]
+    for (const p of more) {
+      const lack = () => doc.versions.filter((v) => !(p in v.sources) && Object.keys(v.sources).length)
+      const text = lack().length ? await readFile(join(doc.root, p), 'utf8').catch(() => null) : null
+      if (text === null) continue
+      const sha = await store.put(text)
+      for (const v of lack()) v.sources[p] = sha
+    }
+  }
+
+  /** 交给 Codex 的源文件，不含文件夹里论文没有用到的。 */
+  private used({ doc }: Entry, texts: Record<string, string>): Record<string, string> {
+    return Object.fromEntries(Object.entries(texts).filter(([p]) => part(doc, p)))
   }
 
   async setPlainText(id: string, text: string) {
@@ -296,6 +381,7 @@ export class Docs extends EventEmitter {
     const files = await collect(doc.root, main)
     if (!(main in files)) return
     doc.main = main
+    doc.inputs = undefined
     const pdf = await readFile(join(doc.root, doc.pdfPath)).catch(() => Buffer.alloc(0))
     doc.engine = guessEngine(files[main], pdfProducer(pdf))
     if (doc.versions.length === 1) {
@@ -303,7 +389,7 @@ export class Docs extends EventEmitter {
       doc.versions[0].synctex = null
     } else await this.pullFolder(e)
     this.commit(e)
-    void this.baseline(e)
+    e.base = this.baseline(e)
   }
 
   setEngine(id: string, engine: Engine) {
@@ -313,13 +399,16 @@ export class Docs extends EventEmitter {
   }
 
   object(id: string, sha: string) {
-    return this.entry(id).store.get(sha)
+    const e = this.entry(id)
+    const proof = e.proofs.get(sha)
+    return proof ? readFile(proof.at) : e.store.get(sha)
   }
 
   async source(id: string, versionId: string, file: string): Promise<string> {
     const e = this.entry(id)
     const sha = this.version(e, versionId).sources[file]
-    return sha ? e.store.text(sha) : ''
+    if (sha) return e.store.text(sha)
+    return [...e.proofs.values()].reverse().find((p) => p.version === versionId)?.texts[file] ?? ''
   }
 
   // 批注
@@ -478,7 +567,8 @@ export class Docs extends EventEmitter {
       synctexFile: store.objectPath(v.synctex!),
       buildKey: doc.id,
       root: doc.root,
-      up: climb(doc.main!, await store.texts(v))
+      up: climb(doc.main!, await store.texts(v)),
+      main: doc.main!
     }
   }
 
@@ -504,11 +594,14 @@ export class Docs extends EventEmitter {
     const { signal } = abort
     v.status = 'writing'
     v.error = undefined
+    v.changes = []
     this.begin(e, v, v.request.length)
     this.commit(e)
     try {
       const base = this.version(e, v.parentId!)
-      const texts = await store.texts(base)
+      await e.base.catch(() => {})
+      if (signal.aborted) throw new Stopped()
+      const texts = this.used(e, await store.texts(base))
       if (!Object.keys(texts).length) throw new Error(tr('There’s no text to edit', '没有可修改的正文'))
       const hints = await Promise.all(v.request.map((a) => this.hint(e, base, a)))
       const images: string[] = []
@@ -526,33 +619,133 @@ export class Docs extends EventEmitter {
       const given = pickSources(texts, doc.main, hints)
       const refs = await references(this.codex, doc.root, [...askedOf(v, v.request.map((a) => a.id)), v.overall], given, images.length)
       const { model, effort } = this.settings()
+      const power = this.effort(model, effort)
       this.report(v, { step: 'sending' })
-      const thread = await this.codex.thread(model, INSTRUCTIONS)
-      const ask = (text: string, imgs?: string[]) =>
-        this.codex.ask<EditReply>(thread, { text, images: imgs }, EDIT_SCHEMA, this.effort(model, effort), signal, this.watch(v, (r) => drafted(r, v.request)))
 
-      let reply = await ask(editPrompt(given, v.request, hints, v.overall, bib, base.changes, refs.text, v.asked), [...images, ...refs.images])
-      let result = resolve(reply, texts, v.request, hints)
-      let repairs = 0
-      const wrong = () => [...result.problems, ...result.missing.map((i) => `annotation ${i + 1} has neither an edit nor a reply.`)]
-      while (wrong().length && repairs++ < MAX_REPAIRS) {
-        reply = await ask(
-          `Some edits could not be applied:\n${wrong().map((p) => `- ${p}`).join('\n')}\n\nReturn the complete corrected JSON, including the edits that were fine.`
+      const press = this.press(e, v, base, texts, signal)
+      /** 各路到目前为止改好的。 */
+      const found: Change[][] = []
+      const publish = (k: number, changes: Change[]) => {
+        found[k] = changes
+        this.advance(e, v, found.flat())
+        press?.update(v.changes)
+      }
+
+      /** 让 Codex 改 part 里的文件，没法套用的请它改正；fix 用于编译出错以后。写好一处就先拿出来。 */
+      const edit = async (k: number, part: Record<string, string>, prompt: string, watch: (s: Stream) => void, imgs?: string[]) => {
+        const thread = await this.codex.thread(model, INSTRUCTIONS)
+        const ask = (text: string, images?: string[], see = watch) => this.codex.ask<EditReply>(thread, { text, images }, EDIT_SCHEMA, power, signal, see)
+        let ready = 0
+        let last = 0
+        let reply = await ask(prompt, imgs, (s) => {
+          watch(s)
+          if (!press || s.step !== 'writing' || Date.now() - last < 1200) return
+          last = Date.now()
+          const now = finished(partial(s.text))
+          if (now.length <= ready) return
+          ready = now.length
+          const changes = settledIn(now, part, v.request, hints)
+          if (changes.length) publish(k, changes)
+        })
+        let result = resolve(reply, part, v.request, hints)
+        const wrong = () => [...result.problems, ...result.missing.map((i) => `annotation ${i + 1} has neither an edit nor a reply.`)]
+        for (let n = 0; wrong().length && n < MAX_REPAIRS; n++) {
+          const list = `Some edits could not be applied:\n${wrong().map((p) => `- ${p}`).join('\n')}\n\n`
+          if (!v.request.length) {
+            // 针对全文时可能有几百处，只重写有问题的
+            const { edits } = await ask(`${list}Return the JSON with these edits only, corrected. The others are kept.`)
+            reply = { edits: [...reply.edits.filter((_, i) => !result.bad.has(i)), ...edits], replies: [] }
+            result = resolve(reply, part, v.request, hints)
+            continue
+          }
+          const next = resolve(await ask(`${list}Return the complete corrected JSON, including the edits that were fine.`), part, v.request, hints)
+          // 改正时漏掉了原本可用的修改，就保留上一次的
+          if (next.missing.length > result.missing.length) break
+          result = next
+        }
+        return {
+          k,
+          files: Object.keys(part),
+          get result() {
+            return result
+          },
+          fix: async (errors: string) => {
+            const whole = !!v.request.length
+            const next = await ask(`With the first candidate of every edit applied, LaTeX reports:\n${errors}\n\nReturn ${whole ? 'the complete corrected JSON' : 'the JSON with only the edits that have to change, each with the same "original" as before. The others are kept'}.`)
+            const same = (a: EditReply['edits'][number], b: typeof a) => a.file === b.file && squash(a.original) === squash(b.original)
+            if (!whole) next.edits.unshift(...reply.edits.filter((x) => !next.edits.some((y) => same(x, y))))
+            const fixed = resolve(next, part, v.request, hints)
+            if (!fixed.changes.length || fixed.problems.length > (whole ? 0 : result.problems.length)) return false
+            reply = next
+            result = fixed
+            return true
+          }
+        }
+      }
+
+      /** 先单独排一遍，新出的错误当场请它改。 */
+      const proofread = async (x: Awaited<ReturnType<typeof edit>>) => {
+        publish(x.k, x.result.changes)
+        const errors = await press?.settle(x.files)
+        if (errors?.length && (await x.fix(errors.slice(0, 8).join('\n')).catch(() => false))) publish(x.k, x.result.changes)
+      }
+
+      const crew: Awaited<ReturnType<typeof edit>>[] = []
+      let left: string | undefined
+      if (v.request.length || weigh(Object.values(given).join('')) < WHOLE) {
+        crew.push(await edit(0, texts, editPrompt(given, v.request, hints, v.overall, bib, base.changes, refs.text, v.asked), this.watch(v, (r) => drafted(r, v.request)), [...images, ...refs.images]))
+        await proofread(crew[0])
+      } else {
+        // 一次写不完：先通读全文定下统一的写法，再分成几份同时改
+        const thread = await this.codex.thread(model, PLAN_INSTRUCTIONS)
+        const plan = await this.codex.ask<{ decisions: string; files: string[] }>(
+          thread, { text: planPrompt(given, v.overall, refs.text), images: refs.images }, PLAN_SCHEMA, power, signal,
+          (s) => this.report(v, { step: 'thinking', thought: s.thought.replace(/\*\*/g, '').trim() })
         )
-        // 改正时漏掉了原本可用的修改，就保留上一次的
-        const next = resolve(reply, texts, v.request, hints)
-        if (next.missing.length > result.missing.length) break
-        result = next
+        const parts = shares(Object.fromEntries(Object.entries(given).filter(([p]) => plan.files.some((f) => f.replace(/^\.\//, '') === p))))
+        const eyes = this.watchers(v, parts.length)
+        const queue = parts.map((_, k) => k)
+        const done: typeof crew = []
+        let failure: unknown
+        const lost: string[] = []
+        const hand = async () => {
+          for (let k = queue.shift(); k !== undefined; k = queue.shift()) {
+            const part = parts[k]
+            const once = () => edit(k, part, partPrompt(part, v.overall, plan.decisions, refs.text), eyes[k!].watch, refs.images)
+            try {
+              done[k] = await once().catch((err) => {
+                if (signal.aborted) throw err
+                return once()
+              })
+              await proofread(done[k])
+            } catch (err) {
+              if (signal.aborted) throw err
+              failure = err
+              lost.push(...Object.keys(part))
+            } finally {
+              eyes[k].end()
+            }
+          }
+        }
+        await Promise.all(Array.from({ length: HANDS }, hand))
+        crew.push(...done.filter(Boolean))
+        if (failure && !crew.length) throw failure
+        // 有几份没改成，其余照样留下
+        if (lost.length) left = tr(`${many(lost.length, 'file')} not edited: ${message(failure)}`, `${lost.length} 个文件没有改：${message(failure)}`)
       }
 
       const adopt = () => {
-        v.changes = result.changes
-        v.replies = result.changes.length ? [...result.replies, ...result.missing.map((i) => ({ annotationId: v.request[i].id, text: tr('Not changed', '未修改') }))] : result.replies
+        const changes = crew.flatMap((x) => x.result.changes)
+        const replies = crew.flatMap((x) => x.result.replies)
+        const missing = crew.flatMap((x) => x.result.missing)
+        this.advance(e, v, changes, false)
+        v.replies = changes.length ? [...replies, ...missing.map((i) => ({ annotationId: v.request[i].id, text: tr('Not changed', '未修改') }))] : replies
         v.builds = {}
+        press?.update(v.changes)
       }
       adopt()
       if (!v.changes.length) {
-        if (!v.replies.length) throw new Error(tr('Codex returned no usable edits', '没有得到可用的修改'))
+        if (!v.replies.length) throw new Error(left ?? tr('Codex returned no usable edits', '没有得到可用的修改'))
         Object.assign(v, { sources: base.sources, pdf: base.pdf, synctex: base.synctex, status: 'ready' })
         this.finish(e, v)
         return
@@ -565,19 +758,21 @@ export class Docs extends EventEmitter {
       }
 
       await this.build(e, v, texts, signal, async (errors) => {
-        reply = await ask(`With the first candidate of every edit applied, LaTeX reports:\n${errors}\n\nReturn the complete corrected JSON.`)
-        const fixed = resolve(reply, texts, v.request, hints)
-        if (!fixed.changes.length || fixed.problems.length) return false
-        result = fixed
+        let any = false
+        // 只找改了出错文件的那几路
+        for (const x of crew) if (crew.length === 1 || x.files.some((f) => errors.includes(basename(f)))) any = (await x.fix(errors)) || any
         adopt()
-        return true
-      })
+        return any
+      }, left)
     } catch (err) {
       if (signal.aborted || err instanceof Stopped) return
       v.status = 'failed'
       v.error = message(err)
+      v.changes = []
+      v.proofs = undefined
       this.commit(e)
     } finally {
+      this.clear(e, v)
       if (e.aborts.get(v.id) === abort) {
         e.aborts.delete(v.id)
         this.end(v)
@@ -585,30 +780,115 @@ export class Docs extends EventEmitter {
     }
   }
 
+  /** 换上目前改好的各处；没有变的还是原来那一处，正在看的不会关掉。 */
+  private advance(e: Entry, v: Version, changes: Change[], tell = true) {
+    const old = new Map(v.changes.map((c) => [`${c.file} ${c.offset}`, c]))
+    v.changes = changes.map((c) => {
+      const was = old.get(`${c.file} ${c.offset}`)
+      return was && was.original === c.original && was.candidates.join('\0') === c.candidates.join('\0') ? was : c
+    })
+    this.trim(e, v)
+    if (tell) this.commit(e)
+  }
+
+  /** 边写边排；没有 TeX 时不需要。 */
+  private press(e: Entry, v: Version, base: Version, texts: Record<string, string>, signal: AbortSignal): Press | undefined {
+    const { doc } = e
+    if (!doc.main) return
+    const press = new Press({
+      id: doc.id,
+      root: doc.root,
+      main: doc.main,
+      engine: doc.engine,
+      pace: doc.pace,
+      texts,
+      known: base.knownErrors,
+      apply: (changes) => this.applied(texts, changes),
+      landed,
+      timed: (r) => void (r.pdf && (doc.pace = r.took)),
+      show: (sheet) => this.show(e, v, sheet)
+    })
+    e.presses.set(v.id, press)
+    signal.addEventListener('abort', () => press.close(), { once: true })
+    return press
+  }
+
+  /** 收下先排出来的一份。只放在缓存里，全部改完后不再需要。 */
+  private async show(e: Entry, v: Version, sheet: Sheet) {
+    const pdf = sha256(sheet.pdf)
+    const dir = join(CACHE, 'proofs', e.doc.id)
+    const at = join(dir, pdf)
+    await mkdir(dir, { recursive: true })
+    await writeFile(at, sheet.pdf)
+    if (sheet.synctex) await writeFile(`${at}.synctex`, sheet.synctex)
+    if (!e.presses.has(v.id)) return void this.discard(e, pdf, at)
+    e.proofs.set(pdf, { version: v.id, at, synctex: sheet.synctex ? `${at}.synctex` : null, texts: sheet.texts, files: new Map(sheet.with.map((c) => [c.id, c.file])), key: sheet.key, up: sheet.up })
+    v.proofs = [...(v.proofs ?? []).filter((p) => p.pdf !== pdf), { pdf, synctex: sheet.synctex && pdf, ids: sheet.with.map((c) => c.id), only: sheet.only }]
+    this.trim(e, v)
+    this.commit(e)
+  }
+
+  /** 同一个文件又改过的，先前排的位置对不上了；每处只留最早排好的，全文只留最新的。 */
+  private trim(e: Entry, v: Version) {
+    if (!v.proofs) return
+    const now = new Set(v.changes.map((c) => c.id))
+    const seen = new Set<string>()
+    const latest = v.proofs.findLast((p) => !p.only)
+    v.proofs = v.proofs.filter((p) => {
+      const files = e.proofs.get(p.pdf)?.files
+      const moved = new Set([...(files ?? [])].filter(([id]) => !now.has(id)).map(([, f]) => f))
+      const good = v.changes.filter((c) => (p.only ?? p.ids).includes(c.id) && !moved.has(c.file) && !seen.has(c.id))
+      for (const c of good) seen.add(c.id)
+      if (p.only) p.only = p.only.filter((id) => good.some((c) => c.id === id))
+      if (good.length || p === latest) return true
+      if (e.proofs.has(p.pdf)) this.discard(e, p.pdf, e.proofs.get(p.pdf)!.at)
+      return false
+    })
+  }
+
+  /** 界面可能还在用，过一会儿再删。 */
+  private discard(e: Entry, pdf: string, at: string) {
+    setTimeout(() => {
+      if (e.doc.versions.some((v) => v.proofs?.some((p) => p.pdf === pdf))) return
+      e.proofs.delete(pdf)
+      for (const f of [at, `${at}.synctex`, syncAt(sha256(`${pdf}${at}.synctex`))]) void rm(f, { force: true, recursive: true }).catch(() => {})
+    }, 60000).unref()
+  }
+
+  /** 改完或停下以后，先排的都不要了。 */
+  private clear(e: Entry, v: Version) {
+    e.presses.get(v.id)?.close()
+    e.presses.delete(v.id)
+    v.proofs = undefined
+    for (const [pdf, p] of e.proofs) if (p.version === v.id) this.discard(e, pdf, p.at)
+  }
+
   /** 应用所选方案并编译。出现新的错误时由 revise 改正 v.changes，改不了就保留现状。 */
-  private async build(e: Entry, v: Version, texts: Record<string, string>, signal: AbortSignal, revise?: (errors: string) => Promise<boolean>) {
-    const { doc, store } = e
-    const main = doc.main!
+  private async build(e: Entry, v: Version, texts: Record<string, string>, signal: AbortSignal, revise?: (errors: string) => Promise<boolean>, left?: string) {
+    const { store } = e
     v.status = 'compiling'
     this.commit(e)
     let known: string[] | null = null
     for (let repairs = 0; ; repairs++) {
       this.report(v, { step: 'compiling' })
       const next = this.applied(texts, v.changes)
-      const r = await compile(doc.id, doc.root, main, doc.engine, next)
+      const r = (await e.presses.get(v.id)?.take(next)) ?? (await this.typeset(e, next, { signal }))
       if (signal.aborted) throw new Stopped()
-      if (r.errors.length && !known) known = (await compile(doc.id, doc.root, main, doc.engine, texts)).errors.map(bare)
+      if (r.errors.length && !known) known = (await this.typeset(e, texts, { signal })).errors.map(bare)
       const fresh = r.errors.filter((x) => !known!.includes(bare(x)))
       if (fresh.length && revise && repairs < MAX_REPAIRS && (await revise(fresh.slice(0, 8).join('\n')))) continue
       v.sources = await store.putAll(next)
+      await this.learn(e, r)
       v.pdf = r.pdf ? await store.put(r.pdf) : null
       v.synctex = r.synctex ? await store.put(r.synctex) : null
       v.knownErrors = known ?? []
-      v.buildError = r.pdf ? undefined : (fresh[0] ?? r.errors[0] ?? tr('Couldn’t compile', '编译失败'))
+      v.buildError = r.pdf ? left : (fresh[0] ?? r.errors[0] ?? tr('Couldn’t compile', '编译失败'))
+      v.late = r.late || undefined
       v.builds[key(v)] = { pdf: v.pdf, synctex: v.synctex }
       break
     }
     v.status = 'ready'
+    this.clear(e, v)
     this.finish(e, v)
   }
 
@@ -734,7 +1014,7 @@ export class Docs extends EventEmitter {
       const ask = async (text: string) =>
         arrange(await this.codex.ask<MergeReply>(thread, { text }, MERGE_SCHEMA, this.effort(model, effort), signal, this.watch(v, settled)), texts, list, versions.map((x) => x.id), picked)
       const hints = list.map((c): Hint => ({ file: c.file, line: 1 }))
-      let got = await ask(mergePrompt(pickSources(texts, doc.main, hints), versions, list, picked, note))
+      let got = await ask(mergePrompt(pickSources(this.used(e, texts), doc.main, hints), versions, list, picked, note))
       for (let n = 0; got.problems.length && n < MAX_REPAIRS; n++)
         got = await ask(`Some of this could not be applied:\n${got.problems.map((p) => `- ${p}`).join('\n')}\n\nReturn the complete corrected JSON, including the parts that were fine.`)
       v.changes = got.changes
@@ -807,7 +1087,7 @@ export class Docs extends EventEmitter {
     let v = this.version(e, versionId)
     const at = v.changes.findIndex((c) => c.id === changeId)
     const c = v.changes[at]
-    if (!c || c.chosen === index || index < -1 || index >= c.candidates.length) return
+    if (!c || v.status === 'writing' || v.status === 'compiling' || c.chosen === index || index < -1 || index >= c.candidates.length) return
     if (v.id === e.doc.synced || e.doc.versions.some((x) => x.parentId === v.id || x.merged?.includes(v.id))) {
       // 已有下级版本，或与文件夹里的源文件一致时另起分支，原来的保持不变
       const copy = structuredClone(v)
@@ -851,11 +1131,12 @@ export class Docs extends EventEmitter {
     this.commit(e)
     await new Promise((r) => setTimeout(r, 250))
     if (e.builds.get(v.id) !== ticket) return
-    const r = await compile(doc.id, doc.root, doc.main, doc.engine, texts)
+    const r = await this.typeset(e, texts)
     const done = { pdf: r.pdf ? await store.put(r.pdf) : null, synctex: r.synctex ? await store.put(r.synctex) : null }
     v.builds[k] = done
     if (e.builds.get(v.id) !== ticket) return
     Object.assign(v, done)
+    v.late = r.late || undefined
     v.buildError = r.pdf ? undefined : (r.errors.find((x) => !v.knownErrors.includes(bare(x))) ?? tr('Couldn’t compile', '编译失败'))
     v.building = false
     this.commit(e)
@@ -866,14 +1147,15 @@ export class Docs extends EventEmitter {
     const e = this.entry(id)
     const { doc, store } = e
     const v = this.version(e, versionId)
+    // 还在修改时，正在看的先排
+    e.presses.get(v.id)?.first(changeId)
     const changes = v.changes.map((c) => (c.id === changeId ? { ...c, chosen: index } : c))
     const k = key({ ...v, changes })
     if (!doc.main || v.status !== 'ready' || v.builds[k]) return
     const running = e.previews.get(`${v.id} ${k}`)
     if (running) return running
-    const main = doc.main
     const work = (async () => {
-      const r = await compile(doc.id, doc.root, main, doc.engine, this.applied(await this.origin(e, v), changes))
+      const r = await this.typeset(e, this.applied(await this.origin(e, v), changes))
       v.builds[k] ??= { pdf: r.pdf ? await store.put(r.pdf) : null, synctex: r.synctex ? await store.put(r.synctex) : null }
       this.commit(e)
     })().finally(() => e.previews.delete(`${v.id} ${k}`))
@@ -885,7 +1167,7 @@ export class Docs extends EventEmitter {
     const e = this.entry(id)
     const v = this.version(e, versionId)
     const c = v.changes.find((x) => x.id === changeId)
-    if (!c || c.rolling) return
+    if (!c || c.rolling || v.status !== 'ready') return
     c.rolling = count
     this.commit(e)
     try {
@@ -914,6 +1196,13 @@ export class Docs extends EventEmitter {
   async sourceRects(id: string, versionId: string, file: string, start: number, end: number, size: [number, number], pdf?: string): Promise<Rect[]> {
     const e = this.entry(id)
     let v = this.version(e, versionId)
+    const proof = pdf ? e.proofs.get(pdf) : undefined
+    if (proof) {
+      const text = proof.texts[file]
+      if (!proof.synctex || text === undefined) return []
+      const at = (o: number) => text.slice(0, o).split('\n').length
+      return sourceToPdf({ sha: sha256(pdf + proof.synctex), pdfFile: proof.at, synctexFile: proof.synctex, buildKey: proof.key, root: e.doc.root, up: proof.up, main: e.doc.main! }, file, at(start), at(end), size)
+    }
     // 还没有选用的方案也排过，要用它自己的源码和 SyncTeX
     const other = pdf && pdf !== v.pdf ? Object.entries(v.builds).find(([, b]) => b.pdf === pdf) : undefined
     if (other) {
@@ -951,6 +1240,9 @@ export class Docs extends EventEmitter {
     this.commit(e)
   }
 }
+
+/** 论文用到的文件；还没编译过时都算。 */
+const part = (doc: Doc, p: string) => !doc.inputs || p === doc.main || !/\.(tex|ltx|tikz)$/i.test(p) || doc.inputs.includes(p)
 
 const key = (v: Version) => v.changes.map((c) => c.chosen).join(',')
 
@@ -1014,6 +1306,20 @@ export function arrange(reply: MergeReply, texts: Record<string, string>, list: 
   return { changes, problems }
 }
 
+/** 答复里已经写完的几处；最后一处可能还在写。 */
+const finished = (reply: Partial<EditReply> | null): EditReply['edits'] =>
+  (reply?.edits ?? []).slice(0, reply?.replies ? undefined : -1).filter((x) => x.file && typeof x.original === 'string' && Array.isArray(x.annotations) && x.candidates?.length)
+
+/** 其中可以先拿出来看的；一张表逐格改时，要等这张表写完。 */
+function settledIn(edits: EditReply['edits'], texts: Record<string, string>, request: Annotation[], hints: (Hint | null)[]): Change[] {
+  const { changes } = resolve({ edits, replies: [] }, texts, request, hints)
+  const last = edits.at(-1)
+  const same = (c: Change) => !!last && basename(c.file) === basename(last.file) && squash(c.original).includes(squash(last.original))
+  const whole = (c: Change) => squash(c.original) === squash(last!.original)
+  const inTable = (c: Change) => tables(texts[c.file]).some(([a, b]) => c.offset > a && c.offset + c.original.length < b)
+  return changes.filter((c) => !same(c) || (whole(c) && !inTable(c)))
+}
+
 /** 一处修改在改后源码中的起点。 */
 const landed = (all: Change[], c: Change) =>
   c.offset + all.reduce((n, x) => (x.file === c.file && x.offset < c.offset && x.chosen >= 0 ? n + x.candidates[x.chosen].length - x.original.length : n), 0)
@@ -1023,8 +1329,11 @@ export function resolve(
   texts: Record<string, string>,
   request: Annotation[],
   hints: (Hint | null)[]
-): { changes: Change[]; replies: Reply[]; problems: string[]; missing: number[] } {
+): { changes: Change[]; replies: Reply[]; problems: string[]; missing: number[]; bad: Set<number> } {
   const problems: string[] = []
+  /** 有问题的是第几处。 */
+  const bad = new Set<number>()
+  const from = new Map<string, number>()
   const changes: Change[] = []
   const names = Object.keys(texts)
   reply.edits.forEach((edit, i) => {
@@ -1032,6 +1341,7 @@ export function resolve(
     const want = edit.file.replace(/^\.\//, '')
     const file = names.find((n) => n === want) ?? names.find((n) => n.endsWith('/' + want) || basename(n) === basename(want))
     if (!file) {
+      bad.add(i)
       problems.push(`${label}: file "${edit.file}" does not exist. Files: ${names.join(', ')}`)
       return
     }
@@ -1040,13 +1350,16 @@ export function resolve(
     const near = h ? source.split('\n').slice(0, h.line - 1).join('\n').length : undefined
     const at = locate(source, edit.original, near) ?? locate(source, restoreEscapes(edit.original), near)
     if (!at) {
+      bad.add(i)
       problems.push(`${label}: "original" must be copied verbatim from ${file} and occur exactly once.`)
       return
     }
     const candidates = clean(edit.candidates, at.text)
     if (!candidates.length) return
+    const id = uid()
+    from.set(id, i)
     changes.push({
-      id: uid(),
+      id,
       annotationIds: edit.annotations.map((n) => request[n - 1]?.id).filter(Boolean),
       file,
       offset: at.offset,
@@ -1063,15 +1376,58 @@ export function resolve(
   for (const c of changes) {
     const last = kept.at(-1)
     if (last && last.file === c.file && c.offset < last.offset + last.original.length) {
+      bad.add(from.get(last.id)!).add(from.get(c.id)!)
       problems.push(`edits on "${last.original.slice(0, 50)}…" and "${c.original.slice(0, 50)}…" overlap; merge them into one.`)
       continue
     }
     kept.push(c)
   }
+  const gathered = gather(kept, texts)
   const replies = reply.replies
     .filter((r) => request[r.annotation - 1] && r.text.trim())
     .map((r) => ({ annotationId: request[r.annotation - 1].id, text: r.text.trim() }))
   const answered = new Set([...kept.flatMap((c) => c.annotationIds), ...replies.map((r) => r.annotationId)])
   const missing = request.flatMap((a, i) => (answered.has(a.id) ? [] : [i]))
-  return { changes: kept, replies, problems, missing }
+  return { changes: gathered, replies, problems, missing, bad }
+}
+
+const TABLE = /\\(begin|end)\{(tabular[xy]?\*?|tabulary|longtable|sidewaystable|(?:long|tall)?tblr|NiceTabular[X*]?)\}/g
+
+/** 每张表格的起止，嵌套的只算最外层。 */
+function tables(source: string): [number, number][] {
+  const out: [number, number][] = []
+  let depth = 0
+  let start = 0
+  for (const m of source.matchAll(TABLE)) {
+    if (m[1] === 'begin') {
+      if (!depth++) start = m.index
+    } else if (depth && !--depth) out.push([start, m.index + m[0].length])
+  }
+  return out
+}
+
+/** 同一张表格里为同一件事改的几格合成一处，整张表格一起看、一起选。 */
+export function gather(changes: Change[], texts: Record<string, string>): Change[] {
+  const spans = new Map<string, [number, number][]>()
+  const spanOf = (c: Change) => {
+    if (!spans.has(c.file)) spans.set(c.file, tables(texts[c.file]))
+    return spans.get(c.file)!.find(([a, b]) => c.offset >= a && c.offset + c.original.length <= b)
+  }
+  const out: Change[] = []
+  for (let i = 0; i < changes.length; i++) {
+    const c = changes[i]
+    const at = spanOf(c)
+    const list = [c]
+    while (at && changes[i + 1] && spanOf(changes[i + 1]) === at && changes[i + 1].annotationIds.join() === c.annotationIds.join()) list.push(changes[++i])
+    if (list.length === 1) {
+      out.push(c)
+      continue
+    }
+    const original = texts[c.file].slice(...at!)
+    const candidates = Array.from({ length: Math.max(...list.map((x) => x.candidates.length)) }, (_, k) =>
+      applyEdits(original, list.map((x) => ({ file: x.file, offset: x.offset - at![0], original: x.original, text: x.candidates[k] ?? x.candidates[0] })))
+    )
+    out.push({ ...c, offset: at![0], original, candidates: [...new Set(candidates)] })
+  }
+  return out
 }

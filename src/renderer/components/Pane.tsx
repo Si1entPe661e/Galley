@@ -12,7 +12,7 @@ import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, o
 import { PLAIN, placed, placedAt } from '../locate'
 import { type Block, type Mark, cramped, labelsOf, markAt, marked, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
-import { type Side, attempt, basis, comparable, get, groupingOf, groupsOf, nameOf, numbersOf, penNow, revealChange, set, tintOf, toggleGrouped, useApp, versionOf } from '../state'
+import { type Side, attempt, basis, comparable, get, groupingOf, groupsOf, nameOf, numbersOf, penNow, proofed, revealChange, set, tintOf, toggleGrouped, useApp, versionOf, viewable } from '../state'
 import { ChangePanel } from './ChangePanel'
 import { Composer } from './Composer'
 import { Peek, Swap } from './Shot'
@@ -290,8 +290,8 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   const { doc, comparison, tool, zoom, draft, open, hover, reveal, linked, preview } = useApp(
     useShallow((s) => ({ doc: s.doc!, comparison: s.compare, tool: s.tool, zoom: s.zoom, draft: s.draft, open: s.open, hover: s.hover, reveal: s.reveal, linked: s.linked, preview: s.preview }))
   )
-  const v = versionOf(doc)!
-  const compare = comparable(doc, v)
+  const current = versionOf(doc)!
+  const compare = comparable(doc, current)
   const comparing = !!comparison
   // 比较时，框的线型表示这处是哪个版本改的；几个版本都改过时，用这一侧版本自己的
   const lineOf = (c: Change) => {
@@ -301,12 +301,14 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   }
   // “修改后”沿用旧稿的版面，预览时才是重新排好的新版
   const clean = compare && side === 'new' && preview
+  // 还在修改时，预览的是后台最近排好的那份
+  const v = clean ? proofed(current) : current
   const after = compare && side === 'new' && !preview
   const shown = compare && !clean ? versionOf(doc, v.parentId)! : v
   const base = basis(doc, shown)
   const patched = base.version !== shown
   const file = usePdf(doc.id, base.pdf)
-  const changes = compare && (v.status === 'ready' || v.status === 'conflict') ? v.changes : NONE
+  const changes = compare && (viewable(v) || v.status === 'conflict') ? v.changes : NONE
   /** 眼前的页。 */
   const page = useRef((): number => 1)
   const here = () => page.current()
@@ -640,7 +642,9 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   /** 右侧工具占的宽度。 */
   const rail = !comparing && (!split || side === 'new') ? 50 : 0
   const popover = (rs: Region[], w: number, node: (maxHeight: number) => ReactNode, flip = 0) => {
-    const e = extent(rs)
+    // 页面上没有对应的位置，放在眼前
+    const eye = scrollTop() + TOP - 12
+    const e = rs.length ? extent(rs) : { left: 0, right: box.w, top: eye, bottom: eye }
     const height = e.bottom - e.top
     const max = Math.max(300, box.h - TOP - 26 - Math.min(height, box.h * 0.4) - 34)
     const min = scroller.current ? scroller.current.scrollLeft + 12 : 12
@@ -808,7 +812,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
             const e = extent(peekAt)
             return <Peek key={peeked.id} doc={doc} v={v} c={peeked} scale={scale} left={e.left} top={e.top} room={box.w - 44 - rail} margin={rail} shown={(after || split) && !cramped(marks.get(peeked.id))} />
           })() : null}
-          {opened && openedAt?.length
+          {opened && openedAt
             ? popover(openedAt, Math.min(pictured(opened) ? 680 : opened.candidates.length + opened.rolling > 1 && !split ? 760 : 460, box.w - 24 - rail), (h) => (
                 <ChangePanel file={file} doc={doc} version={v} change={opened} wide={!split && box.w > 700} maxHeight={h} />
               ))

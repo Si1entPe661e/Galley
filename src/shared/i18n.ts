@@ -22,6 +22,7 @@ const STORED: [RegExp, string, string][] = [
   [/^(?:Couldn’t compile|编译失败)$/, 'Couldn’t compile', '编译失败'],
   [/^(?:TeX not found|未找到 TeX)$/, 'TeX not found', '未找到 TeX'],
   [/^(?:Missing file|缺少文件) (.+)$/, 'Missing file $1', '缺少文件 $1'],
+  [/^(?:Compiling took more than|编译超过) (\d+) (?:minutes? and was stopped|分钟，已停止)$/, 'Compiling took more than $1 minutes and was stopped', '编译超过 $1 分钟，已停止'],
   [/^(?:Not changed|未修改)$/, 'Not changed', '未修改']
 ]
 

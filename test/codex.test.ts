@@ -156,7 +156,12 @@ test('没有批注，只有针对全文的要求：每张表格整个换掉', { 
     assert.match(own[0].original, /\\begin\{tabular\}[\s\S]*\\end\{tabular\}/)
     assert.doesNotMatch(own[0].candidates[0], /\p{Script=Han}/u)
   }
-  assert.equal(v.changes.filter((c) => c.file === 'sections/data.tex' && c.original.includes('\\papertable')).length, 2)
+  // 标题和表注可以一起改，也可以分几处改；正文一字不动
+  const calls = /^\\papertable.*$/gm
+  const [was, now] = await Promise.all([doc.versions[0].id, v.id].map((x) => docs.source(doc.id, x, 'sections/data.tex')))
+  assert.equal(now.match(calls)?.length, 2)
+  for (const call of now.match(calls)!) assert.doesNotMatch(call, /\p{Script=Han}/u)
+  assert.equal(now.replace(calls, ''), was.replace(calls, ''))
   assert.ok(!v.changes.some((c) => c.file === 'sections/body.tex'))
   await docs.flush()
 })

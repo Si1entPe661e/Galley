@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { launch, slow } from './driver.mjs'
@@ -54,6 +54,85 @@ test('没有批注也能提交全文要求；表格浮现重新排好的样子�
   }
 })
 
+test('Codex 还没写完，改好的表格就能看前后对比；写完后接着能改选', { timeout: 120000 * slow }, async () => {
+  const ui = await launch({ fixture: 'report', env: { FAKE_DELAY: '200', FAKE_HOLD: '1' } })
+  const { page } = ui
+  try {
+    await page.locator('.pane .textLayer span').first().waitFor()
+    await page.locator('.dock textarea').fill('表格换成英文')
+    await page.locator('.dock .primary').click()
+    const rows = page.locator('.rows .row')
+    await page.waitForFunction(() => document.querySelectorAll('.rows .row').length === 3, null, { timeout: 30000 * slow })
+    assert.equal(await page.locator('.dock.run').count(), 1, '还在修改')
+    await page.waitForFunction(() => document.querySelectorAll('.pane .boxes path').length === 3)
+
+    await rows.nth(2).click()
+    await page.waitForFunction(() => document.querySelectorAll('.change-panel .fitted canvas').length === 2, null, { timeout: 40000 * slow })
+    await ui.shot('early-panel')
+    // 还没写完时只看
+    assert.equal(await page.locator('.change-panel footer').count(), 0)
+    await page.locator('.change-panel .option.original').click()
+    assert.ok(await page.locator('.change-panel .option').nth(1).evaluate((el) => el.classList.contains('chosen')))
+
+    await view(page, 1)
+    await page.waitForFunction(() => document.querySelectorAll('.pane[data-side="new"] .crop canvas').length === 1, null, { timeout: 20000 * slow })
+    await page.waitForFunction(() => !document.querySelector('.toolbar [aria-label="预览"]').disabled, null, { timeout: 40000 * slow })
+    await page.locator('.toolbar [aria-label="预览"]').click()
+    await page.waitForFunction(() => /Observations/.test(document.querySelector('.pane[data-side="new"] .textLayer')?.textContent ?? ''), null, { timeout: 20000 * slow })
+    await rows.nth(2).click()
+    await page.locator('.change-panel').waitFor()
+    await page.waitForFunction(() => document.querySelectorAll('.pane[data-side="new"] .boxes path').length === 1)
+    assert.equal(await page.locator('.rows .draft').count(), 0, '已经列出的不重复')
+    await ui.shot('early-preview')
+
+    writeFileSync(join(ui.base, 'data/go'), '')
+    await ready(page, 2)
+    await page.locator('.change-panel footer').waitFor()
+    await page.waitForFunction(() => document.querySelectorAll('.change-panel .fitted canvas').length === 3, null, { timeout: 40000 * slow })
+    assert.equal(await page.locator('.rows .problem').count(), 0)
+    assert.equal(await rows.count(), 3)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('表格放在文件夹之外、一格一格改：整张表格一处，列表写明改了什么；改宏不乱框页面', { timeout: 120000 * slow }, async () => {
+  const outside = (root) => {
+    renameSync(join(root, 'tables'), join(root, '../tables'))
+    const main = readFileSync(join(root, 'main.tex'), 'utf8')
+    writeFileSync(join(root, 'main.tex'), main.replace('\\input{tables/', '\\input{\\tabledir/').replace('% 表格统一', '\\newcommand{\\tabledir}{../tables}\n% 表格统一'))
+  }
+  const ui = await launch({ fixture: 'report', env: { FAKE_DELAY: '200' }, prepare: outside })
+  const { page } = ui
+  try {
+    await page.locator('.dock textarea').fill('逐格换成英文')
+    await page.locator('.dock .primary').click()
+    await ready(page, 2)
+    assert.equal(await page.locator('.rows .problem').count(), 0)
+    const rows = page.locator('.rows .row')
+    assert.equal(await rows.count(), 2)
+    assert.equal(await page.locator('.rows .ask').innerText(), '逐格换成英文')
+    assert.equal(await rows.nth(0).innerText(), '排版命令')
+    assert.match(await rows.nth(1).innerText(), /^Variable · Observations[\s\S]*变量 · 观测值/)
+
+    // 宏在页面上没有位置：看得到内容，但不框住别处
+    await rows.nth(0).click()
+    await page.locator('.change-panel').waitFor()
+    assert.match(await page.locator('.change-panel').innerText(), /footnotesize/)
+    assert.equal(await page.locator('.pane .boxes path.open').count(), 0)
+    await ui.shot('outside-macro')
+
+    await rows.nth(1).click()
+    await page.waitForFunction(() => document.querySelectorAll('.change-panel .fitted canvas').length === 2 && document.querySelectorAll('.pane .boxes path').length === 1, null, { timeout: 30000 * slow })
+    await ui.shot('outside-table')
+    assert.match(readFileSync(join(ui.root, '../tables/loans.tex'), 'utf8'), /变量/)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
 test('Chat 改过的文件也能看修改前后；换回原文时另起版本', { timeout: 120000 * slow }, async () => {
   const ui = await launch({ fixture: 'report' })
   const { page } = ui
@@ -66,7 +145,7 @@ test('Chat 改过的文件也能看修改前后；换回原文时另起版本', 
     await ready(page, 2)
     await page.locator('.chat [aria-label="收起"]').click()
     assert.equal(await page.locator('.rows .row').count(), 4)
-    assert.equal(await page.locator('.rows .row strong').first().innerText(), '表格换成英文')
+    assert.equal(await page.locator('.rows .ask').innerText(), '表格换成英文')
     await swapped(page)
     await ui.shot('figure-chat')
     await view(page, 2)

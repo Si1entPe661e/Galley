@@ -33,7 +33,8 @@ export async function saveDraft(draft: Draft, file: PdfFile): Promise<string | u
     // 旧稿与“修改后”用同一版面，预览是新的排版；两边的位置都记下
     const clean = draft.side === 'new' && get().preview
     const base = basis(doc, clean ? versionOf(doc, v.parentId)! : v)
-    const target = base.pdf ? await openPdf(doc.id, base.pdf) : null
+    // 那份打不开时，批注照样留下，只记所在的这一侧
+    const target = base.pdf ? await openPdf(doc.id, base.pdf).catch(() => null) : null
     let found: Region[] = []
     if (target) {
       // 选中的句子已经改写时，对应到改写的那处；其余按文字查找
@@ -41,8 +42,8 @@ export async function saveDraft(draft: Draft, file: PdfFile): Promise<string | u
         const hits = v.changes.filter((c) => ids.includes(c.id))
         return (await Promise.all(hits.map((c) => locateChange(doc, v, c, target, clean ? 'old' : 'new', !clean && base.version !== v)))).flat()
       }
-      found = inside ? await changed() : []
-      if (!found.length) found = (await target.index).find(words(draft.quote).map((w) => w.t), page, 0.7) ?? (await changed())
+      found = inside ? await changed().catch(() => []) : []
+      if (!found.length) found = (await target.index).find(words(draft.quote).map((w) => w.t), page, 0.7) ?? (await changed().catch(() => []))
     }
     if (clean) parentRects = found.length ? regionsToRects(found) : undefined
     else {
@@ -67,7 +68,9 @@ export async function saveDraft(draft: Draft, file: PdfFile): Promise<string | u
       imageData: draft.kind === 'area' ? await cropPng(file, draft.rects[0]) : undefined
     })
   )
-  if (id) await join(id)
+  // 没有存下，写好的还在
+  if (!id) return void set({ draft })
+  await join(id)
   set({ tab: 'notes' })
   return id
 }

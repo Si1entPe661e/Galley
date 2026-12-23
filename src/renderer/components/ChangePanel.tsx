@@ -4,11 +4,11 @@ import { beside, tr } from '../../shared/i18n'
 import { diff } from '../../shared/text'
 import type { Change, Doc, Version } from '../../shared/types'
 import { Icon } from '../icon'
-import { pictured, useFigure, usePreviews, waiting } from '../figure'
+import { defines, pictured, useFigure, usePreviews, waiting } from '../figure'
 import { PLAIN } from '../locate'
 import { labelsOf, learn } from '../marks'
 import type { PdfFile } from '../pdf'
-import { attempt, get, namesOf, set, sourcesOf, stepChange, tintOf, useApp } from '../state'
+import { attempt, get, namesOf, partway, set, sourcesOf, stepChange, tintOf, useApp } from '../state'
 import { IconButton, Spinner, Stepper } from './controls'
 import { VersionName } from './LineKey'
 import { panes } from './panes'
@@ -19,6 +19,8 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
   const at = version.changes.indexOf(change)
   // 比较时只看，不改
   const comparing = useApp((s) => !!s.compare)
+  // 还没有全部改完时也只看
+  const fixed = comparing || partway(version)
   const names = namesOf(doc, version, change)
   const from = comparing ? sourcesOf(version, change) : null
   const title = (ids: string[]) => <span className="versions-of">{ids.map((id) => <VersionName key={id} id={id} />)}</span>
@@ -31,11 +33,17 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
   const parts = useMemo(() => change.candidates.map((c) => diff(change.original, c)), [change.original, change.candidates])
   const focus = peek ?? change.chosen
   const original = focus >= 0 && parts[focus] ? parts[focus].filter((p) => p.kind !== 'add') : [{ kind: 'same' as const, text: change.original }]
-  const raw = change.file === PLAIN
+  // 命令的定义照原样显示
+  const raw = change.file === PLAIN || defines(change)
 
   // 表格、公式一类的看排好的样子，不看源码
   const drawn = pictured(change)
   usePreviews(doc, version, change, drawn)
+  // 正在看的先排
+  const early = drawn && partway(version) && !version.proofs?.some((p) => (p.only ?? p.ids).includes(change.id))
+  useEffect(() => {
+    if (early) void attempt(window.api.preview(doc.id, version.id, change.id, change.chosen))
+  }, [early, change.id])
   const [labels, setLabels] = useState(() => labelsOf(file))
   useEffect(() => {
     let live = true
@@ -47,9 +55,9 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
     return () => void (live = false)
   }, [file, change.id])
 
-  const choose = (i: number) => void (comparing || attempt(window.api.choose(doc.id, version.id, change.id, i)))
+  const choose = (i: number) => void (fixed || attempt(window.api.choose(doc.id, version.id, change.id, i)))
   const roll = () => {
-    if (change.rolling) return
+    if (change.rolling || fixed) return
     void attempt(window.api.reroll(doc.id, version.id, change.id, count, note))
     setNote('')
   }
@@ -66,7 +74,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
       e.preventDefault()
     }
     window.addEventListener('keydown', onKey)
-    panes.reroll = comparing ? undefined : roll
+    panes.reroll = fixed ? undefined : roll
     return () => {
       window.removeEventListener('keydown', onKey)
       panes.reroll = undefined
@@ -75,7 +83,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
 
   const grid = wide && !drawn && change.candidates.length + change.rolling > 1
   return (
-    <section className={`change-panel glass ${comparing ? 'plain' : ''}`} style={{ '--tint': tintOf(change), maxHeight } as any} aria-label={tr('Options', '修改方案')}>
+    <section className={`change-panel glass ${fixed ? 'plain' : ''}`} style={{ '--tint': tintOf(change), maxHeight } as any} aria-label={tr('Options', '修改方案')}>
       <header>
         <p>{comment || change.note || version.overall}</p>
         <nav>
@@ -109,7 +117,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
           ))}
         </div>
       </div>
-      {!comparing && <footer>
+      {!fixed && <footer>
         <input
           value={note}
           placeholder={tr('Instructions', '要求')}
@@ -133,7 +141,7 @@ function Look({ doc, version, change, i, on, children }: { doc: Doc; version: Ve
   if (!on) return children
   if (figure) return i < 0 ? <Fitted file={figure.old} regions={figure.before} marks={figure.gone} tone="del" /> : <Fitted file={figure.fresh} regions={figure.after} marks={figure.added} tone="add" />
   // 正在排的先占住位置
-  return version.building || (i >= 0 && waiting(version, change, i)) ? <div className="drawing"><Spinner /></div> : children
+  return version.building || partway(version) || (i >= 0 && waiting(version, change, i)) ? <div className="drawing"><Spinner /></div> : children
 }
 
 const Check = () => <span className="check"><Icon name="checkmark" size={0.6} /></span>
