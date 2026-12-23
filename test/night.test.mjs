@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch } from './driver.mjs'
+import { launch, slow } from './driver.mjs'
 
 /** 一页 PDF：左边一张照片样的图，右边一张白底图，下方一块黑、一块黄。 */
 function pdf() {
@@ -33,7 +33,7 @@ function pdf() {
   return Buffer.concat([out, Buffer.from(xref)])
 }
 
-test('深色模式反转 PDF：照片不反转，切换外观即时重画', { timeout: 60000 }, async () => {
+test('深色模式反转 PDF：照片不反转，切换外观即时重画', { timeout: 60000 * slow }, async () => {
   const ui = await launch({ scheme: 'dark', prepare: (r) => writeFileSync(join(r, 'main.pdf'), pdf()) })
   const { page } = ui
   /** 页面坐标（左下为原点，单位 pt）处的颜色。 */

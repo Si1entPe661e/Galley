@@ -2,14 +2,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch } from './driver.mjs'
+import { launch, slow } from './driver.mjs'
 
-const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 40000 })
+const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 40000 * slow })
 const view = (page, n) => page.locator('.toolbar [role=radio]').nth(n).click()
 /** 表格在新版面上换成了重新排好的图，里面那处只画框。 */
 const swapped = (page) => page.waitForFunction(() => document.querySelectorAll('.pane[data-side="new"] .crop canvas').length === 1 && document.querySelectorAll('.crop .frame').length === 1)
 
-test('没有批注也能提交全文要求；表格浮现重新排好的样子，各方案都看得到图', { timeout: 120000 }, async () => {
+test('没有批注也能提交全文要求；表格浮现重新排好的样子，各方案都看得到图', { timeout: 120000 * slow }, async () => {
   const ui = await launch({ fixture: 'report', env: { FAKE_DELAY: '200' } })
   const { page } = ui
   try {
@@ -43,7 +43,7 @@ test('没有批注也能提交全文要求；表格浮现重新排好的样子�
 
     // 两个方案都排成图；选另一个时马上换上
     await page.locator('.rows .row').nth(2).click()
-    await page.waitForFunction(() => document.querySelectorAll('.change-panel .fitted canvas').length === 3, null, { timeout: 30000 })
+    await page.waitForFunction(() => document.querySelectorAll('.change-panel .fitted canvas').length === 3, null, { timeout: 30000 * slow })
     await ui.shot('figure-panel')
     assert.equal(await page.locator('.change-panel .tex').count(), 0)
     await page.locator('.change-panel .option').nth(2).click()
@@ -54,7 +54,7 @@ test('没有批注也能提交全文要求；表格浮现重新排好的样子�
   }
 })
 
-test('Chat 改过的文件也能看修改前后；换回原文时另起版本', { timeout: 120000 }, async () => {
+test('Chat 改过的文件也能看修改前后；换回原文时另起版本', { timeout: 120000 * slow }, async () => {
   const ui = await launch({ fixture: 'report' })
   const { page } = ui
   try {

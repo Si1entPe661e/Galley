@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen } from './driver.mjs'
+import { launch, reopen, slow } from './driver.mjs'
 
-test('停止后批注回到待提交', { timeout: 60000 }, async () => {
+test('停止后批注回到待提交', { timeout: 60000 * slow }, async () => {
   const ui = await launch({ env: { FAKE_DELAY: '6000' } })
   const { page } = ui
   try {
@@ -20,7 +20,7 @@ test('停止后批注回到待提交', { timeout: 60000 }, async () => {
   }
 })
 
-test('失败可见，重启后批注与版本仍在，外部改动收为新版本', { timeout: 60000 }, async () => {
+test('失败可见，重启后批注与版本仍在，外部改动收为新版本', { timeout: 60000 * slow }, async () => {
   const ui = await launch({ env: { FAKE_FAIL: '1' } })
   try {
     await ui.note('The main challenge', 'randomly assigned', '更有力')
@@ -41,14 +41,14 @@ test('失败可见，重启后批注与版本仍在，外部改动收为新版�
     // 失败的版本可以重试
     await page.locator('.tree li > button:first-child').nth(1).click()
     await page.locator('.dock.failed .primary').click()
-    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 3, null, { timeout: 20000 })
+    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 3, null, { timeout: 20000 * slow })
     assert.deepEqual(again.errors, [])
   } finally {
     await again.close()
   }
 })
 
-test('系统要求退出时，窗口与进程一起结束', { timeout: 40000 }, async () => {
+test('系统要求退出时，窗口与进程一起结束', { timeout: 40000 * slow }, async () => {
   const ui = await launch()
   const child = ui.app.process()
   const gone = new Promise((r) => child.once('exit', () => r(true)))
@@ -56,7 +56,7 @@ test('系统要求退出时，窗口与进程一起结束', { timeout: 40000 }, 
   assert.equal(await Promise.race([gone, new Promise((r) => setTimeout(() => r(false), 25000))]), true)
 })
 
-test('升级：设置、批注与缓存从 Zhupi 带到 Galley，旧版本照样能定位', { timeout: 60000 }, async () => {
+test('升级：设置、批注与缓存从 Zhupi 带到 Galley，旧版本照样能定位', { timeout: 60000 * slow }, async () => {
   const at = (base, name) => ({ data: join(base, 'lib/Application Support', name), cache: join(base, 'lib/Caches', name) })
   let ui = await launch()
   const old = at(ui.base, 'Zhupi')
@@ -70,7 +70,7 @@ test('升级：设置、批注与缓存从 Zhupi 带到 Galley，旧版本照样
   try {
     await ui.note('The main challenge', 'randomly assigned', '更有力')
     await ui.page.locator('.dock .primary').click()
-    await ui.page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 })
+    await ui.page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 * slow })
   } finally {
     await ui.close()
   }
@@ -83,14 +83,14 @@ test('升级：设置、批注与缓存从 Zhupi 带到 Galley，旧版本照样
     assert.ok(!existsSync(old.data) && !existsSync(old.cache))
     await ui.note('Our estimate', 'one-decibel', '再短一点')
     await ui.page.locator('.dock .primary').click()
-    await ui.page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 3, null, { timeout: 25000 })
+    await ui.page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 3, null, { timeout: 25000 * slow })
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()
   }
 })
 
-test('修改时看得到 Codex 的进展，完成后收起', { timeout: 60000 }, async () => {
+test('修改时看得到 Codex 的进展，完成后收起', { timeout: 60000 * slow }, async () => {
   const ui = await launch({ env: { FAKE_DELAY: '6000', FAKE_DROP: '1' } })
   const { page } = ui
   try {
@@ -107,7 +107,7 @@ test('修改时看得到 Codex 的进展，完成后收起', { timeout: 60000 },
     await page.locator('.dock.run p', { hasText: '2/2' }).waitFor()
     await page.waitForFunction(() => document.querySelectorAll('.rows .tex').length === 2)
     await ui.shot('progress-writing')
-    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 })
+    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 * slow })
     assert.equal(await page.locator('.dock.run').count(), 0)
     assert.deepEqual(await page.evaluate(() => window.api.getProgress()), [])
     assert.deepEqual(ui.errors, [])

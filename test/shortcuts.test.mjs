@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch } from './driver.mjs'
+import { launch, slow } from './driver.mjs'
 
-const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 })
+const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 * slow })
 const at = (page, text) => page.waitForFunction((t) => document.querySelector('.change-panel nav span')?.textContent === t, text)
 const version = (page, name) => page.waitForFunction((n) => document.querySelector('.tree [aria-current=true] span')?.textContent === n, name)
 
@@ -17,7 +17,7 @@ const press = (ui, keys) =>
     hit[0].click()
   }, keys)
 
-test('⌘/ 列出快捷键，Esc 只关上列表，写到一半的批注还在', { timeout: 60000 }, async () => {
+test('⌘/ 列出快捷键，Esc 只关上列表，写到一半的批注还在', { timeout: 60000 * slow }, async () => {
   const ui = await launch()
   const { page } = ui
   try {
@@ -68,7 +68,7 @@ test('⌘/ 列出快捷键，Esc 只关上列表，写到一半的批注还在',
   }
 })
 
-test('只用键盘：逐处看修改、再抽、换版本、更新源文件、导出', { timeout: 90000 }, async () => {
+test('只用键盘：逐处看修改、再抽、换版本、更新源文件、导出', { timeout: 90000 * slow }, async () => {
   const ui = await launch()
   const { page, root, base } = ui
   try {

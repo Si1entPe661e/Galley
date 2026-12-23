@@ -2,7 +2,7 @@
 import { build } from 'esbuild'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
-import { getPriority, setPriority, tmpdir } from 'node:os'
+import { availableParallelism, getPriority, loadavg, setPriority, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 // 降低优先级，让前台应用保持流畅
@@ -21,7 +21,8 @@ if (ts.length) await build({
   format: 'esm',
   logLevel: 'error'
 })
-// 同时开太多应用时，界面测试会等到超时
-const r = spawnSync(process.execPath, ['--test', '--test-concurrency=4', ...files.map((f) => (f.endsWith('.ts') ? join(out, f.replace('.ts', '.mjs')) : join('test', f)))], { stdio: 'inherit', env: { ...process.env, ZHUPI_CACHE: join(out, 'cache') } })
+// 同时开太多应用时，界面测试会等到超时；机器已经在忙别的就再少开些，也多等一会儿
+const busy = loadavg()[0] > availableParallelism()
+const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${busy ? 2 : 4}`, ...files.map((f) => (f.endsWith('.ts') ? join(out, f.replace('.ts', '.mjs')) : join('test', f)))], { stdio: 'inherit', env: { ZHUPI_SLOW: busy ? '3' : '1', ...process.env, ZHUPI_CACHE: join(out, 'cache') } })
 rmSync(out, { recursive: true, force: true })
 process.exit(r.status ?? 1)

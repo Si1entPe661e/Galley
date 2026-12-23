@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen } from './driver.mjs'
+import { launch, reopen, slow } from './driver.mjs'
 
-test('分组：按颜色、标法、序号或在页面上挑选，写一条共同的批注', { timeout: 120000 }, async () => {
+test('分组：按颜色、标法、序号或在页面上挑选，写一条共同的批注', { timeout: 120000 * slow }, async () => {
   let ui = await launch()
   let { page } = ui
   const tool = (name) => page.locator(`.tools [aria-label="${name}"]`).click()
@@ -94,7 +94,7 @@ test('分组：按颜色、标法、序号或在页面上挑选，写一条共�
     await rows().nth(1).click()
     await page.keyboard.type('只留要点')
     await command('Cmd+Return')
-    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 })
+    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 * slow })
     const sent = asked().at(-1)
     assert.deepEqual([...sent.matchAll(/<group name="[^"]+" annotations="([^"]+)">\n(.+)\n<\/group>/g)].map((m) => m.slice(1)), [['3, 4', '语气一致、简短'], ['1, 2', '不要重复'], ['2', '只留要点']])
     assert.deepEqual([...sent.matchAll(/comment: (.+)\n/g)].map((m) => m[1]), ['改语法', 'follow the group request', '具体些', 'follow the group request'])
@@ -118,7 +118,7 @@ test('分组：按颜色、标法、序号或在页面上挑选，写一条共�
   }
 })
 
-test('分组：先建好再边标边加，名称显示在标注旁与列表里，空了也留着', { timeout: 120000 }, async () => {
+test('分组：先建好再边标边加，名称显示在标注旁与列表里，空了也留着', { timeout: 120000 * slow }, async () => {
   const ui = await launch()
   const { page } = ui
   const pill = () => page.locator('.dock .pill')
@@ -209,7 +209,7 @@ test('分组：先建好再边标边加，名称显示在标注旁与列表里�
     assert.equal(await page.locator('.groups li').count(), 4)
 
     await page.locator('.dock .primary').click()
-    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 })
+    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 * slow })
     const sent = JSON.parse(readFileSync(join(ui.base, 'data/asked.jsonl'), 'utf8').trim().split('\n').at(-1))[0].text
     assert.deepEqual([...sent.matchAll(/<group name="(.+)" annotations="(.+)">\n(.+)\n<\/group>/g)].map((m) => m.slice(1)), [['语气', '1', '更肯定'], ['术语', '1', '(no request)']])
     // 空着的组带到新版本

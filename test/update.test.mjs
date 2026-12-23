@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
-import { launch } from './driver.mjs'
+import { launch, slow } from './driver.mjs'
 
 // 需要安装包里的应用：ZHUPI_APP=…/Galley.app/Contents/MacOS/Galley
 const from = process.env.ZHUPI_APP && resolve(process.env.ZHUPI_APP, '../../..')
@@ -76,13 +76,13 @@ const running = (app) => {
   }
 }
 
-test('点“更新”：断开后续传、校验、换上新版并重新打开', { skip, timeout: 120000 }, async () => {
+test('点“更新”：断开后续传、校验、换上新版并重新打开', { skip, timeout: 120000 * slow }, async () => {
   const src = await feed({ cut: true })
   const { app, ui } = await install('click', src.url)
   try {
     assert.notEqual(versionOf(app), NEXT)
     const button = ui.page.locator('.foot .pill')
-    await button.waitFor({ timeout: 60000 })
+    await button.waitFor({ timeout: 60000 * slow })
     assert.equal(await button.getAttribute('title'), `更新到 ${NEXT}`)
     assert.equal(src.log.ranges.length, 2)
     assert.ok(src.log.ranges[1] > 0, '从断开处继续')
@@ -108,20 +108,20 @@ test('点“更新”：断开后续传、校验、换上新版并重新打开',
   }
 })
 
-test('直接退出也会换上，但不重新打开；校验不符的不装', { skip, timeout: 120000 }, async () => {
+test('直接退出也会换上，但不重新打开；校验不符的不装', { skip, timeout: 120000 * slow }, async () => {
   const good = await feed()
   const bad = await feed({ digest: '0'.repeat(64) })
   const a = await install('quit', good.url)
   const b = await install('bad', bad.url)
   try {
-    await a.ui.page.locator('.foot .pill').waitFor({ timeout: 60000 })
+    await a.ui.page.locator('.foot .pill').waitFor({ timeout: 60000 * slow })
     await a.ui.close()
     assert.equal(versionOf(a.app), NEXT)
     await new Promise((r) => setTimeout(r, 1500))
     assert.deepEqual(running(a.app), [])
 
     await b.ui.page.locator('.account').click()
-    await b.ui.page.locator('.sheet .field', { hasText: '校验不符' }).waitFor({ timeout: 60000 })
+    await b.ui.page.locator('.sheet .field', { hasText: '校验不符' }).waitFor({ timeout: 60000 * slow })
     assert.equal(await b.ui.page.locator('.foot .pill').count(), 0)
     assert.ok(!existsSync(join(b.ui.base, `cache/updates/Galley-${NEXT}.dmg`)))
     await b.ui.close()

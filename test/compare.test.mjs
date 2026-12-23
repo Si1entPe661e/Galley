@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen } from './driver.mjs'
+import { launch, reopen, slow } from './driver.mjs'
 
 const file = (root) => join(root, '.galley', readdirSync(join(root, '.galley')).find((f) => f.endsWith('.json') && !f.startsWith('.')))
 const state = (root) => JSON.parse(readFileSync(file(root), 'utf8'))
-const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 })
+const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 * slow })
 const view = (page, n) => page.locator('.toolbar [role=radio]').nth(n).click()
 const preview = (page) => page.locator('.toolbar [aria-label="预览"]').click()
 const text = (page, side) => page.evaluate((s) => document.querySelector(`.pane[data-side="${s}"] .textLayer`)?.textContent ?? '', side)
@@ -21,7 +21,7 @@ const outside = (root) => {
   }
 }
 
-test('删除后重新排版；以前没编译成功的版本打开时补上', { timeout: 90000 }, async () => {
+test('删除后重新排版；以前没编译成功的版本打开时补上', { timeout: 90000 * slow }, async () => {
   let ui = await launch({ prepare: outside })
   try {
     await ui.note('Airports are important', 'for cities.', '删除')
@@ -42,7 +42,7 @@ test('删除后重新排版；以前没编译成功的版本打开时补上', { 
     writeFileSync(file(ui.root), JSON.stringify(d))
     ui = await reopen(ui)
     await preview(ui.page)
-    await ui.page.waitForFunction(() => !document.body.textContent.includes('Emergency stop') && document.querySelector('.pane[data-side="new"] .textLayer')?.textContent.includes('A lot of people'), null, { timeout: 25000 })
+    await ui.page.waitForFunction(() => !document.body.textContent.includes('Emergency stop') && document.querySelector('.pane[data-side="new"] .textLayer')?.textContent.includes('A lot of people'), null, { timeout: 25000 * slow })
     await ui.page.waitForTimeout(500)
     assert.ok(state(ui.root).versions[1].pdf)
     assert.deepEqual(ui.errors, [])
@@ -51,7 +51,7 @@ test('删除后重新排版；以前没编译成功的版本打开时补上', { 
   }
 })
 
-for (const clean of [false, true]) test(`对照${clean ? '预览' : '标记'}：滚动、横移、缩放同一帧完成；可取消与恢复同步`, { timeout: 90000 }, async () => {
+for (const clean of [false, true]) test(`对照${clean ? '预览' : '标记'}：滚动、横移、缩放同一帧完成；可取消与恢复同步`, { timeout: 90000 * slow }, async () => {
   const ui = await launch()
   const { page } = ui
   /** 某行在两侧的高度。 */
@@ -163,7 +163,7 @@ async function drag({ page }, comment) {
   await page.locator('.composer').waitFor({ state: 'detached' })
 }
 
-test('修改后：版面不动，标出删除、替换、只删几个字、格式与公式', { timeout: 90000 }, async () => {
+test('修改后：版面不动，标出删除、替换、只删几个字、格式与公式', { timeout: 90000 * slow }, async () => {
   const ui = await launch()
   const { page } = ui
   try {
@@ -200,7 +200,7 @@ test('修改后：版面不动，标出删除、替换、只删几个字、格�
     const above = await page.evaluate(() => [...document.querySelectorAll('.pane[data-side="new"] .textLayer span')].find((e) => e.textContent === 'We estimate').getBoundingClientRect().bottom)
     assert.ok(crop.y > above - 4 && crop.y < above + 20, `公式框在公式处：${crop.y} ${above}`)
     await page.evaluate(() => [...document.querySelectorAll('.pane[data-side="new"]')].forEach((p) => p.scrollTo(0, 1e5)))
-    await page.waitForFunction(() => document.querySelector('.pane[data-side="new"] .crop canvas'), null, { timeout: 8000 }).catch(() => assert.fail('公式没有换成新版的样子'))
+    await page.waitForFunction(() => document.querySelector('.pane[data-side="new"] .crop canvas'), null, { timeout: 8000 * slow }).catch(() => assert.fail('公式没有换成新版的样子'))
     if (process.env.SHOTS) {
       await page.emulateMedia({ colorScheme: 'dark' })
       await page.waitForTimeout(900)
@@ -215,7 +215,7 @@ test('修改后：版面不动，标出删除、替换、只删几个字、格�
   }
 })
 
-test('修改框：颜色表示改法，相邻的框不相叠，个数在页边不盖字', { timeout: 60000 }, async () => {
+test('修改框：颜色表示改法，相邻的框不相叠，个数在页边不盖字', { timeout: 60000 * slow }, async () => {
   const ui = await launch()
   const { page } = ui
   try {
@@ -284,7 +284,7 @@ test('修改框：颜色表示改法，相邻的框不相叠，个数在页边�
   }
 })
 
-test('两侧批注同一句：旧稿的批注落在改写后的那句上，合成一处修改', { timeout: 90000 }, async () => {
+test('两侧批注同一句：旧稿的批注落在改写后的那句上，合成一处修改', { timeout: 90000 * slow }, async () => {
   const ui = await launch()
   const { page, root } = ui
   try {
@@ -329,7 +329,7 @@ test('两侧批注同一句：旧稿的批注落在改写后的那句上，合�
   }
 })
 
-test('外观按钮依次切换自动、深色、浅色，并记住', { timeout: 60000 }, async () => {
+test('外观按钮依次切换自动、深色、浅色，并记住', { timeout: 60000 * slow }, async () => {
   let ui = await launch()
   const source = () => ui.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)
   const dark = () => ui.page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)

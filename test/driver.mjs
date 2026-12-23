@@ -5,6 +5,9 @@ import { basename, join, resolve } from 'node:path'
 import { _electron } from 'playwright-core'
 import electron from 'electron'
 
+/** 机器忙时各处多等几倍，由 scripts/test.mjs 给出。 */
+export const slow = Number(process.env.ZHUPI_SLOW ?? 1)
+
 /** 用同一份文件夹与数据再次启动。 */
 export const reopen = (ui, env) => start(ui.base, ui.root, { ZHUPI_CODEX: resolve('test/fake-codex.mjs'), ...env }, 'light')
 
@@ -28,7 +31,7 @@ async function start(base, root, env, scheme) {
     env: { ...process.env, ZHUPI_BACKGROUND: '1', ZHUPI_DATA: join(base, 'data'), ZHUPI_CACHE: join(base, 'cache'), ZHUPI_SKILLS: join(base, 'skills'), ...env }
   })
   const page = await app.firstWindow()
-  page.setDefaultTimeout(15000)
+  page.setDefaultTimeout(15000 * slow)
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
@@ -77,7 +80,7 @@ async function start(base, root, env, scheme) {
       await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 })
       await page.mouse.move(b.x, b.y, { steps: 4 })
       await page.mouse.up()
-      if (opens) await page.locator('.composer').waitFor({ timeout: 4000 })
+      if (opens) await page.locator('.composer').waitFor({ timeout: 4000 * slow })
     },
     async note(from, to, comment, draws = 1, side) {
       await ui.select(from, to, side)
@@ -91,6 +94,6 @@ async function start(base, root, env, scheme) {
     doc: () => page.evaluate(() => window.__doc?.()),
     close: () => app.close()
   }
-  await page.locator('.page canvas').first().waitFor({ timeout: 20000 })
+  await page.locator('.page canvas').first().waitFor({ timeout: 20000 * slow })
   return ui
 }

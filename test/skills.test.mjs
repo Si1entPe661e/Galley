@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { launch } from './driver.mjs'
+import { launch, slow } from './driver.mjs'
 
 const skill = (dir, name, about) => (mkdirSync(dir, { recursive: true }), writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${about}\n---\n\nRule from ${name}.\n`))
 /** skills 里一个是文件夹，一个是指向别处的链接。 */
@@ -18,7 +18,7 @@ const prepare = (root) => {
 }
 const names = (page) => page.locator('.skills [role=switch]').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))
 
-test('Skill 窗口：推荐跳转到 GitHub，可以收起；启停已有的', { timeout: 90000 }, async () => {
+test('Skill 窗口：推荐跳转到 GitHub，可以收起；启停已有的', { timeout: 90000 * slow }, async () => {
   const ui = await launch({ prepare })
   const { page } = ui
   try {
@@ -29,7 +29,7 @@ test('Skill 窗口：推荐跳转到 GitHub，可以收起；启停已有的', {
     })
     await page.locator('.foot [aria-label="Skill"]').click()
     // 机器忙时 Codex 启动较慢
-    await page.locator('.skills [role=switch]').first().waitFor({ timeout: 30000 })
+    await page.locator('.skills [role=switch]').first().waitFor({ timeout: 30000 * slow })
     assert.deepEqual(await names(page), ['linked', 'polish'])
     const links = page.locator('.skills .pick button')
     assert.equal(await links.count(), 6)
@@ -63,7 +63,7 @@ test('Skill 窗口：推荐跳转到 GitHub，可以收起；启停已有的', {
   }
 })
 
-test('批注与整体要求用 @ 引用 Skill 和文件，内容随提交发给 Codex', { timeout: 90000 }, async () => {
+test('批注与整体要求用 @ 引用 Skill 和文件，内容随提交发给 Codex', { timeout: 90000 * slow }, async () => {
   const ui = await launch({ prepare })
   const { page } = ui
   const options = () => page.locator('.mention [role=option]').evaluateAll((all) => all.map((o) => o.title))
@@ -71,7 +71,7 @@ test('批注与整体要求用 @ 引用 Skill 和文件，内容随提交发给 
   try {
     await ui.select('Airports are important', 'for cities.')
     await page.keyboard.type('按@')
-    await page.locator('.mention [title=polish]').waitFor({ timeout: 30000 })
+    await page.locator('.mention [title=polish]').waitFor({ timeout: 30000 * slow })
     if (process.env.SHOTS) await page.waitForTimeout(300), await ui.shot('mention')
     assert.deepEqual((await options()).slice(0, 2), ['linked', 'polish'])
 
@@ -115,7 +115,7 @@ test('批注与整体要求用 @ 引用 Skill 和文件，内容随提交发给 
     await page.keyboard.type('和 @main.tex、@refs/long.txt、@refs/plot.png')
     await page.keyboard.press('Escape')
     await page.locator('.inspector .primary').click()
-    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 })
+    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 * slow })
 
     const asked = (i) => JSON.parse(readFileSync(join(ui.base, 'data/asked.jsonl'), 'utf8').trim().split('\n').at(i))
     const [{ text }, ...images] = asked(0)

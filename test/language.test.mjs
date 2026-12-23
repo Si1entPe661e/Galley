@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen } from './driver.mjs'
+import { launch, reopen, slow } from './driver.mjs'
 
-const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 })
+const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 * slow })
 const row = (page, name) => page.locator('.tree li', { hasText: name })
 const settings = (ui) => JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8'))
 const menu = (ui) =>
@@ -39,7 +39,7 @@ const adrift = (page) =>
     })
   )
 
-test('默认英文：各处没有中文、没有裁字；设置里切换即时生效并记住', { timeout: 180000 }, async () => {
+test('默认英文：各处没有中文、没有裁字；设置里切换即时生效并记住', { timeout: 180000 * slow }, async () => {
   let ui = await launch({ language: null })
   let { page } = ui
   const check = async (where) => {

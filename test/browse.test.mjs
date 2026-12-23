@@ -2,14 +2,14 @@ import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen } from './driver.mjs'
+import { launch, reopen, slow } from './driver.mjs'
 
 const row = (page, name) => page.locator(`.files button[title="${name}"]`)
 const title = (page, name) => page.waitForFunction((n) => document.querySelector('.folder span').textContent === n, name)
 const names = (page) => page.locator('.files button').evaluateAll((all) => all.map((b) => b.title))
 const color = (page, name) => row(page, name).locator('.icon').first().evaluate((e) => getComputedStyle(e).color)
 
-test('逐级浏览，PDF 蓝色其余灰色，批注跟随 PDF', { timeout: 60000 }, async () => {
+test('逐级浏览，PDF 蓝色其余灰色，批注跟随 PDF', { timeout: 60000 * slow }, async () => {
   let ui = await launch({
     prepare: (root) => {
       writeFileSync(join(root, 'data.csv'), 'a,b\n')

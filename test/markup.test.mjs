@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen } from './driver.mjs'
+import { launch, reopen, slow } from './driver.mjs'
 
-test('标注：四种工具与颜色，序号与列表和 Codex 收到的一致，记住上次的选择', { timeout: 90000 }, async () => {
+test('标注：四种工具与颜色，序号与列表和 Codex 收到的一致，记住上次的选择', { timeout: 90000 * slow }, async () => {
   let ui = await launch()
   let { page } = ui
   const tool = (name) => page.locator(`.tools [aria-label="${name}"]`)
@@ -70,7 +70,7 @@ test('标注：四种工具与颜色，序号与列表和 Codex 收到的一致�
     assert.equal(await tool('选择文字').getAttribute('aria-checked'), 'true')
 
     await page.locator('.inspector .primary').click()
-    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 40000 })
+    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 40000 * slow })
     const sent = JSON.parse(readFileSync(join(ui.base, 'data/asked.jsonl'), 'utf8').split('\n')[0])[0].text
     const list = [...sent.matchAll(/<annotation id="(\d+)">\nadded: (\d+)\n[\s\S]*?mark: (.+)\n[\s\S]*?comment: (.+)\n/g)].map((m) => m.slice(1))
     assert.deepEqual(list, [

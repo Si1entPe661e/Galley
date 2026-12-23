@@ -3,13 +3,13 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch } from './driver.mjs'
+import { launch, slow } from './driver.mjs'
 
 const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
-const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 20000 })
+const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 20000 * slow })
 const state = (root) => JSON.parse(readFileSync(join(root, '.galley', readdirSync(join(root, '.galley')).find((f) => f.endsWith('.json'))), 'utf8'))
 
-test('批注、多方案、选择、对照、分支，原稿保持不变', { timeout: 60000 }, async () => {
+test('批注、多方案、选择、对照、分支，原稿保持不变', { timeout: 60000 * slow }, async () => {
   const ui = await launch()
   const { page, root } = ui
   try {
@@ -93,7 +93,7 @@ test('批注、多方案、选择、对照、分支，原稿保持不变', { tim
   }
 })
 
-test('没有 TeX 的 PDF 以覆盖文字呈现', { timeout: 60000 }, async () => {
+test('没有 TeX 的 PDF 以覆盖文字呈现', { timeout: 60000 * slow }, async () => {
   const { rmSync } = await import('node:fs')
   const ui = await launch({ prepare: (r) => ['main.tex', 'sections', 'refs.bib', 'figures'].forEach((f) => rmSync(join(r, f), { recursive: true })) })
   try {

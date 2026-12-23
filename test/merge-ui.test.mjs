@@ -2,11 +2,15 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen } from './driver.mjs'
+import { launch, reopen, slow } from './driver.mjs'
 
 const file = (root) => join(root, '.galley', readdirSync(join(root, '.galley')).find((f) => f.endsWith('.json') && !f.startsWith('.')))
 const state = (root) => JSON.parse(readFileSync(file(root), 'utf8'))
-const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 })
+/** 界面先更新，记录随后才写到磁盘，两边都要等。 */
+const ready = async ({ page, root }, n) => {
+  await page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 * slow })
+  await until(() => state(root).versions.filter((v) => v.status === 'ready').length === n, '写到磁盘')
+}
 const source = (root, v, file = 'sections/intro.tex') => readFileSync(join(root, '.galley/objects', v.sources[file]), 'utf8')
 const row = (page, name) => page.locator('.tree li', { hasText: name })
 const go = async (page, name) => {
@@ -14,7 +18,7 @@ const go = async (page, name) => {
   await page.locator(`.tree button[aria-current="true"]`, { hasText: name }).waitFor()
 }
 const until = async (get, what) => {
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 80 * slow; i++) {
     if (await get()) return
     await new Promise((r) => setTimeout(r, 100))
   }
@@ -27,15 +31,15 @@ async function branches(ui) {
   await ui.note('Airports are important', 'for cities.', '换成 Airports shape cities.')
   await ui.note('The main challenge', 'randomly assigned', '更有力')
   await page.locator('.dock .primary').click()
-  await ready(page, 2)
+  await ready(ui, 2)
   await go(page, '原稿')
   await ui.note('Airports are important', 'for cities.', '换成 Airports are costly neighbors.')
   await ui.note('The rest of the paper', 'as follows', '删除')
   await page.locator('.dock .primary').click()
-  await ready(page, 3)
+  await ready(ui, 3)
 }
 
-test('选中版本：比较两版与三版的差异', { timeout: 60000 }, async () => {
+test('选中版本：比较两版与三版的差异', { timeout: 60000 * slow }, async () => {
   const ui = await launch()
   const { page } = ui
   try {
@@ -106,7 +110,7 @@ test('选中版本：比较两版与三版的差异', { timeout: 60000 }, async 
   }
 })
 
-test('合并：由 Codex 合并，拿不准的在对话框里问，答复后继续', { timeout: 90000 }, async () => {
+test('合并：由 Codex 合并，拿不准的在对话框里问，答复后继续', { timeout: 90000 * slow }, async () => {
   let ui = await launch()
   try {
     let { page } = ui
@@ -133,7 +137,7 @@ test('合并：由 Codex 合并，拿不准的在对话框里问，答复后继�
     await page.locator('.dock', { hasText: '1 处冲突' }).locator('.pill').click()
     await page.locator('.way', { hasText: 'shape cities' }).click()
     await page.locator('.conflicts .primary').click()
-    await ready(page, 4)
+    await ready(ui, 4)
     v = state(ui.root).versions[3]
     const tex = source(ui.root, v)
     assert.match(tex, /Airports shape cities\./)
@@ -157,7 +161,7 @@ test('合并：由 Codex 合并，拿不准的在对话框里问，答复后继�
   }
 })
 
-test('按要求合并：写明取舍、改写并另外加一句；停止后回到原处', { timeout: 90000 }, async () => {
+test('按要求合并：写明取舍、改写并另外加一句；停止后回到原处', { timeout: 90000 * slow }, async () => {
   const ui = await launch()
   const { page } = ui
   try {
@@ -171,7 +175,7 @@ test('按要求合并：写明取舍、改写并另外加一句；停止后回�
     await merge('首句改写，方法一节加一句')
     await page.locator('.dock.run', { hasText: '合并中' }).waitFor()
     assert.match(await page.locator('.rows .ask').innerText(), /首句改写/)
-    await ready(page, 4)
+    await ready(ui, 4)
     let v = state(ui.root).versions[3]
     assert.match(source(ui.root, v), /Both versions agree on this point\./)
     assert.match(source(ui.root, v, 'sections/method.tex'), /Results are robust\./)
@@ -179,7 +183,7 @@ test('按要求合并：写明取舍、改写并另外加一句；停止后回�
 
     await go(page, '版本 3')
     await merge('都用版本 2')
-    await ready(page, 5)
+    await ready(ui, 5)
     v = state(ui.root).versions[4]
     const flat = (x) => source(ui.root, x).replace(/\s+/g, ' ')
     assert.equal(flat(v), flat(state(ui.root).versions[1]))
@@ -195,7 +199,7 @@ test('按要求合并：写明取舍、改写并另外加一句；停止后回�
   }
 })
 
-test('面板边缘可以拖动，尺寸会记住，双击恢复', { timeout: 60000 }, async () => {
+test('面板边缘可以拖动，尺寸会记住，双击恢复', { timeout: 60000 * slow }, async () => {
   let ui = await launch()
   try {
     let { page } = ui

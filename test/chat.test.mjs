@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen } from './driver.mjs'
+import { launch, reopen, slow } from './driver.mjs'
 
 const open = (page) => page.locator('.chat.open').waitFor()
 const box = (page) => page.locator('.chat').evaluate((e) => Math.round(e.getBoundingClientRect().bottom))
@@ -23,7 +23,7 @@ const pick = (ui, n) =>
     }
   }, n)
 
-test('Chat：下拉、流式回复、收起、历史与新对话', { timeout: 60000 }, async () => {
+test('Chat：下拉、流式回复、收起、历史与新对话', { timeout: 60000 * slow }, async () => {
   let ui = await launch({ env: { FAKE_TICK: '30' } })
   let { page } = ui
   try {
@@ -108,7 +108,7 @@ test('Chat：下拉、流式回复、收起、历史与新对话', { timeout: 60
   }
 })
 
-test('Chat：信任询问、审批、改文件后收为新版本，左侧双击回到项目根目录', { timeout: 60000 }, async () => {
+test('Chat：信任询问、审批、改文件后收为新版本，左侧双击回到项目根目录', { timeout: 60000 * slow }, async () => {
   const ui = await launch({ prepare: (root) => writeFileSync(join(root, 'AGENTS.md'), '用中文回答\n') })
   const { page } = ui
   const settings = () => JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8'))
@@ -168,7 +168,7 @@ test('Chat：信任询问、审批、改文件后收为新版本，左侧双击�
   }
 })
 
-test('Galley 提示词：在设置中填写，随对话发给 Codex，中途修改与清空都生效', { timeout: 60000 }, async () => {
+test('Galley 提示词：在设置中填写，随对话发给 Codex，中途修改与清空都生效', { timeout: 60000 * slow }, async () => {
   let ui = await launch()
   let { page } = ui
   const read = (f) => JSON.parse(readFileSync(join(ui.base, 'data', f), 'utf8'))
