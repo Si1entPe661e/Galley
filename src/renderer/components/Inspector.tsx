@@ -48,7 +48,7 @@ export function Inspector() {
       <div className="scroll">
         {view === 'changes' && <Changes doc={doc} v={v} />}
         {view === 'notes' && <Notes doc={doc} v={v} list={v.annotations} />}
-        {view === 'request' && <ul className="rows">{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} groups={names.get(a.id)} waiting={busy && drafts?.[a.id] === undefined} draft={drafts?.[a.id]} raw={!doc.main} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{v.merged && v.overall && <li className="ask">{v.overall}</li>}{v.merged && drafts && Object.entries(drafts).map(([k, t]) => t.trim() && <li key={k} className="draft"><Draft text={t} raw={!doc.main} /></li>)}</ul>}
+        {view === 'request' && <ul className="rows">{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} groups={names.get(a.id)} waiting={busy && drafts?.[a.id] === undefined} draft={drafts?.[a.id]} raw={!doc.main} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{(v.merged || !v.request.length) && v.overall && <li className="ask">{v.overall}</li>}{(v.merged || !v.request.length) && drafts && Object.entries(drafts).map(([k, t]) => t.trim() && <li key={k} className="draft"><Draft text={t} raw={!doc.main} /></li>)}</ul>}
       </div>
       {busy && (
         <div className="dock run">
@@ -56,7 +56,7 @@ export function Inspector() {
           <span>{(progress ? progress.step === 'compiling' : v.status !== 'writing') ? tr('Compiling', '编译中') : v.merged ? tr('Merging', '合并中') : tr('Editing', '修改中')}</span>
           <span className="space" />
           {progress && <Clock since={progress.since} />}
-          <IconButton icon="stop.fill" label={tr('Stop', '停止')} size={0.7} onClick={() => void attempt(window.api.stop(doc.id, v.id))} />
+          <IconButton icon="stop.fill" label={tr('Stop', '停止')} size={0.7} onClick={() => stop(doc, v)} />
           {progress && progress.step !== 'compiling' && <p>{doing(progress)}</p>}
         </div>
       )}
@@ -80,7 +80,7 @@ export function Inspector() {
           <GrowText mention value={overall} placeholder={tr('Overall instructions', '整体要求')} onChange={(s) => set({ overall: s })} />
           <div className="actions">
             <button className="pill" onClick={() => startGroup()}>{tr('Group', '分组')}</button>
-            <button className="primary" disabled={!pending.length} onClick={() => void submit()}>
+            <button className="primary" disabled={!pending.length && !overall.trim()} onClick={() => void submit()}>
               {pending.length ? tr(`Submit ${pending.length}`, `提交 ${pending.length} 条`) : tr('Submit', '提交')}
               <Unit n={pending.length} />
             </button>
@@ -92,12 +92,19 @@ export function Inspector() {
   )
 }
 
+/** 停止后批注回到待提交，整体要求也放回输入框。 */
+function stop(doc: Doc, v: Version) {
+  if (!v.merged && v.overall && !get().overall) set({ overall: v.overall })
+  void attempt(window.api.stop(doc.id, v.id))
+}
+
 /** Codex 此刻在做什么。 */
 function doing({ step, thought, done, total }: Progress) {
   if (step === 'reading') return tr('Reading the source', '正在读取源码')
   if (step === 'sending') return tr('Sending to Codex', '正在发给 Codex')
   if (step === 'retrying') return tr('Reconnecting to Codex', '正在重新连接 Codex')
   if (step === 'thinking') return thought || tr('Codex is thinking', 'Codex 正在思考')
+  if (done && !total) return tr(`Codex has written ${many(done, 'change')}`, `Codex 已写 ${done} 处`)
   return done ? tr(`Codex is writing ${done} of ${total}`, `Codex 正在写 ${done}/${total}`) : tr('Codex is writing', 'Codex 正在写')
 }
 
@@ -198,6 +205,6 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
 }
 
 const excerpt = (tex: string) => {
-  const s = tex.replace(/(^|[^\\])%.*$/gm, '$1').replace(/\\[a-zA-Z]*(?:cite|ref|label)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, '').replace(/\\[a-zA-Z]+\*?/g, '').replace(/[{}$~]/g, ' ')
+  const s = tex.replace(/(^|[^\\])%.*$/gm, '$1').replace(/\\(?:begin|end)\{[^{}]*\}(?:\[[^\]]*\])?(?:\{[lcrpmbXS@|.\d\s]*\})?/g, ' ').replace(/(^|[^\\])&|\\\\(?:\[[^\]]*\])?/g, '$1 ').replace(/\\[a-zA-Z]*(?:cite|ref|label)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, '').replace(/\{[\w./-]*[_:/][\w:./-]*\}/g, ' ').replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, '').replace(/[{}$~]/g, ' ')
   return words(s).length ? s.replace(/\s+/g, ' ').trim() : tex
 }

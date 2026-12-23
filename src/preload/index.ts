@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 const METHODS = [
   'openFolderDialog', 'folderMenu', 'restore', 'browse', 'openFile', 'showFile', 'fileMenu', 'openDoc', 'readObject', 'readSource', 'setPlainText',
   'addAnnotation', 'updateAnnotation', 'removeAnnotation', 'saveGroup', 'joinGroups', 'removeGroup', 'submit', 'retry', 'stop', 'selectVersion',
-  'renameVersion', 'versionMenu', 'exportMenu', 'exportPdf', 'writeBack', 'compare', 'mergeVersions', 'settleMerge', 'choose', 'markSeen', 'reroll', 'sourceRects', 'setMain',
+  'renameVersion', 'versionMenu', 'exportMenu', 'exportPdf', 'writeBack', 'compare', 'mergeVersions', 'settleMerge', 'choose', 'preview', 'markSeen', 'reroll', 'sourceRects', 'setMain',
   'listTex', 'setEngine', 'chatOpen', 'chatSend', 'chatStop', 'chatNew', 'chatMenu', 'chatAnswer', 'openLink', 'listSkills', 'setSkill', 'listFiles', 'getProgress', 'getCodex', 'signIn', 'cancelSignIn', 'signOut', 'getSettings', 'setSettings', 'getUpdate', 'checkUpdate', 'installUpdate'
 ]
 

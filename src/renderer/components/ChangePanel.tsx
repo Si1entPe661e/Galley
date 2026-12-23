@@ -1,17 +1,21 @@
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { askedOf } from '../../shared/notes'
 import { beside, tr } from '../../shared/i18n'
 import { diff } from '../../shared/text'
 import type { Change, Doc, Version } from '../../shared/types'
 import { Icon } from '../icon'
+import { pictured, useFigure, usePreviews, waiting } from '../figure'
 import { PLAIN } from '../locate'
+import { labelsOf, learn } from '../marks'
+import type { PdfFile } from '../pdf'
 import { attempt, get, namesOf, set, sourcesOf, stepChange, tintOf, useApp } from '../state'
 import { IconButton, Spinner, Stepper } from './controls'
 import { VersionName } from './LineKey'
 import { panes } from './panes'
+import { Fitted } from './Shot'
 import { TexText } from './TexText'
 
-export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Doc; version: Version; change: Change; wide: boolean; maxHeight: number }) {
+export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { file: PdfFile; doc: Doc; version: Version; change: Change; wide: boolean; maxHeight: number }) {
   const at = version.changes.indexOf(change)
   // 比较时只看，不改
   const comparing = useApp((s) => !!s.compare)
@@ -28,6 +32,20 @@ export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Do
   const focus = peek ?? change.chosen
   const original = focus >= 0 && parts[focus] ? parts[focus].filter((p) => p.kind !== 'add') : [{ kind: 'same' as const, text: change.original }]
   const raw = change.file === PLAIN
+
+  // 表格、公式一类的看排好的样子，不看源码
+  const drawn = pictured(change)
+  usePreviews(doc, version, change, drawn)
+  const [labels, setLabels] = useState(() => labelsOf(file))
+  useEffect(() => {
+    let live = true
+    if (!raw)
+      void file.index.then((index) => {
+        learn(file, index, change.original)
+        if (live) setLabels(new Map(labelsOf(file)))
+      })
+    return () => void (live = false)
+  }, [file, change.id])
 
   const choose = (i: number) => void (comparing || attempt(window.api.choose(doc.id, version.id, change.id, i)))
   const roll = () => {
@@ -55,7 +73,7 @@ export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Do
     }
   })
 
-  const grid = wide && change.candidates.length + change.rolling > 1
+  const grid = wide && !drawn && change.candidates.length + change.rolling > 1
   return (
     <section className={`change-panel glass ${comparing ? 'plain' : ''}`} style={{ '--tint': tintOf(change), maxHeight } as any} aria-label={tr('Options', '修改方案')}>
       <header>
@@ -70,7 +88,7 @@ export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Do
       <div className="options">
         <button className={`option original ${change.chosen < 0 ? 'chosen' : ''}`} aria-pressed={change.chosen < 0} onClick={() => choose(-1)}>
           <b>{from ? title(from.original) : (names?.original ?? tr('Original', '原文'))}<Check /></b>
-          <TexText parts={original} raw={raw} />
+          <Look doc={doc} version={version} change={change} i={-1} on={drawn}><TexText parts={original} raw={raw} block={drawn} labels={labels} /></Look>
         </button>
         <div className={grid ? 'grid' : 'list'}>
           {parts.map((p, i) => (
@@ -83,7 +101,7 @@ export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Do
               onMouseLeave={() => setPeek(null)}
             >
               <b>{from ? title(from.candidates[i]) : (names?.candidates[i] ?? i + 1)}<Check /></b>
-              {change.candidates[i].trim() ? <TexText parts={p.filter((x) => x.kind !== 'del')} raw={raw} /> : <div className="tex removed">{tr('Removed', '删除')}</div>}
+              {change.candidates[i].trim() ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><TexText parts={p.filter((x) => x.kind !== 'del')} raw={raw} block={drawn} labels={labels} /></Look> : <div className="tex removed">{tr('Removed', '删除')}</div>}
             </button>
           ))}
           {Array.from({ length: change.rolling }, (_, i) => (
@@ -106,6 +124,16 @@ export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Do
       </footer>}
     </section>
   )
+}
+
+/** 一个方案排好的样子，-1 为原文；没有图时用文字。 */
+function Look({ doc, version, change, i, on, children }: { doc: Doc; version: Version; change: Change; i: number; on: boolean; children: ReactNode }) {
+  const first = change.candidates.findIndex((t) => t.trim())
+  const figure = useFigure(doc, version, change, i < 0 ? (change.chosen < 0 ? first : change.chosen) : i, on)
+  if (!on) return children
+  if (figure) return i < 0 ? <Fitted file={figure.old} regions={figure.before} marks={figure.gone} tone="del" /> : <Fitted file={figure.fresh} regions={figure.after} marks={figure.added} tone="add" />
+  // 正在排的先占住位置
+  return version.building || (i >= 0 && waiting(version, change, i)) ? <div className="drawing"><Spinner /></div> : children
 }
 
 const Check = () => <span className="check"><Icon name="checkmark" size={0.6} /></span>

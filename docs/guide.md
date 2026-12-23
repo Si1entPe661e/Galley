@@ -46,7 +46,7 @@ To get several versions of a sentence, raise the number next to the dice in the 
 
 You can comment in any view, on either side. Everything goes to the current version and is submitted together. If you comment on a sentence that has already been rewritten, the comment follows the rewritten one. When several comments land on the same sentence they become one edit, and if they disagree, the later one wins.
 
-"Overall instructions", above the Submit button, apply to the whole batch.
+"Overall instructions", above the Submit button, apply to the whole batch. Without any comments they apply to the whole paper, so "translate all tables into English" is enough on its own.
 
 ### Groups
 
@@ -79,7 +79,7 @@ Blue boxes are rewrites and additions, red boxes are deletions, and gray boxes a
 | Deleted | The old words, struck through |
 | Replaced or added | New words in color, old words struck through. If both don't fit, only the new ones are shown |
 | Formatting only | Dotted underline |
-| Equation, table or figure | Replaced with the new one |
+| Equation, table or figure | Replaced with the new one. If it had to shrink to fit, or in Before, point at it to see it at full size |
 
 In Side by Side both pages scroll and zoom together. The lock at the bottom separates them.
 
@@ -95,7 +95,7 @@ To select more than one, hover over a version and click the circle at the end of
 
 ## Chat
 
-Chat is a Codex session running in your project folder. It can run commands and change files. If it changes the paper's TeX, Galley records the result as a new version.
+Chat is a Codex session running in your project folder. It can run commands and change files. If it changes the paper's TeX, Galley records the result as a new version, with the same Before and After views as any other.
 
 Permissions come from `~/.codex/config.toml`. If you haven't set any, Codex can write inside the project folder and has to ask before it goes outside.
 

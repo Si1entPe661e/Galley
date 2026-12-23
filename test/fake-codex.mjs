@@ -67,6 +67,12 @@ async function chat(threadId, turnId, input, clientId) {
     writeFileSync(file, readFileSync(file, 'utf8').replace('Airports are important for cities.', 'Airports shape cities.'))
     emit({ type: 'fileChange', id: `m${++n}`, status: 'completed', changes: [{ path: file, kind: { type: 'update', move_path: null }, diff: '@@ -1,3 +1,3 @@\n \\section{Introduction}\n-Airports are important for cities.\n+Airports shape cities.\n' }] })
     await say('已改首句。')
+  } else if (text.includes('表格换成英文')) {
+    const paths = ['sections/data.tex', 'tables/loans.tex']
+    for (const { file, original, candidates } of broad(text, paths.map((p) => ['', p, readFileSync(join(t.cwd, p), 'utf8')])))
+      writeFileSync(join(t.cwd, file), readFileSync(join(t.cwd, file), 'utf8').replace(original, () => candidates[0]))
+    emit({ type: 'fileChange', id: `m${++n}`, status: 'completed', changes: paths.map((p) => ({ path: join(t.cwd, p), kind: { type: 'update', move_path: null }, diff: '@@ -1 +1 @@\n-变量\n+Variable\n' })) })
+    await say('表格已换成英文。')
   } else await say(HAN.test(text) ? REPLY : 'The estimate in the abstract is **4.2 percent**. Table 1, column (1) says the same.')
   const status = stopped.has(turnId) ? 'interrupted' : 'completed'
   t.turns.push({ id: turnId, items, error: null })
@@ -87,6 +93,28 @@ const skills = () => {
 }
 
 const bag = (s) => new Set(s.toLowerCase().match(/[a-z]{3,}|[\u4e00-\u9fff]/g) ?? [])
+
+const ENGLISH = { 变量: 'Variable', 观测值: 'Observations', 均值: 'Mean', 标准差: 'SD', 中位数: 'Median', 借阅量: 'Loans', 晚间到馆人数: 'Evening visitors', 到馆人数: 'Visitors', 续借比例: 'Share of renewals', '周开放时间（小时）': 'Opening hours per week', '馆藏年龄（年）': 'Age of the collection (years)', 册: 'items', 人: 'people' }
+
+/** 针对整篇的要求：“全文改写”改七十句，“表格换成英文”把表格整个换掉。 */
+function broad(text, files) {
+  const annotations = text.includes('<annotation id="1">') ? [1] : []
+  const edits = []
+  if (text.includes('全文改写'))
+    for (const [, file, body] of files.filter((f) => f[1].endsWith('body.tex')))
+      for (const s of sentences(body).slice(0, 70)) edits.push({ annotations, file, original: s, candidates: [s.replace('在第', '就第').replace(/个观察窗口内/, '个窗口期而言').replace('，而', '；')] })
+  if (text.includes('表格换成英文')) {
+    for (const [, file, body] of files) {
+      const table = /\\begin\{tabular\}[\s\S]*?\\end\{tabular\}/.exec(body)?.[0]
+      if (table?.includes('变量')) edits.push({ annotations, file, original: table, candidates: [1, 2].map((n) => Object.entries(ENGLISH).reduce((t, [zh, en]) => t.replaceAll(zh, n > 1 ? en.toLowerCase() : en), table)) })
+      const lead = /表\\ref\{tab:loans\}[\s\S]*?\n\\papertable.*/.exec(body)?.[0]
+      if (lead) edits.push({ annotations, file, original: lead, candidates: [lead.replaceAll('分馆—周度', '分馆每周')] })
+      const next = /表\\ref\{tab:branches\}[^。]*。/.exec(body)?.[0]
+      if (next) edits.push({ annotations, file, original: next, candidates: [next.replace('说明了两组分馆的界定', '列示两组分馆的划分标准')] })
+    }
+  }
+  return edits
+}
 
 function answer(text) {
   if (text.includes('<original>')) {
@@ -114,6 +142,8 @@ function answer(text) {
   const files = [...text.matchAll(/<file path="([^"]+)">\n([\s\S]*?)\n<\/file>/g)]
   const edits = []
   const replies = []
+  const wide = broad(text, files)
+  if (wide.length) return { edits: wide, replies }
   for (const m of text.matchAll(/<annotation id="(\d+)">([\s\S]*?)<\/annotation>/g)) {
     // 所选内容已经改过时，以现在的文字为准
     const now = /passage now: ([\s\S]*?)\n(?:passage before|versions)/.exec(m[2])?.[1]

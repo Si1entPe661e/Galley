@@ -2,13 +2,18 @@ import { squash } from '../shared/merge'
 import { groupAsks, groupName } from '../shared/notes'
 import type { Annotation, Change, Group } from '../shared/types'
 
-export const INSTRUCTIONS = `You revise manuscripts from reviewer-style annotations made on the compiled PDF. You receive the source text and a list of annotations, and you answer with a single JSON object that matches the given schema. The source is included in the message, so do not run commands or read files, except for what <references> points to.
+export const INSTRUCTIONS = `You revise manuscripts from reviewer-style annotations made on the compiled PDF, or from a request for the whole document. You receive the source text and the annotations or the request, and you answer with a single JSON object that matches the given schema. The source is included in the message, so do not run commands or read files, except for what <references> points to.
 
 Editing
 - Change only what an annotation asks for. If an annotation implies the same change elsewhere (a renamed term, a notation switch), include those places too.
 - Write in the language of the surrounding text unless the annotation asks otherwise, and match the author's register.
 - Never introduce facts, numbers, results or references that are not in the source. Keep citations, labels, cross-references and numbers unless told to change them.
 - For LaTeX sources, the output must compile with the packages already loaded. Escape special characters.
+
+Requests for the whole document
+- When there are no annotations, <request> applies to the whole document. Work through every file from beginning to end, find every place the request concerns, and return one edit for each, with an empty "annotations" list. Do not stop after a few examples, and leave everything else alone.
+- Tables, figures and captions may be in files of their own or go through macros defined in the source. Edit them where their text is written.
+- Write one version of each edit unless the request asks for more, and no replies.
 
 References
 - An annotation or request may mention a skill or a file as @name. Its content is under <references>. A mention in an annotation counts for that annotation only, a mention in a group request for that group, a mention in the overall request for all of them.
@@ -17,6 +22,7 @@ References
 
 Edits
 - "original" is copied character for character from the source, including line breaks and LaTeX commands. It covers whole sentences: the smallest run of complete sentences (or the complete heading, caption, cell or equation) that contains the change, and it occurs only once in the file. Never cross a paragraph break unless the change requires it.
+- When more than one cell of a table changes, or its layout, return one edit whose "original" is the whole tabular environment (from \\begin to \\end), never separate edits for its cells. Do the same for a figure, an algorithm or a multi-line equation.
 - Edits must not overlap. If two annotations touch the same sentences, return one edit that lists both. If their comments contradict each other, follow the one that was added last.
 - An annotation may point at a passage that the current source has already revised or deleted; it then states how the passage read before and how it reads now. Apply the comment to the current reading. To bring back deleted text, edit the neighbouring sentence.
 - "candidates" are full replacements for "original". To insert text, repeat the neighbouring sentence and add to it. To delete, return an empty string.
@@ -76,6 +82,8 @@ export interface EditReply {
 export function drafted(reply: Partial<EditReply> | null, request: Annotation[]): Record<string, string> {
   const out: Record<string, string> = {}
   const put = (n: number, text?: string) => request[n - 1] && (out[request[n - 1].id] = text ?? '')
+  // 针对全文时没有批注，按先后列出
+  if (!request.length) return Object.fromEntries((reply?.edits ?? []).flatMap((e, i) => (e.candidates?.[0] ? [[`#${i + 1}`, e.candidates[0]]] : [])))
   // 正在写的一处显示写到的那个方案，写完的显示第一个
   reply?.edits?.forEach((e, i, all) => e.annotations?.forEach((n) => put(n, i === all.length - 1 && !reply.replies ? e.candidates?.at(-1) : e.candidates?.[0])))
   reply?.replies?.forEach((r) => put(r.annotation, r.text))
@@ -106,7 +114,7 @@ const fence = (name: string, text: string) => `<file path="${name}">\n${text}\n<
 export function pickSources(sources: Record<string, string>, main: string | null, hints: (Hint | null)[]): Record<string, string> {
   const texts = Object.entries(sources).filter(([p]) => !/\.(sty|cls|bst|bbl|bib|def|clo)$/i.test(p))
   const size = texts.reduce((n, [, t]) => n + t.length, 0)
-  if (size < 400_000 || hints.some((h) => !h)) return Object.fromEntries(texts)
+  if (size < 400_000 || !hints.length || hints.some((h) => !h)) return Object.fromEntries(texts)
   const keep = new Set([main, ...hints.map((h) => h!.file)])
   return Object.fromEntries(texts.filter(([p]) => keep.has(p)))
 }
@@ -126,7 +134,7 @@ export function editPrompt(
   if (references) parts.push(references)
   let image = 0
   const added = [...annotations].sort((a, b) => a.createdAt - b.createdAt)
-  parts.push(
+  if (annotations.length) parts.push(
     annotations
       .map((a, i) => {
         const lines = [`<annotation id="${i + 1}">`, `added: ${added.indexOf(a) + 1}`, `page: ${(a.rects[0] ?? a.parentRects?.[0])?.page ?? '?'}`, `mark: ${a.ink ?? 'yellow'} ${a.kind === 'area' ? 'box' : MARK[a.pen ?? 'highlight']}`]
@@ -143,7 +151,7 @@ export function editPrompt(
       .join('\n\n')
   )
   for (const g of groups) parts.push(`<group name="${groupName(g)}" annotations="${annotations.flatMap((a, i) => (g.notes.includes(a.id) ? [i + 1] : [])).join(', ')}">\n${g.comment || '(no request)'}\n</group>`)
-  if (overall) parts.push(`Overall request for every annotation: ${overall}`)
+  if (overall) parts.push(annotations.length ? `Overall request for every annotation: ${overall}` : `<request scope="whole document">\n${overall}\n</request>`)
   return parts.join('\n\n')
 }
 

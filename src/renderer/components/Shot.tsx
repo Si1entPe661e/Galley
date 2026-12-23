@@ -1,0 +1,128 @@
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { Change, Doc, Version } from '../../shared/types'
+import { darken, useDark } from '../dark'
+import { type Figure, fitting, sizeOf, useFigure } from '../figure'
+import type { PdfFile, Region } from '../pdf'
+import { tintOf, useApp } from '../state'
+
+interface Props {
+  file: PdfFile
+  regions: Region[]
+  /** 标出的字。 */
+  marks: Region[]
+  tone: 'add' | 'del'
+  /** 每 pt 的像素；放不下时整体缩小。 */
+  scale: number
+  /** 画在每一块上面的内容。 */
+  over?: (region: Region) => ReactNode
+}
+
+/** 从 PDF 上截下的几块，自上而下排列。 */
+export function Shot({ file, regions, marks, tone, scale, over }: Props) {
+  return (
+    <div className="shot">
+      {regions.map((r, i) => <div key={i} className="piece"><Piece file={file} region={r} marks={marks} tone={tone} scale={scale} />{over?.(r)}</div>)}
+    </div>
+  )
+}
+
+/** 按所在容器的宽度缩放。 */
+export function Fitted(props: Omit<Props, 'scale'>) {
+  const host = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState(0)
+  useLayoutEffect(() => {
+    const ro = new ResizeObserver(([e]) => setRoom(e.contentRect.width - 16))
+    setRoom(host.current!.clientWidth - 16)
+    ro.observe(host.current!)
+    return () => ro.disconnect()
+  }, [])
+  const wide = Math.max(1, ...props.regions.map((r) => sizeOf(props.file, r).w))
+  return <div ref={host} className="fitted">{room > 0 && <Shot {...props} scale={Math.min(1.4, room / wide)} />}</div>
+}
+
+function Piece({ file, region, marks, tone, scale }: Omit<Props, 'regions' | 'over'> & { region: Region }) {
+  const host = useRef<HTMLDivElement>(null)
+  const dark = useDark()
+  const { w, h } = sizeOf(file, region)
+  useEffect(() => {
+    let live = true
+    let task: any = null
+    const draw = async () => {
+      const page = await file.doc.getPage(region.page)
+      if (!live) return
+      const [pw, ph] = file.sizes[region.page - 1]
+      const k = scale * (window.devicePixelRatio || 1)
+      const [x, y] = [region.lines[0].x0 * pw, region.lines[0].y0 * ph]
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(w * k))
+      canvas.height = Math.max(1, Math.round(h * k))
+      task = page.render({ canvas, viewport: page.getViewport({ scale: k, offsetX: -x * k, offsetY: -y * k }), recordImages: dark } as any)
+      await task.promise
+      if (!live) return
+      if (dark) darken(canvas, page.imageCoordinates)
+      const ctx = canvas.getContext('2d')!
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.globalCompositeOperation = dark ? 'lighten' : 'multiply'
+      ctx.fillStyle = tone === 'add' ? (dark ? 'rgb(28 66 112)' : 'rgb(206 228 255)') : dark ? 'rgb(104 42 40)' : 'rgb(255 220 217)'
+      for (const m of marks)
+        if (m.page === region.page) for (const l of m.lines) ctx.fillRect((l.x0 * pw - x - 0.8) * k, (l.y0 * ph - y - 0.4) * k, ((l.x1 - l.x0) * pw + 1.6) * k, ((l.y1 - l.y0) * ph + 1.6) * k)
+      host.current?.replaceChildren(canvas)
+    }
+    const timer = setTimeout(() => void draw().catch(() => {}), host.current?.childElementCount ? 120 : 0)
+    return () => {
+      live = false
+      clearTimeout(timer)
+      task?.cancel()
+    }
+  }, [file, region, marks, scale, dark])
+  return <div ref={host} style={{ width: w * scale, aspectRatio: `${w} / ${h}` }} />
+}
+
+/** 旧版面上，把第 k 块换成新的样子。 */
+export function Swap({ doc, v, c, inner, k, scale, size: [pw, ph] }: { doc: Doc; v: Version; c: Change; inner: Change[]; k: number; scale: number; size: [number, number] }) {
+  const figure = useFigure(doc, v, c, c.chosen)
+  const l = figure?.before[k]?.lines[0]
+  if (!figure || !l) return null
+  const { regions, fit } = fitting(figure, k)
+  return (
+    <div className="crop" style={{ left: `${l.x0 * 100}%`, top: `${l.y0 * 100}%`, width: (l.x1 - l.x0) * pw * scale, height: (l.y1 - l.y0) * ph * scale }}>
+      <Shot file={figure.fresh} regions={regions} marks={figure.added} tone="add" scale={scale * fit} over={(r) => inner.map((x) => <Inner key={x.id} doc={doc} v={v} c={x} region={r} />)} />
+    </div>
+  )
+}
+
+/** 在另一处里面的修改：图已经包含它，只画出框。 */
+function Inner({ doc, v, c, region }: { doc: Doc; v: Version; c: Change; region: Region }) {
+  const figure = useFigure(doc, v, c, c.chosen)
+  const state = useApp((s) => `${s.hover === c.id ? 'hover' : ''} ${s.open?.change === c.id ? 'open' : ''}`)
+  const o = region.lines[0]
+  const [w, h] = [o.x1 - o.x0, o.y1 - o.y0]
+  return figure?.after
+    .filter((r) => r.page === region.page)
+    .map(({ lines: [l] }, i) => (
+      <i key={i} className={`frame ${state}`} data-change={c.id} style={{ '--tint': tintOf(c), left: `${((l.x0 - o.x0) / w) * 100}%`, top: `${((l.y0 - o.y0) / h) * 100}%`, width: `${((l.x1 - l.x0) / w) * 100}%`, height: `${((l.y1 - l.y0) / h) * 100}%` } as any} />
+    ))
+}
+
+/** 指针移到框上时，在原处浮现修改后的样子；原处已经是同样大小的新版时不出现。 */
+export function Peek({ doc, v, c, scale, left, top, room, margin, shown }: { doc: Doc; v: Version; c: Change; scale: number; left: number; top: number; room: number; margin: number; shown: boolean }) {
+  const figure = useFigure(doc, v, c, c.chosen)
+  const el = useRef<HTMLDivElement>(null)
+  // 太靠下时往上让，整块都看得到
+  useLayoutEffect(() => {
+    const box = el.current?.getBoundingClientRect()
+    const pane = el.current?.closest('.pane')?.getBoundingClientRect()
+    if (!box || !pane) return
+    const x = Math.min(0, Math.max(pane.left + 12 - box.left, pane.right - 14 - margin - box.right))
+    el.current!.style.translate = `${x}px ${Math.min(0, Math.max(pane.top + 74 - box.top, pane.bottom - 14 - box.bottom))}px`
+  }, [figure])
+  if (!figure || (shown && full(figure))) return null
+  const wide = Math.max(...figure.after.map((r) => sizeOf(figure.fresh, r).w))
+  return (
+    <div ref={el} className="peek" style={{ left: left - 9, top: top - 9, transformOrigin: '50% 30%' }}>
+      <Shot file={figure.fresh} regions={figure.after} marks={figure.added} tone="add" scale={Math.min(scale, room / wide)} />
+    </div>
+  )
+}
+
+const full = (f: Figure) => f.before.every((_, k) => fitting(f, k).fit > 0.92)

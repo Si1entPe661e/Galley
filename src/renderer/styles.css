@@ -309,7 +309,14 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .pane.pointing .patch { cursor: pointer; }
 .crop { position: absolute; display: grid; place-items: center; pointer-events: none; }
 .crop:not(:empty) { background: var(--paper); }
-.crop canvas { display: block; }
+.piece { position: relative; width: fit-content; }
+.piece > div { overflow: hidden; }
+.frame { position: absolute; border-radius: 3px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 34%, transparent); transition: background 0.22s, box-shadow 0.22s; }
+.frame.hover { background: color-mix(in srgb, var(--tint) 7%, transparent); }
+.frame.open { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 80%, transparent); }
+.shot canvas { display: block; width: 100%; height: 100%; }
+.peek { position: absolute; z-index: 4; pointer-events: none; padding: 9px; border-radius: 14px; background: var(--paper); box-shadow: 0 0 0 0.5px var(--line), 0 12px 40px light-dark(rgb(0 0 0 / 0.22), rgb(0 0 0 / 0.6)); animation: peek 0.24s var(--spring); }
+@keyframes peek { from { opacity: 0; transform: scale(0.97); } }
 
 /* 弹层 */
 .popover { position: absolute; z-index: 5; animation: pop 0.32s var(--spring); transform-origin: 50% 0; }
@@ -342,6 +349,9 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .chosen .check { opacity: 1; transform: none; }
 .tex { font: 14px/1.55 'New York', 'Iowan Old Style', 'Songti SC', serif; overflow-wrap: anywhere; white-space: pre-line; }
 .tex.code { font: 12px/1.5 ui-monospace, 'SF Mono', monospace; white-space: pre-wrap; }
+.fitted { width: 100%; }
+.fitted .shot { width: fit-content; margin: 0 auto; padding: 6px 8px; border-radius: 8px; background: var(--paper); max-width: 100%; }
+.drawing { display: grid; place-items: center; height: 90px; }
 .tex.removed { color: var(--label-3); }
 .tex mark { color: color-mix(in oklab, var(--tint) 78%, var(--label)); background: none; }
 .tex mark.del { color: var(--label-2); text-decoration: line-through; text-decoration-color: var(--label-3); }

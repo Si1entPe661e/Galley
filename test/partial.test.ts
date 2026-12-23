@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { drafted } from '../src/main/prompt'
+import { drafted, editPrompt, pickSources } from '../src/main/prompt'
 import { partial } from '../src/shared/partial'
 import type { Annotation } from '../src/shared/types'
 
@@ -29,4 +29,14 @@ test('草稿对应到批注：正在写的显示最新方案，写完的显示�
   assert.deepEqual(drafted(partial(text), request), { a: 'One', b: 'One', c: 'Fo' })
   assert.deepEqual(drafted(partial(`${text}ur"]}],"replies":[]}`), request), { a: 'One', b: 'One', c: 'Three' })
   assert.deepEqual(drafted(null, request), {})
+})
+
+test('针对全文的要求：不附批注，所有文件都给，草稿按先后列出', () => {
+  const big = { 'main.tex': 'a'.repeat(300_000), 'tables/a.tex': 'b'.repeat(200_000) }
+  assert.deepEqual(Object.keys(pickSources(big, 'main.tex', [])), Object.keys(big))
+  assert.deepEqual(Object.keys(pickSources(big, 'main.tex', [{ file: 'main.tex', line: 1 }])), ['main.tex'])
+  const prompt = editPrompt({ 'main.tex': 'x' }, [], [], '表格换成英文', [])
+  assert.match(prompt, /<request scope="whole document">\n表格换成英文\n<\/request>/)
+  assert.doesNotMatch(prompt, /<annotation|every annotation/)
+  assert.deepEqual(drafted({ edits: [{ annotations: [], file: 'f', original: 'o', candidates: ['One'] }, { annotations: [], file: 'f', original: 'p', candidates: ['Tw'] }] }, []), { '#1': 'One', '#2': 'Tw' })
 })

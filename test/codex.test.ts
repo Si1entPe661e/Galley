@@ -134,3 +134,29 @@ test('合并：措辞自行取舍，数字矛盾来问，答复后继续', { ski
   assert.match(tex, /The paper proceeds as follows\./)
   await docs.flush()
 })
+
+test('没有批注，只有针对全文的要求：每张表格整个换掉', { skip: !live, timeout: 240000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'zhupi-live-'))
+  after(() => rmSync(root, { recursive: true, force: true }))
+  cpSync(join(process.cwd(), 'test/fixtures/report'), root, { recursive: true, filter: (s) => !/\/\._/.test(s) })
+  const docs = new Docs(codex, join(root, '.data'), () => ({ model: null, effort: 'low', recents: [], lastPdf: {} }))
+  const doc = await docs.open(root, 'main.pdf')
+  const finished = new Promise<Version>((res, rej) => {
+    docs.on('finished', (_d, v) => res(v))
+    docs.on('doc', (d) => d.versions.some((v: Version) => v.status === 'failed') && rej(new Error(d.versions.at(-1).error)))
+  })
+  await docs.submit(doc.id, doc.versions[0].id, '所有表格里的中文换成英文，包括标题和表注，正文不动')
+  const v = await finished
+  for (const c of v.changes) console.log(c.file, JSON.stringify(c.original.slice(0, 80)), '→', JSON.stringify(c.candidates[0].slice(0, 80)))
+  assert.equal(v.status, 'ready')
+  assert.ok(v.pdf && !v.buildError)
+  for (const name of ['loans', 'branches']) {
+    const own = v.changes.filter((c) => c.file === `tables/${name}.tex`)
+    assert.equal(own.length, 1, `${name} 是一处修改`)
+    assert.match(own[0].original, /\\begin\{tabular\}[\s\S]*\\end\{tabular\}/)
+    assert.doesNotMatch(own[0].candidates[0], /\p{Script=Han}/u)
+  }
+  assert.equal(v.changes.filter((c) => c.file === 'sections/data.tex' && c.original.includes('\\papertable')).length, 2)
+  assert.ok(!v.changes.some((c) => c.file === 'sections/body.tex'))
+  await docs.flush()
+})

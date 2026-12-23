@@ -195,7 +195,7 @@ export function togglePreview() {
 export const versionOf = (doc: Doc | null, id?: string | null): Version | undefined =>
   doc?.versions.find((v) => v.id === (id === undefined ? doc.current : id))
 
-export const comparable = (doc: Doc | null, v?: Version): boolean => !!doc && !!v?.parentId && v.origin === 'edit'
+export const comparable = (doc: Doc | null, v?: Version): boolean => !!doc && !!v?.parentId && (v.origin === 'edit' || v.changes.length > 0)
 
 /** 没有自己 PDF 的版本沿用最近上级的 PDF，改动以覆盖文字呈现。 */
 export function basis(doc: Doc, v: Version): { version: Version; pdf: string | null; patches: Change[] } {
@@ -289,7 +289,7 @@ export function chatContext(): string | null {
 
 const fresh = (doc: Doc) => {
   const v = versionOf(doc)
-  return { mode: 'old' as Mode, preview: false, tab: (comparable(doc, v) ? 'changes' : 'notes') as State['tab'] }
+  return { mode: (v?.origin === 'import' ? 'new' : 'old') as Mode, preview: false, tab: (comparable(doc, v) ? 'changes' : 'notes') as State['tab'] }
 }
 
 export function receiveDoc(next: Doc) {
@@ -481,7 +481,8 @@ export async function saveGroup() {
 export async function submit() {
   const { doc, overall, group } = get()
   const v = versionOf(doc)
-  if (!doc || !v || !pendingOf(v).length) return
+  // 没有批注时，整体要求针对全文
+  if (!doc || !v || (!pendingOf(v).length && !overall.trim())) return
   // 写到一半的组一起提交
   if (group?.version === v.id) await saveGroup()
   set({ overall: '', group: null, draft: null, open: null })

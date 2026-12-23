@@ -37,6 +37,9 @@ export interface Region {
 const ruler = document.createElement('canvas').getContext('2d')!
 ruler.font = '20px Times'
 
+/** 估计页码时用几个词的词串。 */
+const RUN = 4
+
 const MARKS = /[。，、；：！？“”‘’（）《》「」]/g
 const HAN = /\p{Script=Han}/u
 
@@ -164,6 +167,41 @@ export class TextIndex {
   /** 第 i 个词首字或末字之后在页面文字中的位置。 */
   edge(i: number, end = false): Spot {
     return { page: this.page[i], c: (end ? this.to : this.from)[i] }
+  }
+
+  /** 落在区域里的词。 */
+  inside({ page, lines }: Region): number[] {
+    const p = this.pages[page - 1]
+    const out: number[] = []
+    for (let i = this.first[page - 1]; i < this.first[page]; i++) {
+      const c = this.from[i]
+      const it = p.items[p.item[c]]
+      if (!it) continue
+      const [x, y] = [it.x + it.w * portion(it, p.at[c] + 0.5), it.y + it.h / 2]
+      if (lines.some((l) => x >= l.x0 && x <= l.x1 && y >= l.y0 && y <= l.y1)) out.push(i)
+    }
+    return out
+  }
+
+  /** 每个只出现一次的词串在第几个词。 */
+  private rare: Map<string, number> | null = null
+
+  /** 由只出现一次的词串估计在哪一页，不必逐词比对全文。 */
+  guess(needle: string[]): number | undefined {
+    if (!this.rare) {
+      this.rare = new Map()
+      for (let i = 0; i + RUN <= this.words.length; i++) {
+        const k = this.words.slice(i, i + RUN).join(' ')
+        this.rare.set(k, this.rare.has(k) ? -1 : i)
+      }
+    }
+    const votes = new Map<number, number>()
+    for (let i = 0; i + RUN <= needle.length; i++) {
+      const at = this.rare.get(needle.slice(i, i + RUN).join(' ')) ?? -1
+      if (at >= 0) votes.set(this.page[at], (votes.get(this.page[at]) ?? 0) + 1)
+    }
+    const [best] = [...votes].sort((a, b) => b[1] - a[1])
+    return best?.[1] > 1 ? best[0] + 1 : undefined
   }
 
   /** 两个位置之间每一行的范围。 */
@@ -377,7 +415,7 @@ export function openPdf(docId: string, sha: string): Promise<PdfFile> {
   })()
   cache.set(id, p)
   p.catch(() => cache.delete(id))
-  while (cache.size > 6) {
+  while (cache.size > 10) {
     const [old, file] = cache.entries().next().value!
     cache.delete(old)
     // 留出时间让仍在显示它的视图切走
@@ -410,6 +448,49 @@ function inkOf(file: PdfFile, n: number) {
     pages.set(n, p)
   }
   return p
+}
+
+/** 各页上的外框，连同表格上下的横线。 */
+export async function enclose(file: PdfFile, regions: Region[]): Promise<Region[]> {
+  const pages = new Map<number, Region['lines'][number]>()
+  for (const { page, lines } of regions)
+    for (const l of lines) {
+      const b = pages.get(page)
+      pages.set(page, b ? { x0: Math.min(b.x0, l.x0), y0: Math.min(b.y0, l.y0), x1: Math.max(b.x1, l.x1), y1: Math.max(b.y1, l.y1) } : { ...l })
+    }
+  return Promise.all(
+    [...pages].map(async ([page, b]) => {
+      const { width, height, dark } = await inkOf(file, page)
+      const [x0, x1, y0, y1] = [b.x0 * width, b.x1 * width, b.y0 * height, b.y1 * height]
+      const reach = 14 * INK
+      const out = { x0, x1, y0, y1 }
+      for (let y = Math.max(0, Math.floor(y0 - reach)); y < Math.min(height, y1 + reach); y++)
+        for (let x = 0, from = -1; x <= width; x++) {
+          const ink = x < width && dark[y * width + x]
+          if (ink && from < 0) from = x
+          if (ink || from < 0) continue
+          // 够长、又在这一栏里的才是表格的横线
+          if (x - from > 0.4 * (x1 - x0) && Math.min(x, x1) - Math.max(from, x0) > 0.8 * (x - from)) {
+            out.x0 = Math.min(out.x0, from)
+            out.x1 = Math.max(out.x1, x)
+            out.y0 = Math.min(out.y0, y)
+            out.y1 = Math.max(out.y1, y + 1)
+          }
+          from = -1
+        }
+      const pad = Math.round(1.5 * INK)
+      // 上下留一点空白，碰到相邻的文字为止
+      const blank = (y: number) => {
+        if (y < 0 || y >= height) return false
+        for (let x = Math.max(0, Math.floor(out.x0)); x < Math.min(width, out.x1); x++) if (dark[y * width + x]) return false
+        return true
+      }
+      let [top, bottom] = [Math.floor(out.y0), Math.ceil(out.y1)]
+      while (out.y0 - top < pad && blank(top - 1)) top--
+      while (bottom - out.y1 < pad && blank(bottom)) bottom++
+      return { page, lines: [{ x0: (out.x0 - pad) / width, x1: (out.x1 + pad) / width, y0: top / height, y1: bottom / height }] }
+    })
+  )
 }
 
 /** 句子从行中间开始或结束时，把边界移到页面上两个字之间真正的空隙，不碰相邻的句子。 */

@@ -1,0 +1,19 @@
+% !TEX program = xelatex
+\documentclass[12pt]{ctexart}
+\usepackage{amsmath,booktabs,geometry}
+\geometry{margin=2.6cm}
+% 表格统一由这个命令排版：字号、标签、标题、文件名、注
+\newcommand{\papertable}[5][\small]{%
+  \begin{table}[!htbp]\centering
+  \caption{#3}\label{#2}
+  {#1 \input{tables/#4.tex}}
+  \par\smallskip\parbox{\textwidth}{\footnotesize 注：#5}
+  \end{table}}
+\title{延长开放时间与图书借阅量}
+\author{作者}
+\date{}
+\begin{document}
+\maketitle
+\input{sections/data}
+\input{sections/body}
+\end{document}

@@ -4,7 +4,7 @@ import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
 import { locale, many, setLanguage, shown, tr } from '../shared/i18n'
 import { type CommandName, commands } from '../shared/shortcuts'
-import type { Change, FileKind, Folder, Settings } from '../shared/types'
+import type { Change, Chat, FileKind, Folder, Settings } from '../shared/types'
 import { Chats } from './chat'
 import { Codex, message } from './codex'
 import { Docs } from './docs'
@@ -224,9 +224,10 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   mergeVersions: (id: string, ids: string[], note: string) => docs.merge(id, ids, note),
   settleMerge: (id: string, v: string, picks: Record<string, number>, note: string) => docs.settle(id, v, picks, note),
   choose: (id, v, c, i) => docs.choose(id, v, c, i),
+  preview: (id, v, c, i) => docs.preview(id, v, c, i),
   markSeen: (id, v, c) => docs.markSeen(id, v, c),
   reroll: (id, v, c, n, note) => docs.reroll(id, v, c, n, note),
-  sourceRects: (id, v, f, s, e, size) => docs.sourceRects(id, v, f, s, e, size),
+  sourceRects: (id, v, f, s, e, size, pdf) => docs.sourceRects(id, v, f, s, e, size, pdf),
   setMain: (id, m) => docs.setMain(id, m),
   listTex: (id) => docs.listTex(id),
   setEngine: (id, e) => docs.setEngine(id, e),
@@ -418,8 +419,8 @@ void app.whenReady().then(async () => {
   })
   chats.on('chat', (u) => send('chat', u))
   chats.on('request', (c) => notify(c.name, tr('Codex is waiting for you', 'Codex 等待确认'), () => send('command', 'chat-open')))
-  chats.on('finished', (c, touched) => {
-    if (touched) void docs.pull()
+  chats.on('finished', (c: Chat, touched: boolean) => {
+    if (touched) void docs.pull(c.items.flatMap((it) => (it.type === 'user' ? [it.text] : [])).at(-1))
     notify(c.name, tr('Codex replied', 'Codex 已回复'), () => send('command', 'chat-open'))
   })
   codex.on('state', (s) => send('codex', s))

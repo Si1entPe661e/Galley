@@ -21,6 +21,8 @@ interface Entry {
   builds: Map<string, number>
   /** 这次打开后已重试过编译的版本。 */
   retried: Set<string>
+  /** 正在后台排的方案。 */
+  previews: Map<string, Promise<void>>
 }
 
 export const PLAIN = 'document.txt'
@@ -123,7 +125,7 @@ export class Docs extends EventEmitter {
         for (const c of v.changes) c.rolling = 0
       }
     } else doc = await this.create(store, root, pdfPath)
-    const e: Entry = { doc, store, aborts: new Map(), builds: new Map(), retried: new Set() }
+    const e: Entry = { doc, store, aborts: new Map(), builds: new Map(), retried: new Set(), previews: new Map() }
     this.entries.set(doc.id, e)
     return this.reopen(e)
   }
@@ -144,13 +146,13 @@ export class Docs extends EventEmitter {
     void this.rebuild(e, v)
   }
 
-  /** 源文件可能刚被改动，逐个核对已打开的文档。 */
-  async pull(): Promise<void> {
+  /** 源文件可能刚被改动，逐个核对已打开的文档。asked 是在 Chat 里提的要求。 */
+  async pull(asked = ''): Promise<void> {
     for (const e of this.entries.values()) {
       if (e.doc.versions.some((v) => v.status === 'writing' || v.status === 'compiling')) continue
       const count = e.doc.versions.length
       const synced = e.doc.synced
-      await this.pullFolder(e)
+      await this.pullFolder(e, asked)
       if (e.doc.versions.length === count && e.doc.synced === synced) continue
       this.commit(e)
       void this.baseline(e)
@@ -199,7 +201,7 @@ export class Docs extends EventEmitter {
   }
 
   /** 文件夹里的源文件在别处被改过时，收为一个新版本。 */
-  private async pullFolder(e: Entry): Promise<void> {
+  private async pullFolder(e: Entry, asked = ''): Promise<void> {
     const { doc, store } = e
     if (!doc.main) return
     const files = await collect(doc.root, doc.main)
@@ -218,16 +220,33 @@ export class Docs extends EventEmitter {
     }
     const pdf = await readFile(join(doc.root, doc.pdfPath)).catch(() => null)
     const fresh = pdf && !doc.versions.some((v) => v.pdf === sha256(pdf)) ? await store.put(pdf) : null
+    const parent = synced ?? doc.versions[0]
     const v = this.blank({
       name: this.nextName(doc),
       origin: 'import',
-      parentId: synced?.id ?? doc.versions[0].id,
+      parentId: parent.id,
       sources: await store.putAll(files),
-      pdf: fresh
+      pdf: fresh,
+      overall: asked,
+      changes: this.edited(await store.texts(parent), files)
     })
     doc.versions.push(v)
     doc.synced = v.id
     doc.current = v.id
+  }
+
+  /** 在别处改成 after 的各处；改动太多或无法逐处还原时为空。 */
+  private edited(before: Record<string, string>, after: Record<string, string>): Change[] {
+    const out: Change[] = []
+    for (const [file, text] of Object.entries(before)) {
+      const now = after[file]
+      if (now === undefined || now === text) continue
+      for (const s of compareSources(text, [text, now], /\.(tex|ltx|txt)$/i.test(file)))
+        out.push({ id: uid(), annotationIds: [], file, offset: s.offset, original: s.original, candidates: [s.texts[0]], chosen: 0, seen: false, rolling: 0 })
+    }
+    if (out.length > 400) return []
+    const texts = this.applied(before, out)
+    return Object.keys(before).every((p) => !(p in after) || squash(texts[p]) === squash(after[p])) ? out : []
   }
 
   private nextName(doc: Doc) {
@@ -254,6 +273,7 @@ export class Docs extends EventEmitter {
       else v.buildError = r.errors[0] ?? tr('Couldn’t compile', '编译失败')
     }
     v.knownErrors = r.errors.map(bare)
+    if (v.changes.length && v.pdf) v.builds[key(v)] = { pdf: v.pdf, synctex: v.synctex }
     this.commit(e)
   }
 
@@ -415,7 +435,8 @@ export class Docs extends EventEmitter {
     const e = this.entry(id)
     const base = this.version(e, versionId)
     const batch = base.annotations.filter((a) => !a.submitted)
-    if (!batch.length) return
+    // 没有批注时，整体要求针对全文
+    if (!batch.length && !overall.trim()) return
     for (const a of batch) a.submitted = true
     const v = this.blank({
       parentId: base.id,
@@ -689,6 +710,8 @@ export class Docs extends EventEmitter {
     const out = await e.store.texts(this.version(e, v.parentId!))
     for (const id of v.merged ?? [])
       for (const [file, sha] of Object.entries(e.doc.versions.find((x) => x.id === id)?.sources ?? {})) out[file] ??= await e.store.text(sha)
+    // 在别处改动时新添的文件
+    for (const [file, sha] of Object.entries(v.sources)) out[file] ??= await e.store.text(sha)
     return out
   }
 
@@ -785,12 +808,13 @@ export class Docs extends EventEmitter {
     const at = v.changes.findIndex((c) => c.id === changeId)
     const c = v.changes[at]
     if (!c || c.chosen === index || index < -1 || index >= c.candidates.length) return
-    if (e.doc.versions.some((x) => x.parentId === v.id || x.merged?.includes(v.id))) {
-      // 已有下级版本时另起分支，下级保持不变
+    if (v.id === e.doc.synced || e.doc.versions.some((x) => x.parentId === v.id || x.merged?.includes(v.id))) {
+      // 已有下级版本，或与文件夹里的源文件一致时另起分支，原来的保持不变
       const copy = structuredClone(v)
       copy.id = uid()
       copy.name = this.nextName(e.doc)
       copy.createdAt = Date.now()
+      copy.origin = 'edit'
       copy.annotations = []
       copy.groups = undefined
       e.doc.versions.push(copy)
@@ -809,6 +833,13 @@ export class Docs extends EventEmitter {
     const texts = this.applied(await this.origin(e, v), v.changes)
     v.sources = await store.putAll(texts)
     const k = key(v)
+    // 正在后台排的就是这个，等它排完
+    if (e.previews.has(`${v.id} ${k}`)) {
+      v.building = true
+      this.commit(e)
+      await e.previews.get(`${v.id} ${k}`)!.catch(() => {})
+      if (e.builds.get(v.id) !== ticket) return
+    }
     const hit = v.builds[k]?.pdf ? v.builds[k] : null
     if (hit || !doc.main) {
       if (hit) Object.assign(v, hit, { buildError: undefined })
@@ -828,6 +859,26 @@ export class Docs extends EventEmitter {
     v.buildError = r.pdf ? undefined : (r.errors.find((x) => !v.knownErrors.includes(bare(x))) ?? tr('Couldn’t compile', '编译失败'))
     v.building = false
     this.commit(e)
+  }
+
+  /** 排出改选第 index 个方案的样子，存进 builds，不改变选择。 */
+  async preview(id: string, versionId: string, changeId: string, index: number) {
+    const e = this.entry(id)
+    const { doc, store } = e
+    const v = this.version(e, versionId)
+    const changes = v.changes.map((c) => (c.id === changeId ? { ...c, chosen: index } : c))
+    const k = key({ ...v, changes })
+    if (!doc.main || v.status !== 'ready' || v.builds[k]) return
+    const running = e.previews.get(`${v.id} ${k}`)
+    if (running) return running
+    const main = doc.main
+    const work = (async () => {
+      const r = await compile(doc.id, doc.root, main, doc.engine, this.applied(await this.origin(e, v), changes))
+      v.builds[k] ??= { pdf: r.pdf ? await store.put(r.pdf) : null, synctex: r.synctex ? await store.put(r.synctex) : null }
+      this.commit(e)
+    })().finally(() => e.previews.delete(`${v.id} ${k}`))
+    e.previews.set(`${v.id} ${k}`, work)
+    return work
   }
 
   async reroll(id: string, versionId: string, changeId: string, count: number, note: string) {
@@ -860,9 +911,16 @@ export class Docs extends EventEmitter {
     }
   }
 
-  async sourceRects(id: string, versionId: string, file: string, start: number, end: number, size: [number, number]): Promise<Rect[]> {
+  async sourceRects(id: string, versionId: string, file: string, start: number, end: number, size: [number, number], pdf?: string): Promise<Rect[]> {
     const e = this.entry(id)
-    const v = this.version(e, versionId)
+    let v = this.version(e, versionId)
+    // 还没有选用的方案也排过，要用它自己的源码和 SyncTeX
+    const other = pdf && pdf !== v.pdf ? Object.entries(v.builds).find(([, b]) => b.pdf === pdf) : undefined
+    if (other) {
+      const chosen = other[0].split(',').map(Number)
+      const changes = v.changes.map((c, i) => ({ ...c, chosen: chosen[i] }))
+      v = { ...v, ...other[1], sources: await e.store.putAll(this.applied(await this.origin(e, v), changes)) }
+    }
     if (!v.pdf || !v.synctex || !v.sources[file]) return []
     const text = await e.store.text(v.sources[file])
     const line = (o: number) => text.slice(0, o).split('\n').length

@@ -314,9 +314,11 @@ export interface Api {
   mergeVersions(docId: string, ids: string[], note: string): Promise<void>
   settleMerge(docId: string, versionId: string, picks: Record<string, number>, note: string): Promise<void>
   choose(docId: string, versionId: string, changeId: string, index: number): Promise<void>
+  /** 在后台排出改选第 index 个方案的样子，不改变选择。 */
+  preview(docId: string, versionId: string, changeId: string, index: number): Promise<void>
   markSeen(docId: string, versionId: string, changeId: string): Promise<void>
   reroll(docId: string, versionId: string, changeId: string, count: number, note: string): Promise<void>
-  sourceRects(docId: string, versionId: string, file: string, start: number, end: number, size: [number, number]): Promise<Rect[]>
+  sourceRects(docId: string, versionId: string, file: string, start: number, end: number, size: [number, number], pdf: string): Promise<Rect[]>
   setMain(docId: string, main: string): Promise<void>
   listTex(docId: string): Promise<string[]>
   setEngine(docId: string, engine: Engine): Promise<void>
