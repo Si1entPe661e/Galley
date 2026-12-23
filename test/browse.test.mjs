@@ -88,7 +88,7 @@ test('逐级浏览，PDF 蓝色其余灰色，批注跟随 PDF', { timeout: 6000
     await row(page, 'note.pdf').click()
     await page.waitForFunction(() => document.querySelector('.files button[title="note.pdf"]')?.getAttribute('aria-current') === 'true')
     await page.waitForFunction(() => document.querySelector('.dock .primary').textContent.trim() === '提交')
-    assert.ok(existsSync(join(ui.base, 'other/report/.zhupi')))
+    assert.ok(existsSync(join(ui.base, 'other/report/.galley')))
     assert.deepEqual(ui.errors, [])
     await page.waitForTimeout(200)
   } finally {

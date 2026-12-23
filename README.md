@@ -62,7 +62,7 @@ You need a Mac with Apple silicon and macOS 13 or later, the [Codex CLI](https:/
 ## Questions
 
 **Will it mess with my files?**<br>
-Comments never change your PDF or your `.tex` files. The edited copies are kept next to the paper in a hidden `.zhupi` folder until you choose Update Source Files. The chat window (<kbd>⌘J</kbd>) is the exception: that's a full Codex session in your project folder, so it edits files directly, with whatever permissions your Codex config gives it.
+Comments never change your PDF or your `.tex` files. The edited copies are kept next to the paper in a hidden `.galley` folder until you choose Update Source Files. The chat window (<kbd>⌘J</kbd>) is the exception: that's a full Codex session in your project folder, so it edits files directly, with whatever permissions your Codex config gives it.
 
 **What if I only have the PDF?**<br>
 You can still comment and get rewrites, drawn over the original text. There's no source to recompile, so you won't get a new typeset PDF.

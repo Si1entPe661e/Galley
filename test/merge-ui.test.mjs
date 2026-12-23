@@ -4,10 +4,10 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { launch, reopen } from './driver.mjs'
 
-const file = (root) => join(root, '.zhupi', readdirSync(join(root, '.zhupi')).find((f) => f.endsWith('.json') && !f.startsWith('.')))
+const file = (root) => join(root, '.galley', readdirSync(join(root, '.galley')).find((f) => f.endsWith('.json') && !f.startsWith('.')))
 const state = (root) => JSON.parse(readFileSync(file(root), 'utf8'))
 const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 })
-const source = (root, v, file = 'sections/intro.tex') => readFileSync(join(root, '.zhupi/objects', v.sources[file]), 'utf8')
+const source = (root, v, file = 'sections/intro.tex') => readFileSync(join(root, '.galley/objects', v.sources[file]), 'utf8')
 const row = (page, name) => page.locator('.tree li', { hasText: name })
 const go = async (page, name) => {
   await row(page, name).locator('button').first().click()

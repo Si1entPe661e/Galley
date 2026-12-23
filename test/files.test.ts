@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -43,4 +43,58 @@ test('同一个 PDF 从哪一级打开都归到同一个项目', async () => {
   await store.save({ id: 'x', pdfPath: 'Code/out/main.pdf' } as any)
   assert.equal(await rootFor(pdf, [], data), join(dir, 'p'), '已有版本记录')
   assert.equal(await rootFor(pdf, [join(dir, 'p/Code')], data), join(dir, 'p'), '版本记录优先')
+})
+
+test('旧的 .zhupi：打开时改名为 .galley，批注与版本都在', async () => {
+  const data = join(dir, 'data')
+  const root = join(dir, 'old')
+  const doc = (id: string, pdfPath: string) => ({ id, pdfPath }) as any
+  const at = (name: string) => join(root, name)
+  put('old/main.pdf', 'old/fig.pdf')
+
+  // 新的论文直接用新名字
+  const first = await Store.open(root, data)
+  assert.equal(first.dir, at('.galley'))
+  await first.save(doc('one', 'main.pdf'))
+  const sha = await first.put('text')
+
+  // 只有旧文件夹：认得出是哪个项目，打开后改名
+  renameSync(at('.galley'), at('.zhupi'))
+  assert.equal(await rootFor(at('main.pdf'), [], data), root)
+  const moved = await Store.open(root, data)
+  assert.equal(moved.dir, at('.galley'))
+  assert.equal(existsSync(at('.zhupi')), false)
+  assert.equal((await moved.load('main.pdf'))?.id, 'one')
+  assert.equal(await moved.text(sha), 'text')
+
+  // 旧版又建了一个：缺的补过来，已有的以新的为准，旧的不动
+  mkdirSync(at('.zhupi/objects'), { recursive: true })
+  const names = readdirSync(at('.galley')).filter((n) => n.endsWith('.json'))
+  writeFileSync(join(at('.zhupi'), names[0]), JSON.stringify(doc('stale', 'main.pdf')))
+  const other = await Store.open(join(dir, 'other'), data)
+  await other.save(doc('two', 'fig.pdf'))
+  const more = await other.put('more')
+  const fig = readdirSync(other.dir).find((n) => n.endsWith('.json'))!
+  writeFileSync(join(at('.zhupi'), fig), JSON.stringify(doc('two', 'fig.pdf')))
+  writeFileSync(join(at('.zhupi/objects'), more), 'more')
+  const both = await Store.open(root, data)
+  assert.equal((await both.load('main.pdf'))?.id, 'one')
+  assert.equal((await both.load('fig.pdf'))?.id, 'two')
+  assert.equal(await both.text(more), 'more')
+  assert.deepEqual(readdirSync(at('.zhupi')).filter((n) => n.endsWith('.json')).sort(), [names[0], fig].sort())
+  assert.deepEqual(readdirSync(both.dir).filter((n) => !/^(objects|\.gitignore|[^.].*\.json)$/.test(n)), [])
+})
+
+test('旧的 .zhupi 改不了名时照旧使用', async () => {
+  const root = join(dir, 'locked')
+  mkdirSync(join(root, '.zhupi/objects'), { recursive: true })
+  chmodSync(root, 0o555)
+  try {
+    const store = await Store.open(root, join(dir, 'data'))
+    assert.equal(store.dir, join(root, '.zhupi'))
+    await store.save({ id: 'x', pdfPath: 'main.pdf' } as any)
+    assert.equal((await store.load('main.pdf'))?.id, 'x')
+  } finally {
+    chmodSync(root, 0o755)
+  }
 })

@@ -127,7 +127,7 @@ test('合并：措辞自行取舍，数字矛盾来问，答复后继续', { ski
   v = await next
   assert.equal(v.status, 'ready')
   assert.ok(v.pdf && !v.buildError, v.buildError)
-  const tex = readFileSync(join(at, '.zhupi/objects', v.sources!['sections/intro.tex']), 'utf8')
+  const tex = readFileSync(join(at, '.galley/objects', v.sources!['sections/intro.tex']), 'utf8')
   console.log(tex)
   assert.match(tex, /0\.48/)
   assert.doesNotMatch(tex, /0\.74|0\.61|removes any fixed difference/)

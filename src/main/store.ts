@@ -1,12 +1,45 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { access, constants, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { access, constants, copyFile, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { tr } from '../shared/i18n'
 import type { Doc, Version } from '../shared/types'
 
 export const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex')
 export const uid = () => randomUUID().slice(0, 8)
+
+const FOLDER = '.galley'
+/** 0.5.9 及以前用的名字。 */
+const OLD = '.zhupi'
+
+/** 旧文件夹改用新名字，返回实际用的那个；改不了名就照旧使用。两个都在时，补上新文件夹里没有的记录，旧的留着。 */
+async function settle(root: string): Promise<string> {
+  const dir = join(root, FOLDER)
+  const old = join(root, OLD)
+  if (!existsSync(old)) return dir
+  if (!existsSync(dir)) {
+    await rename(old, dir).catch(() => {})
+    return existsSync(dir) ? dir : old
+  }
+  try {
+    const missing = async (from: string, to: string, pick: (name: string) => boolean) => {
+      await mkdir(to, { recursive: true })
+      const have = new Set(await readdir(to))
+      for (const name of await readdir(from)) {
+        if (have.has(name) || !pick(name)) continue
+        const tmp = join(to, `${name}.${uid()}`)
+        await copyFile(join(from, name), tmp)
+        await rename(tmp, join(to, name))
+      }
+    }
+    // 先补内容再补记录，中途断掉也不会有缺内容的记录
+    await missing(join(old, 'objects'), join(dir, 'objects'), (name) => /^[0-9a-f]{64}$/.test(name))
+    await missing(old, dir, (name) => name.endsWith('.json') && !name.startsWith('.'))
+  } catch {
+    // 下次打开再补
+  }
+  return dir
+}
 
 export class Store {
   readonly dir: string
@@ -27,12 +60,12 @@ export class Store {
   /** 某个文件夹下是否已有这份 PDF 的版本记录。 */
   static has(root: string, pdfPath: string, userData: string) {
     const name = Store.fileName(pdfPath)
-    return existsSync(join(root, '.zhupi', name)) || existsSync(join(Store.fallback(root, userData), name))
+    return [join(root, FOLDER), join(root, OLD), Store.fallback(root, userData)].some((dir) => existsSync(join(dir, name)))
   }
 
-  /** 版本数据放在文件夹内的 .zhupi；文件夹不可写时放到应用数据目录。 */
+  /** 版本数据放在文件夹内的 .galley；文件夹不可写时放到应用数据目录。 */
   static async open(root: string, userData: string): Promise<Store> {
-    const local = join(root, '.zhupi')
+    const local = await settle(root)
     let dir = local
     try {
       await mkdir(join(local, 'objects'), { recursive: true })

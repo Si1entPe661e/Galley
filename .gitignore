@@ -1,6 +1,7 @@
 node_modules/
 build/
 release/
+.galley/
 .zhupi/
 ._*
 .DS_Store

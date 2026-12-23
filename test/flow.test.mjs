@@ -7,7 +7,7 @@ import { launch } from './driver.mjs'
 
 const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
 const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 20000 })
-const state = (root) => JSON.parse(readFileSync(join(root, '.zhupi', readdirSync(join(root, '.zhupi')).find((f) => f.endsWith('.json'))), 'utf8'))
+const state = (root) => JSON.parse(readFileSync(join(root, '.galley', readdirSync(join(root, '.galley')).find((f) => f.endsWith('.json'))), 'utf8'))
 
 test('批注、多方案、选择、对照、分支，原稿保持不变', { timeout: 60000 }, async () => {
   const ui = await launch()

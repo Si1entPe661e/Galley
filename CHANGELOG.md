@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Versions are now kept in a hidden `.galley` folder next to the paper, instead of `.zhupi`. An existing folder is renamed when you open the paper, with your comments and versions in it. Galley 0.5.9 and earlier won't find them after that, so update every Mac that shares the folder
+
 ## 0.5.9 - 2026-12-22
 
 - Group comments and write one instruction for all of them. Click Group next to Submit, then pick comments from the list or on the page, or take a whole color or kind of mark at once
