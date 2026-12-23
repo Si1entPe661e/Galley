@@ -48,7 +48,11 @@ You can comment in any view, on either side. Everything goes to the current vers
 
 "Overall instructions", above the Submit button, apply to the whole batch.
 
-Type <kbd>@</kbd> in a comment or in the overall instructions to bring in a skill or a file from the paper's folder, for example "rewrite with @humanizer" or "add the sample size from @notes/data.md". A mention in a comment counts for that comment, and one in the overall instructions for all of them. Rerolls use the same mentions. Files can be text, images or PDFs.
+To give one instruction to some of the comments, click Group next to the Submit button. Pick comments in the list or on the page, or click a color or a kind of mark to take all of them at once, then write the instruction. The comments keep what you wrote on each of them, and a comment can be in more than one group. To mark passages only for a group, press <kbd>Return</kbd> in the empty comment box. Struck-out text that belongs to a group follows the group's instruction and isn't deleted.
+
+Groups are listed above the overall instructions. Click one to change it.
+
+Type <kbd>@</kbd> in a comment or in the overall instructions to bring in a skill or a file from the paper's folder, for example "rewrite with @humanizer" or "add the sample size from @notes/data.md". A mention in a comment counts for that comment, one in a group for that group, and one in the overall instructions for all of them. Rerolls use the same mentions. Files can be text, images or PDFs.
 
 ## Skills
 

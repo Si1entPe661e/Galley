@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Group comments and write one instruction for all of them. Click Group next to Submit, then pick comments from the list or on the page, or take a whole color or kind of mark at once
+
 ## 0.5.8 - 2026-12-22
 
 - Highlight, underline or strike through text, in eight colors, from the new tools at the right edge of the page. Strike something out without a comment and Codex deletes it. There's also a plain selection tool, for copying text without starting a comment

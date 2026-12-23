@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { askedOf } from '../../shared/notes'
 import { beside, tr } from '../../shared/i18n'
 import { diff } from '../../shared/text'
 import type { Change, Doc, Version } from '../../shared/types'
@@ -22,7 +23,7 @@ export function ChangePanel({ doc, version, change, wide, maxHeight }: { doc: Do
   const [peek, setPeek] = useState<number | null>(null)
   useEffect(() => (setNote(''), setPeek(null)), [change.id])
 
-  const comment = beside(version.request.filter((a) => change.annotationIds.includes(a.id)).map((a) => a.comment))
+  const comment = beside(askedOf(version, change.annotationIds))
   const parts = useMemo(() => change.candidates.map((c) => diff(change.original, c)), [change.original, change.candidates])
   const focus = peek ?? change.chosen
   const original = focus >= 0 && parts[focus] ? parts[focus].filter((p) => p.kind !== 'add') : [{ kind: 'same' as const, text: change.original }]

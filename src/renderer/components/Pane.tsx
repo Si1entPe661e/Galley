@@ -9,7 +9,7 @@ import { type PdfFile, type Region, TextLayerBuilder, openPdf, outline, rectsToR
 import { PLAIN, locateChange } from '../locate'
 import { type Block, type Mark, markOf, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
-import { type Side, attempt, basis, comparable, get, nameOf, numbersOf, penNow, revealChange, set, tintOf, useApp, versionOf } from '../state'
+import { type Side, attempt, basis, comparable, get, groupingOf, nameOf, numbersOf, penNow, revealChange, set, tintOf, toggleGrouped, useApp, versionOf } from '../state'
 import { ChangePanel } from './ChangePanel'
 import { Composer } from './Composer'
 import { bind, drive, panes, place, restore, scrolled, sync, zoomTo } from './panes'
@@ -280,6 +280,9 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   )
 
   const numbers = useMemo(() => numbersOf(doc, v), [doc, v])
+  const grouping = useApp(groupingOf)
+  /** 分组时没有选中的。 */
+  const leftOut = (a: Annotation) => !!grouping?.notes.length && !grouping.notes.includes(a.id)
 
   const scroller = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
@@ -401,9 +404,12 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   const under = (e: { clientX: number; clientY: number }) => {
     const p = locate(e)
     if (!p) return null
+    const note = () => notes.find(({ a, regions: rs }) => rs.some((r) => hits(r, p.page, p.x, p.y)))?.a
+    const own = grouping && note()
+    if (own) return { note: own }
     for (const [id, rs] of regions) if (rs.some((r) => hits(r, p.page, p.x, p.y))) return { change: id }
-    for (const { a, regions: rs } of notes) if (rs.some((r) => hits(r, p.page, p.x, p.y))) return { note: a }
-    return null
+    const a = note()
+    return a ? { note: a } : null
   }
 
   const canAnnotate = v.status === 'ready' && !comparing
@@ -463,7 +469,9 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       if (!still) return
       const u = under(point)
       if (u?.change) revealChange(u.change, side)
-      else if (u?.note && v.annotations.includes(u.note)) {
+      else if (u?.note && grouping) {
+        if (v.annotations.includes(u.note) && !u.note.submitted) toggleGrouped([u.note.id])
+      } else if (u?.note && v.annotations.includes(u.note)) {
         set({
           open: null,
           tab: 'notes',
@@ -613,7 +621,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                       })}
                     <svg className="notes" viewBox={`0 0 ${size[0]} ${size[1]}`}>
                       {notes.map(({ a, regions: rs }) => (
-                        <Highlight key={a.id} regions={rs} page={n} size={size} soft={a.submitted || changes.length > 0} area={a.kind === 'area'} {...(draft?.id === a.id ? draft : { pen: a.pen, ink: a.ink })} />
+                        <Highlight key={a.id} regions={rs} page={n} size={size} out={leftOut(a)} soft={a.submitted || changes.length > 0} area={a.kind === 'area'} {...(draft?.id === a.id ? draft : { pen: a.pen, ink: a.ink })} />
                       ))}
                       {draft?.side === side && !draft.id && (
                         <Highlight regions={rectsToRegions(draft.rects)} page={n} size={size} soft={false} area={draft.kind === 'area'} pen={draft.pen} ink={draft.ink} />
@@ -701,16 +709,17 @@ interface HighlightProps {
   page: number
   size: [number, number]
   soft: boolean
+  out?: boolean
   area: boolean
   pen?: Pen
   ink?: Ink
 }
 
-function Highlight({ regions, page, size: [w, h], soft, area, pen = 'highlight', ink = 'yellow' }: HighlightProps) {
+function Highlight({ regions, page, size: [w, h], soft, out, area, pen = 'highlight', ink = 'yellow' }: HighlightProps) {
   const lines = regions.filter((r) => r.page === page).flatMap((r) => r.lines)
   if (!lines.length) return null
   return (
-    <g data-ink={ink}>
+    <g data-ink={ink} className={out ? 'out' : ''}>
       {lines.map((l, i) => {
         if (area || pen === 'highlight')
           return <rect key={i} className={`${soft ? 'soft' : ''} ${area ? 'area' : ''}`} x={l.x0 * w} y={l.y0 * h} width={(l.x1 - l.x0) * w} height={(l.y1 - l.y0) * h} rx={area ? 3 : 1.5} />

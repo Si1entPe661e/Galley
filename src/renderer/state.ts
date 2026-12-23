@@ -26,6 +26,14 @@ export interface Draft {
   comment: string
 }
 
+export interface GroupDraft {
+  id: string | null
+  /** 组所在的版本。 */
+  version: string
+  notes: string[]
+  comment: string
+}
+
 /** 正在比较的版本：各版本都与 ids[0] 相比，focus 是当前对着看的那个。 */
 export interface Compare {
   ids: string[]
@@ -65,6 +73,8 @@ interface State {
   reveal: { kind: 'change' | 'note'; id: string; n: number } | null
   draws: number
   overall: string
+  /** 正在挑选批注、写共同批注的一组。 */
+  group: GroupDraft | null
   toast: string | null
   update: Update | null
   chat: Chat | null
@@ -97,6 +107,7 @@ export const useApp = create<State>(() => ({
   reveal: null,
   draws: 1,
   overall: '',
+  group: null,
   toast: null,
   update: null,
   chat: null,
@@ -214,7 +225,7 @@ export async function openPdfEntry(path: string) {
   const doc = await attempt(window.api.openDoc(path))
   if (!doc || n !== opening) return
   comparing++
-  set({ doc, saved: doc, compare: null, picked: [], draft: null, open: null, reveal: null, overall: '', ...fresh(doc) })
+  set({ doc, saved: doc, compare: null, picked: [], draft: null, open: null, reveal: null, overall: '', group: null, ...fresh(doc) })
 }
 
 export async function newChat() {
@@ -419,11 +430,38 @@ function keepOpen(a: Doc, b: Doc): State['open'] {
 
 export const pendingOf = (v?: Version): Annotation[] => v?.annotations.filter((a) => !a.submitted) ?? []
 
+/** 正在分组时的那一组；列表没有显示时不算。 */
+export function groupingOf(s: State): GroupDraft | null {
+  const v = versionOf(s.doc)
+  const listed = s.inspector && !s.compare && (!comparable(s.doc, v) || (v!.status === 'ready' && s.tab === 'notes'))
+  return listed && s.group?.version === v?.id ? s.group : null
+}
+
+/** 加入或移出几条；全都在组里时移出。 */
+export function toggleGrouped(ids: string[]) {
+  const { group } = get()
+  if (!group) return
+  const all = ids.every((id) => group.notes.includes(id))
+  set({ group: { ...group, notes: all ? group.notes.filter((id) => !ids.includes(id)) : [...new Set([...group.notes, ...ids])] } })
+}
+
+export async function saveGroup() {
+  const { doc, group } = get()
+  if (!doc || !group?.notes.length || !group.comment.trim()) return
+  set({ group: null })
+  await attempt(window.api.saveGroup(doc.id, group.version, { id: group.id, notes: group.notes, comment: group.comment }))
+}
+
 export async function submit() {
-  const { doc, overall } = get()
+  const { doc, overall, group } = get()
   const v = versionOf(doc)
   if (!doc || !v || !pendingOf(v).length) return
-  set({ overall: '', draft: null, open: null })
+  // 写到一半的组：选好了的一起提交，还没选的留着
+  if (group?.version === v.id && group.comment.trim()) {
+    if (!group.notes.length) return
+    await saveGroup()
+  }
+  set({ overall: '', group: null, draft: null, open: null })
   await attempt(window.api.submit(doc.id, v.id, overall))
 }
 

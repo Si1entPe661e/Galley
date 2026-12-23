@@ -72,6 +72,14 @@ export interface Reply {
 
 export type VersionStatus = 'ready' | 'writing' | 'compiling' | 'conflict' | 'failed'
 
+/** 几条批注合在一起，另有一条共同的批注。 */
+export interface Group {
+  id: string
+  /** 批注的 id。 */
+  notes: string[]
+  comment: string
+}
+
 export interface Version {
   id: string
   parentId: string | null
@@ -93,8 +101,12 @@ export interface Version {
   /** 已编译过的选择组合，切换时直接复用。 */
   builds: Record<string, { pdf: string | null; synctex: string | null }>
   annotations: Annotation[]
+  /** annotations 的分组。 */
+  groups?: Group[]
   /** 本版本由哪些批注产生。 */
   request: Annotation[]
+  /** request 的分组。 */
+  asked?: Group[]
   overall: string
   changes: Change[]
   replies: Reply[]
@@ -263,6 +275,9 @@ export interface Api {
   addAnnotation(docId: string, versionId: string, a: NewAnnotation): Promise<string>
   updateAnnotation(docId: string, versionId: string, id: string, patch: Partial<Annotation>): Promise<void>
   removeAnnotation(docId: string, versionId: string, id: string): Promise<void>
+  /** id 为空时新建一组。 */
+  saveGroup(docId: string, versionId: string, group: Omit<Group, 'id'> & { id: string | null }): Promise<void>
+  removeGroup(docId: string, versionId: string, id: string): Promise<void>
   submit(docId: string, versionId: string, overall: string): Promise<void>
   retry(docId: string, versionId: string): Promise<void>
   stop(docId: string, versionId: string): Promise<void>

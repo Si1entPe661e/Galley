@@ -1,5 +1,6 @@
 import { squash } from '../shared/merge'
-import type { Annotation, Change } from '../shared/types'
+import { groupAsks } from '../shared/notes'
+import type { Annotation, Change, Group } from '../shared/types'
 
 export const INSTRUCTIONS = `You revise manuscripts from reviewer-style annotations made on the compiled PDF. You receive the source text and a list of annotations, and you answer with a single JSON object that matches the given schema. The source is included in the message, so do not run commands or read files, except for what <references> points to.
 
@@ -10,7 +11,7 @@ Editing
 - For LaTeX sources, the output must compile with the packages already loaded. Escape special characters.
 
 References
-- An annotation or request may mention a skill or a file as @name. Its content is under <references>. A mention in an annotation counts for that annotation only, a mention in the overall request for all of them.
+- An annotation or request may mention a skill or a file as @name. Its content is under <references>. A mention in an annotation counts for that annotation only, a mention in a group request for that group, a mention in the overall request for all of them.
 - A skill is advice on writing. Apply what bears on the edits asked for, and skip its instructions about workflow, output format or asking the user. If it relies on other files in its folder, read the ones you need.
 - A file is material from the author. You may use facts from it, but do not edit it unless it is one of the source files.
 
@@ -19,7 +20,8 @@ Edits
 - Edits must not overlap. If two annotations touch the same sentences, return one edit that lists both. If their comments contradict each other, follow the one that was added last.
 - An annotation may point at a passage that the current source has already revised or deleted; it then states how the passage read before and how it reads now. Apply the comment to the current reading. To bring back deleted text, edit the neighbouring sentence.
 - "candidates" are full replacements for "original". To insert text, repeat the neighbouring sentence and add to it. To delete, return an empty string.
-- "mark" is how the author marked the passage on the page. It carries no instruction of its own, except that a passage struck out without a comment is to be deleted. The author may refer to annotations by mark, color or number (the id).
+- "mark" is how the author marked the passage on the page. It carries no instruction of its own, except that a passage struck out without a comment or a group request is to be deleted. The author may refer to annotations by mark, color or number (the id).
+- A group request covers every annotation listed in the group, in addition to their own comments. If it relates the passages to each other (make them consistent, vary the wording, avoid repetition), revise them with each other in view. Where it contradicts an annotation's own comment, the annotation's own comment wins.
 - Each annotation states how many versions to write. If the comment itself asks for a number of versions, that number wins. When there are several versions, make them real alternatives that differ in structure, emphasis or length, not in single words.
 - Put the version you consider best first.
 
@@ -98,7 +100,8 @@ export function editPrompt(
   overall: string,
   bibKeys: string[],
   earlier: Change[] = [],
-  references = ''
+  references = '',
+  groups: Group[] = []
 ): string {
   const parts = [Object.entries(sources).map(([p, t]) => fence(p, t)).join('\n\n')]
   if (bibKeys.length) parts.push(`Available citation keys: ${bibKeys.join(', ')}`)
@@ -116,11 +119,12 @@ export function editPrompt(
         for (const c of earlier)
           if (a.changeIds?.includes(c.id) && c.chosen >= 0)
             lines.push(`passage before: ${c.original}`, `passage now: ${c.candidates[c.chosen].trim() ? c.candidates[c.chosen] : '(deleted)'}`)
-        lines.push(`versions: ${a.draws}`, `comment: ${wish(a) || (overall ? 'follow the overall request' : 'improve this passage')}`, '</annotation>')
+        lines.push(`versions: ${a.draws}`, `comment: ${a.comment || (groupAsks(groups, [a.id]).length ? 'follow the group request' : wish(a)) || (overall ? 'follow the overall request' : 'improve this passage')}`, '</annotation>')
         return lines.join('\n')
       })
       .join('\n\n')
   )
+  for (const g of groups) parts.push(`<group annotations="${annotations.flatMap((a, i) => (g.notes.includes(a.id) ? [i + 1] : [])).join(', ')}">\n${g.comment}\n</group>`)
   if (overall) parts.push(`Overall request for every annotation: ${overall}`)
   return parts.join('\n\n')
 }

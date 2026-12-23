@@ -1,0 +1,84 @@
+import { useEffect, useRef } from 'react'
+import { tr } from '../../shared/i18n'
+import { INKS, PENS } from '../../shared/notes'
+import { commands } from '../../shared/shortcuts'
+import type { Annotation, Doc, Group, Version } from '../../shared/types'
+import { Icon } from '../icon'
+import { type GroupDraft, type Tool, attempt, get, saveGroup, set, toggleGrouped } from '../state'
+import { ICON, inkName } from './Tools'
+import { GrowText, IconButton } from './controls'
+
+const toolOf = (a: Annotation): Tool => (a.kind === 'area' ? 'area' : (a.pen ?? 'highlight'))
+
+/** 按钮里数目后面的词，地方不够时省去。 */
+export const Unit = ({ n }: { n: number }) => (n ? <span className="unit">{tr(n === 1 ? ' Comment' : ' Comments', '')}</span> : null)
+
+/** 一组里各条的序号，与共同的批注。 */
+export function GroupBody({ group, list, numbers, onOpen }: { group: Group; list: Annotation[]; numbers: Map<string, number>; onOpen?: () => void }) {
+  const notes = list.filter((a) => group.notes.includes(a.id)).sort((a, b) => numbers.get(a.id)! - numbers.get(b.id)!)
+  return (
+    <button className="row cohort" disabled={!onOpen} onClick={onOpen}>
+      <span className="members">
+        {notes.map((a) => (
+          <span key={a.id} className="number" data-ink={a.ink ?? 'yellow'}>{numbers.get(a.id)}</span>
+        ))}
+      </span>
+      <strong>{group.comment}</strong>
+    </button>
+  )
+}
+
+/** 待提交的各组，点开可以改。 */
+export function Groups({ doc, v, groups, numbers }: { doc: Doc; v: Version; groups: Group[]; numbers: Map<string, number> }) {
+  if (!groups.length) return null
+  return (
+    <ul className="groups" aria-label={tr('Groups', '分组')}>
+      {groups.map((g) => (
+        <li key={g.id}>
+          <GroupBody group={g} list={v.annotations} numbers={numbers} onOpen={() => set({ group: { ...g, version: v.id }, draft: null })} />
+          <IconButton className="remove" icon="xmark" label={tr('Ungroup', '取消分组')} size={0.56} onClick={() => void attempt(window.api.removeGroup(doc.id, v.id, g.id))} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** 挑选批注：在列表或页面上逐条点，或按颜色、标法一次选中。 */
+export function Grouping({ group, pending }: { group: GroupDraft; pending: Annotation[] }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const s = get()
+      if (e.key === 'Escape' && !e.isComposing && !s.open && !s.sheet && !s.chatOpen && !s.draft) set({ group: null })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  // 在页面上点选之后接着写
+  const dock = useRef<HTMLDivElement>(null)
+  useEffect(() => dock.current!.querySelector('textarea')!.focus({ preventScroll: true }), [group.notes])
+  const all = commands()
+  const n = pending.filter((a) => group.notes.includes(a.id)).length
+  const kinds = [
+    ...INKS.map((ink) => ({ key: ink, label: inkName(ink), ink, icon: null, notes: pending.filter((a) => (a.ink ?? 'yellow') === ink) })),
+    ...([...PENS, 'area'] as Tool[]).map((t) => ({ key: t, label: all[t].label, ink: undefined, icon: ICON[t], notes: pending.filter((a) => toolOf(a) === t) }))
+  ].filter((k) => k.notes.length)
+  return (
+    <div ref={dock} className="dock">
+      <div className="kinds" role="group" aria-label={tr('Select by color or mark', '按颜色或标法选择')} onMouseDown={(e) => e.preventDefault()}>
+        {kinds.map((k) => (
+          <button key={k.key} data-ink={k.ink} aria-pressed={k.notes.every((a) => group.notes.includes(a.id))} aria-label={k.label} title={k.label} onClick={() => toggleGrouped(k.notes.map((a) => a.id))}>
+            {k.icon ? <Icon name={k.icon} size={0.72} /> : <i />}
+          </button>
+        ))}
+      </div>
+      <GrowText autoFocus mention value={group.comment} placeholder={tr('Comment for the group', '这一组的批注')} onChange={(comment) => set({ group: { ...get().group!, comment } })} onEnter={() => void saveGroup()} />
+      <div className="actions">
+        <button className="pill" onClick={() => set({ group: null })}>{tr('Cancel', '取消')}</button>
+        <button className="primary" disabled={!n || !group.comment.trim()} onClick={() => void saveGroup()}>
+          {n ? tr(`Group ${n}`, `${n} 条归为一组`) : tr('Group', '分组')}
+          <Unit n={n} />
+        </button>
+      </div>
+    </div>
+  )
+}

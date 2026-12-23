@@ -2,9 +2,9 @@ import { EventEmitter } from 'node:events'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { beside, shown, tr } from '../shared/i18n'
-import type { Annotation, Change, Doc, Engine, NewAnnotation, Rect, Reply, Settings, Version } from '../shared/types'
+import type { Annotation, Change, Doc, Engine, Group, NewAnnotation, Rect, Reply, Settings, Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
-import { inOrder } from '../shared/notes'
+import { askedOf, groupAsks, inOrder, within } from '../shared/notes'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
 import { type Codex, Stopped, message } from './codex'
 import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, ROLL_SCHEMA, editPrompt, letter, mergePrompt, pickSources, rollPrompt, wish } from './prompt'
@@ -289,6 +289,24 @@ export class Docs extends EventEmitter {
     const e = this.entry(id)
     const v = this.version(e, versionId)
     v.annotations = v.annotations.filter((a) => a.id !== annotationId)
+    v.groups = within(v.groups, v.annotations)
+    this.commit(e)
+  }
+
+  saveGroup(id: string, versionId: string, { id: groupId, notes, comment }: Omit<Group, 'id'> & { id: string | null }) {
+    const e = this.entry(id)
+    const v = this.version(e, versionId)
+    const [group] = within([{ id: groupId ?? uid(), notes, comment: comment.trim() }], v.annotations.filter((a) => !a.submitted))
+    if (!group?.comment) return
+    const groups = v.groups ?? []
+    v.groups = groups.some((g) => g.id === group.id) ? groups.map((g) => (g.id === group.id ? group : g)) : [...groups, group]
+    this.commit(e)
+  }
+
+  removeGroup(id: string, versionId: string, groupId: string) {
+    const e = this.entry(id)
+    const v = this.version(e, versionId)
+    v.groups = v.groups?.filter((g) => g.id !== groupId)
     this.commit(e)
   }
 
@@ -349,6 +367,7 @@ export class Docs extends EventEmitter {
       name: this.nextName(e.doc),
       status: 'writing',
       request: structuredClone(inOrder(batch)),
+      asked: within(base.groups, batch),
       overall: overall.trim()
     })
     e.doc.versions.push(v)
@@ -426,13 +445,13 @@ export class Docs extends EventEmitter {
         .flatMap(([, t]) => [...t.matchAll(/@\w+\s*\{\s*([^,\s]+)\s*,/g)].map((m) => m[1]))
         .slice(0, 800)
       const given = pickSources(texts, doc.main, hints)
-      const refs = await references(this.codex, doc.root, [...v.request.map((a) => a.comment), v.overall], given, images.length)
+      const refs = await references(this.codex, doc.root, [...askedOf(v, v.request.map((a) => a.id)), v.overall], given, images.length)
       const { model, effort } = this.settings()
       const thread = await this.codex.thread(model, INSTRUCTIONS)
       const ask = (text: string, imgs?: string[]) =>
         this.codex.ask<EditReply>(thread, { text, images: imgs }, EDIT_SCHEMA, this.effort(model, effort), signal)
 
-      let reply = await ask(editPrompt(given, v.request, hints, v.overall, bib, base.changes, refs.text), [...images, ...refs.images])
+      let reply = await ask(editPrompt(given, v.request, hints, v.overall, bib, base.changes, refs.text, v.asked), [...images, ...refs.images])
       let result = resolve(reply, texts, v.request, hints)
       let repairs = 0
       const wrong = () => [...result.problems, ...result.missing.map((i) => `annotation ${i + 1} has neither an edit nor a reply.`)]
@@ -565,7 +584,7 @@ export class Docs extends EventEmitter {
           const [was, now] = [squash(c.original), squash(c.candidates[c.chosen])]
           const mine = now ? !!here && (here.includes(now) || now.includes(here)) && here !== squash(base) : squash(base).includes(was) && !here.includes(was)
           if (!mine) continue
-          const comments = v.request.filter((a) => c.annotationIds.includes(a.id)).map((a) => a.comment)
+          const comments = askedOf(v, c.annotationIds)
           for (const s of comments.length ? comments : [c.note]) if (s) out.add(s)
         }
       }
@@ -705,6 +724,7 @@ export class Docs extends EventEmitter {
       copy.name = this.nextName(e.doc)
       copy.createdAt = Date.now()
       copy.annotations = []
+      copy.groups = undefined
       e.doc.versions.push(copy)
       e.doc.current = copy.id
       v = copy
@@ -753,6 +773,7 @@ export class Docs extends EventEmitter {
       const base = this.version(e, v.parentId!)
       const source = await e.store.text(base.sources[c.file])
       const comments = v.request.filter((a) => c.annotationIds.includes(a.id)).map(wish)
+      comments.push(...groupAsks(v.asked, c.annotationIds))
       if (c.note) comments.push(c.note)
       if (v.overall) comments.push(v.overall)
       const refs = await references(this.codex, e.doc.root, [...comments, note], {})
