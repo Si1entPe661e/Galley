@@ -22,6 +22,8 @@ if (!git('tag', '--list', `v${version}`)) stop(`${version} isn't published yet. 
 const log = readFileSync('CHANGELOG.md', 'utf8')
 const notes = /^## Unreleased\n([\s\S]*?)(?=^## )/m.exec(log)?.[1] ?? ''
 if (!/^- /m.test(notes)) stop('Nothing under Unreleased in CHANGELOG.md.')
+const breaking = git('log', '--format=%h %B', `v${version}..HEAD`).match(/^[0-9a-f]+ [a-z]+(\([a-z0-9-]+\))?!: .*|^BREAKING[ -]CHANGE: .*/gm)
+if (level === 2 && breaking) stop(`Breaking changes need at least a minor release:\n${breaking.join('\n')}`)
 
 if (!ok('pnpm', 'run', 'check') || !ok(process.execPath, 'scripts/test.mjs')) stop('Not released: the checks failed.')
 
@@ -29,6 +31,6 @@ const next = version.split('.').map((n, i) => (i < level ? +n : i === level ? +n
 const date = new Date().toLocaleDateString('sv-SE')
 writeFileSync('package.json', pkg.replace(`"version": "${version}"`, `"version": "${next}"`))
 writeFileSync('CHANGELOG.md', log.replace('## Unreleased\n', `## Unreleased\n\n## ${next} - ${date}\n`))
-git('commit', '--quiet', '-m', `Galley ${next}`, 'package.json', 'CHANGELOG.md')
+git('commit', '--quiet', '-m', `chore(release): ${next}`, 'package.json', 'CHANGELOG.md')
 git('push', '--quiet', 'origin', 'main')
 console.log(`Galley ${next} is on its way: https://github.com/Si1entPe661e/Galley/actions`)

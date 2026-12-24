@@ -162,4 +162,4 @@ pnpm run package    # release/Galley-<version>.dmg
 
 The pictures in the README are taken from the app. After a visible change, build it and run `node scripts/demo/make.mjs` to take them again. No window opens. It needs ffmpeg, webp, ImageMagick, TeX and Chrome.
 
-Branches, version numbers and releases are covered in [Releasing](releasing.md).
+Branches, commit messages, version numbers and releases are covered in [Releasing](releasing.md).

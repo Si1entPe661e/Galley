@@ -8,7 +8,32 @@ Old versions don't get their own branches. If a release has a bug, the fix goes 
 
 ## Commits
 
-One change per commit, with a message that says what it does, such as "Keep a half-typed comment when switching views".
+One change per commit. Messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
+
+```
+fix(comments): keep a half-typed comment when switching views
+
+Why it was needed, and anything the diff doesn't show.
+```
+
+| Type | For |
+| --- | --- |
+| `feat` | Something people can do now that they couldn't before |
+| `fix` | A bug |
+| `perf` | The same thing, faster |
+| `refactor` | Code that changes without changing what the app does |
+| `style` | Code formatting. A change to how the app looks is a `feat` or a `fix` |
+| `docs` | The README, the guide, pictures |
+| `test` | Tests |
+| `build`, `ci` | Packaging and dependencies, GitHub Actions |
+| `chore` | Everything else. `chore(release)` is written by the release script |
+| `revert` | Taking a commit back. Name its hash in the body |
+
+The scope is optional: one lowercase word for the part of the app, such as `comments`, `versions`, `codex` or `tex`. The first line says what the commit does, like an instruction, in at most 100 characters and without a period.
+
+If older versions can't open the data the new one saves, put `!` before the colon and explain it in a `BREAKING CHANGE:` line at the end of the body.
+
+`pnpm install` turns on a Git hook that refuses other messages, and GitHub Actions checks them again on every push. Commits up to 0.6.2 are older than this rule and stay as they are.
 
 If people will notice the change, describe it under **Unreleased** in the [changelog](../CHANGELOG.md) in the same commit. Leave the version number alone until it's time to release.
 
@@ -19,6 +44,8 @@ If people will notice the change, describe it under **Unreleased** in the [chang
 | 0.5.**8** | Fixes and small additions |
 | 0.**6**.0 | A major feature, or saved data that older versions can't open |
 | **1**.0.0 | The first version whose saved data every later version promises to open |
+
+A `feat` doesn't raise the second number by itself; most are small additions. A breaking change always does, so `pnpm run release patch` refuses to run when there is one.
 
 A published version never changes, and its number is never used again.
 
@@ -36,7 +63,7 @@ Documentation, tests and cleanup wait for the next release.
 pnpm run release patch   # or minor, or major
 ```
 
-This runs every test, moves the Unreleased notes under the new version number, commits and pushes. GitHub Actions then builds the app, checks that it can update itself, and publishes it with a tag. Installed copies pick it up within a few hours.
+This runs every test, moves the Unreleased notes under the new version number, commits it as `chore(release): 0.6.3` and pushes. GitHub Actions then builds the app, checks that it can update itself, and publishes it with a tag. Installed copies pick it up within a few hours.
 
 If Actions fails, nothing is published. Push a fix to `main` and it goes out under the same number.
 

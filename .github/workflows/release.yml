@@ -22,10 +22,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - name: Commit messages
+        env:
+          COMMITS: ${{ toJSON(github.event.commits.*.message) }}
+        run: node scripts/commit.mjs
       - run: npm install -g pnpm@10.28.2
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
-      - run: pnpm test text. files. dark. merge. release. i18n. keys.
+      - run: pnpm test text. files. dark. merge. release. commit. i18n. keys.
 
       - name: Version
         id: version
