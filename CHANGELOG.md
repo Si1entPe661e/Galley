@@ -8,6 +8,7 @@
 - Gray and colored text is easier to read in every theme, and Galley now follows Increase Contrast in System Settings
 - Settings shows the name of the page you're on, and values you can change look different from ones you can't
 - Buttons and rows respond when you press them, text fields show when they're active, and lists have scroll bars
+- Accented names in citations show correctly in rewrites, such as Nüesch instead of N¨uesch
 - When Galley is in the background, its toolbar dims like other Mac apps. The window is named after the file you have open
 
 ## 0.6.0 - 2026-12-23

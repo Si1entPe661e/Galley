@@ -10,6 +10,13 @@ export function normalize(s: string): string {
   return s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
+const ACCENTS: Record<string, string> = { '`': '\u0300', '´': '\u0301', 'ˆ': '\u0302', '˜': '\u0303', '¯': '\u0304', '˘': '\u0306', '˙': '\u0307', '¨': '\u0308', '˚': '\u030a', '˝': '\u030b', 'ˇ': '\u030c', '¸': '\u0327', '˛': '\u0328' }
+
+/** TeX 的 PDF 里重音常是单独一个字，排在字母前面；合成一个字：N¨uesch → Nüesch。 */
+export function joinAccents(s: string): string {
+  return s.replace(/([`´ˆ˜¯˘˙¨˚˝ˇ¸˛])(\p{L})/gu, (_, a: string, c: string) => ((c === 'ı' ? 'i' : c === 'ȷ' ? 'j' : c) + ACCENTS[a]).normalize('NFC'))
+}
+
 export function words(text: string): Token[] {
   const out: Token[] = []
   for (const m of text.matchAll(WORD)) out.push({ t: normalize(m[0]), s: m.index, e: m.index + m[0].length })

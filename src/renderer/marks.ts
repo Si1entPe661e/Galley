@@ -1,4 +1,4 @@
-import { type DiffPart, diff, pieces, plainTex, settle, words } from '../shared/text'
+import { type DiffPart, diff, joinAccents, pieces, plainTex, settle, words } from '../shared/text'
 import type { Change } from '../shared/types'
 import { render } from './components/TexText'
 import { pictured } from './figure'
@@ -168,7 +168,7 @@ export function learn(file: PdfFile, index: TextIndex, original: string, near?: 
       const tail = bare(original.slice(end, next.s))
       if (tail && text.endsWith(tail)) text = text.slice(0, -tail.length).trim()
     } else text = /^[\p{L}\p{N}.]*[\p{L}\p{N}]/u.exec(text)?.[0] ?? ''
-    if (/[\p{L}\p{N}]/u.test(text) && text.length < 90) labels.set(m[0], text)
+    if (/[\p{L}\p{N}]/u.test(text) && text.length < 90) labels.set(m[0], joinAccents(text))
   }
 }
 

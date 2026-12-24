@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { align, applyEdits, diff, locate, plainTex, restoreEscapes, words, settle } from '../src/shared/text'
+import { align, applyEdits, diff, joinAccents, locate, plainTex, restoreEscapes, words, settle } from '../src/shared/text'
 import { spans } from '../src/shared/notes'
 
 const toks = (s: string) => words(s).map((w) => w.t)
@@ -10,6 +10,11 @@ test('plainTex 保持长度并去掉标记', () => {
   const p = plainTex(tex)
   assert.equal(p.length, tex.length)
   assert.deepEqual(toks(p), ['we', 'study', '0', '5', 'in', 'next', 'line', 'ends'])
+})
+
+test('PDF 里拆开的重音合回字母上', () => {
+  assert.equal(joinAccents('Boes and N¨uesch, Fran¸cois, Garc´ıa, ˇSid´ak, Erd˝os, to ¨Ozg¨ur'), 'Boes and Nüesch, François, García, Šidák, Erdős, to Özgür')
+  assert.equal(joinAccents('[Nelson, 2004]'), '[Nelson, 2004]')
 })
 
 test('align 在含公式碎片的正文里找到句子', () => {
