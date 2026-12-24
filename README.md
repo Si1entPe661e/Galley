@@ -40,6 +40,8 @@ Four comments on the paper above, and what Codex did with them.
 | Too hedgy | <del>We think that this assumption is maybe reasonable because the contour was drawn by</del> The engineering model used to draw the noise contour excluded housing data, lending support to the parallel-trends assumption. |
 | Does 0.61 square with Table 1? | An answer, and no edit: "A decline of 0.61 percent per decibel would imply an average exposure increase of about 6.9 decibels. The manuscript does not report that increase." |
 
+If something is missing rather than wrong, there's nothing to highlight. Leave a [sticky note](docs/guide.md#comments) where it should go, and Codex works out what to add from the lines around it.
+
 ## The page holds still
 
 Rewrite one sentence and a normal PDF reflows until nothing is where you remember it. Galley sets the new words into the old layout instead, with deletions struck through and additions in blue. Page 7 is still page 7.
@@ -55,7 +57,7 @@ Press <kbd>⌘4</kbd> to see the paper as it will really print.
 </picture>
 </p>
 
-Each batch of comments makes a new version and leaves the old ones alone, so you can go back to any of them and try something else from there.
+Each batch of comments makes a new version and leaves the old ones alone, so you can go back to any of them and try something else from there. Small edits in a row share one line in the list. Click it to see everything they changed at once, or open it to go through them one by one.
 
 Pick two versions to see both on the same page. Solid boxes are one version's changes, dashed boxes are the other's. If you like parts of each, merge them. Codex does the merging, and asks you wherever the two contradict each other.
 
