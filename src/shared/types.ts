@@ -93,9 +93,9 @@ export interface Version {
   parentId: string | null
   /** 合并进来的其他版本；changes 相对 parentId 而言。 */
   merged?: string[]
-  /** true 是从它另起一组，false 是并入上一组；没有选过时，连续的修改自动归成一组。 */
+  /** true 是从它另起一组，false 是并入上一组；没有选过时，连续的修改自动归成一组，合并的结果收起合并前的各版。 */
   starts?: boolean
-  /** 以它开头的那一组的名字。 */
+  /** 以它称呼的那一组的名字，见 keyOf。 */
   round?: string
   name: string
   createdAt: number
@@ -403,12 +403,10 @@ export interface Api {
   versionMenu(docId: string, versionId: string): Promise<'rename' | null>
   /** 确认后移到最近删除。 */
   deleteVersion(docId: string, versionId: string): Promise<void>
-  /** 在列表里收起这些版本，或者放回来。 */
   /** 把前后相接的几版折成一组。 */
   foldVersions(docId: string, versionIds: string[]): Promise<void>
-  /** 组以它的第一个版本称呼。 */
-  nameRound(docId: string, first: string, name: string): Promise<void>
-  roundMenu(docId: string, first: string): Promise<'rename' | null>
+  nameRound(docId: string, key: string, name: string): Promise<void>
+  roundMenu(docId: string, key: string): Promise<'rename' | null>
   restoreVersion(docId: string, versionId: string): Promise<void>
   /** 确认后清空最近删除。 */
   emptyTrash(docId: string): Promise<void>

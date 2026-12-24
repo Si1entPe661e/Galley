@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { many, shown, tr } from '../../shared/i18n'
+import { shown, tr } from '../../shared/i18n'
 import { tips } from '../../shared/merge'
-import { type Row, graph, lineOf, roundKey, rowsOf } from '../../shared/tree'
+import { type Row, graph, lineOf, rowsOf } from '../../shared/tree'
 import type { Doc, VersionStatus } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
-import { LAYOUT, attempt, comparisonOf, cycleTheme, endCompare, foldPicked, get, goRound, goVersion, lineageOf, mergePicked, nameOf, pick, roundName, set, startCompare, toggleRound, useApp, useFolder, versionOf } from '../state'
+import { LAYOUT, attempt, comparisonOf, cycleTheme, endCompare, foldPicked, get, gistOf, goRow, isHere, lineageOf, mergePicked, nameOf, pick, roundGist, roundKey, roundName, set, startCompare, toggleRound, useApp, useFolder, versionOf } from '../state'
 import { Files } from './Files'
 import { Grip } from './Grip'
 import { GrowText, IconButton, Spinner, stamp } from './controls'
@@ -36,7 +36,7 @@ export function Sidebar() {
             onSize={(versions) => ({ versions })}
           />
           <div className="versions" ref={box} style={height ? { maxHeight: `min(${height}px, 100% - 330px)` } : undefined}>
-            <Tree doc={doc} />
+            <Tree key={doc.id} doc={doc} />
           </div>
           <Picked doc={doc} />
         </>
@@ -58,7 +58,7 @@ export function Sidebar() {
   )
 }
 
-/** 选中几个版本后：比较、合并，或折成一组。 */
+/** 选中几个版本后：比较、合并，或归成一组。 */
 function Picked({ doc }: { doc: Doc }) {
   const { picked, comparing } = useApp(useShallow((s) => ({ picked: s.picked, comparing: !!comparisonOf(s) })))
   const [note, setNote] = useState('')
@@ -95,7 +95,7 @@ function Picked({ doc }: { doc: Doc }) {
         >
           {tr('Merge', '合并')}
         </button>
-        <IconButton icon="rectangle.stack" label={inLine ? tr('Group', '折成一组') : tr('Only versions in a row can be grouped', '前后相接的版本才能折成一组')} size={0.84} disabled={!inLine} onClick={() => void foldPicked()} />
+        <IconButton icon="rectangle.stack" label={inLine ? tr('Group', '归成一组') : tr('Only versions in a row can be grouped', '前后相接的版本才能归成一组')} size={0.84} disabled={!inLine} onClick={() => void foldPicked()} />
       </div>
     </div>
   )
@@ -129,9 +129,14 @@ function Ring({ percent }: { percent: number }) {
   )
 }
 
-const ROW = 40
-/** 收起来的一行矮一些。 */
-const FOLD = 30
+/** 各种行的高度：两行字的、只有名字的、一组里面的。 */
+const FULL = 48
+const PLAIN = 36
+const WITHIN = 32
+/** 一组的卡片和下一行之间多空一点，叠在后面的那层从这里露出来。 */
+const GAP = 8
+/** 展开的卡片里，各版离边多远；卡片和上一行也空这么多。 */
+const EDGE = 4
 /** 轨道的间隔；挤不下时最多缩到 NARROW。 */
 const LANE = 16
 const NARROW = 9
@@ -141,113 +146,125 @@ function Tree({ doc }: { doc: Doc }) {
   const rows = useMemo(() => rowsOf(doc.versions, doc.current, new Set(unfolded), whole), [doc.versions, doc.current, unfolded, whole])
   const { lane, lanes, edges } = useMemo(() => graph(doc.versions, rows), [doc.versions, rows])
   const trail = useMemo(() => lineageOf(doc, doc.current), [doc.versions, doc.current])
-  const tops = useMemo(() => rows.reduce<number[]>((all, r) => [...all, all.at(-1)! + (r.kind === 'fold' ? FOLD : ROW)], [0]), [rows])
+  // 每行的上沿与高度
+  const { tops, highs, total } = useMemo(() => {
+    const tops: number[] = []
+    let total = 0
+    const highs = rows.map((r, i) => {
+      const high = r.kind === 'round' ? FULL : r.within ? WITHIN : gistOf(doc, r.v) ? FULL : PLAIN
+      if (r.kind === 'round' && rows[i - 1]?.kind === 'version' && !within(rows[i - 1])) total += EDGE
+      tops.push(total)
+      total += high
+      // 卡片到这里为止；展开的，框的下沿也留一点
+      if (r.kind === 'round' ? !r.open : r.within && !within(rows[i + 1])) total += r.kind === 'round' ? GAP : GAP + EDGE
+      return high
+    })
+    return { tops, highs, total }
+  }, [rows])
   // 边栏拉宽后，分支多时轨道也随之展开
   const step = Math.min(LANE, Math.max(NARROW, Math.max(64, width - 184) / Math.max(1, lanes - 1)))
-  const x = (i: number) => 14 + lane[i] * step
-  const y = (i: number) => (tops[i] + tops[i + 1]) / 2
-  // 收起来的一行画三个点，线停在点的上下两头
-  const gap = (i: number) => (rows[i].kind === 'fold' ? 10 : 0)
-  const indent = 14 + (lanes - 1) * step + 16
+  const x = (i: number) => 16 + lane[i] * step
+  const y = (i: number) => tops[i] + highs[i] / 2
+  const indent = 16 + (lanes - 1) * step + 16
   const lines = edges
     .map((e) => ({
       id: `${e.from} ${e.to}`,
       on: e.pairs.some(([a, b]) => trail.has(a) && trail.has(b)),
-      d: e.joins ? join(x(e.from), y(e.from), x(e.to), y(e.to), e.aside ? step / 2 : 0) : branch(x(e.from), y(e.from) + (x(e.from) === x(e.to) ? gap(e.from) : 0), x(e.to), y(e.to) - gap(e.to))
+      d: e.joins ? join(x(e.from), y(e.from), x(e.to), y(e.to), e.aside ? step / 2 : 0) : branch(x(e.from), y(e.from), x(e.to), y(e.to))
     }))
     .sort((a, b) => Number(a.on) - Number(b.on))
-  // 打开论文或换到别的版本时，让它在眼前
+  // 打开论文或换到别的版本时，让它在眼前；刚展开的一组也是
   const list = useRef<HTMLUListElement>(null)
+  const opened = useRef<string | null>(null)
   useLayoutEffect(() => {
     list.current?.querySelector('li:has([aria-current="true"])')?.scrollIntoView({ block: 'nearest' })
   }, [doc.id, doc.current, whole])
-  const stateOf = (id: string) => versionOf(doc, id)!.status
-  const fold = (run: string[], open: boolean) => set({ unfolded: open ? unfolded.filter((id) => !run.includes(id)) : [...unfolded, ...run] })
+  const show = () => {
+    const key = opened.current
+    opened.current = null
+    const at = rows.findIndex((r) => r.kind === 'round' && r.key === key && r.open)
+    const r = rows[at]
+    if (r?.kind !== 'round') return
+    for (const i of [at + r.ids.length, at]) list.current?.children[i]?.scrollIntoView({ block: 'nearest' })
+  }
+  const packed = rows.some((r) => r.kind === 'round')
   return (
-    <div className={`tree ${picked.length ? 'picking' : ''}`} style={{ height: tops.at(-1) }}>
+    <div className={`tree ${picked.length ? 'picking' : ''} ${packed ? 'packed' : ''}`} style={{ height: total }} onTransitionEnd={(e) => e.target === e.currentTarget && show()}>
       {rows.map((r, i) => {
-        // 一组的标题和它下面的几版连成一块
+        // 一组是一张卡片：收起时后面叠着一层，展开后框住里面的各版
         if (r.kind !== 'round') return null
-        let end = i + 1
-        while (end < rows.length && inside(rows[end], r.ids)) end++
-        return end > i + 1 ? <div key={r.ids[0]} className="round-block" style={{ top: 10 + tops[i], height: tops[end] - tops[i] }} /> : null
+        const end = r.open ? i + r.ids.length : i
+        return <div key={r.key} className={`pack ${r.open ? 'open' : ''}`} style={{ top: 10 + tops[i], height: tops[end] + highs[end] - tops[i] + (r.open ? EDGE : 0) }} />
       })}
-      <svg width={indent} height={tops.at(-1)}>
+      <svg width={indent} height={total}>
         {lines.map((e) => <path key={e.id} d={e.d} className={e.on ? 'trail' : ''} />)}
-        {rows.map((r, i) =>
-          r.kind === 'version' ? (
-            <circle key={r.v.id} cx={x(i)} cy={y(i)} r={r.v.id === doc.current && !whole ? 5.5 : 4.5} className={`${trail.has(r.v.id) ? 'trail' : ''} ${r.v.id === doc.current && !whole ? 'current' : ''} ${r.v.status}`} />
-          ) : r.open ? null : r.kind === 'round' ? (
-            <rect key={r.ids[0]} x={x(i) - 4.5} y={y(i) - 9} width={9} height={18} rx={4.5} className={`${r.ids.some((id) => trail.has(id)) ? 'trail' : ''} ${whole === r.ids[0] ? 'current' : ''} ${stateOf(r.ids.at(-1)!)}`} />
-          ) : (
-            <g key={r.ids[0]} className={`fold ${r.ids.some((id) => trail.has(id)) ? 'trail' : ''}`}>
-              {[-5, 0, 5].map((d) => <circle key={d} cx={x(i)} cy={y(i) + d} r={1.4} />)}
-            </g>
-          )
-        )}
+        {rows.map((r, i) => {
+          if (r.kind === 'round' && r.open) return null
+          const ids = r.kind === 'round' ? r.ids : [r.v.id]
+          const v = versionOf(doc, ids.at(-1))!
+          const here = isHere(r, doc.current, whole)
+          const look = { className: `node ${ids.some((id) => trail.has(id)) ? 'trail' : ''} ${here ? 'current' : ''} ${v.status}` }
+          // 一个版本是圆点，收起来的一组是胶囊
+          return r.kind === 'round' ? <rect key={r.key} {...look} x={x(i) - 4.5} y={y(i) - 9} width={9} height={18} rx={4.5} /> : <circle key={v.id} {...look} cx={x(i)} cy={y(i)} r={here ? 5.5 : 4.5} />
+        })}
       </svg>
       <ul ref={list}>
-        {rows.map((r) => {
-          if (r.kind === 'fold')
-            return (
-              <li key={`fold ${r.ids[0]}`} style={{ height: FOLD }}>
-                <button className="fold" style={{ paddingLeft: indent }} aria-expanded={r.open} onClick={() => fold(r.run, r.open)}>
-                  <span>{tr(many(r.ids.length, 'version'), `${r.ids.length} 个版本`)}</span>
-                  <Icon name="chevron.right" size={0.56} />
-                </button>
-              </li>
-            )
+        {rows.map((r, i) => {
+          const place = { height: highs[i], marginBottom: (tops[i + 1] ?? total) - tops[i] - highs[i] }
           if (r.kind === 'round') {
-            const [first, last] = [r.ids[0], r.ids.at(-1)!]
-            const usable = doc.versions.findLast((v) => r.ids.includes(v.id) && v.status === 'ready')?.id
-            const alone = !r.open && !rows.some((x) => x.kind === 'version' && x.v.id === last)
-            const state = stateOf(last)
+            const { key, ids, open } = r
+            const name = roundName(doc, key)
+            const usable = doc.versions.findLast((v) => ids.includes(v.id) && v.status === 'ready')?.id
+            const state = versionOf(doc, ids.at(-1))!.status
+            if (editing === roundKey(key))
+              return <li key={`round ${key}`} style={place} className="round"><Rename name={name} indent={indent} onDone={(to) => to !== name && void attempt(window.api.nameRound(doc.id, key, to))} /></li>
+            const toggle = () => {
+              if (!open) opened.current = key
+              toggleRound(key, ids, open)
+            }
             return (
-              <li key={`round ${first}`} style={{ height: ROW }} className={`round ${alone && usable && picked.includes(usable) ? 'on' : ''}`}>
-                {editing === roundKey(first) ? (
-                  <Rename name={roundName(doc, r.ids)} indent={indent} onDone={(name) => name !== roundName(doc, r.ids) && void attempt(window.api.nameRound(doc.id, first, name))} />
-                ) : (
-                  <button
-                    style={{ paddingLeft: indent }}
-                    aria-current={whole === first}
-                    onClick={(e) => (e.metaKey || e.shiftKey ? usable && pick(usable, e.shiftKey) : leave(() => (usable ? void goRound(first) : toggleRound(r.ids, r.open))))}
-                    onDoubleClick={() => set({ renaming: roundKey(first) })}
-                    onContextMenu={(e) => {
-                      e.preventDefault()
-                      void attempt(window.api.roundMenu(doc.id, first)).then((x) => x === 'rename' && set({ renaming: roundKey(first) }))
-                    }}
-                  >
-                    <span>{roundName(doc, r.ids)}</span>
-                    {alone && state !== 'ready' ? <State status={state} /> : <small>{tr(many(r.ids.length, 'edit'), `${r.ids.length} 次修改`)}</small>}
-                  </button>
-                )}
-                {alone && usable && editing !== roundKey(first) && <Tick name={roundName(doc, r.ids)} on={picked.includes(usable)} onClick={() => pick(usable)} />}
-                {editing !== roundKey(first) && (
-                  <button className="toggle" aria-expanded={r.open} aria-label={r.open ? tr('Collapse', '收起') : tr('Expand', '展开')} onClick={() => leave(() => toggleRound(r.ids, r.open))}>
-                    <Icon name="chevron.right" size={0.56} />
-                  </button>
-                )}
+              <li key={`round ${key}`} style={place} className={`round ${!open && usable && picked.includes(usable) ? 'on' : ''}`}>
+                <button
+                  style={{ paddingLeft: indent }}
+                  aria-current={isHere(r, doc.current, whole)}
+                  onClick={(e) => (e.metaKey || e.shiftKey ? usable && pick(usable, e.shiftKey) : leave(() => void goRow(r)))}
+                  onDoubleClick={() => set({ renaming: roundKey(key) })}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    void attempt(window.api.roundMenu(doc.id, key)).then((x) => x === 'rename' && set({ renaming: roundKey(key) }))
+                  }}
+                >
+                  <span className="name">{name}</span>
+                  {!open && state !== 'ready' && <State status={state} />}
+                  <span className="gist">{roundGist(doc, key)}</span>
+                </button>
+                {!open && usable && <Tick name={name} on={picked.includes(usable)} onClick={() => pick(usable)} />}
+                <button className="toggle" aria-expanded={open} aria-label={open ? tr('Collapse', '收起') : tr(`Show ${ids.length} versions`, `展开 ${ids.length} 个版本`)} onClick={() => leave(toggle)}>
+                  <Icon name="chevron.right" size={0.62} />
+                </button>
               </li>
             )
           }
           const { v } = r
-          return <li key={v.id} style={{ height: ROW }} className={picked.includes(v.id) ? 'on' : ''}>
+          const gist = gistOf(doc, v)
+          return <li key={v.id} style={place} className={`${r.within ? 'within' : ''} ${picked.includes(v.id) ? 'on' : ''}`}>
             {editing === v.id ? (
               <Rename name={shown(v.name)} indent={indent} onDone={(name) => void attempt(window.api.renameVersion(doc.id, v.id, name))} />
             ) : (
               <button
-                style={{ paddingLeft: indent }}
-                aria-current={v.id === doc.current && !whole}
+                style={{ paddingLeft: r.within ? indent - EDGE : indent }}
+                aria-current={isHere(r, doc.current, whole)}
                 className={v.status === 'conflict' ? 'asking' : ''}
-                onClick={(e) => (e.metaKey || e.shiftKey ? pick(v.id, e.shiftKey) : leave(() => void goVersion(v.id)))}
+                onClick={(e) => (e.metaKey || e.shiftKey ? pick(v.id, e.shiftKey) : leave(() => void goRow(r)))}
                 onDoubleClick={() => set({ renaming: v.id })}
                 onContextMenu={(e) => {
                   e.preventDefault()
                   void attempt(window.api.versionMenu(doc.id, v.id)).then((r) => r === 'rename' && set({ renaming: v.id }))
                 }}
               >
-                <span>{shown(v.name)}</span>
-                {v.status === 'ready' ? <time>{stamp(v.createdAt)}</time> : <State status={v.status} />}
+                <span className="name">{shown(v.name)}</span>
+                {v.status !== 'ready' ? <State status={v.status} /> : !r.within && <time>{stamp(v.createdAt)}</time>}
+                {gist && <span className="gist">{gist}</span>}
               </button>
             )}
             {v.status === 'ready' && doc.versions.length > 1 && editing !== v.id && (
@@ -260,8 +277,7 @@ function Tree({ doc }: { doc: Doc }) {
   )
 }
 
-/** 这一行是不是组里的一版。 */
-const inside = (r: Row, ids: string[]) => r.kind === 'version' && ids.includes(r.v.id)
+const within = (r?: Row) => r?.kind === 'version' && !!r.within
 
 function State({ status }: { status: VersionStatus }) {
   if (status === 'writing' || status === 'compiling') return <Spinner size={12} />

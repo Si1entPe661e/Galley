@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import { numbered, series, shown, tr } from '../shared/i18n'
+import { beside, numbered, series, shown, tr } from '../shared/i18n'
 import { lineage } from '../shared/merge'
-import { rounds, roundKey, rowsOf } from '../shared/tree'
+import { type Row, called, keyOf, rounds, rowsOf } from '../shared/tree'
 import { relaid } from '../shared/looks'
 import { groupName, inOrder, openGroups } from '../shared/notes'
 import { type Annotation, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Deletion, type Doc, type Folder, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Rect, type Settings, type Update, type Version } from '../shared/types'
@@ -57,7 +57,7 @@ export interface Compare {
   changes: Change[]
   /** 各版本的线型，增减版本时保持不变。 */
   lines: Record<string, number>
-  /** 不是比较，而是把一组合起来看：组里第一个版本。 */
+  /** 不是比较，而是把一组合起来看：是哪一组。 */
   whole?: string
 }
 
@@ -72,7 +72,7 @@ interface State {
   progress: Progress[]
   /** 版本树里选中的版本，第一个是合并的基础。 */
   picked: string[]
-  /** 版本列表里展开了的。 */
+  /** 版本列表里展开了的组。 */
   unfolded: string[]
   codex: CodexState | null
   settings: Settings | null
@@ -90,7 +90,7 @@ interface State {
   sheet: 'settings' | 'skills' | 'shortcuts' | 'start' | null
   /** 设置上次看的是哪一页。 */
   page: SettingsPage
-  /** 正在改名的版本。 */
+  /** 正在改名的版本；组的写法见 roundKey。 */
   renaming: string | null
   draft: Draft | null
   open: { change: string; side: Side } | null
@@ -470,28 +470,54 @@ export function endCompare() {
   set({ picked: [] })
 }
 
-// 前后相接的几版归成一组
+// 归成一组的几版
 
-const roundOf = (doc: Doc, id: string): Version[] => rounds(doc.versions).find((r) => r.some((v) => v.id === id)) ?? []
+const roundOf = (doc: Doc, key: string): Version[] => rounds(doc.versions).find((r) => keyOf(r) === key) ?? []
 
 /** 合起来看一组时的起止：这组之前的那一版，和组里最后完成的一版。 */
-export function spanOf(doc: Doc, first: string): [string, string] | null {
-  const all = roundOf(doc, first)
+export function spanOf(doc: Doc, key: string): [string, string] | null {
+  const all = roundOf(doc, key)
   const last = all.findLast((v) => v.status === 'ready')
-  return all.length > 1 && all[0].id === first && last ? [all[0].parentId!, last.id] : null
+  return all.length > 1 && last ? [all[0].parentId!, last.id] : null
 }
 
-/** 组的名字；没有起过时，用最后一版自己起的名字，或从第几版到第几版。 */
-export function roundName(doc: Doc, ids: string[]): string {
-  const [first, last] = [versionOf(doc, ids[0])!, versionOf(doc, ids.at(-1))!]
-  const [a, b] = [numbered(first.name), numbered(last.name)]
-  return first.round ?? (a && b ? tr(`Versions ${a}–${b}`, `版本 ${a}–${b}`) : shown(last.name))
+/** 正在看的这一版是哪一组最后完成的；可以在它自己的修改和整组的修改之间切换。 */
+export function scopeOf(doc: Doc): string | null {
+  const round = rounds(doc.versions).find((r) => r.length > 1 && r.some((v) => v.id === doc.current))
+  return round && spanOf(doc, keyOf(round))?.[1] === doc.current ? keyOf(round) : null
+}
+
+const spelled = (all: Version[]) => called(all.map((v) => shown(v.name)))
+
+/** 组的名字；没有起过时，用最后一版自己起的名字，或写明是哪几版。 */
+export function roundName(doc: Doc, key: string): string {
+  const all = roundOf(doc, key)
+  const last = all.at(-1)
+  if (!last) return ''
+  return versionOf(doc, key)?.round ?? (numbered(last.name) ? spelled(all) : shown(last.name))
+}
+
+/** 这一版做了什么：合并了哪几版，或者当时的批注、要求。 */
+export function gistOf(doc: Doc, v: Version): string {
+  if (v.merged?.length) {
+    const names = [v.parentId!, ...v.merged].flatMap((id) => versionOf(doc, id)?.name ?? [])
+    const all = names.map((n) => String(numbered(n) || shown(n)))
+    return tr(`Merged ${all.slice(0, -1).join(', ')} and ${all.at(-1)}`, `合并 ${all.slice(0, -1).join('、')} 和 ${all.at(-1)}`)
+  }
+  return beside(v.request.map((a) => a.comment.trim() || a.quote.trim())) || v.overall
+}
+
+/** 一组做了什么；名字里看不出是哪几版时，写哪几版。 */
+export function roundGist(doc: Doc, key: string): string {
+  const all = roundOf(doc, key)
+  if (roundName(doc, key) !== spelled(all)) return spelled(versionOf(doc, key)?.round ? all : all.slice(0, -1))
+  return all.at(-1)!.merged?.length ? gistOf(doc, all.at(-1)!) : beside(all.map((v) => gistOf(doc, v)))
 }
 
 /** 合起来看一组的全部改动，像看一个版本。 */
-export async function goRound(first: string) {
+export async function goRound(key: string) {
   const { saved } = get()
-  const ids = saved && spanOf(saved, first)
+  const ids = saved && spanOf(saved, key)
   if (!ids) return
   const n = ++comparing
   const changes = await attempt(window.api.compare(saved.id, ids))
@@ -500,21 +526,30 @@ export async function goRound(first: string) {
   if (get().saved?.current !== ids[1]) await attempt(window.api.selectVersion(saved.id, ids[1]))
   const now = get().saved
   if (now?.id !== saved.id || now.current !== ids[1]) return
-  showCompare({ ids, focus: ids[1], changes, lines: {}, whole: first }, { ...fresh(now), tab: 'changes', picked: [], open: null, draft: null, reveal: null })
+  showCompare({ ids, focus: ids[1], changes, lines: {}, whole: key }, { ...fresh(now), tab: 'changes', picked: [], open: null, draft: null, reveal: null })
 }
 
 const rowsNow = (s: State) => (s.saved ? rowsOf(s.saved.versions, s.saved.current, new Set(s.unfolded), s.compare?.whole ?? null) : [])
 
-/** 展开或收起一组；收起时正在看中间的一版，就合起来看。 */
-export function toggleRound(ids: string[], open: boolean) {
-  const { saved, compare, unfolded } = get()
-  const key = roundKey(ids[0])
+/** 展开或收起一组；收起时正在看里面前几版的，改为合起来看，选中的也只留看得见的。 */
+export function toggleRound(key: string, ids: string[], open: boolean) {
+  const { saved, compare, unfolded, picked } = get()
   set({ unfolded: open ? unfolded.filter((k) => k !== key) : [...unfolded, key] })
-  if (open && saved && compare?.whole !== ids[0] && ids.slice(0, -1).includes(saved.current)) void goRound(ids[0])
+  if (!open || !saved) return
+  const last = spanOf(saved, key)?.[1]
+  const left = picked.filter((id) => id === last || !ids.includes(id))
+  if (left.length < picked.length) left.length > 1 ? set({ picked: left }) : endCompare()
+  if (compare?.whole !== key && saved.current !== ids.at(-1) && ids.includes(saved.current)) void goRound(key)
 }
 
-/** 列表里看得见的版本；收起来的一组算它的最后一版。 */
-const listed = () => [...new Set(rowsNow(get()).flatMap((r) => (r.kind === 'version' ? [r.v.id] : r.kind === 'round' && !r.open ? [r.ids.at(-1)!] : [])))]
+/** 给一组改名时，renaming 里的写法。 */
+export const roundKey = (key: string) => `+${key}`
+
+/** 列表里看得见的版本；收起来的一组算它最后完成的一版。 */
+const listed = () => {
+  const { saved } = get()
+  return rowsNow(get()).flatMap((r) => (r.kind === 'version' ? [r.v.id] : r.open ? [] : [spanOf(saved!, r.key)?.[1] ?? r.ids.at(-1)!]))
+}
 
 /** 选中或取消一个版本；第一次选时，当前版本也在内。 */
 export function pick(id: string, range = false) {
@@ -523,6 +558,8 @@ export function pick(id: string, range = false) {
   if (!saved || !usable(id)) return
   if (!picked.length && id === saved.current) return set({ picked: [id] })
   const from = picked.length ? picked : usable(saved.current) ? [saved.current] : []
+  // 正在看的还没改好，不能一起选，就从点的这个选起
+  if (!from.length) return set({ picked: [id] })
   let next = [...from]
   if (range && from.length) {
     const all = listed()
@@ -538,7 +575,7 @@ export function pick(id: string, range = false) {
 export async function goVersion(id: string) {
   // 在展开着的一组里换来换去时，一直展开着
   const open = rowsNow(get()).find((r) => r.kind === 'round' && r.open && r.ids.includes(id))
-  if (open?.kind === 'round') set({ unfolded: [...new Set([...get().unfolded, roundKey(open.ids[0])])] })
+  if (open?.kind === 'round') set({ unfolded: [...new Set([...get().unfolded, open.key])] })
   own()
   set({ picked: [] })
   const { saved } = get()
@@ -547,27 +584,39 @@ export async function goVersion(id: string) {
   if (versionOf(saved, id)?.status === 'conflict') void openChat()
 }
 
-/** 把选中的几个版本折成一组。 */
+/** 把选中的几个版本归成一组。 */
 export async function foldPicked() {
   const { saved, picked } = get()
   if (!saved) return
   endCompare()
-  set({ unfolded: get().unfolded.filter((k) => !picked.some((id) => k === roundKey(id))) })
+  set({ unfolded: get().unfolded.filter((k) => !picked.includes(k)) })
   await attempt(window.api.foldVersions(saved.id, picked))
 }
 
-/** 按版本树的顺序看上一个或下一个版本。 */
+/** 列表里选中的是不是这一行。 */
+export const isHere = (r: Row, current: string, whole?: string | null) => (r.kind === 'version' ? !whole && r.v.id === current : whole === r.key || (!r.open && r.ids.includes(current)))
+
+/** 看这一行：一个版本，或合起来看一组；收起来的一组，最后一版还在改或失败了的，去看那一版。 */
+export function goRow(r: Row) {
+  if (r.kind === 'version') return goVersion(r.v.id)
+  const last = r.ids.at(-1)!
+  return !r.open && versionOf(get().saved, last)?.status !== 'ready' ? goVersion(last) : goRound(r.key)
+}
+
+/** 按列表的顺序看上一行或下一行。 */
 export function stepVersion(d: 1 | -1) {
   const { saved, compare } = get()
   if (!saved) return
-  // 一组的标题也算一处，后面接着它最后的一版
-  const list = rowsNow(get()).flatMap((r, i, all) => {
-    if (r.kind !== 'round') return r.kind === 'version' ? [r.v.id] : []
-    const next = all[i + 1]
-    return [roundKey(r.ids[0]), ...(r.open || (next?.kind === 'version' && next.v.id === r.ids.at(-1)) ? [] : [r.ids.at(-1)!])]
-  })
-  const next = list[list.indexOf(compare?.whole ? roundKey(compare.whole) : saved.current) + d]
-  if (next) void (next.startsWith('+') ? goRound(next.slice(1)) : goVersion(next))
+  const rows = rowsNow(get())
+  const next = rows[rows.findIndex((r) => isHere(r, saved.current, compare?.whole)) + d]
+  if (next) void goRow(next)
+}
+
+/** 给列表里选中的那一行改名。 */
+export function renameNow() {
+  const { saved, compare } = get()
+  const row = rowsNow(get()).find((r) => isHere(r, saved!.current, compare?.whole))
+  if (row) set({ renaming: row.kind === 'round' ? roundKey(row.key) : row.v.id, sidebar: true })
 }
 
 export async function mergePicked(note: string) {

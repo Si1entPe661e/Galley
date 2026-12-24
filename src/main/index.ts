@@ -5,7 +5,7 @@ import { basename, join, relative, resolve } from 'node:path'
 import { locale, many, setLanguage, shown, tr } from '../shared/i18n'
 import { backdropOf } from '../shared/palettes'
 import { type CommandName, commands } from '../shared/shortcuts'
-import { joinable, rounds } from '../shared/tree'
+import { joinable, keyOf, rounds } from '../shared/tree'
 import type { Change, Chat, FileKind, Folder, Settings, Setup } from '../shared/types'
 import { Chats } from './chat'
 import { Codex, message } from './codex'
@@ -270,7 +270,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   versionMenu: (id: string, versionId: string) => {
     const doc = docs.get(id)
     const v = doc.versions.find((x) => x.id === versionId)!
-    const inside = rounds(doc.versions).some((r) => r.slice(1).some((x) => x.id === versionId))
+    const inside = !v.merged?.length && rounds(doc.versions).some((r) => !r.at(-1)!.merged?.length && r.slice(1).includes(v))
     return popup<'rename'>((done) => [
       { ...item('rename'), label: tr('Rename', '重命名'), click: () => done('rename') },
       { ...item('export'), enabled: !!v.pdf, click: () => void exportPdf(id, versionId) },
@@ -278,7 +278,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
       ...(inside
         ? [{ label: tr('Start a New Group Here', '从这里另起一组'), click: () => docs.split(id, versionId, true) }]
         : joinable(doc.versions, versionId)
-          ? [{ label: tr('Join the Group Above', '并入上一组'), click: () => docs.split(id, versionId, false) }]
+          ? [{ label: v.merged?.length ? tr('Fold Merged Versions', '收起合并前的版本') : tr('Join the Group Above', '并入上一组'), click: () => docs.split(id, versionId, false) }]
           : []),
       { type: 'separator' },
       { ...item('delete'), label: tr('Delete', '删除'), enabled: !!v.parentId, click: () => void deleteVersion(id, versionId) }
@@ -287,16 +287,19 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   deleteVersion,
   foldVersions: (id: string, ids: string[]) => docs.fold(id, ids),
   nameRound: (id: string, first: string, name: string) => docs.nameRound(id, first, name),
-  roundMenu: (id: string, first: string) => {
+  roundMenu: (id: string, key: string) => {
     const doc = docs.get(id)
-    const v = rounds(doc.versions).find((r) => r[0].id === first)?.findLast((x) => x.status === 'ready')
+    const round = rounds(doc.versions).find((r) => keyOf(r) === key) ?? []
+    const v = round.findLast((x) => x.status === 'ready')
+    // 合并的一组只删合并的结果，合并前的各版放回列表
+    const merged = round.at(-1)?.merged?.length ? shown(round.at(-1)!.name) : null
     return popup<'rename'>((done) => [
       { ...item('rename'), label: tr('Rename', '重命名'), click: () => done('rename') },
       { ...item('export'), enabled: !!v?.pdf, click: () => void exportPdf(id, v!.id) },
       { ...item('source'), enabled: !!doc.main && !!v, click: () => void writeBack(id, v!.id) },
-      { label: tr('Ungroup', '拆开'), click: () => docs.ungroup(id, first) },
+      { label: tr('Ungroup', '拆开'), click: () => docs.ungroup(id, key) },
       { type: 'separator' },
-      { ...item('delete'), label: tr('Delete', '删除'), click: () => void deleteVersion(id, first) }
+      { ...item('delete'), label: merged ? tr(`Delete ${merged}`, `删除${merged}`) : tr('Delete', '删除'), click: () => void deleteVersion(id, key) }
     ])
   },
   restoreVersion: (id: string, versionId: string) => docs.restore(id, versionId),

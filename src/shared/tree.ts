@@ -1,82 +1,105 @@
-import { numbered } from './i18n'
+import { numbered, series, tr } from './i18n'
 import { common, lineage } from './merge'
 import type { Version } from './types'
 
-// 版本列表：哪些归成一组，哪些收起来，剩下的每行放在哪条轨道上、怎么连线。
+// 版本列表：哪些归成一组，每行放在哪条轨道上、怎么连线。
 
 type Node = Pick<Version, 'id' | 'parentId' | 'merged' | 'status'> & Partial<Pick<Version, 'name' | 'starts'>>
 
-/** 已经合并进后面某一版的，收起来。原稿和还没改完的总在外面。 */
-export function hidden(versions: Node[]): Set<string> {
+/** 合并进来的各版和合并的结果归成一组：版本 → 这组的合并结果。原稿和共同的来源不在内。 */
+export function merges(versions: Node[]): Map<string, string> {
   const all = versions as Version[]
-  const past = new Set<string>()
-  for (const v of all) {
-    if (!v.merged?.length || v.status !== 'ready' || !v.parentId) continue
-    const from = [v.parentId, ...v.merged].filter((id) => all.some((x) => x.id === id))
+  const of = new Map<string, string>()
+  for (const m of all) {
+    if (!m.merged?.length || m.status !== 'ready' || !m.parentId || m.starts) continue
+    const from = [m.parentId, ...m.merged].filter((id) => all.some((x) => x.id === id))
     if (from.length < 2) continue
     const before = lineage(all, common(all, from))
-    for (const id of from) for (const x of lineage(all, id)) if (!before.has(x)) past.add(x)
+    const past = new Set(from.flatMap((id) => [...lineage(all, id)]).filter((id) => !before.has(id)))
+    // 已经收在别处的合并里的，连同它的来路都留在原处；里面自己合并过的，那一组一起收进来
+    const away = new Set([...past].filter((id) => of.has(id) && !past.has(of.get(id)!)).flatMap((id) => [...lineage(all, id)]))
+    const own = new Set([...past].filter((id) => !away.has(id)))
+    for (const [id, head] of of) if (own.has(head)) own.add(id)
+    // 和别处的合并互相交错时不收
+    if (![...own].some((id) => away.has(id))) for (const id of [...own, m.id]) of.set(id, m.id)
   }
-  return new Set(all.filter((v) => v.parentId && past.has(v.id) && v.status !== 'writing' && v.status !== 'compiling' && v.status !== 'conflict').map((v) => v.id))
+  return of
 }
 
 /** 起过名字的，是特意留下的一版。 */
 const named = (v: Node) => !!v.name && !numbered(v.name)
 
 /** 能不能把 v 接在 p 后面算同一组：不算原稿，不跨过合并；失败的只能是最后一版，免得收起来看不见。 */
-const fits = (p: Node | undefined, v: Node, past: Set<string>) => !!p?.parentId && p.status !== 'failed' && !p.merged?.length && !v.merged?.length && past.has(p.id) === past.has(v.id)
+const fits = (p: Node | undefined, v: Node, of: Map<string, string>) =>
+  !!p?.parentId && p.status !== 'failed' && !p.merged?.length && !v.merged?.length && !of.has(p.id) && !of.has(v.id)
 
 /** 版本 → 同一组里接着它的那一版。默认是由它改出的第一版；它起过名字，或那一版另起了一组时没有。 */
-function follows(versions: Node[]): Map<string, string> {
-  const past = hidden(versions)
+function follows(versions: Node[], of = merges(versions)): Map<string, string> {
   const next = new Map<string, Node[]>()
   for (const v of versions) if (v.parentId) next.set(v.parentId, [...(next.get(v.parentId) ?? []), v])
   const out = new Map<string, string>()
   for (const p of versions) {
     const all = next.get(p.id) ?? []
     const v = all.find((x) => x.starts === false) ?? (named(p) || all[0]?.starts ? undefined : all[0])
-    if (v && fits(p, v, past)) out.set(p.id, v.id)
+    if (v && fits(p, v, of)) out.set(p.id, v.id)
   }
   return out
 }
 
-/** 前后相接的几次小修改归成一组；单独的自成一组。按各组第一版的先后排列。 */
+/** 前后相接的几次小修改归成一组，合并和合并前的各版归成一组，单独的自成一组。 */
 export function rounds<V extends Node>(versions: V[]): V[][] {
-  const next = follows(versions)
+  const of = merges(versions)
+  const next = follows(versions, of)
   const own = new Map<string, V[]>()
-  const out: V[][] = []
+  const all: V[][] = []
   for (const v of versions) {
-    const before = v.parentId && next.get(v.parentId) === v.id ? own.get(v.parentId) : undefined
-    if (before) before.push(v)
-    else out.push([v])
-    own.set(v.id, before ?? out.at(-1)!)
+    const at = of.get(v.id) ?? (v.parentId && next.get(v.parentId) === v.id ? v.parentId : v.id)
+    const round = own.get(at) ?? []
+    if (!round.length) all.push(round)
+    round.push(v)
+    own.set(at, round).set(v.id, round)
   }
-  return out
+  // 按各组第一版的先后；要接在另一组后面的，等那一组先排
+  const out = new Set<V[]>()
+  const busy = new Set<V[]>()
+  const place = (round: V[]) => {
+    if (out.has(round) || busy.has(round)) return
+    busy.add(round)
+    for (const v of round) for (const id of [v.parentId, ...(v.merged ?? [])]) if (id && own.has(id)) place(own.get(id)!)
+    out.add(round)
+  }
+  all.forEach(place)
+  return [...out]
 }
+
+/** 一组以谁称呼：合并的是结果那一版，其余是第一版，这样再接着改也不变。 */
+export const keyOf = (round: Node[]): string => (round.at(-1)!.merged?.length ? round.at(-1)! : round[0]).id
 
 /** 选中的几版在同一条线上时，这条线从头到尾的各版；不在时为空。 */
 export function lineOf(versions: Node[], ids: string[]): string[] | null {
-  const past = hidden(versions)
+  const of = merges(versions)
   for (const id of ids) {
     const up: Node[] = []
     for (let v = versions.find((x) => x.id === id); v; v = versions.find((x) => x.id === v!.parentId)) up.push(v)
     const at = ids.map((x) => up.findIndex((v) => v.id === x))
     if (at.includes(-1)) continue
     const line = up.slice(0, Math.max(...at) + 1).reverse()
-    const ok = line.length > 1 && line[0].parentId && line.every((v, i) => !i || fits(line[i - 1], v, past))
+    const ok = line.length > 1 && line[0].parentId && line.every((v, i) => !i || fits(line[i - 1], v, of))
     return ok ? line.map((v) => v.id) : null
   }
   return null
 }
 
-/** 可以并入上一组：它自己是一组的开头，上级后面还没有接着别的。 */
+/** 可以并入上一组：它自己是一组的开头，上级后面还没有接着别的；拆开过的合并也可以收回去。 */
 export function joinable(versions: Node[], id: string): boolean {
   const v = versions.find((x) => x.id === id)
+  if (v?.merged?.length) return !!v.starts && v.status === 'ready'
   const p = versions.find((x) => x.id === v?.parentId)
-  return !!v && fits(p, v, hidden(versions)) && !follows(versions).has(p!.id)
+  const of = merges(versions)
+  return !!v && fits(p, v, of) && !follows(versions, of).has(p!.id)
 }
 
-/** 把几版折成一组：各版的 starts 该是什么。 */
+/** 把几版归成一组：各版的 starts 该是什么。 */
 export function folded(versions: Node[], line: string[]): Map<string, boolean | undefined> {
   const out = new Map<string, boolean | undefined>()
   const after = follows(versions).get(line.at(-1)!)
@@ -89,57 +112,33 @@ export function folded(versions: Node[], line: string[]): Map<string, boolean | 
   return out
 }
 
-/** 展开了的一组，记在 unfolded 里的样子。 */
-export const roundKey = (first: string) => `+${first}`
+/** 几个版本合起来怎么写：连着的序号写成一段，起过名字的写名字。 */
+export function called(names: string[]): string {
+  const runs: number[][] = []
+  const own: string[] = []
+  for (const name of names) {
+    const n = numbered(name)
+    if (!n) own.push(name)
+    else if (runs.at(-1)?.at(-1) === n - 1) runs.at(-1)!.push(n)
+    else runs.push([n])
+  }
+  const all = series([...runs.map((r) => (r.length > 1 ? `${r[0]}–${r.at(-1)}` : `${r[0]}`)), ...own])
+  return runs.length ? tr(`Versions ${all}`, `版本 ${all}`) : all
+}
 
 export type Row<V = Version> =
-  | { kind: 'version'; v: V }
-  /** 合并进后面某一版的，收成一行；run 是这一段里的全部版本。 */
-  | { kind: 'fold'; ids: string[]; run: string[]; open: boolean }
-  /** 一组的标题。 */
-  | { kind: 'round'; ids: string[]; open: boolean }
+  /** within 是展开着的一组里的一版。 */
+  | { kind: 'version'; v: V; within?: boolean }
+  | { kind: 'round'; key: string; ids: string[]; open: boolean }
 
-/** 列表里的各行。正在看的那一版总在外面；unfolded 是展开了的，whole 是正合起来看的那一组。 */
+/** 列表里的各行。unfolded 是展开了的组，whole 是正合起来看的那一组。正在看组里前面的某一版时，这组总是展开的。 */
 export function rowsOf<V extends Node>(versions: V[], current: string, unfolded: Set<string>, whole: string | null = null): Row<V>[] {
-  const away = hidden(versions)
-  const units = rounds(versions)
-  const block = (unit: V[]): Row<V>[] => {
-    const rows = unit.map((v) => ({ kind: 'version' as const, v }))
-    if (unit.length < 2) return rows
-    const [first, last] = [unit[0].id, unit.at(-1)!.id]
-    const inside = whole !== first && unit.some((v) => v.id === current)
-    const open = unfolded.has(roundKey(first)) || (inside && current !== last)
-    return [{ kind: 'round', ids: unit.map((v) => v.id), open }, ...(open ? rows : inside ? rows.slice(-1) : [])]
-  }
-  const out: Row<V>[] = []
-  for (let i = 0; i < units.length; ) {
-    if (!away.has(units[i][0].id)) {
-      out.push(...block(units[i++]))
-      continue
-    }
-    let j = i
-    while (j < units.length && away.has(units[j][0].id)) j++
-    const part = units.slice(i, j)
-    const run = part.flat().map((v) => v.id)
-    i = j
-    if (run.some((id) => unfolded.has(id))) {
-      out.push({ kind: 'fold', ids: run, run, open: true }, ...part.flatMap(block))
-      continue
-    }
-    for (const unit of part) {
-      if (unit[0].id === whole) {
-        out.push({ kind: 'round', ids: unit.map((v) => v.id), open: false })
-        continue
-      }
-      for (const v of unit) {
-        const last = out.at(-1)
-        if (v.id === current) out.push({ kind: 'version', v })
-        else if (last?.kind === 'fold' && last.run === run) last.ids.push(v.id)
-        else out.push({ kind: 'fold', ids: [v.id], run, open: false })
-      }
-    }
-  }
-  return out
+  return rounds(versions).flatMap((round): Row<V>[] => {
+    if (round.length < 2) return round.map((v) => ({ kind: 'version', v }))
+    const key = keyOf(round)
+    const open = unfolded.has(key) || (whole !== key && round.slice(0, -1).some((v) => v.id === current))
+    return [{ kind: 'round', key, ids: round.map((v) => v.id), open }, ...(open ? round.map((v) => ({ kind: 'version' as const, v, within: true })) : [])]
+  })
 }
 
 export interface Edge {

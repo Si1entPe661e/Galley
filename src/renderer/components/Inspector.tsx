@@ -5,7 +5,7 @@ import { askedOf, inOrder, openGroups } from '../../shared/notes'
 import { quoted } from '../../shared/sticky'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
-import { LAYOUT, attempt, comparable, comparisonOf, get, groupingOf, groupsOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
+import { LAYOUT, attempt, comparable, comparisonOf, get, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, roundName, scopeOf, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
 import { Icon } from '../icon'
 import { defines, partsOf } from '../../shared/looks'
 import { Grip } from './Grip'
@@ -50,6 +50,7 @@ export function Inspector() {
         <IconButton icon="sidebar.right" label={tr('Hide Inspector', '隐藏检查器')} onClick={() => set({ inspector: false })} />
       </div>
       {comparing && <Legend />}
+      {view === 'changes' && v.status === 'ready' && !comparing && <Scope />}
       <div className="scroll">
         {view === 'changes' && <Changes doc={doc} v={v} />}
         {growing && drafts && <ul className="rows">{latest(drafts, v).map(([k, t]) => <li key={k} className="draft"><q>{excerpt(t)}</q></li>)}</ul>}
@@ -95,6 +96,27 @@ export function Inspector() {
       )}
       <Grip edge="left" label={tr('Inspector width', '检查器宽度')} size={() => get().settings?.layout?.inspector ?? LAYOUT.inspector} range={() => [252, Math.min(640, innerWidth * 0.4)]} onSize={(inspector) => ({ inspector })} />
     </aside>
+  )
+}
+
+/** 归成一组的，在这一版自己的修改和整组的修改之间切换；名字和版本列表里的一样。 */
+function Scope() {
+  const { saved, whole } = useApp(useShallow((s) => ({ saved: s.saved!, whole: s.compare?.whole ?? null })))
+  const key = whole ?? scopeOf(saved)
+  if (!key) return null
+  const [one, all] = [nameOf(saved, saved.current), roundName(saved, key)]
+  return (
+    <div className="scope">
+      <Segmented
+        label={tr('Changes from', '看哪些修改')}
+        value={whole ? 'all' : 'one'}
+        options={[
+          { value: 'one', label: <span>{one}</span>, name: one },
+          { value: 'all', label: <span>{all}</span>, name: all }
+        ]}
+        onChange={(to) => leave(() => void (to === 'all' ? goRound(key) : goVersion(saved.current)))}
+      />
+    </div>
   )
 }
 

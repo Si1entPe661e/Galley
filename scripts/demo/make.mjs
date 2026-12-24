@@ -15,7 +15,7 @@ mkdirSync(tmp, { recursive: true })
 const run = (cmd, ...args) => execFileSync(cmd, args.map(String), { stdio: ['ignore', 'ignore', 'inherit'] })
 const SCHEMES = ['light', 'dark']
 
-const { launch, ready } = await import(resolve('test/driver.mjs'))
+const { launch, ready, row } = await import(resolve('test/driver.mjs'))
 const paper = join(tmp, 'airport-noise')
 if (!existsSync(paper)) cpSync('test/fixtures/paper', paper, { recursive: true, filter: (f) => !/\/\._/.test(f) })
 
@@ -184,7 +184,7 @@ async function stills() {
     }
     await page.emulateMedia({ colorScheme: 'light' })
   }
-  const version = (n) => page.locator('.tree li', { hasText: n })
+  const version = (n) => row(page, n)
   await page.locator('.foot .ring').waitFor()
 
   await ui.note('It is very important', 'quiet', 'Cut the throat-clearing')

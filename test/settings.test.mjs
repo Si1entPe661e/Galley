@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { launch, ready, reopen, slow } from './driver.mjs'
 
-const names = (page) => page.locator('.tree li > button:first-child > span').allInnerTexts()
+const names = (page) => page.locator('.tree .name').allInnerTexts()
 const rows = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree li').length === n, n)
 const settings = (ui) => JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8'))
 const tab = (page, name) => page.getByRole('tab', { name, exact: true }).click()

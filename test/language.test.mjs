@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, ready, reopen, slow } from './driver.mjs'
+import { launch, ready, reopen, row, slow } from './driver.mjs'
 
-const row = (page, name) => page.locator('.tree li', { hasText: name })
 const settings = (ui) => JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8'))
 const menu = (ui) =>
   ui.app.evaluate(({ Menu }) => {
@@ -82,8 +81,8 @@ test('默认英文：各处没有中文、没有裁字；设置里切换即时�
     await check('conflict')
     await page.locator('.way').first().click()
     await page.locator('.conflicts .primary').click()
-    // 合并后，中间的两版收成一行
-    await page.waitForFunction(() => document.querySelector('.tree button.fold') && document.querySelector('.tree circle.current.ready'), null, { timeout: 25000 * slow })
+    // 合并后，和合并前的两版收成一组
+    await page.waitForFunction(() => document.querySelector('.tree .toggle') && document.querySelector('.tree .node.current.ready'), null, { timeout: 25000 * slow })
     await page.locator('.chat textarea').fill('What does the abstract claim?')
     await page.keyboard.press('Enter')
     await page.waitForFunction(() => document.querySelector('.chat')?.textContent.includes('says the same'))
@@ -97,7 +96,7 @@ test('默认英文：各处没有中文、没有裁字；设置里切换即时�
     page = ui.page
     await ui.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 600))
     await check('narrow')
-    await page.locator('.tree button.fold').click()
+    await page.locator('.tree .toggle').click()
     await ready(page, 4)
     await check('narrow-unfolded')
     for (const i of [1, 2]) {
@@ -128,17 +127,17 @@ test('默认英文：各处没有中文、没有裁字；设置里切换即时�
     await page.locator('.field', { hasText: 'Language' }).locator('select').selectOption('zh')
     await page.locator('.sheet h2', { hasText: '通用' }).waitFor()
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-CN')
-    assert.deepEqual((await page.locator('.tree li > button:first-child > span').allInnerTexts()), ['原稿', '2 个版本', '版本 2', '版本 3', '版本 4'])
+    assert.deepEqual((await page.locator('.tree .name').allInnerTexts()), ['原稿', '版本 2–4', '版本 2', '版本 3', '版本 4'])
     assert.ok((await menu(ui)).includes('检查更新…'))
     assert.equal(settings(ui).language, 'zh')
     await ui.close()
     ui = await reopen(ui)
     page = ui.page
-    await row(page, '版本 4').waitFor()
+    await row(page, '版本 2–4').waitFor()
     await page.locator('.account').click()
     await page.getByRole('tab', { name: '通用' }).click()
     await page.locator('.field', { hasText: '语言' }).locator('select').selectOption('en')
-    await row(page, 'Version 4').waitFor()
+    await row(page, 'Versions 2–4').waitFor()
     assert.deepEqual(await han(page), [])
     assert.deepEqual(ui.errors, [])
   } finally {

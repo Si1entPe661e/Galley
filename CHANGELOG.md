@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The version list has one kind of group instead of two. Small edits in a row, and a merge with the versions that went into it, both take a single row that says which versions are inside, such as "Versions 2–5". The row looks like a small stack of cards; the arrow opens it, and clicking it shows everything the group changed
+- Each version shows what you asked for under its name, and a merge shows which versions it brought together. Group names are bold
+- After another small edit the group stays one row. A switch above the list of changes goes between the latest version and the whole group
+- When you open a group in a long list, all of it scrolls into view
+
 ## 0.6.2 - 2026-12-24
 
 - Get Started: the first time you open Galley, it checks for Codex and LaTeX and links to the official download page for anything that's missing. You can then try the whole thing on a sample paper, from marking a sentence to reading the edit. It's in the Help menu too

@@ -4,7 +4,6 @@ import { useEffect, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useShallow } from 'zustand/react/shallow'
 import { locale, setLanguage, tr } from '../shared/i18n'
-import { roundKey } from '../shared/tree'
 import { variablesOf } from '../shared/palettes'
 import type { CommandName } from '../shared/shortcuts'
 import { ChatWindow } from './components/Chat'
@@ -24,7 +23,7 @@ import { IconButton, Segmented } from './components/controls'
 import { VersionName } from './components/LineKey'
 import { leave, panes, zoomTo } from './components/panes'
 import { openPdf } from './pdf'
-import { LAYOUT, attempt, closeChat, comparable, comparisonOf, cycleTheme, deleted, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, tourStep, useApp, useFolder, versionOf, viewable } from './state'
+import { LAYOUT, attempt, closeChat, comparable, comparisonOf, cycleTheme, deleted, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, renameNow, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, tourStep, useApp, useFolder, versionOf, viewable } from './state'
 
 function view(mode: 'old' | 'new' | 'split') {
   const { doc, mode: now, preview } = get()
@@ -71,7 +70,7 @@ function commands(name: CommandName | 'chat-open') {
     case 'reveal':
       return void (doc && attempt(window.api.showFile(`${doc.root}/${doc.pdfPath}`)))
     case 'rename':
-      return doc && v ? set({ renaming: whole ? roundKey(whole) : v.id, sidebar: true }) : undefined
+      return doc && v ? renameNow() : undefined
     case 'delete':
       return void (doc && v && attempt(window.api.deleteVersion(doc.id, whole ?? doc.current)))
     case 'old':

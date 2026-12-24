@@ -37,7 +37,7 @@ test('失败可见，重启后批注与版本仍在，外部改动收为新版�
   const { page } = again
   try {
     await page.waitForFunction(() => document.querySelectorAll('.tree li').length === 3)
-    await page.waitForFunction(() => document.querySelector('.pane .textLayer') && !document.querySelector('.tree circle.current.failed'))
+    await page.waitForFunction(() => document.querySelector('.pane .textLayer') && !document.querySelector('.tree .node.current.failed'))
     // 失败的版本可以重试
     await page.locator('.tree li > button:first-child').nth(1).click()
     await page.locator('.dock.failed .primary').click()

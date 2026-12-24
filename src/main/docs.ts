@@ -5,7 +5,7 @@ import { beside, many, shown, tr } from '../shared/i18n'
 import { type Annotation, type Change, type Doc, type Engine, type Group, KEPT_DAYS, type NewAnnotation, type Progress, type Rect, type Reply, type Settings, type Trashed, type Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
 import { textRects } from '../shared/sticky'
-import { folded, lineOf, rounds } from '../shared/tree'
+import { folded, keyOf, lineOf, rounds } from '../shared/tree'
 import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
 import { partial } from '../shared/partial'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
@@ -543,7 +543,7 @@ export class Docs extends EventEmitter {
     this.commit(e)
   }
 
-  // 前后相接的几版归成一组，只影响列表怎么显示
+  // 版本归成组，只影响列表怎么显示；一组以谁称呼见 keyOf
 
   fold(id: string, versionIds: string[]) {
     const e = this.entry(id)
@@ -554,22 +554,23 @@ export class Docs extends EventEmitter {
     this.commit(e)
   }
 
-  /** 从这一版另起一组，或并入上一组。 */
+  /** 从这一版另起一组，或并入上一组；合并的结果则是不收、或收起合并前的各版。 */
   split(id: string, versionId: string, starts: boolean) {
     const e = this.entry(id)
     this.version(e, versionId).starts = starts
     this.commit(e)
   }
 
-  ungroup(id: string, first: string) {
+  ungroup(id: string, key: string) {
     const e = this.entry(id)
-    for (const v of rounds(e.doc.versions).find((r) => r[0].id === first)?.slice(1) ?? []) v.starts = true
+    const round = rounds(e.doc.versions).find((r) => keyOf(r) === key) ?? []
+    for (const v of round.at(-1)?.merged?.length ? round.slice(-1) : round.slice(1)) v.starts = true
     this.commit(e)
   }
 
-  nameRound(id: string, first: string, name: string) {
+  nameRound(id: string, key: string, name: string) {
     const e = this.entry(id)
-    this.version(e, first).round = name.trim() || undefined
+    this.version(e, key).round = name.trim() || undefined
     this.commit(e)
   }
 

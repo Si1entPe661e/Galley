@@ -199,45 +199,53 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .files button[aria-current='true'] { background: var(--fill-2); }
 
 .versions { flex: none; max-height: 42%; overflow: auto; }
-.tree { position: relative; margin: 4px 8px 12px; border-top: 0.5px solid var(--line); padding-top: 10px; box-sizing: content-box; }
+.tree { position: relative; margin: 4px 8px 12px; border-top: 0.5px solid var(--line); padding-top: 10px; box-sizing: content-box; transition: height 0.26s var(--spring); }
 .tree svg { position: absolute; left: 0; top: 10px; pointer-events: none; z-index: 1; }
 .tree path { fill: none; stroke: var(--label-3); stroke-width: 1.75; }
 .tree path.trail { stroke: var(--blue); }
-.tree :is(circle, rect) { fill: var(--solid); stroke: var(--label-3); stroke-width: 1.75; }
-.tree :is(circle, rect).trail { stroke: var(--blue); }
-.tree :is(circle, rect).current { fill: var(--blue); stroke: var(--blue); }
-.tree :is(circle, rect).failed { stroke: var(--red); }
-.tree :is(circle, rect).failed.current { fill: var(--red); }
-.tree circle.conflict { stroke: var(--orange); }
-.tree circle.conflict.current { fill: var(--orange); }
+.tree .node { fill: var(--solid); stroke: var(--label-3); stroke-width: 1.75; }
+.tree .node.trail { stroke: var(--blue); }
+.tree .node.current { fill: var(--blue); stroke: var(--blue); }
+.tree .node.failed { stroke: var(--red); }
+.tree .node.failed.current { fill: var(--red); }
+.tree .node.conflict { stroke: var(--orange); }
+.tree .node.conflict.current { fill: var(--orange); }
 .tree li { scroll-margin: 12px; position: relative; display: flex; align-items: center; }
-.tree button { width: 100%; height: 34px; border-radius: var(--inner); padding-right: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.tree button span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tree button:hover { background: var(--fill); }
-.tree button[aria-current='true'] { background: var(--fill-2); }
-.tree time { color: var(--label-2); font-variant-numeric: tabular-nums; }
+.tree li > button:first-child { width: 100%; height: 100%; border-radius: var(--inner); padding-right: 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; align-items: center; column-gap: 8px; text-align: left; }
+.tree .round > button:first-child { padding-right: 36px; }
+.tree .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree .gist { grid-column: 1 / -1; font-size: var(--note); line-height: 16px; color: var(--label-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree time { font-size: var(--note); color: var(--label-2); font-variant-numeric: tabular-nums; }
+.tree li > button:first-child:hover { background: var(--fill); }
+.tree li > button[aria-current='true'] { background: var(--fill-2); }
 .tree button .icon { color: var(--red); }
-.tree .fold > circle { fill: var(--label-3); stroke: none; }
-.tree .fold.trail > circle { fill: var(--blue); }
-.tree button.fold { height: 26px; color: var(--label-2); font-size: var(--note); }
-.tree button.fold .icon { color: var(--label-3); }
-.round-block { position: absolute; left: 0; right: 0; border-radius: var(--inner); background: color-mix(in srgb, var(--fill) 55%, transparent); }
-.tree small { flex: none; font-size: var(--note); color: var(--label-2); }
-.tree .round > button:first-child { padding-right: 34px; }
-.tree .toggle { position: absolute; right: 5px; width: 26px; height: 26px; padding: 0; justify-content: center; border-radius: 8px; }
-.tree .toggle .icon { color: var(--label-3); transition: transform 0.2s var(--spring); }
-.tree .toggle[aria-expanded='true'] .icon { transform: rotate(90deg); }
-.tree .round .tick { right: 36px; }
 .tree button.asking .icon { color: var(--orange); }
+/* 一组：标题重一档，里面的各版轻一档 */
+.pack { position: absolute; left: 0; right: 0; border-radius: var(--inner); background: var(--card); box-shadow: inset 0 0 0 0.5px var(--line); transition: height 0.26s var(--spring); }
+.pack::after { content: ''; position: absolute; left: 7px; right: 7px; top: 100%; height: 4px; border-radius: 0 0 8px 8px; background: var(--fill); box-shadow: inset 0 -0.5px 0 var(--line); transition: opacity 0.18s; }
+.pack.open::after { opacity: 0; }
+.tree .round .name { font-weight: 600; }
+.tree .within { padding: 0 4px; animation: appear 0.2s; }
+.tree .within > button:first-child { border-radius: 8px; grid-template-columns: auto minmax(0, 1fr) auto; }
+.tree .within .name { font-weight: 400; }
+.tree .within .gist { grid-column: 2; grid-row: 1; }
+.tree .toggle { position: absolute; right: 5px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; }
+.tree .toggle:hover { background: var(--fill); }
+.tree .toggle .icon { color: var(--label-2); transition: transform 0.2s var(--spring); }
+.tree .toggle[aria-expanded='true'] .icon { transform: rotate(90deg); }
 .tree li.on > button:first-child { background: color-mix(in srgb, var(--blue) 14%, transparent); }
 .tree li.on > button:first-child:hover { background: color-mix(in srgb, var(--blue) 20%, transparent); }
-.tree .tick { position: absolute; right: 11px; width: 18px; height: 18px; border-radius: 50%; padding: 0; justify-content: center; opacity: 0; box-shadow: inset 0 0 0 1.5px var(--label-3); background: none; }
+.tree .tick { position: absolute; right: 11px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; opacity: 0; box-shadow: inset 0 0 0 1.5px var(--label-3); }
+.tree.packed .tick { right: 37px; }
 .tree .tick::before { content: ''; position: absolute; inset: -8px; }
 .tree .tick .icon { color: var(--on); opacity: 0; }
 .tree .tick[aria-checked='true'] { background: var(--blue); box-shadow: none; }
 .tree .tick[aria-checked='true'] .icon { opacity: 1; }
 .tree li:hover .tick, .tree .tick:focus-visible, .tree.picking .tick { opacity: 1; }
-.tree li:hover:has(.tick) :is(time, small), .tree li:has(.tick:focus-visible) :is(time, small), .tree.picking li:has(.tick) :is(time, small) { visibility: hidden; }
+.tree li:is(:hover, :has(.tick:focus-visible)):has(.tick) time, .tree.picking li:has(.tick) time { visibility: hidden; }
+/* 勾选圈出现时，字让到它左边 */
+.tree li:is(:hover, :has(.tick:focus-visible)):has(.tick) .gist, .tree.picking li:has(.tick) .gist { margin-right: 24px; }
+.tree.packed li:not(.round):is(:hover, :has(.tick:focus-visible)):has(.tick) .gist, .tree.packed.picking li:not(.round):has(.tick) .gist { margin-right: 48px; }
 .tree input { flex: 1; min-width: 0; height: 28px; border-radius: 8px; padding: 0 8px; background: var(--card); box-shadow: 0 0 0 2px var(--blue); user-select: text; }
 
 .dock.picked { flex: none; margin: 0 8px 4px; animation: pop 0.3s var(--spring); }
@@ -377,6 +385,10 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .line-key line { stroke: currentColor; stroke-width: calc(1.5 * var(--weight, 1)); stroke-linecap: round; }
 .version-name { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 .version-name .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scope { flex: none; padding: 0 12px 10px; }
+.scope .segmented { grid-template-columns: repeat(2, minmax(0, 1fr)); height: 28px; }
+.scope .segmented button { padding: 0 8px; }
+.scope .segmented button > span { overflow: hidden; text-overflow: ellipsis; }
 .legend { flex: none; list-style: none; margin: 0 20px 8px; padding: 2px 0 12px; display: grid; gap: 7px; border-bottom: 0.5px solid var(--line); max-height: 30%; overflow: auto; }
 .legend li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .legend li > span:last-child:not(.version-name) { flex: none; color: var(--label-2); font-variant-numeric: tabular-nums; }

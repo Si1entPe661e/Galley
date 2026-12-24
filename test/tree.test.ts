@@ -1,37 +1,45 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { type Row, folded, graph, hidden, joinable, lineOf, roundKey, rounds, rowsOf } from '../src/shared/tree'
+import { type Row, called, folded, graph, joinable, keyOf, lineOf, rounds, rowsOf } from '../src/shared/tree'
 
 type V = { id: string; parentId: string | null; merged?: string[]; status: 'ready' | 'writing' | 'conflict' | 'compiling' | 'failed'; name?: string; starts?: boolean }
 const v = (id: string, parentId: string | null, more: Partial<V> = {}): V => ({ id, parentId, status: 'ready', ...more })
 const show = (list: V[], current: string, open: string[] = [], whole: string | null = null) =>
   rowsOf(list, current, new Set(open), whole)
-    .map((r) => (r.kind === 'version' ? r.v.id : r.kind === 'round' ? `${r.open ? '[-' : '['}${r.ids.join('')}]` : `${r.open ? '-' : '+'}${r.ids.join('')}`))
+    .map((r) => (r.kind === 'version' ? r.v.id : `${r.open ? '[-' : '['}${r.ids.join('')}]`))
     .join(' ')
 const groups = (list: V[]) => rounds(list).map((r) => r.map((v) => v.id).join('')).join(' ')
 /** 原稿之后一版接一版。 */
 const line = (n: number, more: Record<string, Partial<V>> = {}) => 'abcdefgh'.slice(0, n).split('').map((id, i, all) => v(id, all[i - 1] ?? null, more[id]))
 
-test('合并后收起中间的版本，没合并进来的、原稿和共同来源留在外面', () => {
+test('合并的结果和合并前的各版归成一组，没合并进来的、原稿和共同来源留在外面', () => {
   const list = [v('a', null), v('b', 'a'), v('c', 'b'), v('d', 'b'), v('e', 'b'), v('f', 'c', { merged: ['d'] })]
-  assert.deepEqual([...hidden(list)], ['c', 'd'])
-  assert.equal(show(list, 'f'), 'a b +cd e f')
-  assert.equal(show(list, 'f', ['c', 'd']), 'a b -cd c d e f')
-  // 正在看的那一版总看得见
-  assert.equal(show(list, 'c'), 'a b c +d e f')
-  // 还没合并好的不收
-  assert.equal(hidden(list.map((x) => (x.id === 'f' ? { ...x, status: 'conflict' as const } : x))).size, 0)
+  assert.equal(show(list, 'f'), 'a b [cdf] e')
+  assert.equal(show(list, 'f', ['f']), 'a b [-cdf] c d f e')
+  // 正在看合并前的一版时是展开的
+  assert.equal(show(list, 'c'), 'a b [-cdf] c d f e')
+  // 还没合并好的不收；拆开以后不收，还能收回去
+  assert.equal(show(list.map((x) => (x.id === 'f' ? { ...x, status: 'conflict' as const } : x)), 'f'), 'a [bc] d e f')
+  const apart = list.map((x) => (x.id === 'f' ? { ...x, starts: true } : x))
+  assert.equal(show(apart, 'f'), 'a [bc] d e f')
+  assert.deepEqual([joinable(apart, 'f'), joinable(list, 'f')], [true, false])
+  // 合并的结果再合并，连里面的一起收；同一版合并过两次，留在先合并的那组
+  const again = [...list, v('g', 'f'), v('h', 'g', { merged: ['e'] })]
+  assert.equal(groups(again), 'a b cdefgh')
+  const twice = [...list, v('h', 'e', { merged: ['d'] })]
+  assert.equal(groups(twice), 'a b cdf eh')
+  assert.equal(graph(twice, rowsOf(twice, 'h', new Set())).edges.length, 4)
 })
 
 test('连续的修改自动归成一组：原稿、合并和分支都另算', () => {
   assert.equal(groups(line(5)), 'a bcde')
   // 从中间另开一支：先改出的那版接着算，后来的另起一组
   assert.equal(groups([...line(4), v('x', 'c'), v('y', 'x')]), 'a bcd xy')
-  // 合并的结果自成一组，之后的再另起
+  // 合并连同之前的各版归成一组，之后的再另起
   const merged = [v('a', null), v('b', 'a'), v('c', 'b'), v('d', 'a'), v('e', 'd'), v('m', 'c', { merged: ['e'] }), v('n', 'm'), v('o', 'n')]
-  assert.equal(groups(merged), 'a bc de m no')
-  assert.equal(show(merged, 'o'), 'a +bcde m [no] o')
-  assert.equal(show(merged, 'o', ['b']), 'a -bcde [bc] [de] m [no] o')
+  assert.equal(groups(merged), 'a bcdem no')
+  assert.equal(show(merged, 'o'), 'a [bcdem] [no]')
+  assert.deepEqual(rounds(merged).map(keyOf), ['a', 'm', 'n'])
   // 失败的一版总看得见：后面的另起一组，手动也接不上
   assert.equal(groups(line(5, { c: { status: 'failed' } })), 'a bc de')
   assert.equal(groups(line(5, { c: { status: 'failed' }, d: { starts: false } })), 'a bc de')
@@ -40,22 +48,19 @@ test('连续的修改自动归成一组：原稿、合并和分支都另算', ()
   assert.equal(groups(line(5, { b: { name: '版本 2' }, c: { name: '投稿' }, d: { name: 'Version 4' } })), 'a bc de')
 })
 
-test('收起时像一个版本：正在看的最后一版在外面，看中间的就展开，合起来看时只剩标题', () => {
+test('收起时只有一行；看中间的就展开，合起来看不影响', () => {
   const list = line(5)
-  assert.equal(show(list, 'e'), 'a [bcde] e')
+  assert.equal(show(list, 'e'), 'a [bcde]')
   assert.equal(show(list, 'a'), 'a [bcde]')
   assert.equal(show(list, 'e', [], 'b'), 'a [bcde]')
   assert.equal(show(list, 'c'), 'a [-bcde] b c d e')
-  assert.equal(show(list, 'e', [roundKey('b')], 'b'), 'a [-bcde] b c d e')
-  // 每一条线都从上往下，收起、展开都接得上
-  const more = [...list, v('x', 'c'), v('y', 'x')]
-  for (const [current, open, whole] of [['e', [], null], ['e', [], 'b'], ['c', [], null], ['y', [roundKey('b')], null], ['y', [], 'x']] as [string, string[], string | null][]) {
-    const rows = rowsOf(more, current, new Set(open), whole)
-    const { edges } = graph(more, rows)
-    assert.ok(edges.every((e) => e.from < e.to), show(more, current, open, whole))
-    const met = new Set(edges.flatMap((e) => [e.from, e.to]))
-    rows.forEach((r, i) => assert.ok(met.has(i) === !(r.kind === 'round' && r.open), `第 ${i} 行 ${show(more, current, open, whole)}`))
-  }
+  assert.equal(show(list, 'e', ['b'], 'b'), 'a [-bcde] b c d e')
+})
+
+test('组的名字写明是哪几版', () => {
+  assert.equal(called(['Version 2', '版本 3', 'Version 4']), 'Versions 2–4')
+  assert.equal(called(['Version 2', 'Version 3', 'Version 5', 'Version 7', 'Version 8']), 'Versions 2–3, 5, 7–8')
+  assert.equal(called(['Version 2', 'Draft', 'Version 4']), 'Versions 2, 4, Draft')
 })
 
 test('手动调整：另起一组、并入上一组、把几版折成一组', () => {
@@ -95,10 +100,10 @@ function many(n: number) {
 }
 
 test('版本很多时，轨道用完让给后面的，线与别的版本不相叠', () => {
-  for (const [list, open] of [[many(200), []], [many(200), many(200).map((x) => x.id)], [many(200), many(200).flatMap((x) => [x.id, roundKey(x.id)])]] as const) {
+  for (const [list, open] of [[many(200), []], [many(200), many(200).filter((x) => x.merged).map((x) => x.id)]] as const) {
     const rows = rowsOf(list, list.at(-1)!.id, new Set(open))
     const { lane, lanes, edges } = graph(list, rows)
-    assert.ok(lanes <= 4, `${lanes} 条轨道`)
+    assert.ok(lanes <= (open.length ? 5 : 3), `${lanes} 条轨道`)
     for (const e of edges) {
       assert.ok(e.from < e.to)
       // 竖线所在的轨道上，中间不能有别的版本；展开了的标题不画点，线从旁边过去
@@ -112,11 +117,39 @@ test('版本很多时，轨道用完让给后面的，线与别的版本不相�
   assert.ok(performance.now() - start < 3000)
 })
 
-test('收起来的一行接上前后的版本，展开后不留断线', () => {
+test('收起来的一组接上前后的版本，展开后不留断线', () => {
   const list = [v('a', null), v('b', 'a'), v('c', 'a'), v('d', 'b', { merged: ['c'] }), v('e', 'd')]
-  const folded = graph(list, rowsOf(list, 'e', new Set()))
-  assert.deepEqual(folded.edges.map((e) => [e.from, e.to]), [[0, 1], [1, 2], [2, 3]])
-  assert.equal(folded.lanes, 1)
-  const open = graph(list, rowsOf(list, 'e', new Set(['b'])))
+  const closed = graph(list, rowsOf(list, 'e', new Set()))
+  assert.deepEqual(closed.edges.map((e) => [e.from, e.to]), [[0, 1], [1, 2]])
+  assert.equal(closed.lanes, 1)
+  const open = graph(list, rowsOf(list, 'e', new Set(['d'])))
   assert.deepEqual(open.edges.map((e) => [e.from, e.to]).sort(), [[0, 2], [0, 3], [2, 4], [3, 4], [4, 5]])
+})
+
+test('随意分支、合并、拆开，线总是从上往下，每一版都在，最新的不会收起来看不见', () => {
+  let seed = 7
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+  for (let t = 0; t < 3000; t++) {
+    const list: V[] = [v('0', null)]
+    const above = [new Set(['0'])]
+    for (let i = 1, n = 4 + Math.floor(rnd() * 14); i < n; i++) {
+      const p = rnd() < 0.6 ? i - 1 : Math.floor(rnd() * i)
+      const q = 1 + Math.floor(rnd() * i)
+      const joins = i > 2 && rnd() < 0.3 && q < i && !above[p].has(String(q))
+      list.push(v(String(i), String(p), { status: rnd() < 0.05 ? 'failed' : 'ready', ...(joins && { merged: [String(q)] }), ...(rnd() < 0.08 && { starts: rnd() < 0.7 }) }))
+      above.push(new Set([String(i), ...above[p], ...(joins ? above[q] : [])]))
+    }
+    const all = rounds(list)
+    const what = JSON.stringify(list.map((x) => [x.id, x.parentId, x.merged, x.starts, x.status]))
+    assert.equal(all.flat().length, list.length, what)
+    const used = new Set(list.flatMap((x) => [x.parentId, ...(x.merged ?? [])]))
+    for (const r of all) for (const x of r.slice(0, -1)) assert.ok(used.has(x.id), `${x.id} ${what}`)
+    for (const open of [[], all.map(keyOf)]) {
+      const rows = rowsOf(list, String(list.length - 1), new Set(open))
+      const { edges } = graph(list, rows)
+      assert.ok(edges.every((e) => e.from < e.to), what)
+      const met = new Set(edges.flatMap((e) => [e.from, e.to]))
+      if (rows.length > 1) rows.forEach((r, i) => assert.equal(met.has(i), drawn(r), `第 ${i} 行 ${what}`))
+    }
+  }
 })

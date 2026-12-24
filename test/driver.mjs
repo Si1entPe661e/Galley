@@ -11,16 +11,14 @@ export const slow = Number(process.env.ZHUPI_SLOW ?? 1)
 /** 等到有 n 个版本完成；收起来的一组按里面的个数算。 */
 export const ready = (page, n, ms = 25000) =>
   page.waitForFunction((n) => {
-    const top = (e) => Math.round(e.getBoundingClientRect().top)
-    const blocks = [...document.querySelectorAll('.tree .round-block')].map(top)
-    let sum = document.querySelectorAll('.tree circle.ready').length
-    for (const li of document.querySelectorAll('.tree .round')) {
-      if (li.querySelector('.toggle')?.getAttribute('aria-expanded') !== 'false') continue
-      // 正在看的最后一版露在外面，已经算过
-      sum += parseInt(li.querySelector('small')?.textContent) - (blocks.some((y) => Math.abs(y - top(li)) < 3) ? 1 : 0)
-    }
+    let sum = document.querySelectorAll('.tree .node.ready:not(.back)').length
+    // 收起来的一组只画了最后一版
+    for (const t of document.querySelectorAll('.tree .toggle[aria-expanded="false"]')) if (!t.parentElement.querySelector('button:first-child > :is(.icon, .spinner)')) sum += Number(/\d+/.exec(t.ariaLabel)) - 1
     return sum === n
   }, n, { timeout: ms * slow })
+
+/** 版本列表里叫这个名字的那一行。 */
+export const row = (page, name) => page.locator('.tree li').filter({ has: page.locator('.name', { hasText: new RegExp(`^${name}$`) }) })
 
 /** 用同一份文件夹与数据再次启动；first 是等它出现就算打开了的东西。 */
 export const reopen = (ui, env, first) => start(ui.base, ui.root, { ZHUPI_CODEX: resolve('test/fake-codex.mjs'), ...env }, 'light', first)
