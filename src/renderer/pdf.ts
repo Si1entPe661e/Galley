@@ -164,6 +164,11 @@ export class TextIndex {
     return hit && hit.ratio >= least ? hit : null
   }
 
+  /** 一页上的全部词，页从 1 起。 */
+  wordsOn(page: number): string[] {
+    return this.words.slice(this.first[page - 1], this.first[page])
+  }
+
   /** 第 i 个词首字或末字之后在页面文字中的位置。 */
   edge(i: number, end = false): Spot {
     return { page: this.page[i], c: (end ? this.to : this.from)[i] }
@@ -425,10 +430,11 @@ export function openPdf(docId: string, sha: string): Promise<PdfFile> {
 }
 
 const inks = new WeakMap<PdfFile, Map<number, Promise<{ width: number; height: number; dark: Uint8Array }>>>()
-const INK = 3
+/** 每 pt 几个像素。 */
+export const INK = 3
 
 /** 一页上哪些像素有墨。 */
-function inkOf(file: PdfFile, n: number) {
+export function inkOf(file: PdfFile, n: number) {
   const pages = inks.get(file) ?? new Map()
   inks.set(file, pages)
   let p = pages.get(n)

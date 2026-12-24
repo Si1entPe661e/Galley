@@ -130,6 +130,16 @@ function inPlace(index: TextIndex, original: string, raw: boolean, parts: DiffPa
   return r.length ? r : null
 }
 
+/** 新版里多出来的字，在新版页面上的位置；几乎整段换掉时不逐字标。 */
+export async function addedIn(c: Change, file: PdfFile, regions: Region[]): Promise<Region[]> {
+  const text = c.candidates[c.chosen] ?? ''
+  if (!text.trim() || !regions.length) return []
+  const parts = diff(text, c.original)
+  const size = (kind?: DiffPart['kind']) => parts.reduce((n, p) => n + (p.kind === 'add' || (kind && p.kind !== kind) ? 0 : p.text.length), 0)
+  if (size('del') > 0.85 * size()) return []
+  return inPlace(await file.index, text, c.file === PLAIN, parts, regions, true) ?? []
+}
+
 const printed = new WeakMap<PdfFile, Map<string, string>>()
 /** 交叉引用与引文在这份 PDF 上印成了什么。 */
 export const labelsOf = (file: PdfFile): Map<string, string> => {

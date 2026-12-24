@@ -97,6 +97,39 @@ test('Codex 还没写完，改好的表格就能看前后对比；写完后接�
   }
 })
 
+test('整篇改成双栏、加页眉页脚：修改后直接看重新排好的，可以并排对照', { timeout: 120000 * slow }, async () => {
+  const ui = await launch({ env: { FAKE_DELAY: '200' } })
+  const { page } = ui
+  try {
+    await page.locator('.dock textarea').fill('改成双栏，加页眉页脚')
+    await page.locator('.dock .primary').click()
+    await ready(page, 2)
+    assert.equal(await page.locator('.rows .problem').count(), 0)
+    assert.deepEqual(await page.locator('.rows .row').allInnerTexts(), ['分栏', '页眉页脚'])
+    await view(page, 1)
+    // 正文分在两栏，页眉在第二页
+    const pane = page.locator('.pane[data-side="new"]')
+    await pane.locator('.textLayer span', { hasText: 'Airport Noise' }).first().waitFor()
+    await page.waitForFunction(() => {
+      const p = document.querySelector('.pane[data-side="new"] .page').getBoundingClientRect()
+      return [...document.querySelectorAll('.pane[data-side="new"] .page:first-child .textLayer span')].some((s) => s.getBoundingClientRect().left > p.left + p.width / 2)
+    })
+    assert.equal(await page.locator('.pane .boxes path').count(), 0)
+    await ui.shot('layout-after')
+    await view(page, 2)
+    await page.waitForFunction(() => document.querySelectorAll('.pane').length === 2)
+    await page.waitForTimeout(900)
+    await ui.shot('layout-split')
+    await page.locator('.rows .row').nth(1).click()
+    await page.locator('.change-panel').waitFor()
+    await ui.shot('layout-panel')
+    assert.match(await page.locator('.change-panel').innerText(), /fancyhead/)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
 test('表格放在文件夹之外、一格一格改：整张表格一处，列表写明改了什么；改宏不乱框页面', { timeout: 120000 * slow }, async () => {
   const outside = (root) => {
     renameSync(join(root, 'tables'), join(root, '../tables'))

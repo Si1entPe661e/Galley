@@ -282,15 +282,15 @@ export function compareSources(base: string, sources: string[], prose = true): S
 
 /** 某个版本及其全部上级，合并进来的也算。 */
 export function lineage(versions: Version[], id: string): Set<string> {
+  const byId = new Map(versions.map((v) => [v.id, v]))
   const out = new Set<string>()
-  const go = (x: string | null) => {
-    const v = x && !out.has(x) ? versions.find((q) => q.id === x) : null
-    if (!v) return
+  const left = [id]
+  while (left.length) {
+    const v = byId.get(left.pop()!)
+    if (!v || out.has(v.id)) continue
     out.add(v.id)
-    go(v.parentId)
-    v.merged?.forEach(go)
+    left.push(...(v.parentId ? [v.parentId] : []), ...(v.merged ?? []))
   }
-  go(id)
   return out
 }
 

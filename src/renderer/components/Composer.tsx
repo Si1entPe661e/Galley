@@ -6,7 +6,7 @@ import type { Rect } from '../../shared/types'
 import { Icon } from '../icon'
 import { locateChange, touching } from '../locate'
 import { type PdfFile, type Region, cropPng, openPdf, regionsToRects } from '../pdf'
-import { type Draft, attempt, basis, changed, comparable, get, removeNote, revealNote, set, startGroup, versionOf } from '../state'
+import { type Draft, attempt, basis, changed, comparable, get, laidOut, removeNote, revealNote, set, startGroup, versionOf } from '../state'
 import { Look } from './Tools'
 import { GrowText, IconButton, Stepper } from './controls'
 import { panes } from './panes'
@@ -29,7 +29,7 @@ export async function saveDraft(draft: Draft, file: PdfFile): Promise<string | u
   const { ids, inside } = touching(rects, panes.handles[draft.side]?.regions ?? new Map())
   if (comparable(doc, v)) {
     // 旧稿与“修改后”用同一版面，预览是新的排版；两边的位置都记下
-    const clean = draft.side === 'new' && get().preview
+    const clean = draft.side === 'new' && (get().preview || laidOut(doc, v))
     const base = basis(doc, clean ? versionOf(doc, v.parentId)! : v)
     // 那份打不开时，批注照样留下，只记所在的这一侧
     const target = base.pdf ? await openPdf(doc.id, base.pdf).catch(() => null) : null

@@ -1,18 +1,18 @@
-import { Fragment, type PointerEvent, type ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, type PointerEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { many, series, tr } from '../../shared/i18n'
 import { openGroups } from '../../shared/notes'
 import { plainTex, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
 import { colour, useTone } from '../dark'
-import { pictured } from '../figure'
+import { figureAt, figureOf, pictured, spread } from '../figure'
 import { GAP, starts } from '../flow'
 import { gradually, turn } from '../later'
 import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, outline, rectsToRegions, regionsToRects } from '../pdf'
 import { PLAIN, placed, placedAt } from '../locate'
-import { type Block, type Mark, cramped, labelsOf, markAt, marked, typeset } from '../marks'
+import { type Block, type Mark, addedIn, cramped, labelsOf, markAt, marked, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
-import { type Side, attempt, basis, comparable, get, groupingOf, groupsOf, nameOf, numbersOf, penNow, proofed, revealChange, set, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
+import { type Side, attempt, basis, comparable, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, revealChange, set, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
 import { ChangePanel } from './ChangePanel'
 import { Composer } from './Composer'
 import { Peek, Swap } from './Shot'
@@ -289,6 +289,21 @@ function Patch({ c, regions, file, page, scale, size }: { c: Change; regions: Re
   return <Typeset blocks={blocks} page={page} scale={scale} size={size} />
 }
 
+/** 新版页面上，这处修改里多出来的字。 */
+function Added({ doc, v, c, file, regions, page, size: [w, h] }: { doc: Doc; v: Version; c: Change; file: PdfFile; regions: Region[]; page: number; size: [number, number] }) {
+  const [at, setAt] = useState<Region[]>([])
+  useEffect(() => {
+    let live = true
+    const found = pictured(c) ? figureOf(doc, v, c).then((f) => f?.added ?? []) : addedIn(c, file, regions)
+    void found.catch(() => []).then((rs) => live && setAt(rs))
+    return () => void (live = false)
+  }, [file, regions, c.id, c.chosen])
+  return at
+    .filter((r) => r.page === page)
+    .flatMap((r) => r.lines)
+    .map((l, i) => <rect key={i} className="fresh" x={l.x0 * w - 0.6} y={l.y0 * h - 0.4} width={(l.x1 - l.x0) * w + 1.2} height={(l.y1 - l.y0) * h + 1.2} rx={1} style={{ '--tint': tintOf(c) } as any} />)
+}
+
 export function Pane({ side, split }: { side: Side; split: boolean }) {
   const { doc, comparison, tool, zoom, draft, note: selected, open, hover, reveal, linked, preview } = useApp(
     useShallow((s) => ({ doc: s.doc!, comparison: s.compare, tool: s.tool, zoom: s.zoom, draft: s.draft, note: s.draft ? s.draft.id : s.note, open: s.open, hover: s.hover, reveal: s.reveal, linked: s.linked, preview: s.preview }))
@@ -302,12 +317,14 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     const own = side === 'old' ? comparison.ids[0] : comparison.focus
     return lineStyle(comparison.lines[[own, comparison.focus].find((id) => c.by!.includes(id)) ?? c.by[0]])
   }
-  // “修改后”沿用旧稿的版面，预览时才是重新排好的新版
+  // “修改后”沿用旧稿的版面，预览时才是重新排好的新版；改了全文版式的，两种都用新版，差别只在标不标出改动
   const clean = compare && side === 'new' && preview
-  // 还在修改时，预览的是后台最近排好的那份
-  const v = clean ? proofed(current) : current
-  const after = compare && side === 'new' && !preview
-  const shown = compare && !clean ? versionOf(doc, v.parentId)! : v
+  const laid = compare && side === 'new' && !preview && laidOut(doc, current)
+  const fresh = clean || laid
+  // 还在修改时，新版是后台最近排好的那份
+  const v = fresh ? proofed(current) : current
+  const after = compare && side === 'new' && !fresh
+  const shown = compare && !fresh ? versionOf(doc, v.parentId)! : v
   const base = basis(doc, shown)
   const patched = base.version !== shown
   const file = usePdf(doc.id, base.pdf)
@@ -315,17 +332,17 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   /** 眼前的页。 */
   const page = useRef((): number => 1)
   const here = () => page.current()
-  const regions = useRegions(doc, v, changes, file, clean || !compare ? 'new' : 'old', clean && patched, here)
-  const marks = useMarks(clean || (split && !after) ? NONE : changes, file, regions, here, !after)
+  const regions = useRegions(doc, v, changes, file, fresh || !compare ? 'new' : 'old', fresh && patched, here)
+  const marks = useMarks(fresh || (split && !after) ? NONE : changes, file, regions, here, !after)
   const patches = useRegions(doc, shown, base.patches, file, 'old', true, here)
 
   // 重新排好的那份在后台打开，切换到预览、指向图表时不用再等
-  const fresh = compare && !clean && !v.building ? v.pdf : null
+  const next = compare && !fresh && !v.building ? v.pdf : null
   useEffect(() => {
-    if (!fresh || !changes.length) return
+    if (!next || !changes.length) return
     let live = true
     const timer = setTimeout(async () => {
-      const other = await openPdf(doc.id, fresh).catch(() => null)
+      const other = await openPdf(doc.id, next).catch(() => null)
       if (other) await other.index
       for (const c of changes) {
         if (!other || !live) return
@@ -337,15 +354,15 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       live = false
       clearTimeout(timer)
     }
-  }, [fresh])
+  }, [next])
 
   const notes = useNotes(
     useMemo(
       () =>
-        compare && !clean
+        compare && !fresh
           ? [...(side === 'old' ? v.request.map((a) => ({ a, rects: a.rects, pdf: a.pdf })) : []), ...v.annotations.map((a) => ({ a, rects: a.parentRects ?? a.rects, pdf: a.parentRects ? null : a.pdf }))]
           : v.annotations.map((a) => ({ a, rects: a.rects, pdf: a.pdf })),
-      [v, side, compare, clean]
+      [v, side, compare, fresh]
     ),
     file,
     regions
@@ -366,6 +383,9 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   /** 分组时没有选中的。 */
   const leftOut = (a: Annotation) => !!grouping?.notes.length && !grouping.notes.includes(a.id)
 
+  // 新图排好后，框跟着它变宽
+  const [, setDrawn] = useState(0)
+  const bump = useCallback(() => setDrawn((n) => n + 1), [])
   const scroller = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
   const [top, setTop] = useState(0)
@@ -681,14 +701,18 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   /** 修改框：重排过的地方围住新文字，其余围住原文。 */
   const framed = (id: string): Region[] => {
     if (outer.has(id)) return []
-    const blocks = after ? marks.get(id)?.blocks : null
+    const mark = after ? marks.get(id) : null
+    const blocks = mark?.blocks
+    const c = mark?.crop && changes.find((x) => x.id === id)
+    const figure = c && figureAt(doc, v, c)
+    if (figure) return figure.before.map((_, k) => spread(figure, k))
     return blocks?.length ? blocks.filter((b) => b.used.length).map((b) => ({ page: b.page, lines: b.used })) : (regions.get(id) ?? [])
   }
 
   const scrollTop = () => scroller.current?.scrollTop ?? 0
   const opened = open?.side === side ? changes.find((c) => c.id === open.change) : undefined
   const openedAt = opened && regions.get(opened.id)
-  const peeked = clean || open?.change === peek ? undefined : changes.find((c) => c.id === peek && c.candidates[c.chosen]?.trim() && (pictured(c) || cramped(marks.get(c.id))))
+  const peeked = fresh || open?.change === peek ? undefined : changes.find((c) => c.id === peek && c.candidates[c.chosen]?.trim() && (pictured(c) || cramped(marks.get(c.id))))
   const peekAt = peeked && regions.get(peeked.id)
   const busy = v.status === 'writing' || v.status === 'compiling'
 
@@ -739,7 +763,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                         return (
                           <div key={c.id} className="mark" data-change={c.id} style={{ '--tint': tintOf(c) } as any}>
                             <Typeset blocks={m.blocks} page={n} scale={scale} size={size} />
-                            {m.crop && !outer.has(c.id) && regions.get(c.id)!.map((r, k) => r.page === n && <Swap key={k} doc={doc} v={v} c={c} inner={changes.filter((x) => outer.get(x.id) === c.id)} k={k} scale={scale} size={size} />)}
+                            {m.crop && !outer.has(c.id) && regions.get(c.id)!.map((r, k) => r.page === n && <Swap key={k} doc={doc} v={v} c={c} inner={changes.filter((x) => outer.get(x.id) === c.id)} k={k} scale={scale} size={size} ready={bump} />)}
                           </div>
                         )
                       })}
@@ -755,6 +779,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                     </svg>
                     <Numbers notes={notes} numbers={numbers} names={names} faded={leftOut} index={index} page={n} size={size} scale={scale} badges={clean ? [] : margins(changes, regions, file, n)} />
                     <svg className={`boxes ${after ? 'after' : ''} ${comparing ? 'by-line' : ''}`} viewBox={`0 0 ${size[0]} ${size[1]}`}>
+                      {laid && changes.map((c) => regions.get(c.id)?.some((r) => r.page === n) && <Added key={`a${c.id}`} doc={doc} v={v} c={c} file={file} regions={regions.get(c.id)!} page={n} size={size} />)}
                       {after &&
                         changes.map((c) => {
                           const m = marks.get(c.id)

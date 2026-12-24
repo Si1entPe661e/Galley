@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { series, shown, tr } from '../shared/i18n'
 import { lineage } from '../shared/merge'
+import { rowsOf } from '../shared/tree'
+import { relaid } from '../shared/looks'
 import { groupName, inOrder, openGroups } from '../shared/notes'
 import { type Annotation, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Deletion, type Doc, type Folder, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Rect, type Settings, type Update, type Version } from '../shared/types'
 
@@ -67,6 +69,8 @@ interface State {
   progress: Progress[]
   /** 版本树里选中的版本，第一个是合并的基础。 */
   picked: string[]
+  /** 版本列表里展开了的。 */
+  unfolded: string[]
   codex: CodexState | null
   settings: Settings | null
   booted: boolean
@@ -113,6 +117,7 @@ export const useApp = create<State>(() => ({
   compare: null,
   progress: [],
   picked: [],
+  unfolded: [],
   codex: null,
   settings: null,
   booted: false,
@@ -255,6 +260,17 @@ export function proofed(v: Version): Version {
   return hit
 }
 
+const laid = new WeakMap<Change[], boolean>()
+
+/** “修改后”直接看重新排好的 PDF，不沿用旧稿的版面。 */
+export function laidOut(doc: Doc, v: Version): boolean {
+  if (get().compare || !comparable(doc, v) || !viewable(v)) return false
+  const { pdf, changes } = proofed(v)
+  if (!pdf || !doc.main) return false
+  if (!laid.has(changes)) laid.set(changes, relaid(changes))
+  return laid.get(changes)!
+}
+
 /** 没有自己 PDF 的版本沿用最近上级的 PDF，改动以覆盖文字呈现。 */
 export function basis(doc: Doc, v: Version): { version: Version; pdf: string | null; patches: Change[] } {
   const patches: Change[] = []
@@ -316,7 +332,7 @@ export async function openPdfEntry(path: string) {
   const doc = await attempt(window.api.openDoc(path))
   if (!doc || n !== opening) return
   comparing++
-  set({ doc, saved: doc, compare: null, picked: [], draft: null, open: null, reveal: null, overall: '', group: null, into: [], renaming: null, ...fresh(doc) })
+  set({ doc, saved: doc, compare: null, picked: [], unfolded: [], draft: null, open: null, reveal: null, overall: '', group: null, into: [], renaming: null, ...fresh(doc) })
 }
 
 export async function newChat() {
@@ -437,6 +453,9 @@ export function endCompare() {
   set({ picked: [] })
 }
 
+/** 列表里看得见的版本，收起来的不算。 */
+const listed = (doc: Doc, unfolded: string[]) => rowsOf(doc.versions, doc.current, new Set(unfolded)).flatMap((r) => (r.kind === 'version' ? [r.v.id] : []))
+
 /** 选中或取消一个版本；第一次选时，当前版本也在内。 */
 export function pick(id: string, range = false) {
   const { saved, picked, compare } = get()
@@ -446,7 +465,7 @@ export function pick(id: string, range = false) {
   const from = picked.length ? picked : usable(saved.current) ? [saved.current] : []
   let next = [...from]
   if (range && from.length) {
-    const all = saved.versions.map((v) => v.id)
+    const all = listed(saved, get().unfolded)
     const [a, b] = [all.indexOf(from.at(-1)!), all.indexOf(id)].sort((x, y) => x - y)
     next.push(...all.slice(a, b + 1).filter((x) => usable(x) && !from.includes(x)))
   } else if (!from.includes(id)) next.push(id)
@@ -464,11 +483,22 @@ export async function goVersion(id: string) {
   if (versionOf(saved, id)?.status === 'conflict') void openChat()
 }
 
+/** 收起选中的几个版本。 */
+export async function tuckPicked() {
+  const { saved, picked } = get()
+  if (!saved) return
+  endCompare()
+  set({ unfolded: get().unfolded.filter((id) => !picked.includes(id)) })
+  await attempt(window.api.tuckVersions(saved.id, picked, true))
+}
+
 /** 按版本树的顺序看上一个或下一个版本。 */
 export function stepVersion(d: 1 | -1) {
-  const { saved } = get()
-  const next = saved?.versions[saved.versions.findIndex((v) => v.id === saved.current) + d]
-  if (next) void goVersion(next.id)
+  const { saved, unfolded } = get()
+  if (!saved) return
+  const list = listed(saved, unfolded)
+  const next = list[list.indexOf(saved.current) + d]
+  if (next) void goVersion(next)
 }
 
 export async function mergePicked(note: string) {

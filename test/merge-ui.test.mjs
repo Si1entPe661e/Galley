@@ -8,17 +8,19 @@ const file = (root) => join(root, '.galley', readdirSync(join(root, '.galley')).
 const state = (root) => JSON.parse(readFileSync(file(root), 'utf8'))
 /** 界面先更新，记录随后才写到磁盘，两边都要等。 */
 const ready = async ({ page, root }, n) => {
-  await page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 * slow })
-  await until(() => state(root).versions.filter((v) => v.status === 'ready').length === n, '写到磁盘')
+  await until(() => state(root).versions.filter((v) => v.status === 'ready').length === n, '写到磁盘', 25000)
+  await page.waitForFunction(() => document.querySelector('.tree circle.current.ready') && !document.querySelector('.tree circle:is(.writing, .compiling)'))
 }
+/** 展开收起来的版本。 */
+const unfold = (page) => page.locator('.tree button.fold[aria-expanded="false"]').click()
 const source = (root, v, file = 'sections/intro.tex') => readFileSync(join(root, '.galley/objects', v.sources[file]), 'utf8')
 const row = (page, name) => page.locator('.tree li', { hasText: name })
 const go = async (page, name) => {
   await row(page, name).locator('button').first().click()
   await page.locator(`.tree button[aria-current="true"]`, { hasText: name }).waitFor()
 }
-const until = async (get, what) => {
-  for (let i = 0; i < 80 * slow; i++) {
+const until = async (get, what, ms = 8000) => {
+  for (let i = 0; i < (ms / 100) * slow; i++) {
     if (await get()) return
     await new Promise((r) => setTimeout(r, 100))
   }
@@ -144,7 +146,11 @@ test('合并：由 Codex 合并，拿不准的在对话框里问，答复后继�
     assert.match(tex, /In short, the main challenge/)
     assert.doesNotMatch(tex, /costly neighbors|The rest of the paper/)
     assert.ok(v.pdf && !v.buildError, v.buildError)
-    // 两个上级都连到合并后的版本
+    // 合并后，中间的两版收成一行；展开后，两个上级都连到合并后的版本
+    assert.deepEqual(await page.locator('.tree li span').allInnerTexts(), ['原稿', '2 个版本', v.name])
+    assert.equal(await page.locator('.tree path.trail').count(), 2)
+    await unfold(page)
+    assert.deepEqual(await page.locator('.tree li span').allInnerTexts(), ['原稿', '2 个版本', '版本 2', '版本 3', v.name])
     assert.equal(await page.locator('.tree path').count(), 4)
     assert.equal(await page.locator('.tree path.trail').count(), 4)
     // 合并后的每一处仍可换回另一版
@@ -181,6 +187,7 @@ test('按要求合并：写明取舍、改写并另外加一句；停止后回�
     assert.match(source(ui.root, v, 'sections/method.tex'), /Results are robust\./)
     assert.equal(v.overall, '首句改写，方法一节加一句')
 
+    await unfold(page)
     await go(page, '版本 3')
     await merge('都用版本 2')
     await ready(ui, 5)
@@ -193,6 +200,58 @@ test('按要求合并：写明取舍、改写并另外加一句；停止后回�
     await merge('改写')
     await page.locator('.dock.run [aria-label="停止"]').click()
     await until(() => state(ui.root).versions.length === 5, '停止后撤销')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('版本很多时：打开就看得到当前的，轨道不挤，选中几版可以收起', { timeout: 60000 * slow }, async () => {
+  let ui = await launch()
+  try {
+    await ui.close()
+    // 主线上不断分出三支，合并其中两支
+    const doc = state(ui.root)
+    const first = doc.versions[0]
+    const add = (parentId, merged) => {
+      const id = `v${doc.versions.length + 1}`
+      doc.versions.push({ ...first, id, parentId, ...(merged && { merged }), name: `版本 ${doc.versions.length + 1}`, origin: 'edit' })
+      return id
+    }
+    let main = first.id
+    while (doc.versions.length < 80) {
+      const [a, b] = [add(add(main)), add(add(main))]
+      add(main)
+      main = add(a, [b])
+    }
+    doc.current = doc.synced = main
+    writeFileSync(file(ui.root), JSON.stringify(doc))
+    ui = await reopen(ui)
+    const { page } = ui
+    const list = page.locator('.tree li')
+    await list.first().waitFor()
+    const last = await page.locator('.tree [aria-current="true"]').evaluate((e) => [e.getBoundingClientRect().bottom, e.closest('.versions').getBoundingClientRect().bottom])
+    assert.ok(last[0] <= last[1], '当前版本在眼前')
+    assert.equal(await page.locator('.tree button.fold').count(), 14)
+    const xs = await page.locator('.tree svg > circle').evaluateAll((l) => [...new Set(l.map((c) => +c.getAttribute('cx')))].sort((a, b) => a - b))
+    assert.ok(xs.length <= 4 && xs.every((x, i) => !i || x - xs[i - 1] >= 9), `轨道的位置 ${xs}`)
+    if (process.env.SHOTS) for (const colorScheme of ['dark', 'light']) { await page.emulateMedia({ colorScheme }); await page.waitForTimeout(700); await ui.shot(`many-${colorScheme}`) }
+
+    // 点开再收起
+    const n = await list.count()
+    await page.locator('.tree button.fold').last().click()
+    await page.waitForFunction((n) => document.querySelectorAll('.tree li').length === n, n + 4)
+    await page.locator('.tree button.fold').last().click()
+    await page.waitForFunction((n) => document.querySelectorAll('.tree li').length === n, n)
+
+    // 选中几版收起来；当前的那一版仍在外面，下次打开也还收着
+    const near = page.locator('.tree li:has(.tick)').nth(-2)
+    await near.hover()
+    await near.locator('.tick').click()
+    await page.locator('.picked [aria-label="隐藏"]').click()
+    await until(() => state(ui.root).versions.filter((v) => v.tucked).length === 2, '记下收起的版本')
+    await page.waitForFunction((n) => document.querySelectorAll('.tree li').length === n, n - 1)
+    assert.equal(await page.locator('.tree [aria-current="true"]').count(), 1)
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()

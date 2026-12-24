@@ -6,7 +6,7 @@ import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
 import { LAYOUT, attempt, comparable, get, groupingOf, groupsOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
 import { Icon } from '../icon'
-import { defines } from '../figure'
+import { defines, partsOf } from '../../shared/looks'
 import { Grip } from './Grip'
 import { GroupBody, Grouping, Groups, Unit } from './Groups'
 import { Legend, LineKey } from './LineKey'
@@ -223,11 +223,24 @@ function Brief({ c }: { c: Change }) {
   return after ? <><span className="brief">{after}</span>{before && <q>{before}</q>}</> : <q className={defines(c) ? '' : 'strike'}>{before}</q>
 }
 
+/** 整篇的版式改了什么。 */
+function layoutOf(c: Change): string {
+  const names = {
+    columns: tr('Columns', '分栏'),
+    heads: tr('Headers and footers', '页眉页脚'),
+    margins: tr('Margins', '页边距'),
+    titles: tr('Headings', '标题样式'),
+    spacing: tr('Line spacing', '行距'),
+    captions: tr('Captions', '图表标题')
+  }
+  return series(partsOf(c).map((k) => names[k])) || tr('Layout command', '排版命令')
+}
+
 const briefs = new Map<string, [string, string]>()
 
 /** 一处修改前后的摘要；表格一类的只取改动的字。 */
 function briefOf(c: Change): [string, string] {
-  if (defines(c)) return [tr('Layout command', '排版命令'), '']
+  if (defines(c)) return [layoutOf(c), '']
   const next = c.candidates[c.chosen] ?? c.candidates[0] ?? ''
   const id = `${c.id} ${c.chosen} ${next.length} ${c.original.length}`
   let hit = briefs.get(id)

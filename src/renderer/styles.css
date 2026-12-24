@@ -210,13 +210,17 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .tree circle.failed.current { fill: var(--red); }
 .tree circle.conflict { stroke: var(--orange); }
 .tree circle.conflict.current { fill: var(--orange); }
-.tree li { position: relative; display: flex; align-items: center; }
+.tree li { scroll-margin: 12px; position: relative; display: flex; align-items: center; }
 .tree button { width: 100%; height: 34px; border-radius: var(--inner); padding-right: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tree button span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree button:hover { background: var(--fill); }
 .tree button[aria-current='true'] { background: var(--fill-2); }
 .tree time { color: var(--label-2); font-variant-numeric: tabular-nums; }
 .tree button .icon { color: var(--red); }
+.tree .fold > circle { fill: var(--label-3); stroke: none; }
+.tree .fold.trail > circle { fill: var(--blue); }
+.tree button.fold { height: 26px; color: var(--label-2); font-size: var(--note); }
+.tree button.fold .icon { color: var(--label-3); }
 .tree button.asking .icon { color: var(--orange); }
 .tree li.on > button:first-child { background: color-mix(in srgb, var(--blue) 14%, transparent); }
 .tree li.on > button:first-child:hover { background: color-mix(in srgb, var(--blue) 20%, transparent); }
@@ -230,7 +234,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .tree input { flex: 1; min-width: 0; height: 28px; border-radius: 8px; padding: 0 8px; background: var(--card); box-shadow: 0 0 0 2px var(--blue); user-select: text; }
 
 .dock.picked { flex: none; margin: 0 8px 4px; animation: pop 0.3s var(--spring); }
-.dock.picked .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dock.picked .actions { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; }
 .dock.picked .actions button { justify-content: center; height: 32px; border-radius: 16px; padding: 0 10px; }
 
 /* 可拖动的边缘 */
@@ -332,6 +336,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .boxes.by-line path:not(.rest) { --tint: var(--ink) !important; --wash: 2.5%; --rim-tint: 60%; stroke-width: calc(1.15 * var(--weight, 1)); stroke-linecap: round; stroke-linejoin: round; }
 .boxes.by-line path.hover { --wash: 0%; }
 .boxes.by-line path.open { stroke: var(--ink); stroke-width: calc(1.5 * var(--weight, 1)); }
+.boxes .fresh { fill: color-mix(in srgb, var(--tint) 22%, transparent); }
 .boxes .fade { fill: var(--paper); opacity: 0.5; }
 @media (prefers-color-scheme: dark) { .boxes .fade { opacity: 0.34; } }
 .boxes .cut { stroke: color-mix(in srgb, var(--tint) 75%, var(--paper)); stroke-width: 0.7; }

@@ -537,6 +537,13 @@ export class Docs extends EventEmitter {
     this.commit(e)
   }
 
+  /** 在列表里收起或放回；原稿总在外面。 */
+  tuck(id: string, versionIds: string[], away: boolean) {
+    const e = this.entry(id)
+    for (const v of e.doc.versions) if (v.parentId && versionIds.includes(v.id)) v.tucked = away
+    this.commit(e)
+  }
+
   descendants(id: string, versionId: string): Version[] {
     const { versions } = this.entry(id).doc
     const out: Version[] = []

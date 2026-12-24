@@ -80,8 +80,9 @@ function Piece({ file, region, marks, tone, scale }: Omit<Props, 'regions' | 'ov
 }
 
 /** 旧版面上，把第 k 块换成新的样子。 */
-export function Swap({ doc, v, c, inner, k, scale, size: [pw, ph] }: { doc: Doc; v: Version; c: Change; inner: Change[]; k: number; scale: number; size: [number, number] }) {
+export function Swap({ doc, v, c, inner, k, scale, size: [pw, ph], ready }: { doc: Doc; v: Version; c: Change; inner: Change[]; k: number; scale: number; size: [number, number]; ready: () => void }) {
   const figure = useFigure(doc, v, c, c.chosen)
+  useEffect(() => void (figure && ready()), [figure])
   const l = figure?.before[k]?.lines[0]
   if (!figure || !l) return null
   const { regions, fit } = fitting(figure, k)

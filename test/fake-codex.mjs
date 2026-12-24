@@ -96,13 +96,19 @@ const bag = (s) => new Set(s.toLowerCase().match(/[a-z]{3,}|[\u4e00-\u9fff]/g) ?
 
 const ENGLISH = { 变量: 'Variable', 观测值: 'Observations', 均值: 'Mean', 标准差: 'SD', 中位数: 'Median', 借阅量: 'Loans', 晚间到馆人数: 'Evening visitors', 到馆人数: 'Visitors', 续借比例: 'Share of renewals', '周开放时间（小时）': 'Opening hours per week', '馆藏年龄（年）': 'Age of the collection (years)', 册: 'items', 人: 'people' }
 
-/** 针对整篇的要求：“全文改写”改七十句，“表格换成英文”把表格整个换掉，“逐格换成英文”一行一处，另改一个宏。 */
+/** 针对整篇的要求：“全文改写”改七十句，“表格换成英文”把表格整个换掉，“逐格换成英文”一行一处，另改一个宏；“改成双栏”只改整篇的版式。 */
 function broad(text, files) {
   const annotations = text.includes('<annotation id="1">') ? [1] : []
   const edits = []
   if (text.includes('全文改写'))
     for (const [, file, body] of files.filter((f) => f[1].endsWith('body.tex')))
       for (const s of sentences(body).slice(0, 70)) edits.push({ annotations, file, original: s, candidates: [s.replace('在第', '就第').replace(/个观察窗口内/, '个窗口期而言').replace('，而', '；')] })
+  if (text.includes('改成双栏'))
+    for (const [, file, body] of files.filter((f) => f[2].includes('\\documentclass')))
+      edits.push(
+        { annotations, file, original: '\\documentclass[11pt]{article}', candidates: ['\\documentclass[11pt,twocolumn]{article}'] },
+        { annotations, file, original: '\\begin{document}', candidates: ['\\usepackage{fancyhdr}\n\\pagestyle{fancy}\n\\fancyhf{}\n\\fancyhead[L]{Airport Noise}\n\\fancyfoot[C]{\\thepage}\n\\begin{document}'] }
+      )
   if (text.includes('逐格换成英文'))
     for (const [, file, body] of files) {
       const own = /\\newcommand\{\\papertable\}/.exec(body)

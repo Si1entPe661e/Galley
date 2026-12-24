@@ -1,11 +1,36 @@
 import { plainTex, words } from '../shared/text'
 import { squash } from '../shared/merge'
 import { PLAIN, called, defines, pictured } from '../shared/looks'
+import { tablesIn } from '../shared/tables'
 import type { Change, Doc, Rect, Version } from '../shared/types'
-import { type PdfFile, type Region, enclose, rectsToRegions, snap } from './pdf'
+import { type PdfFile, type Region, type TextIndex, enclose, rectsToRegions, snap } from './pdf'
 import { type Side, basis, versionOf } from './state'
+import { findTable } from './tables'
 
 export { PLAIN }
+
+/** 含有整张表格的一段：表格按页面上的横线认，表前表后的文字另找。 */
+async function aroundTables(file: PdfFile, text: string, near?: number): Promise<Region[] | null> {
+  const tables = tablesIn(text)
+  if (!tables.length) return null
+  const seen = (await Promise.all(tables.map((t) => findTable(file, t, near)))).flatMap((s) => s?.regions ?? [])
+  if (!seen.length) return null
+  const index = await file.index
+  const pages = new Set(seen.map((r) => r.page))
+  let at = 0
+  for (const t of [...tables, { start: text.length, end: text.length }]) {
+    seen.push(...(index.findTex(text.slice(at, t.start), seen[0].page) ?? []).filter((r) => pages.has(r.page)))
+    at = t.end
+  }
+  return seen.sort((a, b) => a.page - b.page)
+}
+
+/** 源码位置得出的范围里没有几个字对得上，多半指到了别处。 */
+function astray(index: TextIndex, tex: string, regions: Region[]): boolean {
+  const own = new Set(words(plainTex(tex)).map((w) => w.t))
+  const there = regions.flatMap((r) => index.inside(r)).map((i) => index.words[i])
+  return own.size >= 8 && there.length >= 8 && there.filter((w) => own.has(w)).length < 0.3 * there.length
+}
 
 const tokensOf = (file: string, text: string) => (file === PLAIN ? words(text).map((w) => w.t) : null)
 
@@ -20,6 +45,10 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   const find = (s: string) => {
     const t = tokensOf(c.file, s)
     return t ? index.find(t, near) : index.findTex(s, near)
+  }
+  if (c.file !== PLAIN) {
+    const tables = await aroundTables(file, text, near)
+    if (tables) return tables
   }
   const target = side === 'old' ? v.parentId! : v.id
   const others = v.changes.filter((x) => x.file === c.file && x.offset < c.offset && x.chosen >= 0)
@@ -72,7 +101,8 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
       pages.set(r.page, { page: r.page, x, y, w: Math.max(u.x + u.w, r.x + r.w) - x, h: Math.max(u.y + u.h, r.y + r.h) - y })
     }
   }
-  if (pages.size) return [...pages.values()].flatMap((r) => rectsToRegions([r]))
+  const guessed = [...pages.values()].flatMap((r) => rectsToRegions([r]))
+  if (guessed.length && !astray(index, text, guessed)) return guessed
   if (side === 'new') return []
   if (notes.length) return rectsToRegions(notes.flatMap((a) => a.rects))
   // 上级没有自己的 PDF，这句话在上级里已经改过：标在当初改的那处

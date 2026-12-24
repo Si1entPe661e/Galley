@@ -88,6 +88,8 @@ export interface Version {
   parentId: string | null
   /** 合并进来的其他版本；changes 相对 parentId 而言。 */
   merged?: string[]
+  /** 在列表里收起或留在外面；没有选过时，合并进后面某一版的自动收起。 */
+  tucked?: boolean
   name: string
   createdAt: number
   origin: 'import' | 'edit'
@@ -392,6 +394,8 @@ export interface Api {
   versionMenu(docId: string, versionId: string): Promise<'rename' | null>
   /** 确认后移到最近删除。 */
   deleteVersion(docId: string, versionId: string): Promise<void>
+  /** 在列表里收起这些版本，或者放回来。 */
+  tuckVersions(docId: string, versionIds: string[], away: boolean): Promise<void>
   restoreVersion(docId: string, versionId: string): Promise<void>
   /** 确认后清空最近删除。 */
   emptyTrash(docId: string): Promise<void>

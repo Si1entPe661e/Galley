@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { shown, tr } from '../../shared/i18n'
+import { many, shown, tr } from '../../shared/i18n'
 import { tips } from '../../shared/merge'
-import type { Doc, Version } from '../../shared/types'
+import { graph, rowsOf } from '../../shared/tree'
+import type { Doc } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
-import { LAYOUT, attempt, cycleTheme, endCompare, get, goVersion, lineageOf, mergePicked, nameOf, pick, set, startCompare, useApp, useFolder, versionOf } from '../state'
+import { LAYOUT, attempt, cycleTheme, endCompare, get, goVersion, lineageOf, mergePicked, nameOf, pick, set, startCompare, tuckPicked, useApp, useFolder, versionOf } from '../state'
 import { Files } from './Files'
 import { Grip } from './Grip'
 import { GrowText, IconButton, Spinner, stamp } from './controls'
@@ -92,6 +93,7 @@ function Picked({ doc }: { doc: Doc }) {
         >
           {tr('Merge', '合并')}
         </button>
+        <IconButton icon="eye.slash" label={tr('Hide', '隐藏')} size={0.84} onClick={() => void tuckPicked()} />
       </div>
     </div>
   )
@@ -126,58 +128,65 @@ function Ring({ percent }: { percent: number }) {
 }
 
 const ROW = 40
+/** 收起来的一行矮一些。 */
+const FOLD = 30
+/** 轨道的间隔；挤不下时最多缩到 NARROW。 */
 const LANE = 16
-
-/** 按时间排列，首个下级沿用所在轨道，其余另开轨道。 */
-function arrange(versions: Version[]) {
-  const lane = new Map<string, number>()
-  const taken = new Set<string>()
-  let next = 1
-  versions.forEach((v) => {
-    if (!v.parentId || !lane.has(v.parentId)) lane.set(v.id, 0)
-    else if (!taken.has(v.parentId)) {
-      taken.add(v.parentId)
-      lane.set(v.id, lane.get(v.parentId)!)
-    } else lane.set(v.id, next++)
-  })
-  return { lane, lanes: next }
-}
+const NARROW = 9
 
 function Tree({ doc }: { doc: Doc }) {
-  const { picked, editing, width } = useApp(useShallow((s) => ({ picked: s.picked, editing: s.renaming, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
-  const { lane, lanes } = useMemo(() => arrange(doc.versions), [doc.versions])
-  const row = new Map(doc.versions.map((v, i) => [v.id, i]))
+  const { picked, editing, unfolded, width } = useApp(useShallow((s) => ({ picked: s.picked, editing: s.renaming, unfolded: s.unfolded, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
+  const rows = useMemo(() => rowsOf(doc.versions, doc.current, new Set(unfolded)), [doc.versions, doc.current, unfolded])
+  const { lane, lanes, edges } = useMemo(() => graph(doc.versions, rows), [doc.versions, rows])
+  const trail = useMemo(() => lineageOf(doc, doc.current), [doc.versions, doc.current])
+  const tops = useMemo(() => rows.reduce<number[]>((all, r) => [...all, all.at(-1)! + (r.kind === 'fold' ? FOLD : ROW)], [0]), [rows])
   // 边栏拉宽后，分支多时轨道也随之展开
-  const step = Math.min(LANE, Math.max(64, width - 184) / Math.max(1, lanes - 1))
-  const x = (id: string) => 14 + lane.get(id)! * step
-  const y = (id: string) => row.get(id)! * ROW + ROW / 2
+  const step = Math.min(LANE, Math.max(NARROW, Math.max(64, width - 184) / Math.max(1, lanes - 1)))
+  const x = (i: number) => 14 + lane[i] * step
+  const y = (i: number) => (tops[i] + tops[i + 1]) / 2
+  // 收起来的一行画三个点，线停在点的上下两头
+  const gap = (i: number) => (rows[i].kind === 'fold' ? 10 : 0)
   const indent = 14 + (lanes - 1) * step + 16
-  const trail = lineageOf(doc, doc.current)
-  const edges = doc.versions
-    .flatMap((v) => {
-      if (!v.parentId || !row.has(v.parentId)) return []
-      const own = lineageOf(doc, v.parentId)
-      return [
-        { id: v.id, d: branch(x(v.parentId), y(v.parentId), x(v.id), y(v.id)), on: trail.has(v.id) },
-        ...(v.merged ?? []).filter((m) => row.has(m) && !own.has(m)).map((m) => {
-          // 同一轨道上还有别的版本时，从旁边绕过
-          const blocked = doc.versions.some((q) => lane.get(q.id) === lane.get(m) && row.get(q.id)! > row.get(m)! && row.get(q.id)! < row.get(v.id)!)
-          return { id: `${v.id}-${m}`, d: join(x(m), y(m), x(v.id), y(v.id), blocked ? step / 2 : 0), on: trail.has(v.id) }
-        })
-      ]
-    })
+  const lines = edges
+    .map((e) => ({
+      id: `${e.from} ${e.to}`,
+      on: e.pairs.some(([a, b]) => trail.has(a) && trail.has(b)),
+      d: e.joins ? join(x(e.from), y(e.from), x(e.to), y(e.to), e.aside ? step / 2 : 0) : branch(x(e.from), y(e.from) + (x(e.from) === x(e.to) ? gap(e.from) : 0), x(e.to), y(e.to) - gap(e.to))
+    }))
     .sort((a, b) => Number(a.on) - Number(b.on))
+  // 打开论文或换到别的版本时，让它在眼前
+  const list = useRef<HTMLUListElement>(null)
+  useLayoutEffect(() => {
+    list.current?.querySelector('li:has([aria-current="true"])')?.scrollIntoView({ block: 'nearest' })
+  }, [doc.id, doc.current])
+  const fold = (run: string[], open: boolean) => set({ unfolded: open ? unfolded.filter((id) => !run.includes(id)) : [...unfolded, ...run] })
   return (
-    <div className={`tree ${picked.length ? 'picking' : ''}`} style={{ height: doc.versions.length * ROW }}>
-      <svg width={indent} height={doc.versions.length * ROW}>
-        {edges.map((e) => <path key={e.id} d={e.d} className={e.on ? 'trail' : ''} />)}
-        {doc.versions.map((v) => (
-          <circle key={v.id} cx={x(v.id)} cy={y(v.id)} r={v.id === doc.current ? 5.5 : 4.5} className={`${trail.has(v.id) ? 'trail' : ''} ${v.id === doc.current ? 'current' : ''} ${v.status}`} />
-        ))}
+    <div className={`tree ${picked.length ? 'picking' : ''}`} style={{ height: tops.at(-1) }}>
+      <svg width={indent} height={tops.at(-1)}>
+        {lines.map((e) => <path key={e.id} d={e.d} className={e.on ? 'trail' : ''} />)}
+        {rows.map((r, i) =>
+          r.kind === 'version' ? (
+            <circle key={r.v.id} cx={x(i)} cy={y(i)} r={r.v.id === doc.current ? 5.5 : 4.5} className={`${trail.has(r.v.id) ? 'trail' : ''} ${r.v.id === doc.current ? 'current' : ''} ${r.v.status}`} />
+          ) : r.open ? null : (
+            <g key={r.ids[0]} className={`fold ${r.ids.some((id) => trail.has(id)) ? 'trail' : ''}`}>
+              {[-5, 0, 5].map((d) => <circle key={d} cx={x(i)} cy={y(i) + d} r={1.4} />)}
+            </g>
+          )
+        )}
       </svg>
-      <ul>
-        {doc.versions.map((v) => (
-          <li key={v.id} style={{ height: ROW }} className={picked.includes(v.id) ? 'on' : ''}>
+      <ul ref={list}>
+        {rows.map((r) => {
+          if (r.kind === 'fold')
+            return (
+              <li key={`fold ${r.ids[0]}`} style={{ height: FOLD }}>
+                <button className="fold" style={{ paddingLeft: indent }} aria-expanded={r.open} onClick={() => fold(r.run, r.open)}>
+                  <span>{tr(many(r.ids.length, 'version'), `${r.ids.length} 个版本`)}</span>
+                  <Icon name="chevron.right" size={0.56} />
+                </button>
+              </li>
+            )
+          const { v } = r
+          return <li key={v.id} style={{ height: ROW }} className={picked.includes(v.id) ? 'on' : ''}>
             {editing === v.id ? (
               <input
                 autoFocus
@@ -228,7 +237,7 @@ function Tree({ doc }: { doc: Doc }) {
               </button>
             )}
           </li>
-        ))}
+        })}
       </ul>
     </div>
   )

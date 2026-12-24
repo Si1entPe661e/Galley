@@ -99,11 +99,15 @@ Blue boxes are rewrites and additions, red boxes are deletions, and gray boxes a
 | Formatting only | Dotted underline |
 | Equation, table or figure | Replaced with the new one. If it had to shrink to fit, or in Before, point at it to see it at full size |
 
+After usually keeps the old page and puts each edit in its place. That doesn't work when the layout of the whole paper changes, for example new headers and footers, or one column turned into two. In that case, and when most of the changes are whole tables, After shows the newly typeset PDF, with boxes around the changes and new words highlighted. Changes to the page layout have no box of their own. They're in the list on the right as Columns, Headers and footers, Margins and so on, and Side by Side is the easiest way to see what they did.
+
 In Side by Side both pages scroll and zoom together. The lock at the bottom separates them.
 
 ## Versions
 
-Right-click a version to rename it, export its PDF, update your source files with it, or delete it.
+Right-click a version to rename it, export its PDF, update your source files with it, hide it, or delete it.
+
+After a merge, the versions that went into it fold into one row, such as "4 versions". Click the row to open it, and click again to close it. To hide other versions, right-click one and choose Hide, or select several and click the crossed-out eye. Show in the same menu brings a version back, and it then stays visible. Hiding doesn't delete anything. The original always stays visible, and so does the version you're on.
 
 Deleting a version also deletes the ones made from it. They go to Settings → Recently Deleted, and Restore brings them all back, along with any deleted version they were made from. After 30 days they're removed for good, the next time you open the paper. Delete All does it right away. If you delete the wrong version, you can also click Undo in the message that appears.
 

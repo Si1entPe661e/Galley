@@ -3,7 +3,7 @@ import { pictured } from '../shared/looks'
 import type { Change, Doc, Version } from '../shared/types'
 import { placed } from './locate'
 import { lcs } from './marks'
-import { type PdfFile, type Region, type TextIndex, enclose, openPdf } from './pdf'
+import { type PdfFile, type Region, type TextIndex, enclose, inkOf, openPdf } from './pdf'
 import { attempt, basis, get, partway, versionOf } from './state'
 
 // 表格、公式、图和自定义的排版命令无法用文字重排，改为截取重新排好的 PDF。
@@ -16,6 +16,22 @@ export interface Figure {
   /** 两边各自独有的文字。 */
   gone: Region[]
   added: Region[]
+  /** 旧版面上各块最多能排多宽：两旁空着时可以用到正文边缘。单位 pt。 */
+  room: number[]
+}
+
+async function roomOf(file: PdfFile, r: Region): Promise<number> {
+  const [l] = r.lines
+  const index = await file.index
+  let [left, right] = index.sides(r.page) ?? [l.x0, l.x1]
+  if (file.edges[r.page - 1]?.columns) (l.x0 + l.x1) / 2 < 0.5 ? (right = Math.min(right, 0.49)) : (left = Math.max(left, 0.51))
+  const { width, height, dark } = await inkOf(file, r.page)
+  const clear = (x0: number, x1: number) => {
+    for (let y = Math.floor(l.y0 * height); y < l.y1 * height; y++) for (let x = Math.max(0, Math.floor(x0 * width)); x < Math.min(width, x1 * width); x++) if (dark[y * width + x]) return false
+    return true
+  }
+  const more = Math.min(l.x0 - left, right - l.x1)
+  return (l.x1 - l.x0 + (more > 0 && clear(l.x0 - more, l.x0) && clear(l.x1, l.x1 + more) ? 2 * more : 0)) * file.sizes[r.page - 1][0]
 }
 
 /** 图片里变动的字多到这个程度就不再标出。 */
@@ -44,12 +60,18 @@ async function marksOf(a: TextIndex, ra: Region[], b: TextIndex, rb: Region[]): 
 }
 
 const figures = new Map<string, Promise<Figure | null>>()
+const ready = new Map<string, Figure>()
+
+const nameOf = (doc: Doc, v: Version, c: Change) => `${basis(doc, versionOf(doc, v.parentId)!).pdf} ${versionOf(doc, v.parentId)?.synctex} ${v.pdf} ${v.synctex} ${c.id} ${c.chosen}`
+
+/** 已经截好的图。 */
+export const figureAt = (doc: Doc, v: Version, c: Change) => ready.get(nameOf(doc, v, c))
 
 /** v 里选中的方案在新旧两份 PDF 上的样子。 */
 export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null> {
   const base = basis(doc, versionOf(doc, v.parentId)!).pdf
   if (!base || !v.pdf) return Promise.resolve(null)
-  const id = `${base} ${versionOf(doc, v.parentId)?.synctex} ${v.pdf} ${v.synctex} ${c.id} ${c.chosen}`
+  const id = nameOf(doc, v, c)
   let p = figures.get(id)
   if (!p) {
     const mine = (p = (async () => {
@@ -57,13 +79,19 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
       let [before, after] = [await placed(doc, v, c, old, 'old', false), await placed(doc, v, c, fresh, 'new', false)]
       if (!pictured(c)) [before, after] = await Promise.all([enclose(old, before), enclose(fresh, after)])
       if (!before.length || !after.length) return null
-      return { old, before, fresh, after, ...(await marksOf(await old.index, before, await fresh.index, after)) }
+      const figure = { old, before, fresh, after, room: await Promise.all(before.map((r) => roomOf(old, r))), ...(await marksOf(await old.index, before, await fresh.index, after)) }
+      ready.set(id, figure)
+      return figure
     })())
     figures.set(id, p)
-    const drop = () => void (figures.get(id) === mine && figures.delete(id))
+    const drop = () => void (figures.get(id) === mine && (figures.delete(id), ready.delete(id)))
     // 位置可能要等 SyncTeX 生成后才找得到
     p.then((f) => f || drop(), drop)
-    if (figures.size > 200) figures.delete(figures.keys().next().value!)
+    if (figures.size > 400) {
+      const old = figures.keys().next().value!
+      figures.delete(old)
+      ready.delete(old)
+    }
     return p
   }
   // PDF 久不用会释放，重新打开后要用新的那份
@@ -124,11 +152,20 @@ const span = (r: Region) => ({ w: r.lines[0].x1 - r.lines[0].x0, h: r.lines[0].y
 export const sizeOf = (file: PdfFile, r: Region) => ({ w: span(r).w * file.sizes[r.page - 1][0], h: span(r).h * file.sizes[r.page - 1][1] })
 
 /** 旧版面第 k 块里放哪几块新的，以及要缩到多小。 */
-export function fitting({ old, before, fresh, after }: Figure, k: number): { regions: Region[]; fit: number } {
+export function fitting({ old, before, fresh, after, room: wide }: Figure, k: number): { regions: Region[]; fit: number } {
   const regions = before.length === after.length ? [after[k]] : k ? [] : after
   const room = sizeOf(old, before[k])
   const need = regions.map((r) => sizeOf(fresh, r))
-  return { regions, fit: Math.min(1, room.w / Math.max(1, ...need.map((s) => s.w)), room.h / (need.reduce((n, s) => n + s.h, 0) || 1)) }
+  return { regions, fit: Math.min(1, wide[k] / Math.max(1, ...need.map((s) => s.w)), room.h / (need.reduce((n, s) => n + s.h, 0) || 1)) }
+}
+
+/** 换上新图以后，旧版面第 k 块实际占到的范围。 */
+export function spread(figure: Figure, k: number): Region {
+  const { page, lines: [l] } = figure.before[k]
+  const { regions, fit } = fitting(figure, k)
+  const wide = (Math.max(0, ...regions.map((r) => sizeOf(figure.fresh, r).w)) * fit) / figure.old.sizes[page - 1][0]
+  const more = Math.max(0, wide - (l.x1 - l.x0)) / 2
+  return { page, lines: [{ ...l, x0: l.x0 - more, x1: l.x1 + more }] }
 }
 
 export { called, defines, pictured } from '../shared/looks'
