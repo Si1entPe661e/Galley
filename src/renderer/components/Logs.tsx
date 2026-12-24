@@ -26,7 +26,7 @@ export function Logs() {
   return (
     <>
       <div className="card">
-        <Row label={tr('Logs', '日志')}>
+        <Row label={tr('Size', '大小')}>
           <span className="value">{bytes(size)}</span>
           <button className="pill" onClick={() => void attempt(window.api.showLogs())}>{tr('Show in Finder', '在访达中显示')}</button>
           <button className="pill" onClick={() => void attempt(window.api.clearLogs()).then(load)}>{tr('Clear', '清除')}</button>

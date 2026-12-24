@@ -29,6 +29,23 @@ test('每种配色深浅两套都看得清', () => {
   assert.deepEqual(low, [])
 })
 
+test('次要的字在底色和选中的行上都看得清', () => {
+  const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  const over = (a: string, b: string, percent: number) => '#' + channels(a).map((v, i) => Math.round((v * percent + channels(b)[i] * (100 - percent)) / 100).toString(16).padStart(2, '0')).join('')
+  const low: string[] = []
+  for (const p of PALETTES.slice(1)) {
+    const shares = (name: string) => [...variablesOf(p.id)[name].matchAll(/(\d+)%/g)].map((m) => Number(m[1]))
+    for (const [i, mode] of (['light', 'dark'] as const).entries()) {
+      const c = p[mode]
+      const plain = shares('--label-2')[i]
+      for (const under of [c.bg, c.panel]) if (contrast(over(c.text, under, plain), under) < 4.5) low.push(`${p.id} ${mode} ${under}`)
+      const row = over(c.text, c.panel, shares('--fill-2')[i])
+      if (contrast(over(c.text, row, shares('--label-picked')[i]), row) < 4.5) low.push(`${p.id} ${mode} picked`)
+    }
+  }
+  assert.deepEqual(low, [])
+})
+
 test('默认配色不改样式表；不认识的当作默认', () => {
   assert.deepEqual(variablesOf(undefined), {})
   assert.deepEqual(variablesOf('galley'), {})

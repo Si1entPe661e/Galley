@@ -112,7 +112,7 @@ function Row({ file, current }: { file: FileItem; current: boolean }) {
       <span className="kind">
         <Icon name={ICONS[kind]} size={0.8} />
       </span>
-      <span>{shorten(name, kind === 'folder' ? 160 : 176, current)}</span>
+      <span>{shorten(name, kind === 'folder' ? 160 : 176)}</span>
       {kind === 'folder' && <Icon name="chevron.right" size={0.56} />}
     </button>
   )
@@ -122,11 +122,11 @@ const pen = document.createElement('canvas').getContext('2d')!
 const cut = new Map<string, string>()
 
 /** 名称过长时省略中间，保留结尾的日期和扩展名。 */
-function shorten(name: string, width: number, bold: boolean): string {
-  const key = `${width}${bold}${name}`
+function shorten(name: string, width: number): string {
+  const key = `${width} ${name}`
   const known = cut.get(key)
   if (known) return known
-  pen.font = `${bold ? 600 : 400} 13px ${getComputedStyle(document.body).fontFamily}`
+  pen.font = `13px ${getComputedStyle(document.body).fontFamily}`
   const fits = (s: string) => pen.measureText(s).width <= width
   const chars = Array.from(name)
   let out = name

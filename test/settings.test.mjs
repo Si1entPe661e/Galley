@@ -295,7 +295,7 @@ test('存储：换到别的文件夹再换回来；日志能看、能筛、能�
     await page.getByRole('radio', { name: 'TeX' }).click()
     await log.first().waitFor()
     await page.getByRole('radio', { name: '全部' }).click()
-    await page.locator('.field', { hasText: '日志' }).getByRole('button', { name: '清除' }).click()
+    await page.locator('.field', { hasText: '大小' }).getByRole('button', { name: '清除' }).click()
     await page.waitForFunction(() => document.querySelectorAll('.log li').length < 3)
     assert.deepEqual(ui.errors, [])
   } finally {

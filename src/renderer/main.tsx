@@ -139,6 +139,8 @@ function App() {
   setLanguage(s.language)
   useLayoutEffect(() => void (s.settled && dress(s.palette, s.paper)), [s.settled, s.palette, s.paper])
   useEffect(() => void (document.documentElement.lang = locale()), [s.language])
+  // 窗口菜单和调度中心里显示正在看的文件
+  useEffect(() => void (document.title = s.doc?.pdfPath.split('/').at(-1) ?? s.folder?.name ?? 'Galley'), [s.doc?.pdfPath, s.folder?.name])
   useEffect(() => {
     const off = [window.api.onDoc(receiveDoc), window.api.onProgress((progress) => set({ progress })), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update })), window.api.onDeleted(deleted)]
     void (async () => {
@@ -147,10 +149,15 @@ function App() {
       await useFolder(window.api.restore())
       set({ booted: true })
     })()
+    const front = () => document.documentElement.classList.toggle('idle', !document.hasFocus())
     addEventListener('focus', refresh)
+    addEventListener('focus', front)
+    addEventListener('blur', front)
     return () => {
       off.forEach((f) => f())
       removeEventListener('focus', refresh)
+      removeEventListener('focus', front)
+      removeEventListener('blur', front)
     }
   }, [])
 

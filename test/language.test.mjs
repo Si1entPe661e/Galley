@@ -123,7 +123,7 @@ test('默认英文：各处没有中文、没有裁字；设置里切换即时�
 
     // 切换
     await page.locator('.field', { hasText: 'Language' }).locator('select').selectOption('zh')
-    await page.locator('.sheet h2', { hasText: '设置' }).waitFor()
+    await page.locator('.sheet h2', { hasText: '通用' }).waitFor()
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-CN')
     assert.deepEqual((await page.locator('.tree li > button:first-child > span').allInnerTexts()), ['原稿', '版本 2', '版本 3', '版本 4'])
     assert.ok((await menu(ui)).includes('检查更新…'))

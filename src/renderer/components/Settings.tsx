@@ -36,18 +36,16 @@ export function Settings() {
   ]
   const now = pages.find(([id]) => id === page) ?? pages[0]
   return (
-    <Sheet title={tr('Settings', '设置')} className="settings">
-      <div className="panes-of">
-        <div role="tablist" aria-orientation="vertical" aria-label={tr('Settings', '设置')}>
-          {pages.map(([id, icon, name]) => (
-            <button key={id} role="tab" aria-selected={id === now[0]} onClick={() => set({ page: id })}>
-              <span className="slot"><Icon name={icon} size={0.84} /></span>
-              {name}
-            </button>
-          ))}
-        </div>
-        <div role="tabpanel" aria-label={now[2]} className={now[0]} key={now[0]}>{now[3]}</div>
+    <Sheet title={tr('Settings', '设置')} heading={now[2]} className="settings">
+      <div role="tablist" aria-orientation="vertical" aria-label={tr('Settings', '设置')}>
+        {pages.map(([id, icon, name]) => (
+          <button key={id} role="tab" aria-selected={id === now[0]} onClick={() => set({ page: id })}>
+            <span className="slot"><Icon name={icon} size={0.84} /></span>
+            {name}
+          </button>
+        ))}
       </div>
+      <div role="tabpanel" aria-label={now[2]} className={now[0]} key={now[0]}>{now[3]}</div>
     </Sheet>
   )
 }
@@ -64,7 +62,7 @@ function General({ settings, update }: { settings: Prefs; update: Update | null 
       {update && (
         <Row label={`Galley ${update.current}`}>
           {update.status === 'ready' || update.status === 'manual' ? (
-            <button className="pill tinted" onClick={() => void attempt(window.api.installUpdate())}>{tr('Update to', '更新到')} {update.version}</button>
+            <button className="pill main" onClick={() => void attempt(window.api.installUpdate())}>{tr('Update to', '更新到')} {update.version}</button>
           ) : update.status === 'checking' ? (
             <Spinner />
           ) : update.status === 'downloading' ? (
@@ -152,7 +150,7 @@ function Account({ settings, codex }: { settings: Prefs; codex: CodexState }) {
           ) : codex.status === 'missing' ? (
             <span className="value">{tr('Not installed', '未安装')}</span>
           ) : (
-            <button className="pill tinted" onClick={() => void attempt(window.api.signIn())}>{tr('Sign In', '登录')}</button>
+            <button className="pill main" onClick={() => void attempt(window.api.signIn())}>{tr('Sign In', '登录')}</button>
           )}
         </Row>
         {signedIn && codex.plan && <Row label={tr('Plan', '订阅')}><span className="value">{PLAN[codex.plan] ?? codex.plan}</span></Row>}

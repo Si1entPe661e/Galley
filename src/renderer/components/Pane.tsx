@@ -923,7 +923,7 @@ const ruler = document.createElement('canvas').getContext('2d')!
 
 /** 按宽度（以字号计）截短；剩不下几个字的不显示。 */
 function clip(text: string, room: number): string {
-  ruler.font = '500 100px -apple-system, sans-serif'
+  ruler.font = `500 100px ${getComputedStyle(document.body).fontFamily}`
   const wide = (s: string) => ruler.measureText(s).width / 100
   if (wide(text) <= room) return text
   const kept = [...text]

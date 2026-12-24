@@ -4,6 +4,11 @@
 
 - Versions in Recently Deleted are now removed for good after 30 days, and the list shows how many days each one has left. For versions you deleted in 0.6.0, the days count from when you deleted them
 - After you delete a version, a message says where it went, with a button to undo
+- New type in the app itself; PDF pages look the same as before. Chinese is set closer to the way macOS sets it, lighter in headings and a little tighter. Rewrites in the options panel are in New York and code is in SF Mono, on every Mac. Before, both depended on which fonts you had installed
+- Gray and colored text is easier to read in every theme, and Galley now follows Increase Contrast in System Settings
+- Settings shows the name of the page you're on, and values you can change look different from ones you can't
+- Buttons and rows respond when you press them, text fields show when they're active, and lists have scroll bars
+- When Galley is in the background, its toolbar dims like other Mac apps. The window is named after the file you have open
 
 ## 0.6.0 - 2026-12-23
 

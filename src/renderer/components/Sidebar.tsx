@@ -101,7 +101,7 @@ function Picked({ doc }: { doc: Doc }) {
 function UpdateButton() {
   const u = useApp((s) => s.update)
   if (u?.status !== 'ready' && u?.status !== 'manual') return null
-  return <button className="pill tinted" title={tr(`Update to ${u.version}`, `更新到 ${u.version}`)} onClick={() => void attempt(window.api.installUpdate())}>{tr('Update', '更新')}</button>
+  return <button className="pill main" title={tr(`Update to ${u.version}`, `更新到 ${u.version}`)} onClick={() => void attempt(window.api.installUpdate())}>{tr('Update', '更新')}</button>
 }
 
 /** 点击依次切换：自动、深色、浅色。 */

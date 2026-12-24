@@ -17,6 +17,8 @@ await Promise.all([
     format: 'iife',
     target: 'chrome140',
     jsx: 'automatic',
+    // 样式里直接用系统的字体文件
+    external: ['file:///System/Library/Fonts/*'],
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.url': '"file:///"' },
     loader: { '.woff2': 'dataurl', '.woff': 'empty', '.ttf': 'empty', '.svg': 'empty', '.gif': 'empty' }
   }),

@@ -100,6 +100,27 @@ export const paletteOf = (id?: string): Palette => PALETTES.find((p) => p.id ===
 /** 窗口还没画出内容时的底色。 */
 export const backdropOf = (id: string | undefined, dark: boolean) => paletteOf(id)[dark ? 'dark' : 'light'].bg
 
+type Rgb = number[]
+
+const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+const mix = (a: Rgb, b: Rgb, percent: number): Rgb => a.map((v, i) => (v * percent + b[i] * (100 - percent)) / 100)
+const luminance = (c: Rgb) => {
+  const [r, g, b] = c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (a: Rgb, b: Rgb) => {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p)
+  return (x + 0.05) / (y + 0.05)
+}
+
+/** 次要的字用正文色的百分之几；从 least 起，淡到在底色上还看得清为止。 */
+function share(text: string, under: Rgb, least: number): number {
+  for (let p = least; p < 100; p++) if (contrast(mix(rgb(text), under, p), under) >= 4.7) return p
+  return 100
+}
+/** 选中的行，底色叠了一层 --fill-2。 */
+const picked = (c: Shade, fill: number) => mix(rgb(c.text), rgb(c.panel), fill)
+
 const soft = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, transparent)`
 
 const both = (light: string, dark: string) => `light-dark(${light}, ${dark})`
@@ -114,6 +135,7 @@ function themed(id?: string): Record<string, string> {
   const { light: l, dark: d } = paletteOf(id)
   if (paletteOf(id) === PALETTES[0]) return {}
   const text = (light: number, dark: number) => both(soft(l.text, light), soft(d.text, dark))
+  const word = (k: 'red' | 'green' | 'blue') => both(`color-mix(in oklab, ${l[k]} 60%, ${l.text})`, `color-mix(in oklab, ${d[k]} 60%, ${d.text})`)
   const white = (a: number) => `rgb(255 255 255 / ${a})`
   return {
     '--blue': both(l.blue, d.blue),
@@ -124,10 +146,16 @@ function themed(id?: string): Record<string, string> {
     '--on': both('#fff', d.bg),
     '--bg': both(l.bg, d.bg),
     '--label': both(l.text, d.text),
-    '--label-2': text(74, 68),
+    '--label-2': text(share(l.text, rgb(l.bg), 74), share(d.text, rgb(d.panel), 68)),
+    '--label-picked': text(share(l.text, picked(l, 15), 78), share(d.text, picked(d, 18), 72)),
+    '--red-text': word('red'),
+    '--green-text': word('green'),
+    '--blue-text': word('blue'),
     '--label-3': text(38, 34),
     '--fill': text(9, 10),
     '--fill-2': text(15, 18),
+    '--fill-3': text(23, 27),
+    '--hint': text(54, 48),
     '--card': both(white(0.5), soft(d.text, 6)),
     '--line': text(14, 13),
     '--glass': both(soft(l.panel, 82), soft(d.panel, 90)),

@@ -126,7 +126,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
           onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && roll()}
         />
         <Stepper value={count} onChange={setCount} max={6} />
-        <button className="pill tinted" disabled={!!change.rolling} onClick={roll}>
+        <button className={`pill ${note.trim() ? 'main' : ''}`} disabled={!!change.rolling} onClick={roll}>
           {change.rolling ? <Spinner /> : null}{tr('Reroll', '再抽')}
         </button>
       </footer>}

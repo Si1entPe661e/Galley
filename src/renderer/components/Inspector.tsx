@@ -68,7 +68,7 @@ export function Inspector() {
         <div className="dock run">
           <span>{tr(many(clashes, 'conflict'), `${clashes} 处冲突`)}</span>
           <span className="space" />
-          <button className="pill tinted" onClick={() => void openChat()}>{tr('Resolve', '解决')}</button>
+          <button className="pill main" onClick={() => void openChat()}>{tr('Resolve', '解决')}</button>
         </div>
       )}
       {v.status === 'failed' && (

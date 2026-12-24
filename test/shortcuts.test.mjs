@@ -25,7 +25,7 @@ test('⌘/ 列出快捷键，Esc 只关上列表，写到一半的批注还在',
     await page.keyboard.type('写到一半')
     for (const [keys, name] of [['Cmd+/', '快捷键'], ['Cmd+,', '设置']]) {
       await press(ui, keys)
-      await page.locator('.sheet h2', { hasText: name }).waitFor()
+      await page.locator(`.sheet[aria-label="${name}"]`).waitFor()
       if (keys === 'Cmd+/' && process.env.SHOTS) {
         await page.waitForTimeout(500)
         await ui.shot('shortcuts-zh')
