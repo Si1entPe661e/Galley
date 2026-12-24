@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.1 - 2026-12-23
+
 - Versions in Recently Deleted are now removed for good after 30 days, and the list shows how many days each one has left. For versions you deleted in 0.6.0, the days count from when you deleted them
 - After you delete a version, a message says where it went, with a button to undo
 - New type in the app itself; PDF pages look the same as before. Chinese is set closer to the way macOS sets it, lighter in headings and a little tighter. Rewrites in the options panel are in New York and code is in SF Mono, on every Mac. Before, both depended on which fonts you had installed
