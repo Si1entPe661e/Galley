@@ -1,17 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, type ReactNode, memo, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { beside, many, series, shown, tr } from '../../shared/i18n'
 import { askedOf, inOrder, openGroups } from '../../shared/notes'
 import { quoted } from '../../shared/sticky'
+import { editedCells, tabular, tablesIn } from '../../shared/tables'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
 import { LAYOUT, attempt, comparable, comparisonOf, get, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, roundName, scopeOf, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
+import { type Title, useTitles } from '../captions'
 import { Icon } from '../icon'
-import { defines, partsOf } from '../../shared/looks'
+import { PLAIN, defines, partsOf } from '../../shared/looks'
 import { Grip } from './Grip'
 import { GroupBody, Grouping, Groups, Unit } from './Groups'
 import { Legend, LineKey } from './LineKey'
-import { TexText } from './TexText'
+import { TexText, TitleText, render } from './TexText'
 import { GrowText, IconButton, Segmented, Spinner } from './controls'
 import { leave } from './panes'
 
@@ -53,7 +55,7 @@ export function Inspector() {
       {view === 'changes' && v.status === 'ready' && !comparing && <Scope />}
       <div className="scroll">
         {view === 'changes' && <Changes doc={doc} v={v} />}
-        {growing && drafts && <ul className="rows">{latest(drafts, v).map(([k, t]) => <li key={k} className="draft"><q>{excerpt(t)}</q></li>)}</ul>}
+        {growing && drafts && <ul className="rows">{latest(drafts, v).map(([k, t]) => <li key={k} className="draft"><q>{doc.main ? render(excerpt(t)) : t}</q></li>)}</ul>}
         {view === 'notes' && <Notes doc={doc} v={v} list={v.annotations} />}
         {view === 'request' && <ul className="rows">{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} groups={names.get(a.id)} waiting={busy && drafts?.[a.id] === undefined} draft={drafts?.[a.id]} raw={!doc.main} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{(v.merged || !v.request.length) && v.overall && <li className="ask">{v.overall}</li>}{(v.merged || !v.request.length) && drafts && Object.entries(drafts).map(([k, t]) => t.trim() && <li key={k} className="draft"><Draft text={t} raw={!doc.main} /></li>)}</ul>}
       </div>
@@ -197,6 +199,7 @@ function NoteRow({ a, n, groups, selected, picked, waiting, draft, raw, onOpen, 
 
 function Changes({ doc, v }: { doc: Doc; v: Version }) {
   const { open, hover, several } = useApp(useShallow((s) => ({ open: s.open, hover: s.hover, several: (s.compare?.ids.length ?? 0) > 2 })))
+  const titles = useTitles(doc, v, v.changes)
   const title = (c: Change) => {
     const names = v.merged || several ? namesOf(doc, v, c)?.candidates.filter((n) => n !== null) : []
     return beside(askedOf(v, c.annotationIds)) || c.note || series(names ?? [])
@@ -204,8 +207,9 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
   return (
     <ul className="rows">
       {v.overall && v.changes.some((c) => !title(c)) && <li className="ask">{v.overall}</li>}
-      {v.changes.map((c) => (
-        <li key={c.id}>
+      {v.changes.map((c) => {
+        const place = titles(c)
+        return <li key={c.id}>
           <button
             className={`row ${open?.change === c.id ? 'open' : ''} ${hover === c.id ? 'hover' : ''}`}
             style={{ '--tint': tintOf(c) } as any}
@@ -215,12 +219,12 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
           >
             {c.by ? <span className="keys">{c.by.map((id) => <LineKey key={id} id={id} />)}</span> : <i className={`dot ${c.seen ? 'seen' : ''}`} />}
             <span className="body">
-              {title(c) ? <><strong>{title(c)}</strong><q>{briefOf(c)[0]}</q></> : <Brief c={c} />}
+              {title(c) ? <><strong>{title(c)}</strong><Brief c={c} under="ask" {...place} /></> : place ? <><strong><TitleText {...place} /></strong><Brief c={c} under="title" /></> : <Brief c={c} />}
             </span>
             {c.rolling ? <Spinner size={12} /> : c.candidates.length > 1 && !c.conflict && !c.by ? <span className="count">{c.candidates.length}</span> : null}
           </button>
         </li>
-      ))}
+      })}
       {v.replies.map((r) => {
         const a = v.request.find((x) => x.id === r.annotationId)
         return (
@@ -240,11 +244,27 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
   )
 }
 
-/** 没有批注的修改：先写改成什么，再写原来是什么。 */
-function Brief({ c }: { c: Change }) {
-  const [before, after] = briefOf(c)
-  return after ? <><span className="brief">{after}</span>{before && <q>{before}</q>}</> : <q className={defines(c) ? '' : 'strike'}>{before}</q>
-}
+/** 改了什么。标题或批注已经在上面时只写一行：有批注的写原来是什么，没有的写改成了什么。 */
+const Brief = memo(function Brief({ c, under, number, tex }: { c: Change; under?: 'ask' | 'title' } & Partial<Title>) {
+  const { was, now, cells } = briefOf(c)
+  // 没有源码的论文，文字照原样
+  const text = c.file === PLAIN ? (s: string) => s : render
+  if (under === 'ask') return <q>{cells && tex ? <TitleText number={number!} tex={tex} /> : cells ? <Cells list={cells} /> : <>{number && number + tr(' · ', '　')}{text(was)}</>}</q>
+  if (cells) return under ? <q><Cells list={cells} /></q> : <span className="brief"><Cells list={cells} /></span>
+  if (!now) return <q className={defines(c) ? '' : 'strike'}>{text(was)}</q>
+  return under ? <q>{text(now)}</q> : <><span className="brief">{text(now)}</span>{was && <q>{text(was)}</q>}</>
+})
+
+/** 表格里改了的几格。 */
+const Cells = ({ list }: { list: [string, string][] }): ReactNode =>
+  list.map(([was, now], i) => (
+    <Fragment key={i}>
+      {i > 0 && tr(' · ', '　')}
+      {was && (now ? render(was) : <s>{render(was)}</s>)}
+      {was && now && ' →\u00a0'}
+      {now && <b>{render(now)}</b>}
+    </Fragment>
+  ))
 
 /** 整篇的版式改了什么。 */
 function layoutOf(c: Change): string {
@@ -259,31 +279,52 @@ function layoutOf(c: Change): string {
   return series(partsOf(c).map((k) => names[k])) || tr('Layout command', '排版命令')
 }
 
-const briefs = new Map<string, [string, string]>()
+interface Digest {
+  was: string
+  now: string
+  /** 表格里改了的几格。 */
+  cells?: [string, string][]
+}
 
-/** 一处修改前后的摘要；表格一类的只取改动的字。 */
-function briefOf(c: Change): [string, string] {
-  if (defines(c)) return [layoutOf(c), '']
+const briefs = new Map<string, Digest>()
+
+/** 一处修改前后的摘要；表格一类的只取改了的几格。 */
+function briefOf(c: Change): Digest {
+  if (defines(c)) return { was: layoutOf(c), now: '' }
   const next = c.candidates[c.chosen] ?? c.candidates[0] ?? ''
   const id = `${c.id} ${c.chosen} ${next.length} ${c.original.length}`
   let hit = briefs.get(id)
   if (!hit) {
-    hit = [excerpt(c.original), next.trim() && excerpt(next)]
-    if (/\\begin\{\w*tab(?:ular|le|u)|\\begin\{\w*tblr/.test(c.original) && next.trim()) {
-      const [a, b] = [cells(c.original), cells(next)]
-      const only = (x: string[], y: string[]) => [...new Set(x)].filter((s) => !y.includes(s)).slice(0, 12).join(' · ')
-      hit = [only(a, b), only(b, a) || tr('Layout', '排版')]
-    }
+    hit = c.file === PLAIN ? { was: c.original.trim(), now: next.trim() } : digest(c.original, next)
     briefs.set(id, hit)
     if (briefs.size > 2000) briefs.delete(briefs.keys().next().value!)
   }
   return hit
 }
 
-/** 表格各格的文字。 */
-const cells = (tex: string) => tex.split(/(?<!\\)&|\\\\|\n/).filter((s) => !/=[{\d]/.test(s) && words(s.replace(/\\[a-zA-Z]+/g, '')).length).map(excerpt)
+function digest(was: string, now: string): Digest {
+  const table = tabular(was)
+  if (table && (!now.trim() || tabular(now))) {
+    const cells = editedCells(was, now).slice(0, 12)
+    if (cells.length) return { was: '', now: '', cells }
+  }
+  const [a, b] = [was, now].map((s) => s.trim() && excerpt(table ? outside(s) : s))
+  return { was: a, now: now.trim() && a === b ? tr('Layout', '排版') : b }
+}
 
+/** 表格以外的字：标题、注。 */
+const outside = (tex: string) => tablesIn(tex).reduceRight((s, t) => s.slice(0, t.start) + s.slice(t.end), tex)
+
+/** 一段源码印出来大致的样子，公式照原样。 */
 const excerpt = (tex: string) => {
-  const s = tex.replace(/(^|[^\\])%.*$/gm, '$1').replace(/\\(?:begin|end)\{[^{}]*\}(?:\[[^\]]*\])?(?:\{[lcrpmbXS@|.\d\s]*\})?/g, ' ').replace(/(^|[^\\])&|\\\\(?:\[[^\]]*\])?/g, '$1 ').replace(/\\[a-zA-Z]*(?:cite|ref|label)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, '').replace(/\{[\w./-]*[_:/][\w:./-]*\}/g, ' ').replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, '').replace(/[{}$~]/g, ' ')
-  return words(s).length ? s.replace(/\\([%&#_])/g, '$1').replace(/\s+/g, ' ').trim() : tex
+  const s = tex
+    .replace(/(^|[^\\])%.*$/gm, '$1')
+    .replace(/\\(?:begin|end)\{[^{}]*\}(?:\[[^\]]*\])?(?:\{[lcrpmbXS@|.\d\s]*\})?/g, ' ')
+    .replace(/(^|[^\\])&|\\\\(?:\[[^\]]*\])?/g, '$1 ')
+    .replace(/\\[a-zA-Z]*(?:cite|ref|label)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, '')
+    .split(/((?<!\\)\$(?:\\.|[^$\\])*\$)/)
+    .map((p, i) => (i % 2 ? p : p.replace(/\{[\w./-]*[_:/][\w:./-]*\}/g, ' ').replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, '').replace(/(?<!\\)[{}$~]/g, ' ')))
+    .join('')
+    .replace(/[(\uff08]\s*[)\uff09]/g, '')
+  return words(s).length ? s.replace(/\s+/g, ' ').trim() : tex
 }

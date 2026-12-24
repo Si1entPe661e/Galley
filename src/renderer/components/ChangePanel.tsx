@@ -4,6 +4,7 @@ import { askedOf } from '../../shared/notes'
 import { beside, tr } from '../../shared/i18n'
 import { diff } from '../../shared/text'
 import type { Change, Doc, Version } from '../../shared/types'
+import { useTitles } from '../captions'
 import { Icon } from '../icon'
 import { defines, pictured, useFigure, usePreviews, waiting } from '../figure'
 import { PLAIN } from '../locate'
@@ -14,7 +15,7 @@ import { IconButton, Spinner, Stepper } from './controls'
 import { VersionName } from './LineKey'
 import { panes } from './panes'
 import { Fitted } from './Shot'
-import { TexText } from './TexText'
+import { TexText, TitleText } from './TexText'
 
 export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { file: PdfFile; doc: Doc; version: Version; change: Change; wide: boolean; maxHeight: number }) {
   const at = version.changes.indexOf(change)
@@ -30,7 +31,8 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
   const [peek, setPeek] = useState<number | null>(null)
   useEffect(() => (setNote(''), setPeek(null)), [change.id])
 
-  const comment = beside(askedOf(version, change.annotationIds))
+  const comment = beside(askedOf(version, change.annotationIds)) || change.note
+  const place = useTitles(doc, version, [change])(change)
   const parts = useMemo(() => change.candidates.map((c) => diff(change.original, c)), [change.original, change.candidates])
   const focus = peek ?? change.chosen
   const original = focus >= 0 && parts[focus] ? parts[focus].filter((p) => p.kind !== 'add') : [{ kind: 'same' as const, text: change.original }]
@@ -86,7 +88,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
   return (
     <section className={`change-panel glass ${fixed ? 'plain' : ''}`} style={{ '--tint': tintOf(change), maxHeight } as any} aria-label={tr('Options', '修改方案')}>
       <header>
-        <p>{comment || change.note || version.overall}</p>
+        <p>{comment || (place ? <TitleText {...place} /> : version.overall)}</p>
         <nav>
           <IconButton icon="chevron.left" label={tr('Previous', '上一处')} size={0.7} onClick={() => stepChange(-1)} />
           <span>{at + 1}/{version.changes.length}</span>

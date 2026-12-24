@@ -1,14 +1,11 @@
 import { dirname, join, normalize, relative } from 'node:path'
 import { DEFINES } from '../shared/looks'
+import type { Span } from '../shared/types'
 
 // 只排论文里的几处：导言区不变，正文只留下包含它们的段落，其余留空。
 // 文件名与行号都和原来一样，报错和 SyncTeX 可以直接对应。
 
-export interface Spot {
-  file: string
-  start: number
-  end: number
-}
+export type Spot = Span
 
 /** 编号从多少接着算，使单独排出来的编号与全文一致。 */
 export type Labels = Map<string, { counter: string; n: number }>
@@ -29,8 +26,8 @@ const code = (text: string) =>
   text.replace(VERBATIM, (_, a: string, _n, b: string, c: string) => a + spaces(b) + c).replace(/(?<!\\)((?:\\\\)*)(%[^\n]*)/g, (_, a: string, b: string) => a + spaces(b))
 
 const posix = (p: string) => p.split('\\').join('/')
-const plain = (p: string) => posix(normalize(p)).replace(/\.(?:tex|ltx|tikz)$/i, '')
-const nameOf = (p: string) => p.split('/').at(-1)!
+export const plain = (p: string) => posix(normalize(p)).replace(/\.(?:tex|ltx|tikz)$/i, '')
+export const nameOf = (p: string) => p.split('/').at(-1)!
 
 /** 正文的起止。 */
 export function bodyOf(main: string): [number, number] | null {
@@ -87,24 +84,40 @@ const within = (name: string, part: string) => {
   return false
 }
 
-/** 哪里读入了 file。路径由命令拼成时，参数里往往有文件名的一截。 */
-function callerOf(file: string, main: string, sources: Record<string, string>, codes: Map<string, string>): Spot | null {
-  const target = plain(file)
-  const name = nameOf(target)
-  let best: (Spot & { score: number }) | null = null
-  for (const [from, text] of codes) {
-    if (from === file) continue
+export interface Call extends Spot {
+  /** 参数的写法，和里面可能是文件名的一截。 */
+  arg: string
+  last: string
+}
+
+/** 各份源码去掉注释后的样子。 */
+export const codesOf = (sources: Record<string, string>) => new Map(Object.entries(sources).filter(([p]) => /\.(tex|ltx|tikz)$/i.test(p)).map(([p, t]) => [p, code(t)]))
+
+/** 所有可能在读入文件的参数。 */
+export function callsIn(codes: Map<string, string>): Call[] {
+  const out: Call[] = []
+  for (const [file, text] of codes)
     for (const m of text.matchAll(/(\\[a-zA-Z@]+\*?)?\s*(?:\[[^\]\n]*\]\s*)?\{([^{}\n]{1,240})\}|\\input\s+([^\s{}\\]+)/g)) {
       if (m[1] && OTHER.test(m[1])) continue
       const arg = (m[2] ?? m[3]).trim().replace(/^"|"$/g, '')
       const last = plain(nameOf(arg))
-      if (!last || last === '.' || /[\\#]/.test(last)) continue
-      const exact = !/[\\#]/.test(arg) && [dirname(main), dirname(from)].some((d) => plain(join(d, arg)) === target)
-      const score = exact ? 1000 : last === name ? 500 : last.length > 2 && within(name, last) ? last.length : 0
-      if (score && score > (best?.score ?? 0)) best = { file: from, start: m.index, end: m.index + m[0].length, score }
+      if (last && last !== '.' && !/[\\#]/.test(last)) out.push({ file, start: m.index, end: m.index + m[0].length, arg, last })
     }
+  return out
+}
+
+/** 哪些地方像是读入了 file，最像的在前。路径由命令拼成时，参数里往往有文件名的一截。 */
+export function callersOf(file: string, main: string, calls: Call[]): (Spot & { score: number })[] {
+  const target = plain(file)
+  const name = nameOf(target)
+  const out: (Spot & { score: number })[] = []
+  for (const { file: from, start, end, arg, last } of calls) {
+    if (from === file || !name.includes(last)) continue
+    const exact = !/[\\#]/.test(arg) && [dirname(main), dirname(from)].some((d) => plain(join(d, arg)) === target)
+    const score = exact ? 1000 : last === name ? 500 : last.length > 2 && within(name, last) ? last.length : 0
+    if (score) out.push({ file: from, start, end, score })
   }
-  return best
+  return out.sort((a, b) => b.score - a.score)
 }
 
 /** 从 .aux 读出各个标签的编号。 */
@@ -121,16 +134,17 @@ export function labelsIn(aux: string): Labels {
 export function excerpt(main: string, sources: Record<string, string>, spots: Spot[], labels: Labels = new Map()): { sources: Record<string, string>; placed: boolean[] } | null {
   const body = bodyOf(sources[main] ?? '')
   if (!body) return null
-  const codes = new Map(Object.entries(sources).filter(([p]) => /\.(tex|ltx|tikz)$/i.test(p)).map(([p, t]) => [p, code(t)]))
+  const codes = codesOf(sources)
   const parts = new Map<string, Piece[]>()
   const held = new Map<string, Set<Piece>>()
   const loose = new Set<string>()
   const calls = new Map<string, Spot | null>()
+  let args: Call[] | null = null
   const hold = ({ file, start, end }: Spot, trail: string[]): boolean => {
     if (!codes.has(file) || trail.includes(file) || (file === main && (start < body[0] || end > body[1]))) return false
     if (!parts.has(file)) parts.set(file, file === main ? pieces(sources[file], ...body) : pieces(sources[file]))
     if (file !== main) {
-      if (!calls.has(file)) calls.set(file, callerOf(file, main, sources, codes))
+      if (!calls.has(file)) calls.set(file, callersOf(file, main, (args ??= callsIn(codes)))[0] ?? null)
       const call = calls.get(file)
       // 找不到读入它的地方，就直接接在正文末尾
       if (!call) loose.add(file)

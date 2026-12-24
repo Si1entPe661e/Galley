@@ -1,5 +1,6 @@
 import katex from 'katex'
 import { memo } from 'react'
+import { tr } from '../../shared/i18n'
 import { type DiffPart, pieces } from '../../shared/text'
 
 const HIDDEN = /^\\(textbf|textit|emph|textsc|textrm|textsf|text|mbox|small|noindent|centering|par|left|right|,|;|!|\/)\*?$/
@@ -13,7 +14,7 @@ export function render(text: string, labels?: Map<string, string>) {
   const src = text.replace(/``|''|---|--/g, (m) => SPECIAL[m]).replace(/\{,\}/g, ',')
   return pieces(src).map((p, i) => {
     if (p.length > 2 && p.startsWith('$') && p.endsWith('$')) {
-      const html = katex.renderToString(p.slice(1, -1), { throwOnError: false, output: 'html' })
+      const html = katex.renderToString(p.slice(1, -1), { throwOnError: false, errorColor: 'inherit', output: 'html' })
       return <span key={i} dangerouslySetInnerHTML={{ __html: html }} />
     }
     const ref = /^\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^{}]*)\}$/.exec(p)
@@ -26,6 +27,9 @@ export function render(text: string, labels?: Map<string, string>) {
     return p
   })
 }
+
+/** 表或图的编号和标题。 */
+export const TitleText = memo(({ number, tex }: { number: string; tex: string }) => <>{number && number + tr(' · ', '　')}{render(tex)}</>)
 
 const isBlock = (s: string) => /\\begin\{|\\\[|\\(?:includegraphics|caption|toprule)/.test(s)
 

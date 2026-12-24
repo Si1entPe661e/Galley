@@ -227,7 +227,7 @@ async function installUpdate() {
 }
 
 /** 只是读取，次数又多，出错才记。 */
-const QUIET = /^(get|read|list|checkSetup$|sourceRects$|markSeen$|browse$)/
+const QUIET = /^(get|read|list|captions$|checkSetup$|sourceRects$|markSeen$|browse$)/
 
 const handlers: Record<string, (...a: any[]) => unknown> = {
   openFolderDialog: pickFolder,
@@ -255,6 +255,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   openDoc,
   readObject: (id: string, sha: string) => docs.object(id, sha),
   readSource: (id: string, v: string, f: string) => docs.source(id, v, f),
+  captions: (id, v, spans) => docs.captions(id, v, spans),
   setPlainText: (id: string, t: string) => docs.setPlainText(id, t),
   addAnnotation: (id, v, a, g) => docs.addAnnotation(id, v, a, g),
   updateAnnotation: (id, v, a, p, g) => docs.updateAnnotation(id, v, a, p, g),

@@ -2,13 +2,14 @@ import { EventEmitter } from 'node:events'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { beside, many, shown, tr } from '../shared/i18n'
-import { type Annotation, type Change, type Doc, type Engine, type Group, KEPT_DAYS, type NewAnnotation, type Progress, type Rect, type Reply, type Settings, type Trashed, type Version } from '../shared/types'
+import { type Annotation, type Change, type Doc, type Engine, type Group, KEPT_DAYS, type NewAnnotation, type Progress, type Rect, type Reply, type Settings, type Span, type Trashed, type Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
 import { textRects } from '../shared/sticky'
 import { folded, keyOf, lineOf, rounds } from '../shared/tree'
 import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
 import { partial } from '../shared/partial'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
+import { Captions } from './captions'
 import { type Codex, Stopped, type Stream, message } from './codex'
 import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, PLAN_INSTRUCTIONS, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
 import { log } from './log'
@@ -441,6 +442,19 @@ export class Docs extends EventEmitter {
     const sha = this.version(e, versionId).sources[file]
     if (sha) return e.store.text(sha)
     return [...e.proofs.values()].reverse().find((p) => p.version === versionId)?.texts[file] ?? ''
+  }
+
+  private titles: { key: string; captions: Captions } | null = null
+
+  async captions(id: string, versionId: string, spans: Span[]): Promise<(string | null)[]> {
+    const e = this.entry(id)
+    const v = this.version(e, versionId)
+    if (!e.doc.main) return spans.map(() => null)
+    // 同一个版本接连问好几次，读一遍源码就够
+    const key = `${e.doc.main} ${Object.values(v.sources).join()}`
+    if (this.titles?.key !== key) this.titles = { key, captions: new Captions(e.doc.main, await e.store.texts(v)) }
+    const { captions } = this.titles
+    return spans.map((s) => captions.of(s))
   }
 
   // 批注

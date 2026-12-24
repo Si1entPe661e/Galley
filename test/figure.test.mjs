@@ -22,6 +22,12 @@ test('没有批注也能提交全文要求；表格浮现重新排好的样子�
     await ready(page, 2)
     assert.match(readFileSync(join(ui.base, 'data/asked.jsonl'), 'utf8'), /<request scope=\\"whole document\\">\\n表格换成英文/)
     assert.equal(await page.locator('.rows .row').count(), 3)
+    // 表格用编号和标题称呼，下面写改了哪几格，不露出源码
+    const table = page.locator('.rows .row').nth(2)
+    await table.locator('strong', { hasText: /^表 1/ }).waitFor()
+    assert.equal(await table.locator('strong').innerText(), '表 1　分馆—周度借阅面板的描述性统计')
+    assert.match(await table.locator('q').innerText(), /^变量 →\s/)
+    assert.doesNotMatch(await page.locator('.rows').innerText(), /\\[a-z]|tabular/)
 
     // 修改前：表格框成一整块，指针移上去浮现新表格
     const box = page.locator('.pane .boxes path').first()
@@ -146,7 +152,8 @@ test('表格放在文件夹之外、一格一格改：整张表格一处，列�
     assert.equal(await rows.count(), 2)
     assert.equal(await page.locator('.rows .ask').innerText(), '逐格换成英文')
     assert.equal(await rows.nth(0).innerText(), '排版命令')
-    assert.match(await rows.nth(1).innerText(), /^Variable · Observations[\s\S]*变量 · 观测值/)
+    await rows.nth(1).locator('strong', { hasText: /^表 1　分馆—周度借阅面板的描述性统计$/ }).waitFor()
+    assert.match(await rows.nth(1).locator('q').innerText(), /^变量 →\sVariable　观测值 →\sObservations/)
 
     // 宏在页面上没有位置：看得到内容，但不框住别处
     await rows.nth(0).click()

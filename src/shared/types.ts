@@ -62,6 +62,13 @@ export interface Change {
   conflict?: Conflict
 }
 
+/** 源码里的一段。 */
+export interface Span {
+  file: string
+  start: number
+  end: number
+}
+
 export interface Conflict {
   /** 共同来源的文字。 */
   base: string
@@ -385,6 +392,8 @@ export interface Api {
   openDoc(pdf: string): Promise<Doc>
   readObject(docId: string, sha: string): Promise<Uint8Array>
   readSource(docId: string, versionId: string, file: string): Promise<string>
+  /** 这个版本的源码里，各处所在的表或图的标题。 */
+  captions(docId: string, versionId: string, spans: Span[]): Promise<(string | null)[]>
   setPlainText(docId: string, text: string): Promise<void>
   /** groups 是它正好属于的几组，不给时不变。 */
   addAnnotation(docId: string, versionId: string, a: NewAnnotation, groups?: string[]): Promise<string>

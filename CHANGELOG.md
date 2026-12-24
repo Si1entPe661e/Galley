@@ -6,6 +6,7 @@
 - Each version shows what you asked for under its name, and a merge shows which versions it brought together. Group names are bold
 - After another small edit the group stays one row. A switch above the list of changes goes between the latest version and the whole group
 - When you open a group in a long list, all of it scrolls into view
+- A change to a table or figure is listed under its number and caption, such as "Table 8 · Sample by opening cohort", and says which cells changed. It used to show the table's LaTeX
 
 ## 0.6.2 - 2026-12-24
 
