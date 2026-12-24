@@ -133,7 +133,9 @@ async function deleteVersion(docId: string, versionId: string) {
   const below = docs.descendants(docId, versionId).length
   const name = shown(v.name)
   const text = below ? tr(`Delete “${name}” and the ${many(below, 'version')} after it?`, `删除「${name}」及其后的 ${below} 个版本？`) : tr(`Delete “${name}”?`, `删除「${name}」？`)
-  if (await confirm(text, tr('Delete', '删除'))) docs.remove(docId, versionId)
+  if (!(await confirm(text, tr('Delete', '删除')))) return
+  docs.remove(docId, versionId)
+  send('deleted', { docId, versionId, name: v.name, count: below + 1 })
 }
 
 async function openDoc(pdf: string) {
@@ -506,6 +508,7 @@ void app.whenReady().then(async () => {
   buildMenu()
   createWindow()
   codex.start().catch(() => {})
+  setInterval(() => void docs.expireAll(), 6 * 3600000)
   if (process.env.ZHUPI_FEED || (app.isPackaged && !background)) updater.start()
   app.on('activate', () => BrowserWindow.getAllWindows().length || createWindow())
 })

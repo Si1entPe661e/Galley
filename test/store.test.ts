@@ -84,6 +84,43 @@ test('删除的版本移到最近删除，连同后面的一起恢复；清空�
   assert.deepEqual(ids(), [first, 'c'])
 })
 
+test('最近删除满 30 天自动清掉，没满的留着；别的版本还在用的内容不删', async (t) => {
+  const p = paper()
+  const real = Date.now
+  let ago = 0
+  t.mock.method(Date, 'now', () => real() - ago * 86400000)
+  ago = 31
+  const docs = p.docs()
+  const doc = await docs.open(p.root, 'main.pdf')
+  const store: Store = (docs as any).entry(doc.id).store
+  const first = doc.versions[0]
+  await grow(docs, doc, 'old', first.id)
+  await grow(docs, doc, 'shared', first.id, { pdf: first.pdf })
+  await grow(docs, doc, 'new', first.id)
+  const [, old, , fresh] = doc.versions.map((v) => store.objectPath(v.pdf!))
+  docs.remove(doc.id, 'old')
+  docs.remove(doc.id, 'shared')
+  ago = 29.9
+  docs.remove(doc.id, 'new')
+  await docs.expireAll()
+  assert.equal(doc.trash!.length, 3)
+  await store.flush()
+
+  // 重新启动后打开论文
+  ago = 0
+  const later = p.docs()
+  const again = await later.open(p.root, 'main.pdf')
+  assert.deepEqual(again.trash!.map((x) => x.versions[0].id), ['new'])
+  assert.deepEqual([old, fresh, store.objectPath(first.pdf!)].map(existsSync), [false, true, true])
+
+  // 一直开着的也会清
+  ago = -1
+  await later.expireAll()
+  assert.equal(again.trash, undefined)
+  assert.ok(!existsSync(fresh))
+  assert.equal((await store.load('main.pdf'))!.trash, undefined)
+})
+
 test('默认存在项目的 .galley；换位置时搬过去，再换回来，内容不少', async () => {
   const p = paper()
   const docs = p.docs()

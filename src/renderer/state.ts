@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { series, shown, tr } from '../shared/i18n'
 import { lineage } from '../shared/merge'
 import { groupName, inOrder, openGroups } from '../shared/notes'
-import type { Annotation, Api, Change, Chat, ChatUpdate, CodexState, Doc, Folder, Ink, Layout, Pen, Progress, Rect, Settings, Update, Version } from '../shared/types'
+import { type Annotation, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Deletion, type Doc, type Folder, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Rect, type Settings, type Update, type Version } from '../shared/types'
 
 declare global {
   interface Window {
@@ -17,6 +17,12 @@ export type Tool = 'select' | Pen | 'area'
 
 /** 设置里的各页。 */
 export type SettingsPage = 'general' | 'appearance' | 'codex' | 'paper' | 'deleted' | 'storage' | 'logs'
+
+/** 底部弹出的提示，可以带一个按钮。 */
+export interface Toast {
+  text: string
+  action?: { label: string; run: () => void }
+}
 
 export interface Draft {
   id: string | null
@@ -90,7 +96,7 @@ interface State {
   group: GroupDraft | null
   /** 新批注加入的组，沿用上一次选的。 */
   into: string[]
-  toast: string | null
+  toast: Toast | null
   update: Update | null
   chat: Chat | null
   chatOpen: boolean
@@ -138,10 +144,20 @@ export const set = useApp.setState
 export const get = useApp.getState
 
 let toastTimer = 0
-export function toast(text: string) {
+export function toast(text: string, action?: Toast['action']) {
   clearTimeout(toastTimer)
-  set({ toast: text })
-  toastTimer = window.setTimeout(() => set({ toast: null }), 4000)
+  set({ toast: { text, action } })
+  toastTimer = window.setTimeout(() => set({ toast: null }), action ? 8000 : 4000)
+}
+
+/** 删除版本以后：说明去了哪里，可以马上撤销。 */
+export function deleted({ docId, versionId, name, count }: Deletion) {
+  const one = tr(`“${shown(name)}”`, `「${shown(name)}」`)
+  const what = count > 1 ? tr(`${one} and ${count - 1} more`, `${one}等 ${count} 个版本`) : one
+  toast(tr(`${what} moved to Recently Deleted for ${KEPT_DAYS} days`, `${what}已移到最近删除，保留 ${KEPT_DAYS} 天`), {
+    label: tr('Undo', '撤销'),
+    run: () => void attempt(window.api.restoreVersion(docId, versionId))
+  })
 }
 
 export const attempt = async <T>(p: Promise<T>): Promise<T | undefined> => {

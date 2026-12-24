@@ -1,7 +1,9 @@
-import { shown, tr } from '../../shared/i18n'
-import type { Doc } from '../../shared/types'
+import { many, shown, tr } from '../../shared/i18n'
+import { type Doc, KEPT_DAYS } from '../../shared/types'
 import { attempt, set } from '../state'
-import { stamp } from './controls'
+
+/** 还有几天清除。 */
+const left = (at: number) => Math.max(1, Math.ceil(KEPT_DAYS - (Date.now() - at) / 86400000))
 
 /** 当前论文删掉的版本，可以放回去。 */
 export function Deleted({ doc }: { doc: Doc | null }) {
@@ -17,7 +19,7 @@ export function Deleted({ doc }: { doc: Doc | null }) {
           <div key={v.id} className="field">
             <span>{shown(v.name)}{rest.length > 0 && <span className="value"> +{rest.length}</span>}</span>
             <div>
-              <time className="value">{stamp(at)}</time>
+              <span className="value">{tr(`${many(left(at), 'day')} left`, `剩 ${left(at)} 天`)}</span>
               <button className="pill" onClick={() => void restore(v.id)}>{tr('Restore', '恢复')}</button>
             </div>
           </div>

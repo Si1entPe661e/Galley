@@ -92,7 +92,7 @@ In Side by Side both pages scroll and zoom together. The lock at the bottom sepa
 
 Right-click a version to rename it, export its PDF, update your source files with it, or delete it.
 
-Deleting a version also deletes the ones made from it. They go to Settings → Recently Deleted, and Restore brings them all back, along with any deleted version they were made from. Nothing there expires. Delete All removes them for good and frees the space.
+Deleting a version also deletes the ones made from it. They go to Settings → Recently Deleted, and Restore brings them all back, along with any deleted version they were made from. After 30 days they're removed for good, the next time you open the paper. Delete All does it right away. If you delete the wrong version, you can also click Undo in the message that appears.
 
 To select more than one, hover over a version and click the circle at the end of its row. <kbd>⌘</kbd>-click and <kbd>⇧</kbd>-click work as well, and <kbd>Esc</kbd> clears the selection.
 

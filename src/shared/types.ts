@@ -164,6 +164,9 @@ export interface Doc {
   trash?: Trashed[]
 }
 
+/** 最近删除保留的天数。 */
+export const KEPT_DAYS = 30
+
 /** 一次删掉的版本。 */
 export interface Trashed {
   /** 第一个是选中删除的，其余是它后面的。 */
@@ -173,6 +176,14 @@ export interface Trashed {
   links: Record<string, string[]>
   /** 其中与文件夹内容一致的。 */
   synced?: string
+}
+
+/** 刚移到最近删除的版本，和一起移过去的个数。 */
+export interface Deletion {
+  docId: string
+  versionId: string
+  name: string
+  count: number
 }
 
 export type Engine = 'pdflatex' | 'xelatex' | 'lualatex'
@@ -415,6 +426,7 @@ export interface Api {
   /** 换上新版并重新打开；不能替换自己时打开下载页。 */
   installUpdate(): Promise<void>
   onUpdate(fn: (u: Update) => void): () => void
+  onDeleted(fn: (d: Deletion) => void): () => void
   onDoc(fn: (doc: Doc) => void): () => void
   getProgress(): Promise<Progress[]>
   onProgress(fn: (list: Progress[]) => void): () => void

@@ -26,5 +26,6 @@ api.onCodex = on('codex')
 api.onChat = on('chat')
 api.onCommand = on('command')
 api.onUpdate = on('update')
+api.onDeleted = on('deleted')
 
 contextBridge.exposeInMainWorld('api', api)

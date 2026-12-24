@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Versions in Recently Deleted are now removed for good after 30 days, and the list shows how many days each one has left. For versions you deleted in 0.6.0, the days count from when you deleted them
+- After you delete a version, a message says where it went, with a button to undo
+
 ## 0.6.0 - 2026-12-23
 
 - Deleting a version now asks first, and deleted versions go to Settings → Recently Deleted, where you can restore them. They stay there until you click Delete All

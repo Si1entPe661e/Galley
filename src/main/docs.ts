@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { beside, many, shown, tr } from '../shared/i18n'
-import type { Annotation, Change, Doc, Engine, Group, NewAnnotation, Progress, Rect, Reply, Settings, Trashed, Version } from '../shared/types'
+import { type Annotation, type Change, type Doc, type Engine, type Group, KEPT_DAYS, type NewAnnotation, type Progress, type Rect, type Reply, type Settings, type Trashed, type Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
 import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
 import { partial } from '../shared/partial'
@@ -196,6 +196,7 @@ export class Docs extends EventEmitter {
   }
 
   private async reopen(e: Entry): Promise<Doc> {
+    await this.expire(e)
     await this.pullFolder(e)
     e.base = this.baseline(e)
     this.recompile(e)
@@ -568,13 +569,28 @@ export class Docs extends EventEmitter {
     this.select(id, versionId)
   }
 
-  /** 清空最近删除，并删掉只有它们用到的内容。 */
-  async emptyTrash(id: string) {
+  emptyTrash(id: string) {
     const e = this.entry(id)
+    return this.purge(e, e.doc.trash)
+  }
+
+  /** 打开着的论文里，满期的都清掉。 */
+  async expireAll() {
+    for (const e of this.entries.values()) await this.expire(e)
+  }
+
+  private async expire(e: Entry) {
+    const old = Date.now() - KEPT_DAYS * 86400000
+    // 没有清成也不影响打开
+    await this.purge(e, e.doc.trash?.filter((t) => t.at <= old)).catch((err) => log('app', 'expire', undefined, { error: message(err) }))
+  }
+
+  /** 从最近删除里去掉这几次的，并删掉只有它们用到的内容。 */
+  private async purge(e: Entry, gone: Trashed[] | undefined) {
     const { doc, store } = e
-    const gone = doc.trash
     if (!gone?.length) return
-    doc.trash = undefined
+    const left = doc.trash!.filter((t) => !gone.includes(t))
+    doc.trash = left.length ? left : undefined
     this.commit(e)
     const live = [...this.entries.values()].filter((x) => x.store.dir === store.dir).map((x) => JSON.stringify(x.doc))
     for (const t of gone) await store.discard(JSON.stringify(t.versions), t.at, live)

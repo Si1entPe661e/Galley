@@ -653,6 +653,7 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .select { display: inline-flex; align-items: center; gap: 5px; color: var(--label-2); min-width: 0; }
 .select select { appearance: none; text-align: right; text-align-last: right; max-width: 230px; text-overflow: ellipsis; }
 .toast { position: absolute; z-index: 30; left: 50%; bottom: 28px; transform: translateX(-50%); max-width: 520px; padding: 11px 20px; border-radius: 22px; font-weight: 500; animation: appear 0.25s; }
+.toast button { margin-left: 16px; font-weight: 600; color: var(--blue); }
 
 @media (prefers-reduced-transparency: reduce) { .glass { background: var(--solid); backdrop-filter: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: 0.01s !important; transition-duration: 0.01s !important; } .spinner { animation-duration: 0.8s !important; } }

@@ -71,10 +71,22 @@ test('删除版本先确认，能从最近删除恢复；菜单里写着快捷�
     await tell(ui, { answer: 0 })
     await press(ui, 'Alt+Cmd+Backspace')
     await rows(page, 1)
+    // 说明去了哪里，可以马上撤销
+    const toast = page.locator('.toast')
+    await toast.filter({ hasText: '「投稿」已移到最近删除，保留 30 天' }).waitFor()
+    if (process.env.SHOTS) {
+      await page.waitForTimeout(400)
+      await ui.shot('toast-deleted')
+    }
+    await toast.getByRole('button', { name: '撤销' }).click()
+    await rows(page, 2)
+    await toast.waitFor({ state: 'detached' })
+    await press(ui, 'Alt+Cmd+Backspace')
+    await rows(page, 1)
     // 原稿不能删
     await press(ui, 'Alt+Cmd+Backspace')
     await page.waitForTimeout(200)
-    assert.equal((await heard(ui, 'asked')).length, 2)
+    assert.equal((await heard(ui, 'asked')).length, 3)
 
     // 重新打开以后仍可恢复
     await ui.close()
@@ -84,7 +96,7 @@ test('删除版本先确认，能从最近删除恢复；菜单里写着快捷�
     await rows(page, 1)
     await press(ui, 'Cmd+,')
     await tab(page, '最近删除')
-    await page.locator('.field', { hasText: '投稿' }).waitFor()
+    await page.locator('.field', { hasText: '投稿' }).filter({ hasText: '剩 30 天' }).waitFor()
     if (process.env.SHOTS) await ui.shot('settings-deleted')
     await page.getByRole('button', { name: '恢复' }).click()
     await page.locator('.sheet').waitFor({ state: 'detached' })

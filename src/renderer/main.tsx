@@ -19,7 +19,7 @@ import { IconButton, Segmented } from './components/controls'
 import { VersionName } from './components/LineKey'
 import { panes, zoomTo } from './components/panes'
 import { openPdf } from './pdf'
-import { LAYOUT, attempt, closeChat, comparable, cycleTheme, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, useApp, useFolder, versionOf, viewable } from './state'
+import { LAYOUT, attempt, closeChat, comparable, cycleTheme, deleted, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, useApp, useFolder, versionOf, viewable } from './state'
 
 /** 正在写的批注先存下，再离开当前视图。 */
 const leave = (go: () => void) => void (panes.commitDraft?.() ?? Promise.resolve()).then(go)
@@ -140,7 +140,7 @@ function App() {
   useLayoutEffect(() => void (s.settled && dress(s.palette, s.paper)), [s.settled, s.palette, s.paper])
   useEffect(() => void (document.documentElement.lang = locale()), [s.language])
   useEffect(() => {
-    const off = [window.api.onDoc(receiveDoc), window.api.onProgress((progress) => set({ progress })), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update }))]
+    const off = [window.api.onDoc(receiveDoc), window.api.onProgress((progress) => set({ progress })), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update })), window.api.onDeleted(deleted)]
     void (async () => {
       set({ codex: await window.api.getCodex(), settings: await window.api.getSettings(), update: await window.api.getUpdate(), progress: await window.api.getProgress() })
       set({ tool: get().settings?.pen ?? 'highlight' })
@@ -191,7 +191,12 @@ function App() {
       {s.sheet === 'settings' && <Settings />}
       {s.sheet === 'skills' && <Skills />}
       {s.sheet === 'shortcuts' && <Shortcuts />}
-      {s.toast && <div className="toast glass" role="status" onClick={() => set({ toast: null })}>{s.toast}</div>}
+      {s.toast && (
+        <div className="toast glass" role="status" onClick={() => set({ toast: null })}>
+          {s.toast.text}
+          {s.toast.action && <button onClick={s.toast.action.run}>{s.toast.action.label}</button>}
+        </div>
+      )}
     </div>
   )
 }
