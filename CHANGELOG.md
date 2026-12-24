@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.3 - 2026-12-24
+
 - The version list has one kind of group instead of two. Small edits in a row, and a merge with the versions that went into it, both take a single row that says which versions are inside, such as "Versions 2–5". The row looks like a small stack of cards; the arrow opens it, and clicking it shows everything the group changed
 - Each version shows what you asked for under its name, and a merge shows which versions it brought together. Group names are bold
 - After another small edit the group stays one row. A switch above the list of changes goes between the latest version and the whole group
