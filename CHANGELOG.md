@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.2 - 2026-12-24
+
 - Get Started: the first time you open Galley, it checks for Codex and LaTeX and links to the official download page for anything that's missing. You can then try the whole thing on a sample paper, from marking a sentence to reading the edit. It's in the Help menu too
 - If macOS doesn't let Galley read your folder, Galley now says so and takes you to the right page in System Settings
 - Settings → Codex has a link to install Codex when it's missing, and Galley notices once it's there without a restart
