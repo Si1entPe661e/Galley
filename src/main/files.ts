@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { tr } from '../shared/i18n'
 import type { FileItem, FileKind, Folder } from '../shared/types'
-import { Store } from './store'
+import { type Places, Store } from './store'
 import { walk } from './tex'
 
 const KINDS: [FileKind, RegExp][] = [
@@ -47,13 +47,13 @@ export function firstPdf(folder: Folder): string | null {
  * PDF 所属的项目文件夹，与从哪一级目录点开无关：
  * 已有版本记录的上级目录，其次是打开过的文件夹，最后是同名 TeX 所在的附近目录。
  */
-export async function rootFor(pdf: string, opened: string[], userData: string): Promise<string> {
+export async function rootFor(pdf: string, opened: string[], places: Places): Promise<string> {
   const up: string[] = []
   for (let d = dirname(pdf); ; d = dirname(d)) {
     up.push(d)
     if (dirname(d) === d) break
   }
-  const saved = up.find((d) => Store.has(d, relative(d, pdf), userData))
+  const saved = up.find((d) => Store.has(d, relative(d, pdf), places))
   if (saved) return saved
   const chosen = opened.find((r) => up.includes(r))
   if (chosen) return chosen

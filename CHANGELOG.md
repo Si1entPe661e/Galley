@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Deleting a version now asks first, and deleted versions go to Settings → Recently Deleted, where you can restore them. They stay there until you click Delete All
+- Settings is split into General, Appearance, Codex, Paper, Recently Deleted, Storage and Logs
+- Themes: Tokyo Night, Catppuccin, Dracula, Nord, Gruvbox, Rosé Pine and Solarized, next to Galley's own colors. Each has a light and a dark version, and dark PDFs take on the theme's colors
+- PDF pages can have their own paper color, separate from the theme: cream, yellow, green, blue or gray, in Settings → Appearance. In the dark you get a dark shade of the same color. The PDF itself doesn't change
+- The menu on a version shows the shortcut for each item. New ones: ⌥⌘↩ renames the version you're on, ⌥⌘⌫ deletes it
+- Versions are still kept in `.galley` inside each paper's folder, but you can now pick another place in Settings → Storage. What you already have moves there. The same page shows how much space each project takes and clears the build cache
+- Logs of everything that goes to and from Codex and TeX, in Settings → Logs. They stay on your Mac, for two weeks at most, and leave out sign-in details
+
 ## 0.5.12 - 2026-12-23
 
 - Tables kept outside the paper's folder, or whose file names are put together by a macro, now go to Codex like the rest of the paper. Before, it never saw them and tried to change their words with macros instead, which could make the paper too slow to compile. Files in the folder that the paper doesn't use are left out

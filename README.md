@@ -62,7 +62,7 @@ You need a Mac with Apple silicon and macOS 13 or later, the [Codex CLI](https:/
 ## Questions
 
 **Will it mess with my files?**<br>
-Comments never change your PDF or your `.tex` files. The edited copies are kept next to the paper in a hidden `.galley` folder until you choose Update Source Files. The chat window (<kbd>⌘J</kbd>) is the exception: that's a full Codex session in your project folder, so it edits files directly, with whatever permissions your Codex config gives it.
+Comments never change your PDF or your `.tex` files. The edited copies are kept next to the paper in a hidden `.galley` folder, or in a folder you pick in Settings, until you choose Update Source Files. The chat window (<kbd>⌘J</kbd>) is the exception: that's a full Codex session in your project folder, so it edits files directly, with whatever permissions your Codex config gives it.
 
 **What if I only have the PDF?**<br>
 You can still comment and get rewrites, drawn over the original text. There's no source to recompile, so you won't get a new typeset PDF.
@@ -74,7 +74,7 @@ There's no sync. Download or clone the project and open the folder.
 Galley uses your own Codex login, so edits count toward your plan's limits.
 
 **Does it speak Chinese?**<br>
-Yes. Papers can be in Chinese, and you can switch the interface in Settings → Language.
+Yes. Papers can be in Chinese, and you can switch the interface in Settings → General.
 
 **Why "Galley"?**<br>
 Galley proofs were the long trial sheets a printer sent back for the author to scribble on.

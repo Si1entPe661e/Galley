@@ -7,6 +7,8 @@ export const setLanguage = (l: Language | undefined) => void (zh = l === 'zh')
 export const tr = <T>(en: T, cn: T): T => (zh ? cn : en)
 export const locale = () => tr('en-US', 'zh-CN')
 export const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+/** 文件大小。 */
+export const bytes = (n: number) => (n < 1e6 ? `${Math.ceil(n / 1e3)} KB` : n < 1e9 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB` : `${(n / 1e9).toFixed(1)} GB`)
 /** 并列几个名称。 */
 export const series = (names: string[]) => names.join(tr(', ', '、'))
 

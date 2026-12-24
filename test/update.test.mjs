@@ -87,6 +87,7 @@ test('点“更新”：断开后续传、校验、换上新版并重新打开',
     assert.equal(src.log.ranges.length, 2)
     assert.ok(src.log.ranges[1] > 0, '从断开处继续')
     await ui.page.locator('.account').click()
+    await ui.page.getByRole('tab', { name: '通用' }).click()
     await ui.page.locator('.sheet .field', { hasText: 'Galley 0' }).locator('.pill', { hasText: `更新到 ${NEXT}` }).waitFor()
     if (process.env.SHOTS) await ui.shot('update')
     await ui.page.keyboard.press('Escape')
@@ -121,6 +122,7 @@ test('直接退出也会换上，但不重新打开；校验不符的不装', { 
     assert.deepEqual(running(a.app), [])
 
     await b.ui.page.locator('.account').click()
+    await b.ui.page.getByRole('tab', { name: '通用' }).click()
     await b.ui.page.locator('.sheet .field', { hasText: '校验不符' }).waitFor({ timeout: 60000 * slow })
     assert.equal(await b.ui.page.locator('.foot .pill').count(), 0)
     assert.ok(!existsSync(join(b.ui.base, `cache/updates/Galley-${NEXT}.dmg`)))

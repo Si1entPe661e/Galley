@@ -1,0 +1,292 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { launch, reopen, slow } from './driver.mjs'
+
+const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 * slow })
+const names = (page) => page.locator('.tree li > button:first-child > span').allInnerTexts()
+const rows = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree li').length === n, n)
+const settings = (ui) => JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8'))
+const tab = (page, name) => page.getByRole('tab', { name, exact: true }).click()
+
+/** 拦下系统菜单和对话框：记下菜单内容，点 pick 指定的一项；对话框按 answer 回答。 */
+const stub = (ui) =>
+  ui.app.evaluate(({ Menu, dialog }) => {
+    globalThis.asked = []
+    globalThis.answer = 1
+    dialog.showMessageBox = async (_w, o) => (globalThis.asked.push(o.message), { response: globalThis.answer })
+    dialog.showOpenDialog = async () => (globalThis.folder ? { canceled: false, filePaths: [globalThis.folder] } : { canceled: true, filePaths: [] })
+    Menu.prototype.popup = function ({ callback }) {
+      globalThis.shown = this.items.filter((i) => i.label).map((i) => [i.label, i.accelerator, i.enabled])
+      this.items.find((i) => i.label === globalThis.pick)?.click()
+      callback()
+    }
+  })
+const tell = (ui, values) => ui.app.evaluate((_e, values) => void Object.assign(globalThis, values), values)
+const heard = (ui, key) => ui.app.evaluate((_e, key) => globalThis[key], key)
+const press = (ui, keys) =>
+  ui.app.evaluate(({ Menu }, keys) => {
+    const all = (items) => items.flatMap((i) => (i.submenu ? all(i.submenu.items) : [i]))
+    all(Menu.getApplicationMenu().items).find((i) => i.accelerator === keys).click()
+  }, keys)
+/** 菜单里点了删除以后，问完才有结果。 */
+const until = async (test) => {
+  for (let i = 0; i < 100 * slow; i++, await new Promise((r) => setTimeout(r, 50))) if (await test()) return
+  throw new Error('等不到')
+}
+
+test('删除版本先确认，能从最近删除恢复；菜单里写着快捷键', { timeout: 120000 * slow }, async () => {
+  let ui = await launch()
+  let { page } = ui
+  try {
+    await stub(ui)
+    await ui.note('Airports are important', 'for cities.', '简洁')
+    await press(ui, 'Cmd+Return')
+    await ready(page, 2)
+    const v2 = page.locator('.tree li', { hasText: '版本 2' })
+
+    await v2.click({ button: 'right' })
+    await until(() => heard(ui, 'shown'))
+    assert.deepEqual(await heard(ui, 'shown'), [
+      ['重命名', 'Alt+Cmd+Return', true],
+      ['导出 PDF…', 'Shift+Cmd+E', true],
+      ['更新源文件…', 'Cmd+S', true],
+      ['删除', 'Alt+Cmd+Backspace', true]
+    ])
+
+    // 取消时什么也不变
+    await tell(ui, { pick: '删除' })
+    await v2.click({ button: 'right' })
+    await until(async () => (await heard(ui, 'asked')).length === 1)
+    assert.deepEqual(await heard(ui, 'asked'), ['删除「版本 2」？'])
+    await page.waitForTimeout(200)
+    assert.deepEqual(await names(page), ['原稿', '版本 2'])
+
+    // 键盘：改名、删除
+    await press(ui, 'Alt+Cmd+Return')
+    await page.locator('.tree input').fill('投稿')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.querySelector('.tree [aria-current=true] span')?.textContent === '投稿')
+    await tell(ui, { answer: 0 })
+    await press(ui, 'Alt+Cmd+Backspace')
+    await rows(page, 1)
+    // 原稿不能删
+    await press(ui, 'Alt+Cmd+Backspace')
+    await page.waitForTimeout(200)
+    assert.equal((await heard(ui, 'asked')).length, 2)
+
+    // 重新打开以后仍可恢复
+    await ui.close()
+    ui = await reopen(ui)
+    page = ui.page
+    await stub(ui)
+    await rows(page, 1)
+    await press(ui, 'Cmd+,')
+    await tab(page, '最近删除')
+    await page.locator('.field', { hasText: '投稿' }).waitFor()
+    if (process.env.SHOTS) await ui.shot('settings-deleted')
+    await page.getByRole('button', { name: '恢复' }).click()
+    await page.locator('.sheet').waitFor({ state: 'detached' })
+    await page.waitForFunction(() => document.querySelector('.tree [aria-current=true] span')?.textContent === '投稿')
+    await ready(page, 2)
+
+    // 全部删除
+    await tell(ui, { answer: 0 })
+    await press(ui, 'Alt+Cmd+Backspace')
+    await rows(page, 1)
+    const objects = join(ui.root, '.galley/objects')
+    const before = readdirSync(objects).length
+    await press(ui, 'Cmd+,')
+    await page.getByRole('button', { name: '全部删除' }).click()
+    await page.locator('.nothing').waitFor()
+    await until(() => readdirSync(objects).length < before)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('配色：选了马上换，记住，默认的还原', { timeout: 90000 * slow }, async () => {
+  let ui = await launch({ scheme: 'dark' })
+  let { page } = ui
+  const colors = () => page.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, paper: [...document.querySelector('.page-canvas > canvas').getContext('2d').getImageData(5, 5, 1, 1).data].slice(0, 3) }))
+  const paper = (r) => page.waitForFunction((r) => document.querySelector('.page-canvas > canvas')?.getContext('2d').getImageData(5, 5, 1, 1).data[0] === r, r)
+  try {
+    await paper(38)
+    const plain = await colors()
+    await press(ui, 'Cmd+,')
+    await tab(page, '外观')
+    assert.equal(await page.locator('.themes [aria-checked=true]').innerText(), 'Galley')
+    for (const name of await page.locator('.themes button').allInnerTexts()) {
+      await page.locator('.themes button', { hasText: name }).click()
+      await page.locator('.themes [aria-checked=true]', { hasText: name }).waitFor()
+      if (process.env.SHOTS) {
+        await page.waitForTimeout(500)
+        await ui.shot(`palette-${name}-dark`)
+        await page.emulateMedia({ colorScheme: 'light' })
+        await page.waitForTimeout(500)
+        await ui.shot(`palette-${name}-light`)
+        await page.emulateMedia({ colorScheme: 'dark' })
+      }
+    }
+    await page.locator('.themes button', { hasText: 'Tokyo Night' }).click()
+    await paper(0x22)
+    assert.deepEqual(await colors(), { bg: 'rgb(26, 27, 38)', paper: [0x22, 0x25, 0x36] })
+    assert.equal(settings(ui).palette, 'tokyo-night')
+
+    await ui.close()
+    ui = await reopen(ui)
+    page = ui.page
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await paper(0x22)
+    await press(ui, 'Cmd+,')
+    await tab(page, '外观')
+    await page.locator('.themes button', { hasText: 'Galley' }).click()
+    await paper(38)
+    assert.deepEqual(await colors(), plain)
+    assert.equal(settings(ui).palette, undefined)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('PDF 纸张：单独选颜色，深浅都有，和主题互不影响', { timeout: 120000 * slow }, async () => {
+  let ui = await launch()
+  let { page } = ui
+  const pixel = (sel = '.page-canvas > canvas') =>
+    page.evaluate((sel) => {
+      const c = document.querySelector(sel)
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+      let ink = 255
+      for (let i = 0; i < d.length; i += 4) ink = Math.min(ink, d[i])
+      return { paper: `rgb(${d[0]}, ${d[1]}, ${d[2]})`, ink, under: getComputedStyle(c.closest('.page')).backgroundColor }
+    }, sel)
+  const paper = (rgb) =>
+    page.waitForFunction((rgb) => {
+      const c = document.querySelector('.page-canvas > canvas')
+      return c && `rgb(${[...c.getContext('2d').getImageData(0, 0, 1, 1).data].slice(0, 3).join(', ')})` === rgb
+    }, rgb)
+  const choose = async (name) => {
+    if (!(await page.locator('.sheet').count())) await press(ui, 'Cmd+,')
+    await tab(page, '外观')
+    const one = page.getByRole('radiogroup', { name: 'PDF 页面' }).getByRole('radio', { name })
+    await one.click()
+    await page.waitForFunction((e) => e.ariaChecked === 'true', await one.elementHandle())
+  }
+  const shut = async () => {
+    await page.keyboard.press('Escape')
+    await page.locator('.sheet').waitFor({ state: 'detached' })
+  }
+  const green = 'rgb(234, 246, 235)'
+  try {
+    await paper('rgb(255, 255, 255)')
+    await ui.note('Airports are important', 'for cities.', '简洁')
+    await ui.note('The main challenge', 'randomly assigned', '语气更强')
+    await press(ui, 'Cmd+Return')
+    await ready(page, 2)
+    await choose('浅绿')
+    await paper(green)
+    const now = await pixel()
+    assert.equal(now.under, green, '盖住旧字的底色与纸相同')
+    assert.ok(now.ink < 10, `字仍是黑的 ${now.ink}`)
+    if (process.env.SHOTS) {
+      await page.waitForTimeout(400)
+      await ui.shot('paper-settings')
+      for (const name of ['米白', '浅黄', '浅绿', '浅蓝', '浅灰']) {
+        await choose(name)
+        await shut()
+        await press(ui, 'Cmd+3')
+        for (const colorScheme of ['light', 'dark']) {
+          await page.emulateMedia({ colorScheme })
+          await page.waitForTimeout(1200)
+          await ui.shot(`paper-${name}-${colorScheme}`)
+        }
+        await page.emulateMedia({ colorScheme: 'light' })
+      }
+      await press(ui, 'Cmd+1')
+      await choose('浅绿')
+      await paper(green)
+    }
+
+    // 主题换了，纸不变；深色时用同一种颜色的深色纸
+    await page.locator('.themes button', { hasText: 'Nord' }).click()
+    await until(() => settings(ui).palette === 'nord')
+    assert.equal((await pixel()).paper, green)
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await paper('rgb(28, 42, 32)')
+    assert.equal((await pixel()).under, 'rgb(28, 42, 32)')
+
+    await ui.close()
+    ui = await reopen(ui)
+    page = ui.page
+    await paper(green)
+    assert.equal(settings(ui).paper, 'green')
+    await choose('默认')
+    await paper('rgb(255, 255, 255)')
+    assert.equal(settings(ui).paper, undefined)
+    assert.equal(settings(ui).palette, 'nord')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('存储：换到别的文件夹再换回来；日志能看、能筛、能清', { timeout: 90000 * slow }, async () => {
+  const ui = await launch()
+  const { page, root, base } = ui
+  const own = join(root, '.galley')
+  try {
+    await stub(ui)
+    await press(ui, 'Cmd+,')
+    await tab(page, '存储')
+    const where = page.locator('.field', { hasText: '版本存放在' }).locator('select')
+    await page.locator('.field', { hasText: 'paper' }).waitFor()
+    if (process.env.SHOTS) await ui.shot('settings-storage')
+
+    // 没选文件夹，不变
+    await where.selectOption('choose')
+    await until(async () => (await where.count()) && (await where.inputValue()) === 'project')
+    assert.ok(existsSync(own))
+
+    const folder = join(base, 'Galley versions')
+    mkdirSync(folder)
+    await tell(ui, { folder })
+    await where.selectOption('choose')
+    await until(async () => (await where.count()) && (await where.inputValue()) === 'custom')
+    assert.equal(await where.locator('option:checked').innerText(), 'Galley versions')
+    assert.equal(settings(ui).store, folder)
+    assert.ok(!existsSync(own))
+    assert.equal(readdirSync(folder).length, 1)
+    await page.keyboard.press('Escape')
+    await page.locator('.sheet').waitFor({ state: 'detached' })
+    await ui.note('Airports are important', 'for cities.', '简洁')
+    await press(ui, 'Cmd+Return')
+    await ready(page, 2)
+    assert.ok(!existsSync(own))
+
+    await press(ui, 'Cmd+,')
+    await where.selectOption('project')
+    await until(async () => (await where.count()) && (await where.inputValue()) === 'project')
+    assert.ok(existsSync(own))
+    assert.deepEqual(readdirSync(folder), [])
+
+    await tab(page, '日志')
+    const log = page.locator('.log li')
+    await log.first().waitFor()
+    await page.locator('.log .what', { hasText: 'setStore' }).first().waitFor()
+    await page.getByRole('radio', { name: 'Codex' }).click()
+    await page.locator('.log .what', { hasText: '→ turn/start' }).first().click()
+    assert.match(await page.locator('.log pre').innerText(), /简洁/)
+    if (process.env.SHOTS) await ui.shot('settings-logs')
+    await page.getByRole('radio', { name: 'TeX' }).click()
+    await log.first().waitFor()
+    await page.getByRole('radio', { name: '全部' }).click()
+    await page.locator('.field', { hasText: '日志' }).getByRole('button', { name: '清除' }).click()
+    await page.waitForFunction(() => document.querySelectorAll('.log li').length < 3)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})

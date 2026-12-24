@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs'
-import { copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { many, tr } from '../shared/i18n'
 import type { Engine, Rect } from '../shared/types'
 import { run, which } from './env'
 import { CACHE, OLD_CACHE } from './home'
+import { log } from './log'
 
 const AUX =
   /\.(aux|log|out|toc|lof|lot|blg|bcf|fls|fdb_latexmk|synctex\.gz|synctex|nav|snm|vrb|run\.xml|xdv|dvi|idx|ilg|ind|thm|loe|acn|acr|alg|glg|glo|gls|ist)$/i
@@ -310,6 +311,18 @@ export function compile(key: string, root: string, main: string, engine: Engine,
   return next
 }
 
+/** 删掉编译留下的，都能重新生成。先改名，正好开始的编译不受影响。 */
+export async function clearCache(): Promise<void> {
+  await Promise.allSettled(locks.values())
+  for (const name of SPARE) {
+    const old = join(CACHE, `${name}.old`)
+    await rm(old, { recursive: true, force: true })
+    if (existsSync(join(CACHE, name))) await rename(join(CACHE, name), old)
+    await rm(old, { recursive: true, force: true })
+  }
+}
+export const SPARE = ['build', 'sync', 'images']
+
 /** 上次编译全文留下的编号、引用与文献，相对主文件所在处的路径。 */
 export async function leftovers(key: string, root: string, main: string, up: number): Promise<Record<string, string>> {
   await locks.get(key)?.catch(() => {})
@@ -397,6 +410,7 @@ async function build(
   const errors = problems(await readFile(join(cwd, stem + '.log'), 'utf8').catch(() => ''))
   if (late && !once) errors.unshift(tooLong(limit))
   const pdf = await readFile(pdfFile).catch(() => null)
+  log('tex', 'compile', { dir: cwd, main, engine, once, bytes: pdf?.length ?? 0, errors }, { ms: took, error: pdf && !late ? undefined : (errors[0] ?? 'no PDF') })
   return {
     // 中途停掉时可能只写了一半
     pdf: !late && pdf && whole(pdf) ? pdf : null,

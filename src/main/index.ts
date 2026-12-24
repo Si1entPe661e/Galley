@@ -1,19 +1,22 @@
 import { BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdir, rename, writeFile } from 'node:fs/promises'
+import { access, constants, mkdir, rename, writeFile } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
 import { locale, many, setLanguage, shown, tr } from '../shared/i18n'
+import { backdropOf } from '../shared/palettes'
 import { type CommandName, commands } from '../shared/shortcuts'
 import type { Change, Chat, FileKind, Folder, Settings } from '../shared/types'
 import { Chats } from './chat'
 import { Codex, message } from './codex'
 import { Docs } from './docs'
 import { firstPdf, listFolder, rootFor } from './files'
-import { OLD_STORES, moveIn } from './home'
+import { LOGS, OLD_STORES, moveIn } from './home'
+import { clearLog, flushLog, log, logFolder, readLog, startLog } from './log'
 import { listSkills } from './skills'
-import { fillStores } from './store'
-import { projectFiles } from './tex'
+import { Away, fillStores } from './store'
+import { clearCache, projectFiles } from './tex'
 import { Updater } from './update'
+import { usage } from './usage'
 
 // 测试时在后台运行：不显示窗口，不进程序坞，不发通知
 const background = !!process.env.ZHUPI_BACKGROUND
@@ -119,6 +122,62 @@ async function writeBack(docId: string, versionId: string) {
   if (r.response === 0) await docs.writeBack(docId, versionId)
 }
 
+async function confirm(text: string, yes: string): Promise<boolean> {
+  const r = await dialog.showMessageBox(win!, { type: 'question', message: text, buttons: [yes, tr('Cancel', '取消')], defaultId: 1, cancelId: 1 })
+  return r.response === 0
+}
+
+async function deleteVersion(docId: string, versionId: string) {
+  const v = docs.get(docId).versions.find((x) => x.id === versionId)
+  if (!v?.parentId) return
+  const below = docs.descendants(docId, versionId).length
+  const name = shown(v.name)
+  const text = below ? tr(`Delete “${name}” and the ${many(below, 'version')} after it?`, `删除「${name}」及其后的 ${below} 个版本？`) : tr(`Delete “${name}”?`, `删除「${name}」？`)
+  if (await confirm(text, tr('Delete', '删除'))) docs.remove(docId, versionId)
+}
+
+async function openDoc(pdf: string) {
+  const root = await rootFor(pdf, settings.recents, docs.places)
+  const open = () => docs.open(root, relative(root, pdf))
+  const doc = await open().catch(async (err) => {
+    // 以前存版本的移动硬盘不在时，可以先不要那些版本
+    if (!(err instanceof Away) || settings.store || !(await confirm(err.message, tr('Open Without Them', '不带版本打开')))) throw err
+    const { [root]: _, ...homes } = settings.homes ?? {}
+    await saveSettings({ homes })
+    return open()
+  })
+  await saveSettings({ pdf, lastPdf: { ...settings.lastPdf, [root]: doc.pdfPath }, homes: { ...settings.homes, [root]: docs.home(doc.id) } })
+  return doc
+}
+
+const whenIdle = () => {
+  if (docs.busy) throw new Error(tr('Wait until the current edits are done', '请等正在进行的修改完成'))
+}
+
+/** 换一个地方存版本：打开着的马上搬，其余的下次打开时搬。 */
+async function setStore(where: 'project' | 'choose'): Promise<Settings> {
+  let store: string | undefined
+  if (where === 'choose') {
+    const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], defaultPath: settings.store, buttonLabel: tr('Choose', '选择') })
+    if (r.canceled) return settings
+    store = r.filePaths[0]
+    await access(store, constants.W_OK).catch(() => {
+      throw new Error(tr(`Galley can’t write to “${basename(store!)}”`, `无法写入“${basename(store!)}”`))
+    })
+  }
+  if (store === settings.store) return settings
+  whenIdle()
+  const homes = { ...settings.homes }
+  try {
+    await docs.relocate({ ...docs.places, store }, (root, dir) => (homes[root] = dir))
+  } catch (err) {
+    // 已经搬过去的要记住在哪里
+    await saveSettings({ homes })
+    throw err
+  }
+  return saveSettings({ store, homes })
+}
+
 async function installUpdate() {
   if (updater.state.status === 'manual') return void (await shell.openExternal(updater.page))
   if (updater.state.status !== 'ready') return
@@ -140,6 +199,9 @@ async function installUpdate() {
   app.quit()
 }
 
+/** 只是读取，次数又多，出错才记。 */
+const QUIET = /^(get|read|list|sourceRects$|markSeen$|browse$)/
+
 const handlers: Record<string, (...a: any[]) => unknown> = {
   openFolderDialog: pickFolder,
   restore,
@@ -160,12 +222,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
       { type: 'separator' },
       ...settings.recents.filter((r) => existsSync(r)).map((r) => ({ label: basename(r), sublabel: r, click: () => void openFolder(r).then(done) }))
     ]),
-  openDoc: async (pdf: string) => {
-    const root = await rootFor(pdf, settings.recents, app.getPath('userData'))
-    const doc = await docs.open(root, relative(root, pdf))
-    await saveSettings({ pdf, lastPdf: { ...settings.lastPdf, [root]: doc.pdfPath } })
-    return doc
-  },
+  openDoc,
   readObject: (id: string, sha: string) => docs.object(id, sha),
   readSource: (id: string, v: string, f: string) => docs.source(id, v, f),
   setPlainText: (id: string, t: string) => docs.setPlainText(id, t),
@@ -184,38 +241,26 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     const doc = docs.get(id)
     const v = doc.versions.find((x) => x.id === versionId)!
     return popup<'rename'>((done) => [
-      { label: tr('Rename', '重命名'), click: () => done('rename') },
-      { label: tr('Export PDF…', '导出 PDF…'), enabled: !!v.pdf, click: () => void exportPdf(id, versionId) },
-      { label: tr('Update Source Files…', '更新源文件…'), enabled: !!doc.main && v.status === 'ready', click: () => void writeBack(id, versionId) },
+      { ...item('rename'), label: tr('Rename', '重命名'), click: () => done('rename') },
+      { ...item('export'), enabled: !!v.pdf, click: () => void exportPdf(id, versionId) },
+      { ...item('source'), enabled: !!doc.main && v.status === 'ready', click: () => void writeBack(id, versionId) },
       { type: 'separator' },
-      {
-        label: tr('Delete', '删除'),
-        enabled: !!v.parentId,
-        click: async () => {
-          const below = docs.descendants(id, versionId).length
-          if (below) {
-            const r = await dialog.showMessageBox(win!, {
-              type: 'question',
-              message: tr(`Delete “${shown(v.name)}” and the ${many(below, 'version')} after it?`, `删除「${shown(v.name)}」及其后的 ${below} 个版本？`),
-              buttons: [tr('Delete', '删除'), tr('Cancel', '取消')],
-              defaultId: 1,
-              cancelId: 1
-            })
-            if (r.response !== 0) return
-          }
-          docs.remove(id, versionId)
-        }
-      }
+      { ...item('delete'), label: tr('Delete', '删除'), enabled: !!v.parentId, click: () => void deleteVersion(id, versionId) }
     ])
+  },
+  deleteVersion,
+  restoreVersion: (id: string, versionId: string) => docs.restore(id, versionId),
+  emptyTrash: async (id: string) => {
+    if (await confirm(tr('Permanently delete these versions?', '永久删除这些版本？'), tr('Delete', '删除'))) await docs.emptyTrash(id)
   },
   exportMenu: async (id: string, versionId: string) => {
     const doc = docs.get(id)
     const v = doc.versions.find((x) => x.id === versionId)!
     await popup<null>(() => [
-      { label: tr('Export PDF…', '导出 PDF…'), enabled: !!v.pdf, click: () => void exportPdf(id, versionId) },
-      { label: tr('Update Source Files…', '更新源文件…'), enabled: !!doc.main && v.status === 'ready', click: () => void writeBack(id, versionId) },
+      { ...item('export'), enabled: !!v.pdf, click: () => void exportPdf(id, versionId) },
+      { ...item('source'), enabled: !!doc.main && v.status === 'ready', click: () => void writeBack(id, versionId) },
       { type: 'separator' },
-      { label: tr('Show in Finder', '在访达中显示'), click: () => shell.showItemInFolder(join(doc.root, doc.pdfPath)) }
+      { ...item('reveal'), click: () => shell.showItemInFolder(join(doc.root, doc.pdfPath)) }
     ])
   },
   exportPdf,
@@ -263,10 +308,17 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   getUpdate: () => updater.state,
   checkUpdate: () => updater.check(),
   installUpdate,
+  setStore,
+  getUsage: () => usage(settings, docs.places),
+  clearCache: () => (whenIdle(), clearCache()),
+  readLogs: () => readLog(),
+  showLogs: async () => void (await shell.openPath(await logFolder())),
+  clearLogs: () => clearLog(),
   getSettings: () => settings,
   setSettings: async (patch: Partial<Settings>) => {
     const next = await saveSettings(patch)
     if ('theme' in patch) paint()
+    if ('palette' in patch) win?.setBackgroundColor(backdrop())
     if ('language' in patch) {
       setLanguage(next.language)
       buildMenu()
@@ -275,7 +327,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   }
 }
 
-const backdrop = () => (nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#f2f2f7')
+const backdrop = () => backdropOf(settings.palette, nativeTheme.shouldUseDarkColors)
 
 function createWindow() {
   win = new BrowserWindow({
@@ -293,15 +345,19 @@ function createWindow() {
   if (!background) win.once('ready-to-show', () => win?.show())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
-  void win.loadFile(join(__dirname, 'index.html'))
+  win.webContents.on('console-message', (e) => e.level === 'error' && log('app', 'window', { source: e.sourceId, line: e.lineNumber }, { error: e.message }))
+  win.webContents.on('render-process-gone', (_e, d) => log('app', 'window', d, { error: `gone: ${d.reason}` }))
+  const { palette, paper } = settings
+  void win.loadFile(join(__dirname, 'index.html'), { query: { ...(palette && { palette }), ...(paper && { paper }) } })
   win.on('closed', () => (win = null))
 }
 
+/** 菜单项的名称与快捷键。 */
+const item = (name: CommandName) => ({ label: commands()[name].label, accelerator: commands()[name].keys })
+
 function buildMenu() {
-  const all = commands()
   const command = (name: CommandName): Electron.MenuItemConstructorOptions => ({
-    label: all[name].label,
-    accelerator: all[name].keys,
+    ...item(name),
     click: () => send('command', name)
   })
   Menu.setApplicationMenu(
@@ -331,6 +387,9 @@ function buildMenu() {
           command('source'),
           command('export'),
           command('reveal'),
+          { type: 'separator' },
+          command('rename'),
+          command('delete'),
           { type: 'separator' },
           { role: 'close', label: tr('Close Window', '关闭窗口') }
         ]
@@ -400,6 +459,8 @@ void app.whenReady().then(async () => {
     settings = { ...settings, ...JSON.parse(readFileSync(settingsFile(), 'utf8')) }
   } catch {}
   setLanguage(settings.language)
+  await startLog(LOGS).catch(() => {})
+  log('app', 'start', { version: app.getVersion(), macOS: process.getSystemVersion(), arch: process.arch })
   if (OLD_STORES) await fillStores(OLD_STORES, join(app.getPath('userData'), 'stores'))
   paint()
   nativeTheme.on('updated', () => win?.setBackgroundColor(backdrop()))
@@ -424,12 +485,21 @@ void app.whenReady().then(async () => {
     notify(c.name, tr('Codex replied', 'Codex 已回复'), () => send('command', 'chat-open'))
   })
   codex.on('state', (s) => send('codex', s))
-  updater.on('state', (u) => send('update', u))
+  let told = ''
+  updater.on('state', (u) => {
+    send('update', u)
+    if (told !== (told = u.status)) log('app', 'update', { status: u.status, version: u.version }, { error: u.error })
+  })
   for (const [name, fn] of Object.entries(handlers))
     ipcMain.handle(name, async (_e, ...args) => {
+      const since = Date.now()
+      const note = (error?: string) => log('app', name, name === 'chatAnswer' ? args.slice(0, 1) : args, { ms: Date.now() - since, error })
       try {
-        return { ok: await fn(...args) }
+        const ok = await fn(...args)
+        if (!QUIET.test(name)) note()
+        return { ok }
       } catch (err) {
+        note(message(err))
         return { error: message(err) }
       }
     })
@@ -439,6 +509,12 @@ void app.whenReady().then(async () => {
   if (process.env.ZHUPI_FEED || (app.isPackaged && !background)) updater.start()
   app.on('activate', () => BrowserWindow.getAllWindows().length || createWindow())
 })
+
+process.on('uncaughtExceptionMonitor', (err) => {
+  log('app', 'crash', { stack: err.stack }, { error: message(err) })
+  flushLog()
+})
+process.on('exit', flushLog)
 
 app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
 let quitting = false

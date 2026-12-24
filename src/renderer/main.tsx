@@ -1,9 +1,10 @@
 import 'katex/dist/katex.min.css'
 import './styles.css'
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useShallow } from 'zustand/react/shallow'
 import { locale, setLanguage, tr } from '../shared/i18n'
+import { variablesOf } from '../shared/palettes'
 import type { CommandName } from '../shared/shortcuts'
 import { ChatWindow } from './components/Chat'
 import { Inspector } from './components/Inspector'
@@ -36,7 +37,7 @@ function commands(name: CommandName | 'chat-open') {
     case 'open':
       return void useFolder(window.api.openFolderDialog())
     case 'update':
-      set({ sheet: 'settings' })
+      set({ sheet: 'settings', page: 'general' })
       return void window.api.checkUpdate()
     case 'settings':
     case 'skills':
@@ -48,6 +49,10 @@ function commands(name: CommandName | 'chat-open') {
       return void (doc && v && attempt(window.api.exportPdf(doc.id, v.id)))
     case 'reveal':
       return void (doc && attempt(window.api.showFile(`${doc.root}/${doc.pdfPath}`)))
+    case 'rename':
+      return doc && v ? set({ renaming: v.id, sidebar: true }) : undefined
+    case 'delete':
+      return void (doc && v && attempt(window.api.deleteVersion(doc.id, doc.current)))
     case 'old':
     case 'new':
     case 'split':
@@ -117,11 +122,22 @@ function Focus() {
   )
 }
 
+/** 换上主题和纸张的颜色；默认的就是样式表里的。 */
+function dress(palette?: string, paper?: string) {
+  const { style } = document.documentElement
+  for (const name of [...style]) if (name.startsWith('--')) style.removeProperty(name)
+  for (const [name, value] of Object.entries(variablesOf(palette, paper))) style.setProperty(name, value)
+}
+// 设置还没读到时，先用窗口打开时带来的
+const at = new URLSearchParams(location.search)
+dress(at.get('palette') ?? undefined, at.get('paper') ?? undefined)
+
 function App() {
   const s = useApp(
-    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, comparing: !!x.compare, booted: x.booted, layout: x.settings?.layout, language: x.settings?.language }))
+    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, comparing: !!x.compare, booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
   )
   setLanguage(s.language)
+  useLayoutEffect(() => void (s.settled && dress(s.palette, s.paper)), [s.settled, s.palette, s.paper])
   useEffect(() => void (document.documentElement.lang = locale()), [s.language])
   useEffect(() => {
     const off = [window.api.onDoc(receiveDoc), window.api.onProgress((progress) => set({ progress })), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update }))]

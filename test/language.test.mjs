@@ -106,7 +106,10 @@ test('默认英文：各处没有中文、没有裁字；设置里切换即时�
     await check('narrow-picked')
     await page.keyboard.press('Escape')
     await page.locator('.account').click()
-    await check('settings')
+    for (const name of ['General', 'Appearance', 'Codex', 'Paper', 'Recently Deleted', 'Storage', 'Logs']) {
+      await page.getByRole('tab', { name }).click()
+      await check(`settings-${name}`)
+    }
     const show = (label) =>
       ui.app.evaluate(({ Menu }, label) => {
         const all = (m) => m.items.flatMap((i) => [i, ...(i.submenu ? all(i.submenu) : [])])
@@ -116,6 +119,7 @@ test('默认英文：各处没有中文、没有裁字；设置里切换即时�
     await page.locator('.sheet.shortcuts').waitFor()
     await check('shortcuts')
     await show('Settings…')
+    await page.getByRole('tab', { name: 'General' }).click()
 
     // 切换
     await page.locator('.field', { hasText: 'Language' }).locator('select').selectOption('zh')
@@ -129,6 +133,7 @@ test('默认英文：各处没有中文、没有裁字；设置里切换即时�
     page = ui.page
     await row(page, '版本 4').waitFor()
     await page.locator('.account').click()
+    await page.getByRole('tab', { name: '通用' }).click()
     await page.locator('.field', { hasText: '语言' }).locator('select').selectOption('en')
     await row(page, 'Version 4').waitFor()
     assert.deepEqual(await han(page), [])

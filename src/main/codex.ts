@@ -7,6 +7,7 @@ import { tr } from '../shared/i18n'
 import type { CodexState, Progress } from '../shared/types'
 import { ready, which } from './env'
 import { CACHE } from './home'
+import { log } from './log'
 
 type Json = any
 
@@ -31,6 +32,11 @@ export interface AskInput {
   images?: string[]
 }
 
+/** 逐字到达的内容，完成时会再整段发来。 */
+const PIECES = /delta$/i
+/** 里面有登录信息或用户的 Codex 设置，只记名称。 */
+const PRIVATE = /^(account|config)\//
+
 /** 通过 codex app-server（stdio JSON-RPC）复用本机的 Codex 登录。 */
 export class Codex extends EventEmitter {
   state: CodexState = {
@@ -44,7 +50,7 @@ export class Codex extends EventEmitter {
   private proc: ChildProcessWithoutNullStreams | null = null
   private starting: Promise<void> | null = null
   private seq = 0
-  private pending = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>()
+  private pending = new Map<number, { method: string; since: number; resolve(v: Json): void; reject(e: Error): void }>()
   private turns = new Map<string, Turn>()
   private overrides: Record<string, Json> = {}
   private summary = 'auto'
@@ -80,8 +86,7 @@ export class Codex extends EventEmitter {
     await mkdir(cwd, { recursive: true })
     const proc = spawn(bin, ['app-server'], { cwd, env: process.env })
     this.proc = proc
-    let stderr = ''
-    proc.stderr.on('data', (d) => (stderr = (stderr + d).slice(-4000)))
+    proc.stderr.on('data', (d) => log('codex', 'stderr', String(d)))
     proc.stdin.on('error', () => {})
     proc.on('error', () => this.down(tr('Codex couldn’t start', 'Codex 无法启动')))
     proc.on('exit', () => this.down(tr('Codex quit', 'Codex 已退出')))
@@ -106,6 +111,7 @@ export class Codex extends EventEmitter {
   private down(reason: string) {
     if (!this.proc) return
     this.proc = null
+    log('codex', 'down', undefined, { error: reason })
     const err = new Error(reason)
     for (const p of this.pending.values()) p.reject(err)
     for (const t of this.turns.values()) t.reject(err)
@@ -133,12 +139,16 @@ export class Codex extends EventEmitter {
       const id = ++this.seq
       const timer = setTimeout(() => {
         this.pending.delete(id)
+        log('codex', `← ${method}`, undefined, { ms: timeout, error: 'timeout' })
         reject(new Error(tr('Codex took too long to respond', 'Codex 响应超时')))
       }, timeout)
       this.pending.set(id, {
+        method,
+        since: Date.now(),
         resolve: (v) => (clearTimeout(timer), resolve(v)),
         reject: (e) => (clearTimeout(timer), reject(e))
       })
+      log('codex', `→ ${method}`, PRIVATE.test(method) ? undefined : params)
       this.send({ id, method, params })
     })
   }
@@ -157,19 +167,24 @@ export class Codex extends EventEmitter {
       return
     }
     if (m.method && m.id !== undefined) {
-      const answer = this.handle?.(m.method, m.params, m.id)
-      if (answer) void answer.then((result) => this.send({ id: m.id, result }))
+      const { method } = m
+      log('codex', `← ${method}`, m.params)
+      const answer = this.handle?.(method, m.params, m.id)
+      // 用户的答复里可能有不该记下的
+      if (answer) void answer.then((result) => (log('codex', `→ ${method}`, /requestUserInput$/.test(method) ? undefined : result), this.send({ id: m.id, result })))
       else this.send({ id: m.id, error: { code: -32601, message: 'unsupported' } })
       return
     }
     if (m.id !== undefined) {
       const p = this.pending.get(m.id)
       this.pending.delete(m.id)
+      if (p) log('codex', `← ${p.method}`, PRIVATE.test(p.method) ? undefined : m.result, { ms: Date.now() - p.since, error: m.error && (m.error.message ?? 'failed') })
       if (m.error) p?.reject(new Error(m.error.message ?? tr('Request failed', '请求失败')))
       else p?.resolve(m.result)
       return
     }
     const p = m.params
+    if (!PIECES.test(m.method)) log('codex', `← ${m.method}`, PRIVATE.test(m.method) ? undefined : p, { error: p?.error?.message ?? p?.turn?.error?.message })
     const turn = p?.threadId ? this.turns.get(p.threadId) : undefined
     if (turn) this.follow(turn, m.method, p)
     else this.emit('event', m.method, p)

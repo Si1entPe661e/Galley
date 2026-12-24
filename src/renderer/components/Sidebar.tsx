@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { locale, shown, tr } from '../../shared/i18n'
+import { shown, tr } from '../../shared/i18n'
 import { tips } from '../../shared/merge'
 import type { Doc, Version } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
 import { LAYOUT, attempt, cycleTheme, endCompare, get, goVersion, lineageOf, mergePicked, nameOf, pick, set, startCompare, useApp, useFolder, versionOf } from '../state'
 import { Files } from './Files'
 import { Grip } from './Grip'
-import { GrowText, IconButton, Spinner } from './controls'
+import { GrowText, IconButton, Spinner, stamp } from './controls'
 
 export function Sidebar() {
   const { folder, doc, codex, height } = useApp(useShallow((s) => ({ folder: s.folder, doc: s.saved, codex: s.codex, height: s.settings?.layout?.versions })))
@@ -40,7 +40,7 @@ export function Sidebar() {
         </>
       )}
       <div className="foot">
-        <button className="account" onClick={() => set({ sheet: 'settings' })}>
+        <button className="account" onClick={() => set({ sheet: 'settings', page: 'codex' })}>
           <span className="avatar">{codex?.email?.[0]?.toUpperCase() ?? <Icon name="gearshape" size={0.8} />}</span>
           <span>Codex</span>
           {codex?.status === 'ready' && codex.usage[0] ? <Ring percent={100 - codex.usage[0].percent} /> : null}
@@ -144,9 +144,8 @@ function arrange(versions: Version[]) {
 }
 
 function Tree({ doc }: { doc: Doc }) {
-  const { picked, width } = useApp(useShallow((s) => ({ picked: s.picked, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
+  const { picked, editing, width } = useApp(useShallow((s) => ({ picked: s.picked, editing: s.renaming, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
   const { lane, lanes } = useMemo(() => arrange(doc.versions), [doc.versions])
-  const [editing, setEditing] = useState<string | null>(null)
   const row = new Map(doc.versions.map((v, i) => [v.id, i]))
   // 边栏拉宽后，分支多时轨道也随之展开
   const step = Math.min(LANE, Math.max(64, width - 184) / Math.max(1, lanes - 1))
@@ -187,7 +186,7 @@ function Tree({ doc }: { doc: Doc }) {
                 aria-label={tr('Name', '名称')}
                 onFocus={(e) => e.currentTarget.select()}
                 onBlur={(e) => {
-                  setEditing(null)
+                  set({ renaming: null })
                   void attempt(window.api.renameVersion(doc.id, v.id, e.currentTarget.value))
                 }}
                 onKeyDown={(e) => {
@@ -205,10 +204,10 @@ function Tree({ doc }: { doc: Doc }) {
                 aria-current={v.id === doc.current}
                 className={v.status === 'conflict' ? 'asking' : ''}
                 onClick={(e) => (e.metaKey || e.shiftKey ? pick(v.id, e.shiftKey) : void goVersion(v.id))}
-                onDoubleClick={() => setEditing(v.id)}
+                onDoubleClick={() => set({ renaming: v.id })}
                 onContextMenu={(e) => {
                   e.preventDefault()
-                  void attempt(window.api.versionMenu(doc.id, v.id)).then((r) => r === 'rename' && setEditing(v.id))
+                  void attempt(window.api.versionMenu(doc.id, v.id)).then((r) => r === 'rename' && set({ renaming: v.id }))
                 }}
               >
                 <span>{shown(v.name)}</span>
@@ -250,12 +249,4 @@ function join(x0: number, y0: number, x1: number, y1: number, aside: number) {
   const r = Math.min(10, Math.abs(x1 - at))
   const out = aside ? `M${x0} ${y0}Q${at} ${y0} ${at} ${y0 + 10}` : `M${x0} ${y0}`
   return `${out}V${y1 - r}Q${at} ${y1} ${at + s * r} ${y1}H${x1}`
-}
-
-function stamp(t: number) {
-  const d = new Date(t)
-  const same = d.toDateString() === new Date().toDateString()
-  return same
-    ? d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    : d.toLocaleDateString(locale(), { month: tr('short', 'numeric'), day: 'numeric' })
 }

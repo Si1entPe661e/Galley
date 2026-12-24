@@ -6,6 +6,7 @@ const LIBRARY = process.env.ZHUPI_LIBRARY || join(homedir(), 'Library')
 const at = (library: string, name: string) => ({ data: join(library, 'Application Support', name), cache: join(library, 'Caches', name) })
 
 export const CACHE = process.env.ZHUPI_CACHE || at(LIBRARY, 'Galley').cache
+export const LOGS = process.env.ZHUPI_DATA ? join(process.env.ZHUPI_DATA, 'logs') : join(LIBRARY, 'Logs', 'Galley')
 /** 0.5.9 及以前的位置。以前编译的结果里记着这个路径。 */
 export const OLD_CACHE = at(LIBRARY, 'Zhupi').cache
 /** 应用数据里存放版本的地方，给不可写的文件夹用。 */

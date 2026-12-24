@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Change, Doc, Version } from '../../shared/types'
-import { darken, useDark } from '../dark'
+import { colour, useTone } from '../dark'
 import { type Figure, fitting, sizeOf, useFigure } from '../figure'
 import type { PdfFile, Region } from '../pdf'
 import { tintOf, useApp } from '../state'
@@ -42,7 +42,8 @@ export function Fitted(props: Omit<Props, 'scale'>) {
 
 function Piece({ file, region, marks, tone, scale }: Omit<Props, 'regions' | 'over'> & { region: Region }) {
   const host = useRef<HTMLDivElement>(null)
-  const dark = useDark()
+  const tint = useTone()
+  const dark = !!tint?.dark
   const { w, h } = sizeOf(file, region)
   useEffect(() => {
     let live = true
@@ -59,7 +60,7 @@ function Piece({ file, region, marks, tone, scale }: Omit<Props, 'regions' | 'ov
       task = page.render({ canvas, viewport: page.getViewport({ scale: k, offsetX: -x * k, offsetY: -y * k }), recordImages: dark } as any)
       await task.promise
       if (!live) return
-      if (dark) darken(canvas, page.imageCoordinates)
+      if (tint) colour(canvas, page.imageCoordinates, tint)
       const ctx = canvas.getContext('2d')!
       ctx.setTransform(1, 0, 0, 1, 0, 0)
       ctx.globalCompositeOperation = dark ? 'lighten' : 'multiply'
@@ -74,7 +75,7 @@ function Piece({ file, region, marks, tone, scale }: Omit<Props, 'regions' | 'ov
       clearTimeout(timer)
       task?.cancel()
     }
-  }, [file, region, marks, scale, dark])
+  }, [file, region, marks, scale, tint])
   return <div ref={host} style={{ width: w * scale, aspectRatio: `${w} / ${h}` }} />
 }
 

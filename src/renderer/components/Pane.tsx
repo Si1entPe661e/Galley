@@ -4,7 +4,7 @@ import { many, series, tr } from '../../shared/i18n'
 import { openGroups } from '../../shared/notes'
 import { plainTex, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
-import { darken, useDark } from '../dark'
+import { colour, useTone } from '../dark'
 import { pictured } from '../figure'
 import { GAP, starts } from '../flow'
 import { gradually, turn } from '../later'
@@ -130,8 +130,8 @@ function reuse(id: string): HTMLCanvasElement | null {
 const PageCanvas = memo(function PageCanvas({ file, n, scale }: { file: PdfFile; n: number; scale: number }) {
   const host = useRef<HTMLDivElement>(null)
   const layer = useRef<{ builder: any; file: PdfFile } | null>(null)
-  const dark = useDark()
-  const id = `${file.sha} ${n} ${scale} ${dark} ${window.devicePixelRatio}`
+  const tone = useTone()
+  const id = `${file.sha} ${n} ${scale} ${tone?.key} ${window.devicePixelRatio}`
   const show = (canvas: HTMLCanvasElement) => {
     host.current?.querySelector(':scope > canvas')?.remove()
     host.current?.prepend(canvas)
@@ -155,10 +155,10 @@ const PageCanvas = memo(function PageCanvas({ file, n, scale }: { file: PdfFile;
         const canvas = document.createElement('canvas')
         canvas.width = Math.floor(w * scale * ratio)
         canvas.height = Math.floor(h * scale * ratio)
-        task = page.render({ canvas, viewport: page.getViewport({ scale: scale * ratio }), recordImages: dark } as any)
+        task = page.render({ canvas, viewport: page.getViewport({ scale: scale * ratio }), recordImages: !!tone?.dark } as any)
         await task.promise
         if (!live) return
-        if (dark) darken(canvas, page.imageCoordinates)
+        if (tone) colour(canvas, page.imageCoordinates, tone)
         show(canvas)
         keep(id, canvas)
         shown.current = id

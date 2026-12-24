@@ -32,7 +32,7 @@ test('目录：文件夹在前，按数字顺序，不含隐藏文件', async ()
 })
 
 test('同一个 PDF 从哪一级打开都归到同一个项目', async () => {
-  const data = join(dir, 'data')
+  const data = { userData: join(dir, 'data') }
   put('p/Code/out/main.pdf', 'p/Code/main.tex', 'q/only.pdf', 'q/deep/er/x.pdf')
   const pdf = join(dir, 'p/Code/out/main.pdf')
   assert.equal(await rootFor(pdf, [], data), join(dir, 'p/Code'), '附近有同名 TeX')
@@ -46,7 +46,7 @@ test('同一个 PDF 从哪一级打开都归到同一个项目', async () => {
 })
 
 test('旧的 .zhupi：打开时改名为 .galley，批注与版本都在', async () => {
-  const data = join(dir, 'data')
+  const data = { userData: join(dir, 'data') }
   const root = join(dir, 'old')
   const doc = (id: string, pdfPath: string) => ({ id, pdfPath }) as any
   const at = (name: string) => join(root, name)
@@ -90,7 +90,7 @@ test('旧的 .zhupi 改不了名时照旧使用', async () => {
   mkdirSync(join(root, '.zhupi/objects'), { recursive: true })
   chmodSync(root, 0o555)
   try {
-    const store = await Store.open(root, join(dir, 'data'))
+    const store = await Store.open(root, { userData: join(dir, 'data') })
     assert.equal(store.dir, join(root, '.zhupi'))
     await store.save({ id: 'x', pdfPath: 'main.pdf' } as any)
     assert.equal((await store.load('main.pdf'))?.id, 'x')

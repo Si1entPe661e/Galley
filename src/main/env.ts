@@ -1,7 +1,8 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { basename, delimiter, join } from 'node:path'
+import { log } from './log'
 
 const EXTRA = [
   '/Library/TeX/texbin',
@@ -55,11 +56,16 @@ function halt(child: ChildProcess, signal: NodeJS.Signals) {
 
 const MOST = 32 << 20
 
+/** 定位每一行都要问一次 synctex，不逐次记。 */
+const QUIET = /^synctex$/
+const SYSTEM = /^(hdiutil|ditto|codesign|plutil)$/
+
 export function run(cmd: string, args: string[], cwd: string, timeout = 180000, env?: Record<string, string>, signal?: AbortSignal): Promise<RunResult> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve({ code: 1, out: '', late: false })
     const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
     running.add(child)
+    const since = Date.now()
     let out = ''
     let err = ''
     let late = false
@@ -77,6 +83,11 @@ export function run(cmd: string, args: string[], cwd: string, timeout = 180000, 
       clearTimeout(force)
       signal?.removeEventListener('abort', stop)
       running.delete(child)
+      const name = basename(cmd)
+      if (!QUIET.test(name)) {
+        const error = late ? 'timeout' : signal?.aborted ? 'stopped' : code ? `exit ${code}` : undefined
+        log(SYSTEM.test(name) ? 'app' : 'tex', name, { args, cwd, env, out: (out + err).slice(-12000) }, { ms: Date.now() - since, error })
+      }
       resolve({ code: code ?? 1, out: out + err, late })
     }
     child.on('error', () => end(1)).on('close', end)

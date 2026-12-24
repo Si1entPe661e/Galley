@@ -26,6 +26,7 @@
 | Pick an option | <kbd>1</kbd> to <kbd>9</kbd>, or <kbd>0</kbd> for the original |
 | Get more options | <kbd>⌘R</kbd> |
 | Previous / next version | <kbd>⌥⌘↑</kbd> / <kbd>⌥⌘↓</kbd> |
+| Rename / delete the version | <kbd>⌥⌘↩</kbd> / <kbd>⌥⌘⌫</kbd> |
 | Update your source files | <kbd>⌘S</kbd> |
 | Export the PDF | <kbd>⇧⌘E</kbd> |
 | Chat / new chat | <kbd>⌘J</kbd> / <kbd>⌘N</kbd> |
@@ -35,6 +36,10 @@
 Open the folder that holds your paper, not the PDF by itself, so Galley can find the TeX. In the file list, a click opens a PDF or a folder, and a double-click opens any other file in its default app. Right-click a file to open it in its default app, PDFs included, or to show it in Finder. Double-click "Project root" to come back to where you started.
 
 Drag the edge of any panel to resize it, and double-click the edge to reset it. The button at the bottom left switches between automatic, dark and light. In the dark, PDFs are inverted too: hues stay the same, white is capped at a light gray, and photos are only dimmed. The files don't change.
+
+Settings → Appearance has a few themes, such as Tokyo Night and Solarized. Each comes in light and dark. In the dark, PDF pages take on the theme's colors as well.
+
+If white pages are hard on your eyes, pick a paper color under PDF Pages on the same screen: cream, yellow, green, blue or gray. It works with any theme and only affects how pages look in Galley, not the PDFs you export.
 
 ## Comments
 
@@ -87,6 +92,8 @@ In Side by Side both pages scroll and zoom together. The lock at the bottom sepa
 
 Right-click a version to rename it, export its PDF, update your source files with it, or delete it.
 
+Deleting a version also deletes the ones made from it. They go to Settings → Recently Deleted, and Restore brings them all back, along with any deleted version they were made from. Nothing there expires. Delete All removes them for good and frees the space.
+
 To select more than one, hover over a version and click the circle at the end of its row. <kbd>⌘</kbd>-click and <kbd>⇧</kbd>-click work as well, and <kbd>Esc</kbd> clears the selection.
 
 **Compare** uses the earliest version as the base. Each version gets a line style: solid, dashed, dotted, dash-dot, dash-dot-dot, long dash, then the same six again but thicker. The legend on the right counts how many places each version changed since the versions' common ancestor. Where several versions changed the same place, the margin shows all their lines.
@@ -103,7 +110,13 @@ The "Galley prompt" in Settings is sent along with every chat as developer instr
 
 ## Where things are stored
 
-Versions are in `.galley/` inside the paper's folder. Up to version 0.5.9 the folder was called `.zhupi/`, and Galley renames it when you open the paper. Compiling happens in `~/Library/Caches/Galley/`, so no `.aux` or `.log` files end up next to your paper. Figures and tables that the TeX reaches through `../` are found as well. Tables found that way can be edited too, and Update Source Files writes them back to where they are. If a script generates them, running it again replaces your changes.
+Versions are in `.galley/` inside the paper's folder, so they're still there after you switch to another project, and they come along if you move the folder. Up to version 0.5.9 the folder was called `.zhupi/`, and Galley renames it when you open the paper. Compiling happens in `~/Library/Caches/Galley/`, so no `.aux` or `.log` files end up next to your paper. Figures and tables that the TeX reaches through `../` are found as well. Tables found that way can be edited too, and Update Source Files writes them back to where they are. If a script generates them, running it again replaces your changes.
+
+To keep versions somewhere else, such as an external disk, choose a folder in Settings → Storage. Each project gets its own subfolder there. The paper you have open moves right away, and the others move the next time you open them. Galley finds a project in that folder by its path, so if you rename or move a paper, switch back to `.galley` first. If the disk isn't connected, the paper won't open until it is.
+
+Settings → Storage also shows how much space each project takes. Clearing the build cache is safe, but the next compile takes longer.
+
+Logs are in `~/Library/Logs/Galley/`: what Galley sent to Codex and got back, every TeX run with its output, and what you did in the app. They contain text from your papers, so look through them before you send them to anyone. Sign-in details and your answers to Codex's questions are left out. Logs older than 14 days are deleted, and so are the oldest ones once they add up to 60 MB. Settings → Logs shows the latest entries.
 
 Galley looks for updates every few hours and downloads them in the background. Click Update at the bottom left when it appears, or quit and reopen. You can also check by hand with Galley → Check for Updates.
 

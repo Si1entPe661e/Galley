@@ -160,6 +160,19 @@ export interface Doc {
   current: string
   /** 与文件夹内容一致的版本。 */
   synced: string
+  /** 最近删除，新的在前。 */
+  trash?: Trashed[]
+}
+
+/** 一次删掉的版本。 */
+export interface Trashed {
+  /** 第一个是选中删除的，其余是它后面的。 */
+  versions: Version[]
+  at: number
+  /** 合并过它们的版本 → 删除前的 merged。 */
+  links: Record<string, string[]>
+  /** 其中与文件夹内容一致的。 */
+  synced?: string
 }
 
 export type Engine = 'pdflatex' | 'xelatex' | 'lualatex'
@@ -244,6 +257,14 @@ export interface Settings {
   language?: Language
   /** 外观，未设置时跟随系统。 */
   theme?: 'light' | 'dark'
+  /** 配色。 */
+  palette?: string
+  /** PDF 纸张的颜色。 */
+  paper?: string
+  /** 版本存放在哪个文件夹，未设置时存在各个项目里。 */
+  store?: string
+  /** 项目文件夹 → 它的版本上次存在哪里。 */
+  homes?: Record<string, string>
   model: string | null
   effort: string
   recents: string[]
@@ -285,6 +306,24 @@ export interface Update {
   error?: string
 }
 
+/** 各个项目的版本与缓存占用的空间，单位是字节。 */
+export interface Usage {
+  projects: { root: string; dir: string; size: number }[]
+  cache: number
+  logs: number
+}
+
+export type LogArea = 'app' | 'codex' | 'tex'
+
+export interface LogEntry {
+  at: string
+  area: LogArea
+  what: string
+  ms?: number
+  error?: string
+  data?: string
+}
+
 export interface Layout {
   sidebar?: number
   inspector?: number
@@ -322,6 +361,11 @@ export interface Api {
   selectVersion(docId: string, versionId: string): Promise<void>
   renameVersion(docId: string, versionId: string, name: string): Promise<void>
   versionMenu(docId: string, versionId: string): Promise<'rename' | null>
+  /** 确认后移到最近删除。 */
+  deleteVersion(docId: string, versionId: string): Promise<void>
+  restoreVersion(docId: string, versionId: string): Promise<void>
+  /** 确认后清空最近删除。 */
+  emptyTrash(docId: string): Promise<void>
   exportMenu(docId: string, versionId: string): Promise<void>
   exportPdf(docId: string, versionId: string): Promise<void>
   /** 确认后用这个版本更新文件夹里的源文件。 */
@@ -359,6 +403,13 @@ export interface Api {
   signOut(): Promise<void>
   getSettings(): Promise<Settings>
   setSettings(patch: Partial<Settings>): Promise<Settings>
+  /** 改变版本存放的地方：放在各个项目里，或选一个文件夹。 */
+  setStore(where: 'project' | 'choose'): Promise<Settings>
+  getUsage(): Promise<Usage>
+  clearCache(): Promise<void>
+  readLogs(): Promise<LogEntry[]>
+  showLogs(): Promise<void>
+  clearLogs(): Promise<void>
   getUpdate(): Promise<Update>
   checkUpdate(): Promise<void>
   /** 换上新版并重新打开；不能替换自己时打开下载页。 */

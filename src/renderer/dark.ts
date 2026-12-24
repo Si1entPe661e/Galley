@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react'
+import { paletteOf, paperOf } from '../shared/palettes'
+import { useApp } from './state'
 
-// 深色模式下的 PDF：明暗按对比度反转、色相不变，白纸变深灰，最亮只到浅灰。
+// PDF 页面的颜色。浅色时像印在有色的纸上。深色时：明暗按对比度反转、色相不变，白纸变深灰，最亮只到浅灰。
 
 /** 白纸反转后的灰度，与样式表中的 --paper 一致。 */
 const PAPER = 0x26
@@ -68,6 +70,32 @@ export function invert(p: number): number {
 const keys = new Uint32Array(1 << 16)
 const values = new Uint32Array(1 << 16)
 
+/** 纸与字的颜色；深色时没有给出就是深灰和浅灰。 */
+export interface Tone {
+  key: string
+  dark: boolean
+  paper?: string
+  ink?: string
+}
+
+const GRAY_INK = 0xd7
+let toned = ''
+/** 各通道的灰度对应到这种纸和字的颜色上。 */
+let scales: Uint8ClampedArray[] | null = null
+
+function use({ key, paper, ink }: Tone) {
+  if (key === toned) return
+  toned = key
+  keys.fill(0)
+  values.fill(0)
+  scales = !paper || !ink ? null : [1, 3, 5].map((at) => {
+    const [a, b] = [paper, ink].map((c) => parseInt(c.slice(at, at + 2), 16))
+    return Uint8ClampedArray.from({ length: 256 }, (_, v) => a + ((v - PAPER) * (b - a)) / (GRAY_INK - PAPER))
+  })
+}
+
+const tint = (p: number) => (scales ? ((255 << 24) | (scales[2][(p >> 16) & 255] << 16) | (scales[1][(p >> 8) & 255] << 8) | scales[0][p & 255]) >>> 0 : p)
+
 /** 图片以白底为主（曲线图、表格截图、扫描页）时随页面反转，否则当作照片。 */
 function isPhoto(px: Uint32Array, width: number, [x0, y0, x1, y1]: number[]): boolean {
   const step = Math.max(1, Math.floor(Math.sqrt(((x1 - x0) * (y1 - y0)) / 6000)))
@@ -86,10 +114,19 @@ function isPhoto(px: Uint32Array, width: number, [x0, y0, x1, y1]: number[]): bo
   return white < all * 0.1 && light < all * 0.45
 }
 
-/** 把画好的一页转为深色。images 为 pdf.js 记录的图片位置：每张三个角，按画布宽高归一。 */
-export function darken(canvas: HTMLCanvasElement, images: ArrayLike<number> | null): void {
+/** 给画好的一页上色，纸和字用 tone 的颜色。images 为 pdf.js 记录的图片位置：每张三个角，按画布宽高归一。 */
+export function colour(canvas: HTMLCanvasElement, images: ArrayLike<number> | null, tone: Tone): void {
   const { width, height } = canvas
   const ctx = canvas.getContext('2d')!
+  if (!tone.dark) {
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.globalCompositeOperation = 'multiply'
+    ctx.fillStyle = tone.paper!
+    ctx.fillRect(0, 0, width, height)
+    return ctx.restore()
+  }
+  use(tone)
   const data = ctx.getImageData(0, 0, width, height)
   const px = new Uint32Array(data.data.buffer)
 
@@ -115,7 +152,7 @@ export function darken(canvas: HTMLCanvasElement, images: ArrayLike<number> | nu
       const h = Math.imul(p, 0x9e3779b1) >>> 16
       if (keys[h] !== p) {
         keys[h] = p
-        values[h] = invert(p)
+        values[h] = tint(invert(p))
       }
       out = values[h]
     }
@@ -136,4 +173,16 @@ const subscribe = (f: () => void) => {
   scheme.addEventListener('change', f)
   return () => scheme.removeEventListener('change', f)
 }
-export const useDark = () => useSyncExternalStore(subscribe, () => scheme.matches)
+const useDark = () => useSyncExternalStore(subscribe, () => scheme.matches)
+
+const tones = new Map<string, Tone>()
+/** PDF 现在用的颜色；白纸黑字、按原样显示时为空。 */
+export function useTone(): Tone | null {
+  const dark = useDark()
+  const palette = paletteOf(useApp((s) => s.settings?.palette))
+  const paper = paperOf(useApp((s) => s.settings?.paper))
+  if (!dark && !paper) return null
+  const key = `${(paper ?? palette).id} ${dark}`
+  if (!tones.has(key)) tones.set(key, { key, dark, ...(!dark ? { paper: paper!.light } : paper ? { paper: paper.dark, ink: paper.ink } : { paper: palette.dark.paper, ink: palette.dark.ink }) })
+  return tones.get(key)!
+}

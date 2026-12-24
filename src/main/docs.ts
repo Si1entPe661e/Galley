@@ -2,17 +2,18 @@ import { EventEmitter } from 'node:events'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { beside, many, shown, tr } from '../shared/i18n'
-import type { Annotation, Change, Doc, Engine, Group, NewAnnotation, Progress, Rect, Reply, Settings, Version } from '../shared/types'
+import type { Annotation, Change, Doc, Engine, Group, NewAnnotation, Progress, Rect, Reply, Settings, Trashed, Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
 import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
 import { partial } from '../shared/partial'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
 import { type Codex, Stopped, type Stream, message } from './codex'
 import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, PLAN_INSTRUCTIONS, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
+import { log } from './log'
 import { Press, type Sheet } from './press'
 import { references } from './skills'
 import { CACHE } from './home'
-import { Store, sha256, uid } from './store'
+import { type Places, Store, sha256, uid } from './store'
 import { type BuildResult, type BuildOptions, type SyncSource, climb, collect, compile, findMain, guessEngine, listMains, pdfProducer, pdfToSource, patience, sourceToPdf, syncAt } from './tex'
 
 interface Entry {
@@ -128,6 +129,23 @@ export class Docs extends EventEmitter {
     return this.entry(id).doc
   }
 
+  /** 版本存在哪里。 */
+  get places(): Places {
+    const { store, homes } = this.settings()
+    return { userData: this.userData, store, homes }
+  }
+
+  home(id: string): string {
+    return this.entry(id).store.dir
+  }
+
+  /** 打开着的文档都搬到 places 指定的地方，每搬好一个项目就告知它的新位置。 */
+  async relocate(places: Places, moved: (root: string, dir: string) => void): Promise<void> {
+    const roots = new Map<string, Store[]>()
+    for (const { doc, store } of this.entries.values()) roots.set(doc.root, [...(roots.get(doc.root) ?? []), store])
+    for (const [root, stores] of roots) moved(root, await Store.relocate(stores, root, places))
+  }
+
   /** 正在修改、编译或再抽。 */
   get busy() {
     return [...this.entries.values()].some((e) => e.doc.versions.some((v) => v.status === 'writing' || v.status === 'compiling' || v.building || v.changes.some((c) => c.rolling)))
@@ -141,21 +159,13 @@ export class Docs extends EventEmitter {
 
   async open(root: string, pdfPath: string): Promise<Doc> {
     for (const e of this.entries.values()) if (e.doc.root === root && e.doc.pdfPath === pdfPath) return this.reopen(e)
-    const store = await Store.open(root, this.userData)
+    const store = await Store.open(root, this.places)
+    log('app', 'versions', store.dir)
     let doc = await store.load(pdfPath)
     if (doc) {
       doc.root = root
       if (this.entries.has(doc.id)) doc.id = uid() + uid()
-      for (const v of doc.versions) {
-        if (v.status === 'writing' || v.status === 'compiling') {
-          v.status = v.changes.some((c) => c.conflict) ? 'conflict' : 'failed'
-          v.error = tr('Interrupted', '已中断')
-          if (v.status === 'failed' && !v.merged) v.changes = []
-        }
-        v.proofs = undefined
-        v.building = false
-        for (const c of v.changes) c.rolling = 0
-      }
+      doc.versions.forEach(halted)
       await this.mend(store, doc)
     } else doc = await this.create(store, root, pdfPath)
     const e: Entry = { doc, store, aborts: new Map(), builds: new Map(), retried: new Set(), previews: new Map(), base: Promise.resolve(), presses: new Map(), proofs: new Map() }
@@ -309,7 +319,7 @@ export class Docs extends EventEmitter {
 
   private nextName(doc: Doc) {
     let n = doc.versions.length + 1
-    while (doc.versions.some((v) => v.name === `Version ${n}` || v.name === `版本 ${n}`)) n++
+    while (all(doc).some((v) => v.name === `Version ${n}` || v.name === `版本 ${n}`)) n++
     return tr(`Version ${n}`, `版本 ${n}`)
   }
 
@@ -349,7 +359,7 @@ export class Docs extends EventEmitter {
     const more = r.inputs.filter((p) => !doc.inputs?.includes(p))
     doc.inputs = [...(doc.inputs ?? []), ...more]
     for (const p of more) {
-      const lack = () => doc.versions.filter((v) => !(p in v.sources) && Object.keys(v.sources).length)
+      const lack = () => all(doc).filter((v) => !(p in v.sources) && Object.keys(v.sources).length)
       const text = lack().length ? await readFile(join(doc.root, p), 'utf8').catch(() => null) : null
       if (text === null) continue
       const sha = await store.put(text)
@@ -501,21 +511,73 @@ export class Docs extends EventEmitter {
     return out
   }
 
+  /** 连同其后的版本一起移到最近删除。 */
   remove(id: string, versionId: string) {
     const e = this.entry(id)
     const { doc } = e
     const v = this.version(e, versionId)
     if (!v.parentId) return
-    const gone = new Set([v.id, ...this.descendants(id, versionId).map((x) => x.id)])
-    for (const g of gone) e.aborts.get(g)?.abort()
-    doc.versions = doc.versions.filter((x) => !gone.has(x.id))
-    for (const x of doc.versions) if (x.merged) x.merged = x.merged.filter((m) => !gone.has(m))
-    const parent = doc.versions.find((x) => x.id === v.parentId)!
+    const gone = [v, ...this.descendants(id, versionId)]
+    const ids = new Set(gone.map((x) => x.id))
+    const links = Object.fromEntries(all(doc).filter((x) => !ids.has(x.id) && x.merged?.some((m) => ids.has(m))).map((x) => [x.id, x.merged!]))
+    const kept = structuredClone(gone)
+    kept.forEach(halted)
+    const trashed: Trashed = { versions: kept, at: Date.now(), links, synced: ids.has(doc.synced) ? doc.synced : undefined }
+    this.drop(e, gone)
+    doc.trash = [trashed, ...(doc.trash ?? [])]
+    this.commit(e)
+  }
+
+  private drop(e: Entry, gone: Version[]) {
+    const { doc } = e
+    const ids = new Set(gone.map((x) => x.id))
+    for (const id of ids) e.aborts.get(id)?.abort()
+    doc.versions = doc.versions.filter((x) => !ids.has(x.id))
+    for (const x of all(doc)) if (x.merged) x.merged = x.merged.filter((m) => !ids.has(m))
+    const parent = doc.versions.find((x) => x.id === gone[0].parentId)!
     const used = new Set(doc.versions.flatMap((x) => x.request.map((a) => a.id)))
     for (const a of parent.annotations) if (!used.has(a.id)) a.submitted = false
-    if (gone.has(doc.current)) doc.current = parent.id
-    if (gone.has(doc.synced)) doc.synced = parent.id
+    if (ids.has(doc.current)) doc.current = parent.id
+    if (ids.has(doc.synced)) doc.synced = parent.id
+  }
+
+  /** 从最近删除里放回来，并转到它。 */
+  restore(id: string, versionId: string) {
+    const e = this.entry(id)
+    const { doc } = e
+    const back = (of: string) => {
+      const t = doc.trash?.find((x) => x.versions.some((v) => v.id === of))
+      if (!t) return
+      const [first] = t.versions
+      // 上级也删掉了的，先放回上级
+      if (!doc.versions.some((v) => v.id === first.parentId)) back(first.parentId!)
+      const parent = doc.versions.find((v) => v.id === first.parentId)
+      if (!parent) return
+      doc.trash = doc.trash!.filter((x) => x !== t)
+      doc.versions = [...doc.versions, ...t.versions].sort((a, b) => a.createdAt - b.createdAt)
+      for (const x of all(doc)) {
+        const was = t.links[x.id]
+        if (was) x.merged = [...new Set([...was.filter((m) => doc.versions.some((v) => v.id === m)), ...(x.merged ?? [])])]
+      }
+      // 删除时回到待提交的批注，没有再改过的算作已提交
+      for (const a of parent.annotations) if (first.request.some((r) => r.id === a.id && r.comment === a.comment)) a.submitted = true
+      if (t.synced && doc.synced === parent.id) doc.synced = t.synced
+    }
+    back(versionId)
+    if (!doc.versions.some((v) => v.id === versionId)) return
+    this.select(id, versionId)
+  }
+
+  /** 清空最近删除，并删掉只有它们用到的内容。 */
+  async emptyTrash(id: string) {
+    const e = this.entry(id)
+    const { doc, store } = e
+    const gone = doc.trash
+    if (!gone?.length) return
+    doc.trash = undefined
     this.commit(e)
+    const live = [...this.entries.values()].filter((x) => x.store.dir === store.dir).map((x) => JSON.stringify(x.doc))
+    for (const t of gone) await store.discard(JSON.stringify(t.versions), t.at, live)
   }
 
   // 修改
@@ -555,7 +617,10 @@ export class Docs extends EventEmitter {
     const e = this.entry(id)
     const v = this.version(e, versionId)
     e.aborts.get(versionId)?.abort()
-    if (v.status !== 'writing' || !v.changes.some((c) => c.conflict)) return this.remove(id, versionId)
+    if (v.status !== 'writing' || !v.changes.some((c) => c.conflict)) {
+      if (v.parentId) this.drop(e, [v, ...this.descendants(id, versionId)])
+      return this.commit(e)
+    }
     v.status = 'conflict'
     this.commit(e)
   }
@@ -1235,16 +1300,36 @@ export class Docs extends EventEmitter {
     const { current } = e.doc
     await this.pullFolder(e)
     e.doc.current = current
-    for (const { file, text } of await this.pendingWrites(id, versionId)) await writeFile(join(e.doc.root, file), text)
+    for (const { file, text } of await this.pendingWrites(id, versionId)) {
+      await writeFile(join(e.doc.root, file), text)
+      log('app', 'write', { file: join(e.doc.root, file), length: text.length })
+    }
     e.doc.synced = versionId
     this.commit(e)
   }
 }
 
+/** 连同最近删除的。 */
+const all = (doc: Doc): Version[] => [...doc.versions, ...(doc.trash ?? []).flatMap((t) => t.versions)]
+
 /** 论文用到的文件；还没编译过时都算。 */
 const part = (doc: Doc, p: string) => !doc.inputs || p === doc.main || !/\.(tex|ltx|tikz)$/i.test(p) || doc.inputs.includes(p)
 
 const key = (v: Version) => v.changes.map((c) => c.chosen).join(',')
+
+/** 没有做完的修改和编译不会再继续。 */
+function halted(v: Version) {
+  if (v.status === 'writing' || v.status === 'compiling') {
+    v.status = v.changes.some((c) => c.conflict) ? 'conflict' : 'failed'
+    v.error = tr('Interrupted', '已中断')
+    if (v.status === 'failed' && !v.merged) v.changes = []
+  }
+  // 换了方案还没编译完，PDF 仍是换之前的
+  if (v.building) Object.assign(v, { pdf: null, synctex: null })
+  v.proofs = undefined
+  v.building = false
+  for (const c of v.changes) c.rolling = 0
+}
 
 function clean(list: string[], original: string, have: string[] = []): string[] {
   const seen = new Set([original, ...have].map((s) => s.trim()))

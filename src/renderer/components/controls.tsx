@@ -1,5 +1,5 @@
 import { type ReactNode, useLayoutEffect, useRef } from 'react'
-import { tr } from '../../shared/i18n'
+import { locale, tr } from '../../shared/i18n'
 import { Icon, type SymbolName } from '../icon'
 import { useMention } from './Mention'
 
@@ -81,6 +81,29 @@ export function Stepper(p: { value: number; onChange: (n: number) => void; min?:
       </button>
     </div>
   )
+}
+
+export const Row = ({ label, title, children }: { label: string; title?: string; children: ReactNode }) => (
+  <div className="field">
+    <span title={title}>{label}</span>
+    <div>{children}</div>
+  </div>
+)
+
+export const Select = (p: { value: string; onChange: (v: string) => void; children: ReactNode }) => (
+  <label className="select">
+    <select value={p.value} onChange={(e) => p.onChange(e.target.value)}>{p.children}</select>
+    <Icon name="chevron.up.chevron.down" size={0.58} />
+  </label>
+)
+
+/** 今天的显示几点，以前的显示几月几日。 */
+export function stamp(t: number) {
+  const d = new Date(t)
+  const same = d.toDateString() === new Date().toDateString()
+  return same
+    ? d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    : d.toLocaleDateString(locale(), { month: tr('short', 'numeric'), day: 'numeric' })
 }
 
 export function Spinner({ size = 14 }: { size?: number }) {

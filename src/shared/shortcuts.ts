@@ -18,6 +18,8 @@ export const commands = () =>
     source: { label: tr('Update Source Files…', '更新源文件…'), keys: 'Cmd+S' },
     export: { label: tr('Export PDF…', '导出 PDF…'), keys: 'Shift+Cmd+E' },
     reveal: { label: tr('Show in Finder', '在访达中显示'), keys: 'Alt+Cmd+R' },
+    rename: { label: tr('Rename Version', '重命名版本'), keys: 'Alt+Cmd+Return' },
+    delete: { label: tr('Delete Version', '删除版本'), keys: 'Alt+Cmd+Backspace' },
     old: { label: tr('Before', '修改前'), keys: 'Cmd+1' },
     new: { label: tr('After', '修改后'), keys: 'Cmd+2' },
     split: { label: tr('Side by Side', '对照'), keys: 'Cmd+3' },
@@ -45,7 +47,7 @@ export const commands = () =>
 
 export type CommandName = keyof ReturnType<typeof commands>
 
-const GLYPH: Record<string, string> = { Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Cmd: '⌘', Return: '↩', Up: '↑', Down: '↓', '-': '−' }
+const GLYPH: Record<string, string> = { Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Cmd: '⌘', Return: '↩', Backspace: '⌫', Up: '↑', Down: '↓', '-': '−' }
 /** 按系统菜单的写法：⌃⌥⇧⌘ 在前，按键在后。 */
 export const glyphs = (keys: string): string[] => {
   const parts = keys.split('+')
@@ -67,7 +69,7 @@ export function shortcuts(): ShortcutGroup[][] {
   return [
     [
       { title: tr('View', '显示'), rows: [row('old'), row('new'), row('split'), row('preview'), row('zoomIn'), row('zoomOut'), row('zoomFit'), row('sidebar'), row('inspector')] },
-      { title: tr('Versions', '版本'), rows: [row('versionBack'), row('versionNext'), key(tr('Select Several', '多选'), ['⌘', click], ['⇧', click])] }
+      { title: tr('Versions', '版本'), rows: [row('versionBack'), row('versionNext'), row('rename'), row('delete'), key(tr('Select Several', '多选'), ['⌘', click], ['⇧', click])] }
     ],
     [
       { title: tr('Mark Up', '标注'), rows: [row('select'), row('highlight'), row('underline'), row('strike'), row('area')] },

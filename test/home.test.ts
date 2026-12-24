@@ -53,11 +53,11 @@ test('两个目录都在：设置以新的为准，旧的里多出来的版本�
 
   // 不可写的文件夹，版本存在应用数据里
   const locked = '/dev/null/paper'
-  const old = await Store.open(locked, l.at('Application Support/Zhupi'))
+  const old = await Store.open(locked, { userData: l.at('Application Support/Zhupi') })
   await old.save({ id: 'one', pdfPath: 'main.pdf' } as any)
   const sha = await old.put('text')
   await fillStores(l.at('Application Support/Zhupi/stores'), join(l.data, 'stores'))
-  const now = await Store.open(locked, l.data)
+  const now = await Store.open(locked, { userData: l.data })
   assert.equal((await now.load('main.pdf'))?.id, 'one')
   assert.equal(await now.text(sha), 'text')
   assert.ok(existsSync(join(old.dir, 'objects', sha)))

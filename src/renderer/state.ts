@@ -15,6 +15,9 @@ export type Side = 'old' | 'new'
 
 export type Tool = 'select' | Pen | 'area'
 
+/** 设置里的各页。 */
+export type SettingsPage = 'general' | 'appearance' | 'codex' | 'paper' | 'deleted' | 'storage' | 'logs'
+
 export interface Draft {
   id: string | null
   side: Side
@@ -72,6 +75,10 @@ interface State {
   inspector: boolean
   tab: 'changes' | 'notes'
   sheet: 'settings' | 'skills' | 'shortcuts' | null
+  /** 设置上次看的是哪一页。 */
+  page: SettingsPage
+  /** 正在改名的版本。 */
+  renaming: string | null
   draft: Draft | null
   open: { change: string; side: Side } | null
   hover: string | null
@@ -110,6 +117,8 @@ export const useApp = create<State>(() => ({
   inspector: true,
   tab: 'changes',
   sheet: null,
+  page: 'general',
+  renaming: null,
   draft: null,
   open: null,
   hover: null,
@@ -256,7 +265,7 @@ export async function openPdfEntry(path: string) {
   const doc = await attempt(window.api.openDoc(path))
   if (!doc || n !== opening) return
   comparing++
-  set({ doc, saved: doc, compare: null, picked: [], draft: null, open: null, reveal: null, overall: '', group: null, into: [], ...fresh(doc) })
+  set({ doc, saved: doc, compare: null, picked: [], draft: null, open: null, reveal: null, overall: '', group: null, into: [], renaming: null, ...fresh(doc) })
 }
 
 export async function newChat() {
