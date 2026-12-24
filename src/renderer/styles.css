@@ -342,6 +342,24 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .boxes .cut { stroke: color-mix(in srgb, var(--tint) 75%, var(--paper)); stroke-width: 0.7; }
 .boxes .dots { stroke: var(--tint); stroke-width: 1.2; stroke-dasharray: 0 3; stroke-linecap: round; }
 @keyframes appear { from { opacity: 0; } }
+.sticky { position: absolute; z-index: 3; padding: 7px; border-radius: 4px 4px 10px 4px; text-align: left; font-size: var(--tiny); line-height: 15px; color: color-mix(in srgb, var(--ink) 88%, rgb(var(--ink-c))); background: color-mix(in srgb, rgb(var(--ink-c)) var(--fill-k), var(--paper)); box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--ink-d) 55%, transparent), 0 1px 5px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.4)); --fill-k: 30%; cursor: pointer; touch-action: none; transition: box-shadow 0.18s, opacity 0.2s; }
+@media (prefers-color-scheme: dark) { .sticky { --fill-k: 24%; } }
+.sticky > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--rows, 4); overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; }
+.sticky :is(i, b) { font-style: normal; font-weight: 600; margin-right: 5px; color: color-mix(in srgb, var(--ink) 45%, var(--ink-d)); }
+.sticky.small > i { margin: 0; line-height: 20px; }
+.sticky.small { width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border-radius: 4px 4px 7px 4px; margin: -10px; color: var(--ink-d); }
+.sticky.small > span { display: none; }
+.sticky.right { right: var(--right); }
+.sticky.soft { opacity: 0.6; }
+.sticky.out { opacity: 0.4; }
+.sticky.on { box-shadow: 0 0 0 1.5px var(--ink-d), 0 2px 8px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.5)); }
+.sticky.drag { z-index: 6; cursor: grabbing; transition: none; }
+.sticky:is(:hover, :focus-visible):not(.drag, .on) { z-index: 4; opacity: 1; }
+.sticky:is(:hover, :focus-visible):not(.drag, .on) > span { display: block; }
+.sticky.right:is(:hover, :focus-visible):not(.drag, .on) { right: max(var(--right), var(--covered)); width: max-content !important; max-width: 240px; }
+.sticky.small:is(:hover, :focus-visible):not(.drag, .on) { display: block; width: max-content; max-width: 240px; height: auto; padding: 7px; color: color-mix(in srgb, var(--ink) 88%, rgb(var(--ink-c))); }
+.sticky.small:is(:hover, :focus-visible):not(.drag, .on) > :is(.icon, i) { display: none; }
+.pane.busy .sticky { animation: breathe 1.8s ease-in-out infinite; }
 .badge { position: absolute; z-index: 2; transform: translateY(-50%); transform-origin: 0 0; min-width: 20px; height: 20px; border-radius: 10px; padding: 0 6px; font: 600 var(--tiny)/20px var(--sans); text-align: center; color: color-mix(in oklab, var(--tint) 82%, var(--ink)); background: color-mix(in srgb, var(--tint) 15%, transparent); font-variant-numeric: tabular-nums; cursor: pointer; transition: color 0.22s, background 0.22s; }
 .badge:is(.hover, .open) { color: var(--on); background: var(--tint); }
 .badge.keyed { display: grid; place-items: center; align-content: center; height: auto; padding: 3px 7px; color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
@@ -447,6 +465,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .row .brief { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .row q { quotes: none; color: var(--label-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mark { flex: none; width: 3px; align-self: stretch; margin: 2px 0; border-radius: 1.5px; background: rgb(var(--ink-c)); }
+.mark.stuck { width: 9px; height: 9px; align-self: flex-start; margin: 5px 0 0 -3px; border-radius: 2px 2px 4px 2px; }
 .done .mark { opacity: 0.4; }
 .number { flex: none; min-width: 9px; text-align: right; color: var(--label-2); font-variant-numeric: tabular-nums; }
 .number:has(+ .mark) { margin-right: -2px; }
@@ -660,7 +679,7 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .columns h3 { padding: 0 14px 5px; font-size: var(--note); font-weight: 600; color: var(--label-2); }
 .shortcuts .card { padding: 0 14px; }
 .shortcuts .card > div { height: 30px; display: flex; align-items: center; justify-content: space-between; gap: 12px; white-space: nowrap; }
-@media (max-height: 680px) { .shortcuts .card > div { height: 25px; } }
+@media (max-height: 680px) { .shortcuts .card > div { height: 24px; } }
 .shortcuts .card > div + div { border-top: 0.5px solid var(--line); }
 .shortcuts dd { display: flex; gap: 12px; color: var(--label-2); }
 .shortcuts kbd { display: flex; gap: 1px; font: inherit; }

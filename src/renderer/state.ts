@@ -15,7 +15,7 @@ declare global {
 export type Mode = 'old' | 'new' | 'split'
 export type Side = 'old' | 'new'
 
-export type Tool = 'select' | Pen | 'area'
+export type Tool = 'select' | Pen | 'area' | 'note'
 
 /** 设置里的各页。 */
 export type SettingsPage = 'general' | 'appearance' | 'codex' | 'paper' | 'deleted' | 'storage' | 'logs'
@@ -29,10 +29,11 @@ export interface Toast {
 export interface Draft {
   id: string | null
   side: Side
-  kind: 'text' | 'area'
+  kind: Annotation['kind']
   pen: Pen
   ink: Ink
   quote: string
+  spot?: Annotation['spot']
   rects: Rect[]
   comment: string
   /** 所在的组，与打开时所在的组。 */
@@ -176,7 +177,7 @@ export const attempt = async <T>(p: Promise<T>): Promise<T | undefined> => {
   }
 }
 
-const isPen = (t: Tool): t is Pen => t !== 'select' && t !== 'area'
+const isPen = (t: Tool): t is Pen => t !== 'select' && t !== 'area' && t !== 'note'
 const remember = (patch: Partial<Settings>) => void attempt(window.api.setSettings(patch)).then((settings) => settings && set({ settings }))
 
 /** 换工具；正在写批注时，同时改这一条的标法。改已有的批注时不影响下一条。 */
@@ -298,7 +299,7 @@ export function tourStep({ doc, settings, draft, compare }: State): TourStep | n
 export async function startTour() {
   set({ sheet: null, inspector: true })
   await useFolder(window.api.startTour())
-  set({ settings: await window.api.getSettings(), ...(get().tool === 'select' || get().tool === 'area' ? { tool: 'highlight' as Tool } : {}) })
+  set({ settings: await window.api.getSettings(), ...(!isPen(get().tool) ? { tool: 'highlight' as Tool } : {}) })
 }
 
 export const endTour = () => save({ tour: undefined })

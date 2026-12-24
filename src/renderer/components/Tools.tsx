@@ -8,7 +8,7 @@ import { Icon, type SymbolName } from '../icon'
 import { type Tool, changed, setInk, setTool, useApp, versionOf } from '../state'
 import { stepNotes } from './Composer'
 
-export const ICON: Record<Tool, SymbolName> = { select: 'character.cursor.ibeam', highlight: 'highlighter', underline: 'underline', strike: 'strikethrough', area: 'rectangle.dashed' }
+export const ICON: Record<Tool, SymbolName> = { select: 'character.cursor.ibeam', highlight: 'highlighter', underline: 'underline', strike: 'strikethrough', area: 'rectangle.dashed', note: 'note.text' }
 export const inkName = (ink: Ink) => ({ yellow: tr('Yellow', '黄色'), red: tr('Red', '红色'), green: tr('Green', '绿色'), blue: tr('Blue', '蓝色'), purple: tr('Purple', '紫色'), pink: tr('Pink', '粉色'), orange: tr('Orange', '橙色'), gray: tr('Gray', '灰色') })[ink]
 
 const Pick = ({ on, label, ink, onClick, children }: { on: boolean; label: string; ink?: Ink; onClick: () => void; children: ReactNode }) => (
@@ -25,7 +25,7 @@ const Inks = ({ value, onPick }: { value: Ink; onPick: (c: Ink) => void }) => (
   </div>
 )
 
-/** 批注框里的一行：只改这一条的标法与颜色，不影响下一条。框选没有标法。 */
+/** 批注框里的一行：只改这一条的标法与颜色，不影响下一条。框选和便签没有标法。 */
 export const Look = ({ pen, ink, onChange }: { pen?: Pen; ink: Ink; onChange: (look: { pen?: Pen; ink?: Ink }) => void }) => (
   <div className="kinds" onMouseDown={(e) => e.preventDefault()}>
     {pen && <Pens all={PENS} value={pen} size={0.72} onPick={(pen) => onChange({ pen })} />}
@@ -36,7 +36,7 @@ export const Look = ({ pen, ink, onChange }: { pen?: Pen; ink: Ink; onChange: (l
 /** 页面右侧的标注工具、颜色，以及撤销和重做。批注框打开时，标法与颜色改的也是正在写的这一条。 */
 export function Tools() {
   const { tool, ink } = useApp(
-    useShallow((s) => ({ tool: s.draft?.kind === 'text' ? s.draft.pen : s.draft ? 'area' : s.tool, ink: s.draft?.ink ?? s.settings?.ink ?? 'yellow' }))
+    useShallow((s) => ({ tool: s.draft?.kind === 'text' ? s.draft.pen : s.draft ? s.draft.kind : s.tool, ink: s.draft?.ink ?? s.settings?.ink ?? 'yellow' }))
   )
   // 正在写的也算一步
   const can = useApp(
@@ -49,7 +49,7 @@ export function Tools() {
   return (
     // 焦点留在批注框
     <div className="tools glass" onMouseDown={(e) => e.preventDefault()}>
-      <Pens all={['select', ...PENS, 'area'] as Tool[]} value={tool} size={0.8} onPick={setTool} />
+      <Pens all={['select', ...PENS, 'area', 'note'] as Tool[]} value={tool} size={0.8} onPick={setTool} />
       <Inks value={ink} onPick={setInk} />
       <div className="undo">
         {(['undo', 'redo'] as const).map((k) => {

@@ -15,12 +15,17 @@ export type Ink = 'yellow' | 'red' | 'green' | 'blue' | 'purple' | 'pink' | 'ora
 
 export interface Annotation {
   id: string
-  kind: 'text' | 'area'
+  /** 选中的文字、框出的一块，或贴在一点上的便签。 */
+  kind: 'text' | 'area' | 'note'
   /** 未设置时为黄色高亮。 */
   pen?: Pen
   ink?: Ink
+  /** 所选的文字；便签是附近的几行。 */
   quote: string
+  /** 便签的第一个是它自己，第二个是旁边那一行。 */
   rects: Rect[]
+  /** 便签在 quote 里的位置，以及是不是和那一行并排。 */
+  spot?: { at: number; beside: boolean }
   /** 在上级 PDF 上勾画时的位置。 */
   parentRects?: Rect[]
   /** 所选内容所在的修改。 */
@@ -379,7 +384,7 @@ export interface Api {
   setPlainText(docId: string, text: string): Promise<void>
   /** groups 是它正好属于的几组，不给时不变。 */
   addAnnotation(docId: string, versionId: string, a: NewAnnotation, groups?: string[]): Promise<string>
-  updateAnnotation(docId: string, versionId: string, id: string, patch: Partial<Annotation>, groups?: string[]): Promise<void>
+  updateAnnotation(docId: string, versionId: string, id: string, patch: Partial<Annotation> & Pick<NewAnnotation, 'imageData'>, groups?: string[]): Promise<void>
   removeAnnotation(docId: string, versionId: string, id: string): Promise<void>
   /** id 为空时新建一组。 */
   saveGroup(docId: string, versionId: string, group: Omit<Group, 'id' | 'letter'> & { id: string | null }): Promise<void>

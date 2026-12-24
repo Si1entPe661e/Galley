@@ -101,6 +101,7 @@ function commands(name: CommandName | 'chat-open') {
     case 'underline':
     case 'strike':
     case 'area':
+    case 'note':
       return setTool(name)
     case 'undo':
     case 'redo':

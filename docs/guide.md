@@ -27,6 +27,7 @@ To see the screen again, choose Help → Get Started. The sample paper starts ov
 | Highlight / underline / strike through | <kbd>⇧⌘H</kbd> / <kbd>⇧⌘U</kbd> / <kbd>⇧⌘X</kbd> |
 | Select text without commenting | <kbd>⇧⌘T</kbd> |
 | Comment on a figure or table | <kbd>⇧⌘R</kbd>, then drag a box |
+| Stick a note on the page | <kbd>⇧⌘N</kbd>, then click |
 | Mention a skill or a file | <kbd>@</kbd> in a comment |
 | Delete the selected comment | <kbd>⌫</kbd> |
 | Undo / redo | <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> |
@@ -55,6 +56,8 @@ If white pages are hard on your eyes, pick a paper color under PDF Pages on the 
 ## Comments
 
 The tools at the right edge of the page set how your marks look: highlight, underline or strikethrough, in one of eight colors. Galley remembers the last ones you used. The comment box has the same choices, but there they only change the comment you're on, so you can also click an old mark and give it another color. If you strike something out and leave the comment empty, Codex deletes it.
+
+When there's nothing to select, such as "add a sentence on the sample here", use a sticky note: pick the last tool, click a spot on the page and write. Codex gets the lines around the note and works out whether to add something there, change what's next to it, or answer you. In an empty margin the note shows its text. Where there's no room it shrinks to its number, and you point at it to read it. Drag a note to move it. When the paper is typeset again, the note stays with the lines it was next to.
 
 To delete a comment, click its mark or its row in the list and press <kbd>⌫</kbd>. Once you've started typing in the comment box, <kbd>⌫</kbd> only deletes text. The arrows below the colors undo and redo what you did to comments and groups, deleting included. Submitting starts the history over.
 

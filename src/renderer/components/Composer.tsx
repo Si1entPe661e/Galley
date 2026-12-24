@@ -1,17 +1,57 @@
 import { useEffect, useRef, useState } from 'react'
 import { tr } from '../../shared/i18n'
 import { groupName, openGroups } from '../../shared/notes'
+import { quoted, textRects } from '../../shared/sticky'
 import { words } from '../../shared/text'
-import type { Rect } from '../../shared/types'
+import type { Annotation, Doc, NewAnnotation, Rect, Version } from '../../shared/types'
 import { Icon } from '../icon'
 import { locateChange, touching } from '../locate'
 import { type PdfFile, type Region, cropPng, openPdf, regionsToRects } from '../pdf'
-import { type Draft, attempt, basis, changed, comparable, get, laidOut, removeNote, revealNote, set, startGroup, versionOf } from '../state'
+import { type Draft, type Side, attempt, basis, changed, comparable, get, laidOut, removeNote, revealNote, set, startGroup, versionOf } from '../state'
+import { followed, sight, stickAt } from '../sticky'
 import { Look } from './Tools'
 import { GrowText, IconButton, Stepper } from './controls'
 import { panes } from './panes'
 
-/** 保存当前批注，同时换算出它在另一份排版中的位置。返回批注的 id。 */
+type Placed = Pick<Annotation, 'rects' | 'parentRects' | 'changeIds' | 'pdf' | 'pageSize'> & Pick<NewAnnotation, 'imageData'>
+
+/** 一条批注在页面上的位置，同时换算出它在另一份排版中的位置。 */
+async function placing(doc: Doc, v: Version, draft: Pick<Draft, 'side' | 'kind' | 'quote' | 'spot' | 'rects'>, file: PdfFile): Promise<Placed> {
+  const page = draft.rects[0].page
+  let { rects } = draft
+  let parentRects: Rect[] | undefined
+  let pdf = file.sha
+  const { ids, inside } = touching(textRects(draft), panes.handles[draft.side]?.regions ?? new Map())
+  if (comparable(doc, v)) {
+    // 旧稿与“修改后”用同一版面，预览是新的排版；两边的位置都记下
+    const clean = draft.side === 'new' && (get().preview || laidOut(doc, v))
+    const base = basis(doc, clean ? versionOf(doc, v.parentId)! : v)
+    // 那份打不开时，批注照样留下，只记所在的这一侧
+    const target = base.pdf ? await openPdf(doc.id, base.pdf).catch(() => null) : null
+    let found: Rect[] = []
+    if (target && draft.kind === 'note') found = followed(await target.index, draft)
+    else if (target) {
+      // 选中的句子已经改写时，对应到改写的那处；其余按文字查找
+      const changed = async () => {
+        const hits = v.changes.filter((c) => ids.includes(c.id))
+        return (await Promise.all(hits.map((c) => locateChange(doc, v, c, target, clean ? 'old' : 'new', !clean && base.version !== v)))).flat()
+      }
+      let at: Region[] = inside ? await changed().catch(() => []) : []
+      if (!at.length) at = (await target.index).find(words(draft.quote).map((w) => w.t), page, 0.7) ?? (await changed().catch(() => []))
+      found = regionsToRects(at)
+    }
+    if (clean) parentRects = found.length ? found : undefined
+    else {
+      parentRects = rects
+      rects = found
+      pdf = target?.sha ?? pdf
+    }
+  }
+  const imageData = draft.kind === 'area' ? await cropPng(file, draft.rects[0]) : draft.kind === 'note' ? await sight(file, draft).catch(() => undefined) : undefined
+  return { rects, parentRects, changeIds: ids.length ? ids : undefined, pdf, pageSize: file.sizes[page - 1], imageData }
+}
+
+/** 保存当前批注，返回它的 id。 */
 export async function saveDraft(draft: Draft, file: PdfFile): Promise<string | undefined> {
   const { doc, draws } = get()
   const v = versionOf(doc)
@@ -22,54 +62,33 @@ export async function saveDraft(draft: Draft, file: PdfFile): Promise<string | u
     await attempt(window.api.updateAnnotation(doc.id, v.id, draft.id, { comment: draft.comment.trim(), draws, pen: draft.kind === 'text' ? draft.pen : undefined, ink: draft.ink, submitted: false }, groups))
     return draft.id
   }
-  const page = draft.rects[0].page
-  let { rects } = draft
-  let parentRects: Rect[] | undefined
-  let pdf = file.sha
-  const { ids, inside } = touching(rects, panes.handles[draft.side]?.regions ?? new Map())
-  if (comparable(doc, v)) {
-    // 旧稿与“修改后”用同一版面，预览是新的排版；两边的位置都记下
-    const clean = draft.side === 'new' && (get().preview || laidOut(doc, v))
-    const base = basis(doc, clean ? versionOf(doc, v.parentId)! : v)
-    // 那份打不开时，批注照样留下，只记所在的这一侧
-    const target = base.pdf ? await openPdf(doc.id, base.pdf).catch(() => null) : null
-    let found: Region[] = []
-    if (target) {
-      // 选中的句子已经改写时，对应到改写的那处；其余按文字查找
-      const changed = async () => {
-        const hits = v.changes.filter((c) => ids.includes(c.id))
-        return (await Promise.all(hits.map((c) => locateChange(doc, v, c, target, clean ? 'old' : 'new', !clean && base.version !== v)))).flat()
-      }
-      found = inside ? await changed().catch(() => []) : []
-      if (!found.length) found = (await target.index).find(words(draft.quote).map((w) => w.t), page, 0.7) ?? (await changed().catch(() => []))
-    }
-    if (clean) parentRects = found.length ? regionsToRects(found) : undefined
-    else {
-      parentRects = rects
-      rects = regionsToRects(found)
-      pdf = target?.sha ?? pdf
-    }
-  }
   const id = await attempt(
-    window.api.addAnnotation(doc.id, v.id, {
-      kind: draft.kind,
-      pen: draft.kind === 'text' ? draft.pen : undefined,
-      ink: draft.ink,
-      quote: draft.quote,
-      rects,
-      parentRects,
-      changeIds: ids.length ? ids : undefined,
-      pdf,
-      pageSize: file.sizes[page - 1],
-      comment: draft.comment.trim(),
-      draws,
-      imageData: draft.kind === 'area' ? await cropPng(file, draft.rects[0]) : undefined
-    }, groups)
+    placing(doc, v, draft, file).then((at) =>
+      window.api.addAnnotation(doc.id, v.id, {
+        kind: draft.kind,
+        pen: draft.kind === 'text' ? draft.pen : undefined,
+        ink: draft.ink,
+        quote: draft.quote,
+        spot: draft.spot,
+        comment: draft.comment.trim(),
+        draws,
+        ...at
+      }, groups)
+    )
   )
   // 没有存下，写好的还在
   if (!id) return void set({ draft })
   set({ tab: 'notes' })
   return id
+}
+
+/** 把便签挪到页面上的另一点。 */
+export async function moveNote(a: Annotation, side: Side, file: PdfFile, to: { page: number; x: number; y: number }) {
+  const { doc } = get()
+  const v = versionOf(doc)
+  if (!doc || !v) return
+  const stuck = await stickAt(file, to)
+  await attempt(placing(doc, v, { side, kind: 'note', ...stuck }, file).then((at) => window.api.updateAnnotation(doc.id, v.id, a.id, { quote: stuck.quote, spot: stuck.spot, ...at })))
 }
 
 /** 撤销或重做一步批注。正在写的先存下，撤销退回的就是它；刚标上、还没写的，撤销就是去掉它。 */
@@ -133,7 +152,7 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
         }}
         onEnter={save}
         onEscape={() => set({ draft: null })}
-        onCopyEmpty={() => draft.quote}
+        onCopyEmpty={() => quoted(draft)}
       />
       <Look pen={draft.kind === 'text' ? draft.pen : undefined} ink={draft.ink} onChange={(look) => set({ draft: { ...latest.current, ...look } })} />
       {groups.length > 0 && (

@@ -1,5 +1,6 @@
 import { squash } from '../shared/merge'
 import { groupAsks, groupName } from '../shared/notes'
+import { HERE, around } from '../shared/sticky'
 import type { Annotation, Change, Group } from '../shared/types'
 
 export const INSTRUCTIONS = `You revise manuscripts from reviewer-style annotations made on the compiled PDF, or from a request for the whole document. You receive the source text and the annotations or the request, and you answer with a single JSON object that matches the given schema. The source is included in the message, so do not run commands or read files, except for what <references> points to.
@@ -29,6 +30,7 @@ Edits
 - An annotation may point at a passage that the current source has already revised or deleted; it then states how the passage read before and how it reads now. Apply the comment to the current reading. To bring back deleted text, edit the neighbouring sentence.
 - "candidates" are full replacements for "original". To insert text, repeat the neighbouring sentence and add to it. To delete, return an empty string.
 - "mark" is how the author marked the passage on the page. It carries no instruction of its own, except that a passage struck out without a comment or a group request is to be deleted. The author may refer to annotations by mark, color or number (the id).
+- A "sticky note" is stuck at a spot on the page instead of on a selected passage. "nearby text" shows the printed lines around it, as they come out of the PDF, with ${HERE} where the note is. Work out from the comment what the author wants there: new text at that spot, a change to the sentence, table or figure next to it, or a change to the whole paragraph. If the comment adds something, write it where the note is, fitted to the text before and after it; a new paragraph follows the paragraph before the note. If it names another place, edit that place. If it is only a remark or a question, answer in "replies". Never copy the note itself into the manuscript.
 - Annotations may be collected in groups. A group has a name, which the author may use to refer to it, and usually a request. A group without a request asks for nothing by itself. A group request covers every annotation listed in the group, in addition to their own comments. If it relates the passages to each other (make them consistent, vary the wording, avoid repetition), revise them with each other in view. Where it contradicts an annotation's own comment, the annotation's own comment wins.
 - Each annotation states how many versions to write. If the comment itself asks for a number of versions, that number wins. When there are several versions, make them real alternatives that differ in structure, emphasis or length, not in single words.
 - Put the version you consider best first.
@@ -194,11 +196,12 @@ export function editPrompt(
   if (annotations.length) parts.push(
     annotations
       .map((a, i) => {
-        const lines = [`<annotation id="${i + 1}">`, `added: ${added.indexOf(a) + 1}`, `page: ${(a.rects[0] ?? a.parentRects?.[0])?.page ?? '?'}`, `mark: ${a.ink ?? 'yellow'} ${a.kind === 'area' ? 'box' : MARK[a.pen ?? 'highlight']}`]
+        const lines = [`<annotation id="${i + 1}">`, `added: ${added.indexOf(a) + 1}`, `page: ${(a.rects[0] ?? a.parentRects?.[0])?.page ?? '?'}`, `mark: ${a.ink ?? 'yellow'} ${a.kind === 'area' ? 'box' : a.kind === 'note' ? 'sticky note' : MARK[a.pen ?? 'highlight']}`]
         const h = hints[i]
         if (h) lines.push(`source position: ${h.file}, around line ${h.line}`)
-        if (a.image) lines.push(`region: attached image ${++image}`)
-        if (a.quote) lines.push(`selected text: ${a.quote}`)
+        if (a.image) lines.push(`region: attached image ${++image}${a.kind === 'note' ? ', with the place of the note circled in red' : ''}`)
+        if (a.quote && a.kind === 'note') lines.push(`position: ${a.spot?.beside ? `next to the line after ${HERE}` : `between the lines, at ${HERE}`}`, `nearby text: ${around(a)}`)
+        else if (a.quote) lines.push(`selected text: ${a.quote}`)
         for (const c of earlier)
           if (a.changeIds?.includes(c.id) && c.chosen >= 0)
             lines.push(`passage before: ${c.original}`, `passage now: ${c.candidates[c.chosen].trim() ? c.candidates[c.chosen] : '(deleted)'}`)

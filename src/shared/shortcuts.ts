@@ -38,6 +38,7 @@ export const commands = () =>
     underline: { label: tr('Underline', '下划线'), keys: 'Shift+Cmd+U' },
     strike: { label: tr('Strikethrough', '删除线'), keys: 'Shift+Cmd+X' },
     area: { label: tr('Area', '框选'), keys: 'Shift+Cmd+R' },
+    note: { label: tr('Sticky Note', '便签'), keys: 'Shift+Cmd+N' },
     undo: { label: tr('Undo', '撤销'), keys: 'Cmd+Z' },
     redo: { label: tr('Redo', '重做'), keys: 'Shift+Cmd+Z' },
     submit: { label: tr('Submit', '提交'), keys: 'Cmd+Return' },
@@ -77,7 +78,7 @@ export function shortcuts(): ShortcutGroup[][] {
     [
       {
         title: tr('Comments', '批注'),
-        rows: [row('select'), row('highlight'), row('underline'), row('strike'), row('area'), key(tr('Save', '保存'), ['↩']), key(tr('New Line', '换行'), ['⇧', '↩']), key(tr('Skill or File', '引用 Skill 或文件'), ['@']), key(tr('Delete', '删除'), ['⌫']), row('undo'), row('redo'), row('submit')]
+        rows: [row('select'), row('highlight'), row('underline'), row('strike'), row('area'), row('note'), key(tr('Save', '保存'), ['↩']), key(tr('New Line', '换行'), ['⇧', '↩']), key(tr('Skill or File', '引用 Skill 或文件'), ['@']), key(tr('Delete', '删除'), ['⌫']), row('undo'), row('redo'), row('submit')]
       },
       { title: 'Galley', rows: [row('settings'), row('shortcuts')] }
     ],

@@ -179,6 +179,18 @@ test('批注：框里改这一条的样子，删除键删掉选中的，撤销�
     await page.keyboard.press('Escape')
     await saved()
 
+    // 正在改的时候再点它自己：刚写的字还在
+    await open('green')
+    await page.locator('.composer textarea').fill('甲一')
+    await open('green')
+    await list('甲一', '乙', '丙')
+    await page.waitForFunction(() => document.querySelector('.composer textarea')?.value === '甲一')
+    await page.keyboard.press('Escape')
+    await saved()
+    await list('甲一', '乙', '丙')
+    await undo()
+    await list('甲', '乙', '丙')
+
     // 改颜色也能撤销；正在写的先存下，再退回
     await open('green')
     await look('红色').click()

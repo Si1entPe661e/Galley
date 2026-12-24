@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { beside, many, series, shown, tr } from '../../shared/i18n'
 import { askedOf, inOrder, openGroups } from '../../shared/notes'
+import { quoted } from '../../shared/sticky'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
 import { LAYOUT, attempt, comparable, get, groupingOf, groupsOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
@@ -158,10 +159,10 @@ function NoteRow({ a, n, groups, selected, picked, waiting, draft, raw, onOpen, 
     <li ref={row} className={waiting ? 'shimmer' : a.submitted && onOpen ? 'done' : ''}>
       <button className={`row ${picked ? 'on' : ''} ${selected ? 'open' : ''}`} disabled={!onOpen} aria-current={selected || undefined} aria-pressed={picked} onMouseDown={(e) => picked !== undefined && e.preventDefault()} onClick={onOpen}>
         <span className="number">{n}</span>
-        <i className="mark" data-ink={a.ink ?? 'yellow'} />
+        <i className={`mark ${a.kind === 'note' ? 'stuck' : ''}`} data-ink={a.ink ?? 'yellow'} />
         <span className="body">
           {a.comment && <strong>{a.comment}</strong>}
-          <q className={a.pen}>{a.quote}</q>
+          {a.quote && <q className={a.pen}>{quoted(a)}</q>}
           {groups && <span className="tags">{groups.map((g, i) => <span key={i} className="tag">{g}</span>)}</span>}
           {draft?.trim() && <Draft text={draft} raw={!!raw} />}
         </span>

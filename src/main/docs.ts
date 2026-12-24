@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path'
 import { beside, many, shown, tr } from '../shared/i18n'
 import { type Annotation, type Change, type Doc, type Engine, type Group, KEPT_DAYS, type NewAnnotation, type Progress, type Rect, type Reply, type Settings, type Trashed, type Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
+import { textRects } from '../shared/sticky'
 import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
 import { partial } from '../shared/partial'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
@@ -483,8 +484,11 @@ export class Docs extends EventEmitter {
     return annotation.id
   }
 
-  updateAnnotation(id: string, versionId: string, annotationId: string, patch: Partial<Annotation>, groups?: string[]) {
-    this.revise(this.entry(id), versionId, (v) => ({
+  async updateAnnotation(id: string, versionId: string, annotationId: string, { imageData, ...rest }: Partial<Annotation> & Pick<NewAnnotation, 'imageData'>, groups?: string[]) {
+    const e = this.entry(id)
+    // 便签挪了地方，附的图也跟着换
+    const patch = rest.rects ? { ...rest, image: imageData ? await e.store.put(Buffer.from(imageData)) : undefined } : rest
+    this.revise(e, versionId, (v) => ({
       annotations: v.annotations.map((a) => (a.id === annotationId ? { ...a, ...patch } : a)),
       groups: groups ? joined(v.groups, annotationId, groups) : v.groups
     }))
@@ -705,9 +709,10 @@ export class Docs extends EventEmitter {
       const text = (await e.store.texts(base))[c.file]
       if (text !== undefined) return { file: c.file, line: text.slice(0, landed(base.changes, c)).split('\n').length }
     }
-    if (!base.pdf || !base.synctex || !a.rects.length) return null
+    const at = textRects(a)[0] ?? a.rects[0]
+    if (!base.pdf || !base.synctex || !at) return null
     try {
-      return await pdfToSource(await this.sync(e, base), a.rects[0], a.pageSize)
+      return await pdfToSource(await this.sync(e, base), at, a.pageSize)
     } catch {
       return null
     }

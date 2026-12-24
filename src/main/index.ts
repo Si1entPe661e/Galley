@@ -466,6 +466,7 @@ function buildMenu() {
           command('underline'),
           command('strike'),
           command('area'),
+          command('note'),
           { type: 'separator' },
           command('submit'),
           { type: 'separator' },

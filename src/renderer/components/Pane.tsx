@@ -12,10 +12,12 @@ import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, o
 import { PLAIN, placed, placedAt } from '../locate'
 import { type Block, type Mark, addedIn, cramped, labelsOf, markAt, marked, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
+import { followed, stickAt } from '../sticky'
 import { type Side, attempt, basis, comparable, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, revealChange, set, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
 import { ChangePanel } from './ChangePanel'
-import { Composer } from './Composer'
+import { Composer, moveNote } from './Composer'
 import { Peek, Swap } from './Shot'
+import { Stickies } from './Sticky'
 import { bind, drive, panes, place, restore, scrolled, sync, zoomTo } from './panes'
 
 const TOP = 74
@@ -80,10 +82,14 @@ function useNotes(list: { a: Annotation; rects: Rect[]; pdf: string | null }[], 
   useEffect(() => {
     if (!file) return
     let live = true
-    const stale = list.filter((x) => x.pdf && x.pdf !== file.sha && x.a.quote)
+    const stale = list.filter((x) => x.pdf && x.pdf !== file.sha && (x.a.quote || x.a.kind === 'note'))
     void file.index.then((index) => {
       const out = new Map<string, Region[]>()
       for (const { a } of stale) {
+        if (a.kind === 'note' && a.rects.length) {
+          out.set(a.id, rectsToRegions(followed(index, a).slice(0, 1)))
+          continue
+        }
         const r = index.find(words(a.quote).map((w) => w.t), a.rects[0]?.page)
         if (r) out.set(a.id, r)
       }
@@ -92,6 +98,7 @@ function useNotes(list: { a: Annotation; rects: Rect[]; pdf: string | null }[], 
     return () => void (live = false)
   }, [key])
   return list.map(({ a, rects, pdf }) => {
+    if (a.kind === 'note') return { a, regions: moved.get(a.id) ?? rectsToRegions(rects.slice(0, 1)) }
     // 所在的句子又换了方案时，跟到那处修改上
     const at = pdf && pdf !== file?.sha ? (a.changeIds ?? []).flatMap((id) => changed.get(id) ?? []) : []
     const found = moved.get(a.id)
@@ -527,12 +534,17 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   const start = useRef<{ page: number; x: number; y: number } | null>(null)
   const [lasso, setLasso] = useState<Rect | null>(null)
   const press = useRef({ x: 0, y: 0 })
-  const inPopover = (e: PointerEvent) => !!(e.target as HTMLElement).closest('.popover')
+  const inPopover = (e: PointerEvent) => !!(e.target as HTMLElement).closest('.popover, .sticky')
+  /** 按下时正在写批注：这一下只是写完，不再贴新的便签。 */
+  const writing = useRef(false)
+  /** 刚写完的那条还在保存；再点开同一条时要等它，免得拿到旧的文字。 */
+  const saving = useRef<Promise<void> | undefined>(undefined)
 
   const down = (e: PointerEvent) => {
     if (inPopover(e) || e.button) return
     press.current = { x: e.clientX, y: e.clientY }
-    void panes.commitDraft?.()
+    writing.current = !!get().draft
+    saving.current = panes.commitDraft?.()
     if (tool === 'area' && canAnnotate) {
       start.current = locate(e)
       if (start.current) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
@@ -582,8 +594,13 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     }
     const still = Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) < 4
     const point = { clientX: e.clientX, clientY: e.clientY }
+    const spot = tool === 'note' && canAnnotate && still && !writing.current && !grouping ? locate(point) : null
+    if (spot && file) {
+      void stickAt(file, spot).then((stuck) => set({ draft: { id: null, side, kind: 'note', comment: '', ...penNow(), pen: 'highlight', ...stuck }, open: null, note: null }))
+      return
+    }
     setTimeout(() => {
-      const picked = canAnnotate && tool !== 'area' && tool !== 'select' ? readSelection() : null
+      const picked = canAnnotate && tool !== 'area' && tool !== 'select' && tool !== 'note' ? readSelection() : null
       if (picked) {
         getSelection()?.removeAllRanges()
         set({ draft: { id: null, side, kind: 'text', comment: '', ...penNow(), ...picked }, open: null, note: null })
@@ -592,17 +609,26 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       if (!still) return
       const u = under(point)
       if (u?.change) revealChange(u.change, side)
-      else if (u?.note && grouping) {
-        if (v.annotations.includes(u.note) && !u.note.submitted) toggleGrouped([u.note.id])
-      } else if (u?.note && v.annotations.includes(u.note)) {
-        set({
-          open: null,
-          note: u.note.id,
-          tab: 'notes',
-          draws: u.note.draws,
-          draft: { id: u.note.id, side, kind: u.note.kind, pen: u.note.pen ?? 'highlight', ink: u.note.ink ?? 'yellow', quote: u.note.quote, rects: regionsToRects(notes.find((x) => x.a === u.note)!.regions), comment: u.note.comment, ...joined(u.note.id) }
-        })
-      } else set({ open: null, note: null })
+      else if (u?.note) void openNote(u.note)
+      else set({ open: null, note: null })
+    })
+  }
+
+  /** 点开一条批注来改；分组时是选中它。 */
+  const openNote = async ({ id, submitted }: Annotation) => {
+    const own = v.annotations.some((x) => x.id === id)
+    if (grouping) return void (own && !submitted && toggleGrouped([id]))
+    if (!own) return set({ open: null, note: null })
+    await saving.current
+    const a = versionOf(get().doc)?.annotations.find((x) => x.id === id)
+    const at = notes.find((x) => x.a.id === id)
+    if (!a || !at) return
+    set({
+      open: null,
+      note: a.id,
+      tab: 'notes',
+      draws: a.draws,
+      draft: { id: a.id, side, kind: a.kind, pen: a.pen ?? 'highlight', ink: a.ink ?? 'yellow', quote: a.quote, spot: a.spot, rects: regionsToRects(at.regions), comment: a.comment, ...joined(a.id) }
     })
   }
 
@@ -709,6 +735,17 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     return blocks?.length ? blocks.filter((b) => b.used.length).map((b) => ({ page: b.page, lines: b.used })) : (regions.get(id) ?? [])
   }
 
+  /** 一页的页边上，方案数和序号占的位置（屏幕像素），便签不盖住它们。 */
+  const taken = (n: number) => {
+    const edge = file?.edges[n - 1]
+    if (!edge) return []
+    const [w, h] = file.sizes[n - 1].map((s) => s * scale)
+    return [
+      ...(clean ? [] : margins(changes, regions, file, n)).map((m) => ({ x: m.left ? edge.left * w - 34 - m.shift * 26 : edge.right * w + 8 + m.shift * 26, y: m.y * h - 10, width: m.c.by ? 44 : 26, height: 20 })),
+      ...notes.flatMap(({ a, regions: [r] }) => (a.kind !== 'note' && r?.page === n && numbers.has(a.id) ? [{ x: edge.left * w - 40, y: r.lines[0].y0 * h, width: 28, height: 14 }] : []))
+    ]
+  }
+
   const scrollTop = () => scroller.current?.scrollTop ?? 0
   const opened = open?.side === side ? changes.find((c) => c.id === open.change) : undefined
   const openedAt = opened && regions.get(opened.id)
@@ -719,7 +756,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   return (
     <div
       ref={scroller}
-      className={`pane ${tool === 'area' && canAnnotate ? 'area' : ''} ${busy ? 'busy' : ''}`}
+      className={`pane ${(tool === 'area' || tool === 'note') && canAnnotate ? 'area' : ''} ${busy ? 'busy' : ''}`}
       data-side={side}
       data-scale={scale}
       data-sha={file?.sha ?? ''}
@@ -768,10 +805,10 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                         )
                       })}
                     <svg className="notes" viewBox={`0 0 ${size[0]} ${size[1]}`}>
-                      {notes.map(({ a, regions: rs }) => (
+                      {notes.map(({ a, regions: rs }) => a.kind !== 'note' && (
                         <Highlight key={a.id} regions={rs} page={n} size={size} on={a.id === selected && !grouping} out={leftOut(a)} soft={a.submitted || changes.length > 0} area={a.kind === 'area'} {...(draft?.id === a.id ? draft : { pen: a.pen, ink: a.ink })} />
                       ))}
-                      {draft?.side === side && !draft.id && (
+                      {draft?.side === side && !draft.id && draft.kind !== 'note' && (
                         <Highlight regions={rectsToRegions(draft.rects)} page={n} size={size} soft={false} area={draft.kind === 'area'} pen={draft.pen} ink={draft.ink} />
                       )}
                       {flawed.filter((r) => r.page === n).flatMap((r) => r.lines).map((l, k) => <rect key={k} className="flawed" x={l.x0 * size[0] - 2} y={l.y0 * size[1] - 1.5} width={(l.x1 - l.x0) * size[0] + 4} height={(l.y1 - l.y0) * size[1] + 3} rx={3} />)}
@@ -821,6 +858,26 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                           ))
                       )}
                     </svg>
+                    <Stickies
+                      notes={notes.filter(({ a, regions: [r] }) => a.kind === 'note' && r?.page === n).map(({ a, regions }) => ({ a, at: regionsToRects(regions)[0] }))}
+                      draft={draft?.side === side && draft.kind === 'note' ? draft : null}
+                      file={file}
+                      page={n}
+                      scale={scale}
+                      covered={Math.max(0, left(n) + size[0] * scale - box.w + rail) + 4}
+                      taken={taken(n)}
+                      names={names}
+                      numbers={numbers}
+                      tone={(a) => (leftOut(a) ? 'out' : a.id === selected && !grouping ? 'on' : a.submitted ? 'soft' : '')}
+                      onOpen={(a) => {
+                        saving.current = panes.commitDraft?.()
+                        void openNote(a)
+                      }}
+                      onMove={(a, at) => {
+                        const to = canAnnotate && !grouping && !a.submitted && v.annotations.includes(a) ? locate(at) : null
+                        return to && Promise.resolve(panes.commitDraft?.()).then(() => moveNote(a, side, file, to))
+                      }}
+                    />
                     {!clean &&
                       margins(changes, regions, file, n).map(({ c, y, left, shift }) => (
                         <button
@@ -902,7 +959,7 @@ interface NumbersProps {
 function Numbers({ notes, numbers, names, faded, index, page, size: [w, h], scale, badges }: NumbersProps) {
   const font = Math.max(7.4, Math.min(13, 10 / scale))
   const here = notes
-    .filter(({ a, regions }) => numbers.has(a.id) && regions[0]?.page === page)
+    .filter(({ a, regions }) => a.kind !== 'note' && numbers.has(a.id) && regions[0]?.page === page)
     .map(({ a, regions: [{ lines: [l] }] }) => ({
       a,
       n: numbers.get(a.id)!,

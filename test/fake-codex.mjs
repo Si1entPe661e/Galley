@@ -164,6 +164,10 @@ function answer(text) {
     const quote = bag((now !== '(deleted)' && now) || (/selected text: ([\s\S]*?)\n(?:passage before|versions)/.exec(m[2])?.[1] ?? ''))
     const count = Number(/versions: (\d+)/.exec(m[2])[1])
     const comment = /comment: ([\s\S]*)/.exec(m[2])[1].trim()
+    // 便签：“加一句 X”接在便签之前的那句后面，其余当成改旁边那一行
+    const around = /nearby text: ([\s\S]*?)\n(?:passage before|versions)/.exec(m[2])?.[1].split('⟦note⟧')
+    const more = around && /^(?:加一句|Add) ([\s\S]+)$/.exec(comment)?.[1]
+    if (around) for (const w of bag(more ? around[0].slice(-120) : around[1].trim().split('\n')[0])) quote.add(w)
     if (/[?？]$/.test(comment)) {
       replies.push({ annotation: Number(m[1]), text: HAN.test(comment) ? '是的。' : 'Yes.' })
       continue
@@ -183,6 +187,10 @@ function answer(text) {
         if (score > best.score) best = { score, path, s }
       }
     if (!best.s) continue
+    if (more) {
+      edits.push({ annotations: [Number(m[1])], file: best.path, original: best.s, candidates: [`${best.s} ${more}`] })
+      continue
+    }
     const whole = /^(?:换成|Change to) ([\s\S]+)$/.exec(comment)
     if (whole) {
       edits.push({ annotations: [Number(m[1])], file: best.path, original: best.s, candidates: [whole[1]] })

@@ -1,5 +1,6 @@
 import { plainTex, words } from '../shared/text'
 import { squash } from '../shared/merge'
+import { textRects } from '../shared/sticky'
 import { PLAIN, called, defines, pictured } from '../shared/looks'
 import { tablesIn } from '../shared/tables'
 import type { Change, Doc, Rect, Version } from '../shared/types'
@@ -82,7 +83,7 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   }
   let marked: Rect[] = []
   if (side === 'old') {
-    const area = notes.filter((a) => a.kind === 'area' || notes.length === 1)
+    const area = notes.filter((a) => a.kind === 'area' || (a.kind === 'text' && notes.length === 1))
     if (area.length && v.changes.filter((x) => x.annotationIds.some((id) => area.some((a) => a.id === id))).length === 1)
       marked = area.flatMap((a) => a.rects)
   }
@@ -104,7 +105,7 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   const guessed = [...pages.values()].flatMap((r) => rectsToRegions([r]))
   if (guessed.length && !astray(index, text, guessed)) return guessed
   if (side === 'new') return []
-  if (notes.length) return rectsToRegions(notes.flatMap((a) => a.rects))
+  if (notes.length) return rectsToRegions(notes.flatMap(textRects))
   // 上级没有自己的 PDF，这句话在上级里已经改过：标在当初改的那处
   const now = squash(c.original)
   const from = basis(doc, versionOf(doc, v.parentId)!).patches.find((p) => {

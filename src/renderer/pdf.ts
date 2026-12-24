@@ -588,7 +588,8 @@ function polygon(p: [number, number][], radius: number): string {
   return d + 'Z'
 }
 
-export async function cropPng(file: PdfFile, r: Rect): Promise<Uint8Array> {
+/** 页面的一块；pin 是要圈出的一点。 */
+export async function cropPng(file: PdfFile, r: Rect, pin?: { x: number; y: number }): Promise<Uint8Array> {
   const page = await file.doc.getPage(r.page)
   const [pw, ph] = file.sizes[r.page - 1]
   const scale = Math.min(3, 1600 / (r.w * pw))
@@ -597,6 +598,14 @@ export async function cropPng(file: PdfFile, r: Rect): Promise<Uint8Array> {
   canvas.width = Math.ceil(r.w * pw * scale)
   canvas.height = Math.ceil(r.h * ph * scale)
   await page.render({ canvas, viewport } as any).promise
+  if (pin) {
+    const g = canvas.getContext('2d')!
+    g.lineWidth = 3 * scale
+    g.strokeStyle = '#ff3b30'
+    g.beginPath()
+    g.arc((pin.x - r.x) * pw * scale, (pin.y - r.y) * ph * scale, 11 * scale, 0, 2 * Math.PI)
+    g.stroke()
+  }
   const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png'))
   return new Uint8Array(await blob!.arrayBuffer())
 }

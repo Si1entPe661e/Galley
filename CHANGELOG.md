@@ -5,6 +5,7 @@
 - Get Started: the first time you open Galley, it checks for Codex and LaTeX and links to the official download page for anything that's missing. You can then try the whole thing on a sample paper, from marking a sentence to reading the edit. It's in the Help menu too
 - If macOS doesn't let Galley read your folder, Galley now says so and takes you to the right page in System Settings
 - Settings → Codex has a link to install Codex when it's missing, and Galley notices once it's there without a restart
+- Sticky notes: click anywhere on the page, with nothing selected, and write what you want there. Codex reads the lines around the note and decides whether to add text, change what's next to it, or answer. You can drag notes, and they stay with their lines when the paper is typeset again. The tool is below the box tool, or ⇧⌘N
 - The comment box has a row for the kind of mark and its color. It changes only that comment; the tools at the right edge still set what the next one looks like
 - Delete removes the selected comment. Click a mark on the page or a row in the list to select it
 - Undo and redo for comments and groups, with two buttons below the colors, or ⌘Z and ⇧⌘Z. While you're typing, ⌘Z still undoes text

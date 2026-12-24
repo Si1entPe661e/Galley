@@ -8,7 +8,7 @@ import { type GroupDraft, type Tool, attempt, get, saveGroup, set, toggleGrouped
 import { ICON, inkName } from './Tools'
 import { GrowText, IconButton } from './controls'
 
-const toolOf = (a: Annotation): Tool => (a.kind === 'area' ? 'area' : (a.pen ?? 'highlight'))
+const toolOf = (a: Annotation): Tool => (a.kind === 'text' ? (a.pen ?? 'highlight') : a.kind)
 
 /** 按钮里数目后面的词，地方不够时省去。 */
 export const Unit = ({ n }: { n: number }) => (n ? <span className="unit">{tr(n === 1 ? ' Comment' : ' Comments', '')}</span> : null)
@@ -58,7 +58,7 @@ export function Grouping({ group, pending }: { group: GroupDraft; pending: Annot
   const all = commands()
   const n = pending.filter((a) => group.notes.includes(a.id)).length
   const colors = INKS.map((ink) => ({ key: ink, label: inkName(ink), look: <i />, notes: pending.filter((a) => (a.ink ?? 'yellow') === ink) }))
-  const marks = ([...PENS, 'area'] as Tool[]).map((t) => ({ key: t, label: all[t].label, look: <Icon name={ICON[t]} size={0.72} />, notes: pending.filter((a) => toolOf(a) === t) }))
+  const marks = ([...PENS, 'area', 'note'] as Tool[]).map((t) => ({ key: t, label: all[t].label, look: <Icon name={ICON[t]} size={0.72} />, notes: pending.filter((a) => toolOf(a) === t) }))
   return (
     <div className="dock" onFocus={(e) => (e.target as HTMLElement).matches('input, textarea') && (field.current = e.target as HTMLElement)}>
       {pending.length > 0 && (

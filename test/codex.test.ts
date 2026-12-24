@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { Codex } from '../src/main/codex'
 import { Docs } from '../src/main/docs'
+import { stick } from '../src/shared/sticky'
 import type { NewAnnotation, Version } from '../src/shared/types'
 
 // 需要已登录的 Codex：ZHUPI_LIVE=1
@@ -88,6 +89,52 @@ test('对已改写与已删除的句子继续批注，同一句的几条意见�
   const text = await docs.source(doc.id, w.id, now.file)
   assert.match(text, /However, noise exposure is non-?random\./i)
   assert.match(text, /Airports are important for cities\./)
+  await docs.flush()
+})
+
+test('便签：没有选中文字，由 Codex 判断是补一句、改旁边那句还是回答', { skip: !live, timeout: 180000 }, async () => {
+  const at = mkdtempSync(join(tmpdir(), 'zhupi-live-'))
+  after(() => rmSync(at, { recursive: true, force: true }))
+  cpSync(join(process.cwd(), 'test/fixtures/paper'), at, { recursive: true, filter: (s) => !/\/\._/.test(s) })
+  const docs = new Docs(codex, join(at, '.data'), () => ({ model: null, effort: 'low', recents: [], lastPdf: {} }))
+  const doc = await docs.open(at, 'main.pdf')
+  const root = doc.versions[0]
+  // 样例第一页引言的各行，位置与 PDF 里一致
+  const lines = [
+    'Airports are important for cities. A lot of people live near airports, and these people are exposed',
+    'to noise, and the noise is something that many researchers have been looking at for a long time',
+    'in the literature [Nelson, 2004, Boes and Nuesch, 2011]. This paper look at what happens to',
+    'the housing prices when a new runway is opened.',
+    'The main challenge is that noise is not randomly assigned. Households who dislike noise',
+    'move away, and airports are built where land is cheap. We address this by comparing homes',
+    'just inside and just outside the new noise contour before and after the opening. The approach',
+    'removes any fixed difference between the two groups.',
+    'Our estimate implies that a one-decibel increase in average exposure lowers prices by',
+    '0.61 percent. This is larger than the consensus range in Nelson [2004], which we attribute to',
+    'the salience of a sudden change.',
+    'The rest of the paper is organized as follows. Section 2 describes the design. Section 3'
+  ].map((text, i) => ({ text, x0: 0.121, x1: 0.879, y0: 0.3584 + i * 0.0161, y1: 0.3714 + i * 0.0161 }))
+  const size: [number, number] = [595.276, 841.89]
+  const note = (row: number, comment: string): NewAnnotation => ({ kind: 'note', comment, draws: 1, pdf: root.pdf!, pageSize: size, ...stick(lines, 1, size, 0.93, lines[row].y0 + 0.006) })
+  await docs.addAnnotation(doc.id, root.id, note(3, '这里补一句，说明样本是 2012 到 2019 年的房屋交易'))
+  await docs.addAnnotation(doc.id, root.id, note(9, '说得太满了，语气弱一点'))
+  await docs.addAnnotation(doc.id, root.id, note(11, '这一段在期刊文章里一般需要吗？'))
+  const done = new Promise<Version>((res, rej) => {
+    docs.once('finished', (_d, v) => res(v))
+    docs.on('doc', (d) => d.versions.some((v: Version) => v.status === 'failed') && rej(new Error(d.versions.at(-1).error)))
+  })
+  await docs.submit(doc.id, root.id, '')
+  const v = await done
+  for (const c of v.changes) console.log(JSON.stringify(c.original), '→', JSON.stringify(c.candidates[0]))
+  console.log('replies', v.replies)
+  const text = await docs.source(doc.id, v.id, 'sections/intro.tex')
+  const [before, after_] = [text.indexOf('runway is opened'), text.indexOf('The main challenge')]
+  assert.ok(before > 0 && after_ > before, '两边原来的句子都还在')
+  assert.match(text.slice(before, after_), /2012[\s\S]*2019/, '补在便签所在的地方')
+  assert.ok(v.changes.some((c) => /consensus range/.test(c.original) && c.candidates[0] !== c.original), '改旁边那句')
+  assert.equal(v.replies.length, 1)
+  assert.match(text, /The rest of the paper is organized as follows/)
+  assert.doesNotMatch(text, /[\u4e00-\u9fff]|⟦/, '便签本身没有写进论文')
   await docs.flush()
 })
 
