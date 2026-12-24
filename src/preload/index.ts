@@ -1,8 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
 const METHODS = [
-  'openFolderDialog', 'folderMenu', 'restore', 'browse', 'openFile', 'showFile', 'fileMenu', 'openDoc', 'readObject', 'readSource', 'setPlainText',
-  'addAnnotation', 'updateAnnotation', 'removeAnnotation', 'saveGroup', 'joinGroups', 'removeGroup', 'submit', 'retry', 'stop', 'selectVersion',
+  'openFolderDialog', 'folderMenu', 'restore', 'checkSetup', 'openPrivacy', 'startTour', 'browse', 'openFile', 'showFile', 'fileMenu', 'openDoc', 'readObject', 'readSource', 'setPlainText',
+  'addAnnotation', 'updateAnnotation', 'removeAnnotation', 'saveGroup', 'removeGroup', 'stepNotes', 'submit', 'retry', 'stop', 'selectVersion',
   'renameVersion', 'versionMenu', 'deleteVersion', 'restoreVersion', 'emptyTrash', 'exportMenu', 'exportPdf', 'writeBack', 'compare', 'mergeVersions', 'settleMerge', 'choose', 'preview', 'markSeen', 'reroll', 'sourceRects', 'setMain',
   'listTex', 'setEngine', 'chatOpen', 'chatSend', 'chatStop', 'chatNew', 'chatMenu', 'chatAnswer', 'openLink', 'listSkills', 'setSkill', 'listFiles', 'getProgress', 'getCodex', 'signIn', 'cancelSignIn', 'signOut', 'getSettings', 'setSettings', 'setStore', 'getUsage', 'clearCache', 'readLogs', 'showLogs', 'clearLogs', 'getUpdate', 'checkUpdate', 'installUpdate'
 ]

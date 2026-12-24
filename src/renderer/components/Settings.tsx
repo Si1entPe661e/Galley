@@ -1,21 +1,20 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { type Language, tr } from '../../shared/i18n'
+import { tr } from '../../shared/i18n'
 import { PALETTES, PAPERS, paletteOf, paperOf } from '../../shared/palettes'
 import type { CodexState, Doc, Engine, Settings as Prefs, Update } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
-import { type SettingsPage, attempt, set, useApp } from '../state'
+import { type SettingsPage, attempt, save, set, useApp } from '../state'
 import { Deleted } from './Deleted'
 import { Logs } from './Logs'
 import { Sheet } from './Sheet'
+import { Connect, Languages } from './Start'
 import { Storage } from './Storage'
 import { Row, Segmented, Select, Spinner } from './controls'
 
 const EFFORT: Record<string, [string, string]> = {
   none: ['None', '无'], minimal: ['Minimal', '最低'], low: ['Low', '低'], medium: ['Medium', '中'], high: ['High', '高'], xhigh: ['Extra high', '很高'], max: ['Max', '最高'], ultra: ['Ultra', '超高'], persistent: ['Persistent', '持续']
 }
-
-const save = (patch: Partial<Prefs>) => void attempt(window.api.setSettings(patch)).then((s) => s && set({ settings: s }))
 
 export function Settings() {
   const { codex, settings, doc, update, page } = useApp(useShallow((s) => ({ codex: s.codex, settings: s.settings, doc: s.saved, update: s.update, page: s.page })))
@@ -54,10 +53,7 @@ function General({ settings, update }: { settings: Prefs; update: Update | null 
   return (
     <div className="card">
       <Row label={tr('Language', '语言')}>
-        <Select value={settings.language ?? 'en'} onChange={(l) => save({ language: l as Language })}>
-          <option value="en">English</option>
-          <option value="zh">中文</option>
-        </Select>
+        <Languages settings={settings} />
       </Row>
       {update && (
         <Row label={`Galley ${update.current}`}>
@@ -141,17 +137,9 @@ function Account({ settings, codex }: { settings: Prefs; codex: CodexState }) {
     <>
       <div className="card">
         <Row label={codex.email ?? 'Codex'}>
-          {codex.status === 'starting' ? (
-            <Spinner />
-          ) : codex.signingIn ? (
-            <button className="pill" onClick={() => void attempt(window.api.cancelSignIn())}>{tr('Cancel', '取消')}</button>
-          ) : signedIn ? (
+          <Connect codex={codex}>
             <button className="pill" onClick={() => void attempt(window.api.signOut())}>{tr('Sign Out', '退出登录')}</button>
-          ) : codex.status === 'missing' ? (
-            <span className="value">{tr('Not installed', '未安装')}</span>
-          ) : (
-            <button className="pill main" onClick={() => void attempt(window.api.signIn())}>{tr('Sign In', '登录')}</button>
-          )}
+          </Connect>
         </Row>
         {signedIn && codex.plan && <Row label={tr('Plan', '订阅')}><span className="value">{PLAN[codex.plan] ?? codex.plan}</span></Row>}
         {signedIn &&

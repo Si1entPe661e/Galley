@@ -102,6 +102,8 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .tools button { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; transition: background 0.18s; }
 .tools button:hover { background: var(--fill); }
 .tools button[aria-checked='true'] { background: var(--press); }
+.tools .undo { padding-top: 4px; border-top: 0.5px solid var(--line); }
+.tools .undo button:disabled { background: none; }
 .tools .inks { padding: 5px 0 3px; border-top: 0.5px solid var(--line); }
 .tools .inks button { height: 24px; background: none; }
 .tools .inks i { width: 15px; height: 15px; border-radius: 50%; background: rgb(var(--ink-c)); transition: box-shadow 0.18s; }
@@ -304,6 +306,9 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .notes rect.area.soft { --ink-k: 0.2; stroke-opacity: 0.5; }
 .notes line { stroke: var(--ink-d); stroke-width: 1.3; transition: stroke 0.25s; }
 .notes line.strike { stroke-width: 1; }
+.notes .on rect { --ink-k: 1.5; }
+.notes .on rect.area { --ink-k: 0.55; stroke-width: 2; stroke-opacity: 1; }
+.notes .on line { stroke-width: 2.4; opacity: 1; }
 .notes line.soft { opacity: 0.5; }
 .notes g { transition: opacity 0.2s; }
 .notes g.out { opacity: 0.3; }
@@ -383,6 +388,9 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .composer { border-radius: 22px; padding: 13px 10px 9px 15px; }
 .composer textarea, .dock textarea { display: block; width: 100%; resize: none; line-height: 20px; user-select: text; }
 ::placeholder { color: var(--hint); }
+/* 选中的是整条批注，还没有光标 */
+.composer.whole.saved textarea { caret-color: transparent; }
+.composer .kinds { margin: 9px 0 0 -7px; }
 .composer footer { display: flex; align-items: center; gap: 4px; margin: 9px 0 0 -5px; }
 .send { width: 30px; height: 30px; border-radius: 50%; background: var(--blue); color: var(--on); display: grid; place-items: center; box-shadow: inset 0 1px 0.5px rgb(255 255 255 / 0.45); }
 .send:active { transform: scale(0.93); }
@@ -482,10 +490,10 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .kinds button { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; transition: background 0.18s; }
 .kinds .inks button { width: 24px; }
 .kinds > :not(.inks) button:hover { background: var(--fill); }
-.kinds > :not(.inks) button[aria-pressed='true'] { background: var(--fill-2); }
+.kinds > :not(.inks) button:is([aria-pressed='true'], [aria-checked='true']) { background: var(--fill-2); }
 .kinds .inks i { width: 13px; height: 13px; border-radius: 50%; background: rgb(var(--ink-c)); transition: box-shadow 0.18s; }
 .kinds .inks button:hover i { box-shadow: 0 0 0 3px var(--fill-2); }
-.kinds .inks button[aria-pressed='true'] i { box-shadow: 0 0 0 2px var(--solid), 0 0 0 3.5px rgb(var(--ink-c)); }
+.kinds .inks button:is([aria-pressed='true'], [aria-checked='true']) i { box-shadow: 0 0 0 2px var(--solid), 0 0 0 3.5px rgb(var(--ink-c)); }
 .dock input { width: 100%; padding-bottom: 9px; border-bottom: 0.5px solid var(--line); font-weight: 600; line-height: 20px; user-select: text; }
 .dock.run { display: flex; align-items: center; padding: 8px 8px 8px 14px; }
 .dock.run { flex-wrap: wrap; row-gap: 0; }
@@ -593,7 +601,49 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .markdown :is(th, td) { padding: 6px 14px 6px 0; border-bottom: 0.5px solid var(--line); text-align: left; }
 .markdown th { font-weight: 600; }
 
-.welcome { position: absolute; inset: 0; display: grid; place-items: center; }
+.welcome { position: absolute; inset: 0; display: grid; place-items: safe center; overflow: auto; padding: 24px; }
+
+/* 上手 */
+.start { width: 400px; max-width: 100%; display: grid; gap: 20px; justify-items: center; }
+.start h1 { font-size: var(--title); font-weight: 600; line-height: 1.3; text-align: center; text-wrap: balance; }
+.start .card { width: 100%; }
+.start .actions { display: flex; align-items: center; gap: 10px; }
+.start .actions .pill { height: 44px; border-radius: 22px; padding: 0 22px; font-size: var(--head); }
+/* 页面上只有一个蓝色的主按钮 */
+.start .card .pill.main { color: var(--blue-text); background: color-mix(in srgb, var(--blue) 14%, transparent); }
+.start .good { display: inline-flex; align-items: center; gap: 8px; color: var(--label-2); }
+.start .good .icon { color: var(--green-text); }
+.sheet.starting { width: 456px; padding-bottom: 26px; }
+.starting > .start { justify-self: center; }
+/* 标出、写下、改好 */
+.demo { position: relative; width: 100%; padding: 26px 30px 24px; border-radius: 18px; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 0.5px var(--edge), 0 8px 30px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.34)); display: grid; gap: 11px; --turn: 6.5s; }
+.demo > i { height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 13%, transparent); }
+.demo p { font: var(--head)/27px var(--serif); }
+.demo mark { color: inherit; padding: 2px 0; border-radius: 3px; background: linear-gradient(light-dark(#fbe7a0, #6f6128) 0 0) no-repeat; animation: demo-mark var(--turn) 2 both; }
+.demo .from { display: inline-block; animation: demo-from var(--turn) 2 both; }
+.demo .to { display: inline-block; vertical-align: bottom; overflow: hidden; border-radius: 4px; background: color-mix(in srgb, var(--blue) 16%, transparent); animation: demo-to var(--turn) 2 both; }
+.demo .say { position: absolute; left: 96px; top: 76px; height: 34px; padding: 0 16px; border-radius: 17px; line-height: 34px; background: var(--solid); color: var(--label); box-shadow: 0 0 0 0.5px var(--edge), 0 8px 24px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.5)); animation: demo-say var(--turn) 2 both; }
+@keyframes demo-mark { 0%, 6% { background-size: 0 100%; background-position: 0 0; } 20% { background-size: 100% 100%; background-position: 0 0; } 56% { background-size: 100% 100%; background-position: 100% 0; } 64%, 100% { background-size: 0 100%; background-position: 100% 0; } }
+@keyframes demo-say { 0%, 24% { opacity: 0; transform: translateY(-6px) scale(0.96); } 28%, 54% { opacity: 1; transform: none; } 58%, 100% { opacity: 0; transform: translateY(-3px); } }
+@keyframes demo-from { 0%, 62% { max-width: 40px; opacity: 1; } 68%, 100% { max-width: 0; opacity: 0; } }
+@keyframes demo-to { 0%, 62% { max-width: 0; opacity: 0; } 70%, 100% { max-width: 60px; opacity: 1; } }
+
+/* 练习时的提示 */
+.tour { position: absolute; z-index: 6; left: 50%; bottom: 20px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 28px); min-height: 48px; padding: 8px 8px 8px 18px; border-radius: 24px; background: var(--float); display: flex; align-items: center; gap: 14px; font-size: var(--read); animation: appear 0.3s; }
+.tour p { text-wrap: pretty; }
+.tour kbd { padding: 1px 6px; border-radius: 6px; font: inherit; background: var(--fill); white-space: nowrap; }
+.tour .pill { flex: none; }
+.tour .icon-button { color: var(--label-2); }
+.tour .dots { flex: none; display: flex; gap: 5px; }
+.tour .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--fill-3); transition: background 0.3s; }
+.tour .dots .on { background: var(--blue); }
+@container (max-width: 520px) { .tour { gap: 8px; } .tour .dots { display: none; } }
+.app:has(.tour) .toast { bottom: 82px; }
+.notes .flawed { fill: none; stroke: var(--blue); stroke-width: 1.4; stroke-dasharray: 4 3; animation: breathe 2s ease-in-out infinite; }
+.tour-submit .dock .actions .primary:not(:disabled) { animation: beckon 2s ease-in-out infinite; }
+.tour-review .boxes path:not(.open) { stroke-width: 1.8; animation: breathe 2s ease-in-out infinite; }
+@keyframes beckon { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--blue) 28%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .notes .flawed, .tour-submit .dock .actions .primary, .tour-review .boxes path { animation: none !important; } }
 .scrim { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: rgb(0 0 0 / 0.16); animation: appear 0.2s; }
 .sheet { width: 440px; max-height: 84%; overflow: auto; border-radius: 26px; padding: 14px; display: grid; gap: 12px; animation: pop 0.36s var(--spring); }
 .sheet header { display: flex; justify-content: space-between; align-items: center; padding-left: 14px; }

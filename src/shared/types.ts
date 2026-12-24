@@ -110,6 +110,9 @@ export interface Version {
   annotations: Annotation[]
   /** annotations 的分组。 */
   groups?: Group[]
+  /** 批注与分组可以撤销、可以重做；只在应用打开期间有。 */
+  undo?: boolean
+  redo?: boolean
   /** 本版本由哪些批注产生。 */
   request: Annotation[]
   /** request 的分组。 */
@@ -263,6 +266,13 @@ export interface CodexState {
   signingIn: boolean
 }
 
+/** 上手时检查的几样。 */
+export interface Setup {
+  tex: { name: string | null; missing: string[] }
+  /** 最近的项目文件夹能不能读写。 */
+  folder: { name: string; access: 'write' | 'read' | 'none' } | null
+}
+
 export interface Settings {
   /** 界面语言，未设置时为英文。 */
   language?: Language
@@ -292,6 +302,8 @@ export interface Settings {
   /** Galley 提示词，附在 Chat 的每段对话中；以及每段对话当前生效的是哪一份。 */
   prompt?: string
   prompted?: Record<string, string>
+  /** 正在用示例论文练习时，那个文件夹。 */
+  tour?: string
   /** 上次用的标法与颜色。 */
   pen?: Pen
   ink?: Ink
@@ -350,6 +362,11 @@ export interface Api {
   openFolderDialog(): Promise<Folder | null>
   folderMenu(): Promise<Folder | null>
   restore(): Promise<Folder | null>
+  checkSetup(): Promise<Setup>
+  /** 打开系统设置里的文件夹权限。 */
+  openPrivacy(): Promise<void>
+  /** 打开示例论文；练到一半的接着练。 */
+  startTour(): Promise<Folder>
   browse(path: string): Promise<Folder>
   openFile(path: string): Promise<void>
   showFile(path: string): Promise<void>
@@ -358,14 +375,15 @@ export interface Api {
   readObject(docId: string, sha: string): Promise<Uint8Array>
   readSource(docId: string, versionId: string, file: string): Promise<string>
   setPlainText(docId: string, text: string): Promise<void>
-  addAnnotation(docId: string, versionId: string, a: NewAnnotation): Promise<string>
-  updateAnnotation(docId: string, versionId: string, id: string, patch: Partial<Annotation>): Promise<void>
+  /** groups 是它正好属于的几组，不给时不变。 */
+  addAnnotation(docId: string, versionId: string, a: NewAnnotation, groups?: string[]): Promise<string>
+  updateAnnotation(docId: string, versionId: string, id: string, patch: Partial<Annotation>, groups?: string[]): Promise<void>
   removeAnnotation(docId: string, versionId: string, id: string): Promise<void>
   /** id 为空时新建一组。 */
   saveGroup(docId: string, versionId: string, group: Omit<Group, 'id' | 'letter'> & { id: string | null }): Promise<void>
-  /** 让一条批注正好属于这几组。 */
-  joinGroups(docId: string, versionId: string, annotationId: string, groupIds: string[]): Promise<void>
   removeGroup(docId: string, versionId: string, id: string): Promise<void>
+  /** 撤销或重做一步批注与分组，note 是因此出现或改变的那条；没有可退的时为空。 */
+  stepNotes(docId: string, versionId: string, back: boolean): Promise<{ note?: string } | null>
   submit(docId: string, versionId: string, overall: string): Promise<void>
   retry(docId: string, versionId: string): Promise<void>
   stop(docId: string, versionId: string): Promise<void>

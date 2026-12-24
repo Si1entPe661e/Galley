@@ -12,7 +12,7 @@ import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, o
 import { PLAIN, placed, placedAt } from '../locate'
 import { type Block, type Mark, cramped, labelsOf, markAt, marked, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
-import { type Side, attempt, basis, comparable, get, groupingOf, groupsOf, nameOf, numbersOf, penNow, proofed, revealChange, set, tintOf, toggleGrouped, useApp, versionOf, viewable } from '../state'
+import { type Side, attempt, basis, comparable, get, groupingOf, groupsOf, nameOf, numbersOf, penNow, proofed, revealChange, set, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
 import { ChangePanel } from './ChangePanel'
 import { Composer } from './Composer'
 import { Peek, Swap } from './Shot'
@@ -280,6 +280,9 @@ function margins(changes: Change[], regions: Map<string, Region[]>, file: PdfFil
 
 const NONE: Change[] = []
 
+/** 示例论文里等着人来改的一句。 */
+const FLAWED = words('This paper look at what happens to the housing prices when a new runway is opened.').map((w) => w.t)
+
 /** 上级版本没有自己的 PDF 时，它的改动直接排成正文。 */
 function Patch({ c, regions, file, page, scale, size }: { c: Change; regions: Region[]; file: PdfFile; page: number; scale: number; size: [number, number] }) {
   const blocks = useMemo(() => typeset([{ kind: 'same', text: c.candidates[c.chosen] }], c.file === PLAIN, regions, file), [c.id, c.chosen, regions, file])
@@ -287,8 +290,8 @@ function Patch({ c, regions, file, page, scale, size }: { c: Change; regions: Re
 }
 
 export function Pane({ side, split }: { side: Side; split: boolean }) {
-  const { doc, comparison, tool, zoom, draft, open, hover, reveal, linked, preview } = useApp(
-    useShallow((s) => ({ doc: s.doc!, comparison: s.compare, tool: s.tool, zoom: s.zoom, draft: s.draft, open: s.open, hover: s.hover, reveal: s.reveal, linked: s.linked, preview: s.preview }))
+  const { doc, comparison, tool, zoom, draft, note: selected, open, hover, reveal, linked, preview } = useApp(
+    useShallow((s) => ({ doc: s.doc!, comparison: s.compare, tool: s.tool, zoom: s.zoom, draft: s.draft, note: s.draft ? s.draft.id : s.note, open: s.open, hover: s.hover, reveal: s.reveal, linked: s.linked, preview: s.preview }))
   )
   const current = versionOf(doc)!
   const compare = comparable(doc, current)
@@ -357,6 +360,8 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     void file?.index.then((x) => on && setIndex(x))
     return () => void (on = false)
   }, [file])
+  const step = useApp(tourStep)
+  const flawed = useMemo(() => (step === 'mark' && index?.find(FLAWED)) || [], [step === 'mark', index])
   const grouping = useApp(groupingOf)
   /** 分组时没有选中的。 */
   const leftOut = (a: Annotation) => !!grouping?.notes.length && !grouping.notes.includes(a.id)
@@ -551,7 +556,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       const r = lasso
       setLasso(null)
       if (r && file && r.w * file.sizes[r.page - 1][0] > 8 && r.h * file.sizes[r.page - 1][1] > 6) {
-        void file.index.then((index) => set({ draft: { id: null, side, kind: 'area', ...penNow(), pen: 'highlight', quote: index.textIn(r), rects: [r], comment: '' }, open: null }))
+        void file.index.then((index) => set({ draft: { id: null, side, kind: 'area', ...penNow(), pen: 'highlight', quote: index.textIn(r), rects: [r], comment: '' }, open: null, note: null }))
         return
       }
     }
@@ -561,7 +566,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       const picked = canAnnotate && tool !== 'area' && tool !== 'select' ? readSelection() : null
       if (picked) {
         getSelection()?.removeAllRanges()
-        set({ draft: { id: null, side, kind: 'text', comment: '', ...penNow(), ...picked }, open: null })
+        set({ draft: { id: null, side, kind: 'text', comment: '', ...penNow(), ...picked }, open: null, note: null })
         return
       }
       if (!still) return
@@ -572,11 +577,12 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       } else if (u?.note && v.annotations.includes(u.note)) {
         set({
           open: null,
+          note: u.note.id,
           tab: 'notes',
           draws: u.note.draws,
           draft: { id: u.note.id, side, kind: u.note.kind, pen: u.note.pen ?? 'highlight', ink: u.note.ink ?? 'yellow', quote: u.note.quote, rects: regionsToRects(notes.find((x) => x.a === u.note)!.regions), comment: u.note.comment, ...joined(u.note.id) }
         })
-      } else set({ open: null })
+      } else set({ open: null, note: null })
     })
   }
 
@@ -641,16 +647,18 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
 
   /** 右侧工具占的宽度。 */
   const rail = !comparing && (!split || side === 'new') ? 50 : 0
+  /** 练习时底部提示占的高度。 */
+  const foot = step ? 64 : 0
   const popover = (rs: Region[], w: number, node: (maxHeight: number) => ReactNode, flip = 0) => {
     // 页面上没有对应的位置，放在眼前
     const eye = scrollTop() + TOP - 12
     const e = rs.length ? extent(rs) : { left: 0, right: box.w, top: eye, bottom: eye }
     const height = e.bottom - e.top
-    const max = Math.max(300, box.h - TOP - 26 - Math.min(height, box.h * 0.4) - 34)
+    const max = Math.max(300, box.h - TOP - 26 - foot - Math.min(height, box.h * 0.4) - 34)
     const min = scroller.current ? scroller.current.scrollLeft + 12 : 12
     const x = Math.max(min, Math.min((e.left + e.right) / 2 - w / 2, min + box.w - w - 24 - rail))
     // 下方放不下时移到选区上方
-    const above = flip > 0 && e.bottom + flip > scrollTop() + box.h && e.top - flip > scrollTop() + TOP - 20
+    const above = flip > 0 && e.bottom + flip > scrollTop() + box.h - foot && e.top - flip > scrollTop() + TOP - 20
     return (
       <div className={`popover ${above ? 'above' : ''}`} style={{ left: x, top: above ? e.top - 12 : e.bottom + 12, width: w }}>
         {node(max)}
@@ -737,11 +745,12 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                       })}
                     <svg className="notes" viewBox={`0 0 ${size[0]} ${size[1]}`}>
                       {notes.map(({ a, regions: rs }) => (
-                        <Highlight key={a.id} regions={rs} page={n} size={size} out={leftOut(a)} soft={a.submitted || changes.length > 0} area={a.kind === 'area'} {...(draft?.id === a.id ? draft : { pen: a.pen, ink: a.ink })} />
+                        <Highlight key={a.id} regions={rs} page={n} size={size} on={a.id === selected && !grouping} out={leftOut(a)} soft={a.submitted || changes.length > 0} area={a.kind === 'area'} {...(draft?.id === a.id ? draft : { pen: a.pen, ink: a.ink })} />
                       ))}
                       {draft?.side === side && !draft.id && (
                         <Highlight regions={rectsToRegions(draft.rects)} page={n} size={size} soft={false} area={draft.kind === 'area'} pen={draft.pen} ink={draft.ink} />
                       )}
+                      {flawed.filter((r) => r.page === n).flatMap((r) => r.lines).map((l, k) => <rect key={k} className="flawed" x={l.x0 * size[0] - 2} y={l.y0 * size[1] - 1.5} width={(l.x1 - l.x0) * size[0] + 4} height={(l.y1 - l.y0) * size[1] + 3} rx={3} />)}
                       {lasso && <Highlight regions={rectsToRegions([lasso])} page={n} size={size} soft={false} area ink={penNow().ink} />}
                     </svg>
                     <Numbers notes={notes} numbers={numbers} names={names} faded={leftOut} index={index} page={n} size={size} scale={scale} badges={clean ? [] : margins(changes, regions, file, n)} />
@@ -817,7 +826,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                 <ChangePanel file={file} doc={doc} version={v} change={opened} wide={!split && box.w > 700} maxHeight={h} />
               ))
             : null}
-          {draft?.side === side && draft.rects.length ? popover(rectsToRegions(draft.rects), 340, () => <Composer key={draft.id ?? draft.quote} draft={draft} file={file} />, 165) : null}
+          {draft?.side === side && draft.rects.length ? popover(rectsToRegions(draft.rects), 340, () => <Composer key={draft.id ?? draft.quote} draft={draft} file={file} />, 200) : null}
         </div>
       )}
     </div>
@@ -829,17 +838,18 @@ interface HighlightProps {
   page: number
   size: [number, number]
   soft: boolean
+  on?: boolean
   out?: boolean
   area: boolean
   pen?: Pen
   ink?: Ink
 }
 
-function Highlight({ regions, page, size: [w, h], soft, out, area, pen = 'highlight', ink = 'yellow' }: HighlightProps) {
+function Highlight({ regions, page, size: [w, h], soft, on, out, area, pen = 'highlight', ink = 'yellow' }: HighlightProps) {
   const lines = regions.filter((r) => r.page === page).flatMap((r) => r.lines)
   if (!lines.length) return null
   return (
-    <g data-ink={ink} className={out ? 'out' : ''}>
+    <g data-ink={ink} className={out ? 'out' : on ? 'on' : ''}>
       {lines.map((l, i) => {
         if (area || pen === 'highlight')
           return <rect key={i} className={`${soft ? 'soft' : ''} ${area ? 'area' : ''}`} x={l.x0 * w} y={l.y0 * h} width={(l.x1 - l.x0) * w} height={(l.y1 - l.y0) * h} rx={area ? 3 : 1.5} />

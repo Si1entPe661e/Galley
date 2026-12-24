@@ -130,7 +130,11 @@ export function GrowText(p: {
     el.style.height = `${Math.min(p.max ?? 140, el.scrollHeight)}px`
   }, [p.value, p.max])
   useLayoutEffect(() => {
-    if (p.autoFocus) ref.current!.focus({ preventScroll: true })
+    if (!p.autoFocus) return
+    const el = ref.current!
+    el.focus({ preventScroll: true })
+    // 接着原来的往后写
+    el.setSelectionRange(el.value.length, el.value.length)
   }, [p.autoFocus])
   return (
     <>

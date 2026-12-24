@@ -31,7 +31,14 @@ interface Entry {
   presses: Map<string, Press>
   /** 先排出来的 PDF，以及排它时的源文件。 */
   proofs: Map<string, { version: string; at: string; synctex: string | null; texts: Record<string, string>; files: Map<string, string>; key: string; up: number }>
+  /** 版本 → 批注与分组每次改动前的样子，和撤销掉的。 */
+  history: Map<string, { past: Notes[]; future: Notes[] }>
 }
+
+type Notes = Pick<Version, 'annotations' | 'groups'>
+const notesOf = ({ annotations, groups }: Version): Notes => ({ annotations, groups })
+/** 最多退回多少步。 */
+const STEPS = 200
 
 export const PLAIN = 'document.txt'
 const MAX_REPAIRS = 2
@@ -155,6 +162,17 @@ export class Docs extends EventEmitter {
     await Promise.all([...this.entries.values()].map((e) => e.store.flush()))
   }
 
+  /** 忘掉一个文件夹里打开过的论文，连同它们的版本。 */
+  async forget(root: string): Promise<void> {
+    for (const [id, e] of this.entries) {
+      if (e.doc.root !== root) continue
+      await e.store.flush()
+      this.entries.delete(id)
+    }
+    const dir = Store.find(root, this.places)
+    if (dir) await rm(dir, { recursive: true, force: true })
+  }
+
   // 打开与同步
 
   async open(root: string, pdfPath: string): Promise<Doc> {
@@ -168,7 +186,7 @@ export class Docs extends EventEmitter {
       doc.versions.forEach(halted)
       await this.mend(store, doc)
     } else doc = await this.create(store, root, pdfPath)
-    const e: Entry = { doc, store, aborts: new Map(), builds: new Map(), retried: new Set(), previews: new Map(), base: Promise.resolve(), presses: new Map(), proofs: new Map() }
+    const e: Entry = { doc, store, aborts: new Map(), builds: new Map(), retried: new Set(), previews: new Map(), base: Promise.resolve(), presses: new Map(), proofs: new Map(), history: new Map() }
     this.entries.set(doc.id, e)
     await this.sweep(doc.id)
     return this.reopen(e)
@@ -424,65 +442,82 @@ export class Docs extends EventEmitter {
 
   // 批注
 
-  async addAnnotation(id: string, versionId: string, a: NewAnnotation): Promise<string> {
+  /** 改动批注与分组，记下改之前的样子。改动时换成新的对象，记下的不会跟着变。 */
+  private revise(e: Entry, versionId: string, patch: (v: Version) => Partial<Notes>) {
+    const v = this.version(e, versionId)
+    const was = notesOf(v)
+    Object.assign(v, patch(v))
+    if (JSON.stringify(was) === JSON.stringify(notesOf(v))) return
+    const past = [...(e.history.get(v.id)?.past ?? []), was].slice(-STEPS)
+    this.remember(e, v, { past, future: [] })
+    this.commit(e)
+  }
+
+  /** 批注提交或退回之后，从头记起。 */
+  private remember(e: Entry, v: Version, h?: { past: Notes[]; future: Notes[] }) {
+    if (h) e.history.set(v.id, h)
+    else e.history.delete(v.id)
+    v.undo = !!h?.past.length
+    v.redo = !!h?.future.length
+  }
+
+  stepNotes(id: string, versionId: string, back: boolean): { note?: string } | null {
+    const e = this.entry(id)
+    const v = this.version(e, versionId)
+    const { past = [], future = [] } = e.history.get(v.id) ?? {}
+    const next = (back ? past : future).at(-1)
+    if (!next) return null
+    const was = notesOf(v)
+    Object.assign(v, next)
+    this.remember(e, v, back ? { past: past.slice(0, -1), future: [...future, was] } : { past: [...past, was], future: future.slice(0, -1) })
+    this.commit(e)
+    return { note: next.annotations.find((a) => !was.annotations.includes(a))?.id }
+  }
+
+  async addAnnotation(id: string, versionId: string, a: NewAnnotation, groups?: string[]): Promise<string> {
     const e = this.entry(id)
     const { imageData, ...rest } = a
     const image = imageData ? await e.store.put(Buffer.from(imageData)) : undefined
     const annotation: Annotation = { ...rest, id: uid(), createdAt: Date.now(), submitted: false, image }
-    this.version(e, versionId).annotations.push(annotation)
-    this.commit(e)
+    this.revise(e, versionId, (v) => ({ annotations: [...v.annotations, annotation], groups: groups ? joined(v.groups, annotation.id, groups) : v.groups }))
     return annotation.id
   }
 
-  updateAnnotation(id: string, versionId: string, annotationId: string, patch: Partial<Annotation>) {
-    const e = this.entry(id)
-    const a = this.version(e, versionId).annotations.find((x) => x.id === annotationId)
-    if (!a) return
-    Object.assign(a, patch)
-    this.commit(e)
+  updateAnnotation(id: string, versionId: string, annotationId: string, patch: Partial<Annotation>, groups?: string[]) {
+    this.revise(this.entry(id), versionId, (v) => ({
+      annotations: v.annotations.map((a) => (a.id === annotationId ? { ...a, ...patch } : a)),
+      groups: groups ? joined(v.groups, annotationId, groups) : v.groups
+    }))
   }
 
   removeAnnotation(id: string, versionId: string, annotationId: string) {
-    const e = this.entry(id)
-    const v = this.version(e, versionId)
-    const pending = openGroups(v).map((g) => g.id)
-    v.annotations = v.annotations.filter((a) => a.id !== annotationId)
-    // 待提交的组空了也留着，还可以再加
-    v.groups = v.groups?.map((g) => ({ ...g, notes: g.notes.filter((n) => n !== annotationId) })).filter((g) => g.notes.length || pending.includes(g.id))
-    this.commit(e)
+    this.revise(this.entry(id), versionId, (v) => {
+      const pending = openGroups(v).map((g) => g.id)
+      return {
+        annotations: v.annotations.filter((a) => a.id !== annotationId),
+        // 待提交的组空了也留着，还可以再加
+        groups: joined(v.groups, annotationId, [])?.filter((g) => g.notes.length || pending.includes(g.id))
+      }
+    })
   }
 
   saveGroup(id: string, versionId: string, { id: groupId, name, notes, comment }: Omit<Group, 'id' | 'letter'> & { id: string | null }) {
-    const e = this.entry(id)
-    const v = this.version(e, versionId)
-    const groups = v.groups ?? []
-    const old = groups.find((g) => g.id === groupId)
-    const group: Group = {
-      id: old?.id ?? uid(),
-      letter: old?.letter ?? nextLetter(openGroups(v)),
-      name: name.trim(),
-      comment: comment.trim(),
-      notes: notes.filter((n) => v.annotations.some((a) => a.id === n && !a.submitted))
-    }
-    v.groups = old ? groups.map((g) => (g === old ? group : g)) : [...groups, group]
-    this.commit(e)
-  }
-
-  joinGroups(id: string, versionId: string, annotationId: string, groupIds: string[]) {
-    const e = this.entry(id)
-    const v = this.version(e, versionId)
-    v.groups = v.groups?.map((g) => {
-      const rest = g.notes.filter((n) => n !== annotationId)
-      return { ...g, notes: groupIds.includes(g.id) ? [...rest, annotationId] : rest }
+    this.revise(this.entry(id), versionId, (v) => {
+      const groups = v.groups ?? []
+      const old = groups.find((g) => g.id === groupId)
+      const group: Group = {
+        id: old?.id ?? uid(),
+        letter: old?.letter ?? nextLetter(openGroups(v)),
+        name: name.trim(),
+        comment: comment.trim(),
+        notes: notes.filter((n) => v.annotations.some((a) => a.id === n && !a.submitted))
+      }
+      return { groups: old ? groups.map((g) => (g === old ? group : g)) : [...groups, group] }
     })
-    this.commit(e)
   }
 
   removeGroup(id: string, versionId: string, groupId: string) {
-    const e = this.entry(id)
-    const v = this.version(e, versionId)
-    v.groups = v.groups?.filter((g) => g.id !== groupId)
-    this.commit(e)
+    this.revise(this.entry(id), versionId, (v) => ({ groups: v.groups?.filter((g) => g.id !== groupId) }))
   }
 
   // 版本
@@ -532,12 +567,13 @@ export class Docs extends EventEmitter {
   private drop(e: Entry, gone: Version[]) {
     const { doc } = e
     const ids = new Set(gone.map((x) => x.id))
-    for (const id of ids) e.aborts.get(id)?.abort()
+    for (const id of ids) (e.aborts.get(id)?.abort(), e.history.delete(id))
     doc.versions = doc.versions.filter((x) => !ids.has(x.id))
     for (const x of all(doc)) if (x.merged) x.merged = x.merged.filter((m) => !ids.has(m))
     const parent = doc.versions.find((x) => x.id === gone[0].parentId)!
     const used = new Set(doc.versions.flatMap((x) => x.request.map((a) => a.id)))
     for (const a of parent.annotations) if (!used.has(a.id)) a.submitted = false
+    this.remember(e, parent)
     if (ids.has(doc.current)) doc.current = parent.id
     if (ids.has(doc.synced)) doc.synced = parent.id
   }
@@ -562,6 +598,7 @@ export class Docs extends EventEmitter {
       }
       // 删除时回到待提交的批注，没有再改过的算作已提交
       for (const a of parent.annotations) if (first.request.some((r) => r.id === a.id && r.comment === a.comment)) a.submitted = true
+      this.remember(e, parent)
       if (t.synced && doc.synced === parent.id) doc.synced = t.synced
     }
     back(versionId)
@@ -592,7 +629,7 @@ export class Docs extends EventEmitter {
     const left = doc.trash!.filter((t) => !gone.includes(t))
     doc.trash = left.length ? left : undefined
     this.commit(e)
-    const live = [...this.entries.values()].filter((x) => x.store.dir === store.dir).map((x) => JSON.stringify(x.doc))
+    const live = [...this.entries.values()].filter((x) => x.store.dir === store.dir).map((x) => JSON.stringify([x.doc, ...x.history.values()]))
     for (const t of gone) await store.discard(JSON.stringify(t.versions), t.at, live)
   }
 
@@ -605,6 +642,7 @@ export class Docs extends EventEmitter {
     // 没有批注时，整体要求针对全文
     if (!batch.length && !overall.trim()) return
     for (const a of batch) a.submitted = true
+    this.remember(e, base)
     const v = this.blank({
       parentId: base.id,
       name: this.nextName(e.doc),
@@ -1178,6 +1216,7 @@ export class Docs extends EventEmitter {
       copy.origin = 'edit'
       copy.annotations = []
       copy.groups = undefined
+      this.remember(e, copy)
       e.doc.versions.push(copy)
       e.doc.current = copy.id
       v = copy
@@ -1333,6 +1372,10 @@ const part = (doc: Doc, p: string) => !doc.inputs || p === doc.main || !/\.(tex|
 
 const key = (v: Version) => v.changes.map((c) => c.chosen).join(',')
 
+/** 让一条批注正好属于这几组。 */
+const joined = (groups: Group[] | undefined, id: string, ids: string[]) =>
+  groups?.map((g) => (g.notes.includes(id) === ids.includes(g.id) ? g : { ...g, notes: ids.includes(g.id) ? [...g.notes, id] : g.notes.filter((n) => n !== id) }))
+
 /** 没有做完的修改和编译不会再继续。 */
 function halted(v: Version) {
   if (v.status === 'writing' || v.status === 'compiling') {
@@ -1343,6 +1386,7 @@ function halted(v: Version) {
   // 换了方案还没编译完，PDF 仍是换之前的
   if (v.building) Object.assign(v, { pdf: null, synctex: null })
   v.proofs = undefined
+  v.undo = v.redo = undefined
   v.building = false
   for (const c of v.changes) c.rolling = 0
 }

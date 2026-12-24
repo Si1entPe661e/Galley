@@ -9,7 +9,7 @@ let names = [
   "doc.plaintext", "doc.zipper", "doc", "bubble.left", "square.and.pencil", "clock.arrow.circlepath", "terminal",
   "magnifyingglass", "puzzlepiece.extension", "house", "doc.on.doc", "chevron.up",
   "circle.lefthalf.filled", "sun.max", "moon", "lock", "lock.open", "eye", "questionmark.circle",
-  "highlighter", "underline", "strikethrough",
+  "highlighter", "underline", "strikethrough", "arrow.uturn.backward", "arrow.uturn.forward",
   "paintpalette", "internaldrive", "list.bullet.rectangle",
 ]
 let scale: CGFloat = 4

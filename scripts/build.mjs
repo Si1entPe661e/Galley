@@ -32,6 +32,8 @@ await Promise.all([
     define: { 'import.meta.url': '"file:///"' }
   }),
   cp('src/renderer/index.html', 'build/index.html'),
+  // 上手时练习用的论文
+  cp('test/fixtures/paper', 'build/sample', skip),
   cp('node_modules/pdfjs-dist/cmaps', 'build/cmaps', skip),
   cp('node_modules/pdfjs-dist/standard_fonts', 'build/standard_fonts', skip),
   cp('node_modules/pdfjs-dist/wasm', 'build/wasm', skip)

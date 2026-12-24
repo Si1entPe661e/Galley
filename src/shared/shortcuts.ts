@@ -14,6 +14,7 @@ export const commands = () =>
     settings: { label: tr('Settings…', '设置…'), keys: 'Cmd+,' },
     skills: { label: tr('Skills…', 'Skill…') },
     shortcuts: { label: tr('Keyboard Shortcuts', '快捷键'), keys: 'Cmd+/' },
+    start: { label: tr('Get Started', '快速上手') },
     open: { label: tr('Open Folder…', '打开文件夹…'), keys: 'Cmd+O' },
     source: { label: tr('Update Source Files…', '更新源文件…'), keys: 'Cmd+S' },
     export: { label: tr('Export PDF…', '导出 PDF…'), keys: 'Shift+Cmd+E' },
@@ -37,6 +38,8 @@ export const commands = () =>
     underline: { label: tr('Underline', '下划线'), keys: 'Shift+Cmd+U' },
     strike: { label: tr('Strikethrough', '删除线'), keys: 'Shift+Cmd+X' },
     area: { label: tr('Area', '框选'), keys: 'Shift+Cmd+R' },
+    undo: { label: tr('Undo', '撤销'), keys: 'Cmd+Z' },
+    redo: { label: tr('Redo', '重做'), keys: 'Shift+Cmd+Z' },
     submit: { label: tr('Submit', '提交'), keys: 'Cmd+Return' },
     changeBack: { label: tr('Previous Change', '上一处修改'), keys: 'Cmd+[' },
     changeNext: { label: tr('Next Change', '下一处修改'), keys: 'Cmd+]' },
@@ -72,8 +75,10 @@ export function shortcuts(): ShortcutGroup[][] {
       { title: tr('Versions', '版本'), rows: [row('versionBack'), row('versionNext'), row('rename'), row('delete'), key(tr('Select Several', '多选'), ['⌘', click], ['⇧', click])] }
     ],
     [
-      { title: tr('Mark Up', '标注'), rows: [row('select'), row('highlight'), row('underline'), row('strike'), row('area')] },
-      { title: tr('Comments', '批注'), rows: [key(tr('Save', '保存'), ['↩']), key(tr('New Line', '换行'), ['⇧', '↩']), key(tr('Skill or File', '引用 Skill 或文件'), ['@']), row('submit')] },
+      {
+        title: tr('Comments', '批注'),
+        rows: [row('select'), row('highlight'), row('underline'), row('strike'), row('area'), key(tr('Save', '保存'), ['↩']), key(tr('New Line', '换行'), ['⇧', '↩']), key(tr('Skill or File', '引用 Skill 或文件'), ['@']), key(tr('Delete', '删除'), ['⌫']), row('undo'), row('redo'), row('submit')]
+      },
       { title: 'Galley', rows: [row('settings'), row('shortcuts')] }
     ],
     [

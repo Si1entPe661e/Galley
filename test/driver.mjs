@@ -8,10 +8,10 @@ import electron from 'electron'
 /** 机器忙时各处多等几倍，由 scripts/test.mjs 给出。 */
 export const slow = Number(process.env.ZHUPI_SLOW ?? 1)
 
-/** 用同一份文件夹与数据再次启动。 */
-export const reopen = (ui, env) => start(ui.base, ui.root, { ZHUPI_CODEX: resolve('test/fake-codex.mjs'), ...env }, 'light')
+/** 用同一份文件夹与数据再次启动；first 是等它出现就算打开了的东西。 */
+export const reopen = (ui, env, first) => start(ui.base, ui.root, { ZHUPI_CODEX: resolve('test/fake-codex.mjs'), ...env }, 'light', first)
 
-export async function launch({ fixture = 'paper', language = 'zh', env = {}, real = false, scheme = 'light', prepare } = {}) {
+export async function launch({ fixture = 'paper', language = 'zh', env = {}, real = false, scheme = 'light', prepare, fresh = false } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'zhupi-ui-'))
   process.once('exit', () => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
   const root = join(base, basename(fixture))
@@ -19,11 +19,12 @@ export async function launch({ fixture = 'paper', language = 'zh', env = {}, rea
   prepare?.(root)
   const data = join(base, 'data')
   mkdirSync(data)
-  writeFileSync(join(data, 'settings.json'), JSON.stringify({ model: null, effort: 'low', recents: [root], lastPdf: {}, ...(language && { language }) }))
-  return start(base, root, { ...(real ? {} : { ZHUPI_CODEX: resolve('test/fake-codex.mjs') }), ...env }, scheme)
+  // fresh：第一次打开，还没有设置
+  if (!fresh) writeFileSync(join(data, 'settings.json'), JSON.stringify({ model: null, effort: 'low', recents: [root], lastPdf: {}, ...(language && { language }) }))
+  return start(base, root, { ...(real ? {} : { ZHUPI_CODEX: resolve('test/fake-codex.mjs') }), ...env }, scheme, fresh ? '.start' : undefined)
 }
 
-async function start(base, root, env, scheme) {
+async function start(base, root, env, scheme, first = '.page canvas') {
   const packaged = process.env.ZHUPI_APP
   const app = await _electron.launch({
     executablePath: packaged ?? electron,
@@ -94,6 +95,6 @@ async function start(base, root, env, scheme) {
     doc: () => page.evaluate(() => window.__doc?.()),
     close: () => app.close()
   }
-  await page.locator('.page canvas').first().waitFor({ timeout: 20000 * slow })
+  await page.locator(first).first().waitFor({ timeout: 20000 * slow })
   return ui
 }

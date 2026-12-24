@@ -80,7 +80,7 @@ interface State {
   sidebar: boolean
   inspector: boolean
   tab: 'changes' | 'notes'
-  sheet: 'settings' | 'skills' | 'shortcuts' | null
+  sheet: 'settings' | 'skills' | 'shortcuts' | 'start' | null
   /** 设置上次看的是哪一页。 */
   page: SettingsPage
   /** 正在改名的版本。 */
@@ -88,6 +88,8 @@ interface State {
   draft: Draft | null
   open: { change: string; side: Side } | null
   hover: string | null
+  /** 选中的批注，按删除键删掉。 */
+  note: string | null
   /** 请求视图滚动到某处；n 递增以便重复触发。 */
   reveal: { kind: 'change' | 'note'; id: string; n: number } | null
   draws: number
@@ -128,6 +130,7 @@ export const useApp = create<State>(() => ({
   draft: null,
   open: null,
   hover: null,
+  note: null,
   reveal: null,
   draws: 1,
   overall: '',
@@ -188,6 +191,14 @@ export function setInk(ink: Ink) {
   remember({ ink })
 }
 
+/** 正在写的这条和存下的不一样；新的要写了字、是删除线，或特意选了组。 */
+export function changed(d: Draft): boolean {
+  const { doc, draws } = get()
+  const old = d.id ? versionOf(doc)?.annotations.find((a) => a.id === d.id) : undefined
+  const same = old ? old.comment === d.comment.trim() && old.draws === draws && (old.pen ?? 'highlight') === d.pen && (old.ink ?? 'yellow') === d.ink : !d.comment.trim() && d.pen !== 'strike'
+  return !same || d.groups.join() !== d.was.join()
+}
+
 /** 新批注的标法、颜色与所在的组。 */
 export const penNow = (): Pick<Draft, 'pen' | 'ink' | 'groups' | 'was'> => {
   const { tool, settings, doc, into } = get()
@@ -202,11 +213,14 @@ export const numbersOf = (doc: Doc, v: Version): Map<string, number> =>
 
 const NEXT_THEME = { auto: 'dark', dark: 'light', light: undefined } as const
 
-/** 依次切换自动、深色、浅色。 */
-export async function cycleTheme() {
-  const settings = await attempt(window.api.setSettings({ theme: NEXT_THEME[get().settings?.theme ?? 'auto'] }))
+/** 改设置，界面随即更新。 */
+export async function save(patch: Partial<Settings>) {
+  const settings = await attempt(window.api.setSettings(patch))
   if (settings) set({ settings })
 }
+
+/** 依次切换自动、深色、浅色。 */
+export const cycleTheme = () => save({ theme: NEXT_THEME[get().settings?.theme ?? 'auto'] })
 
 /** 切换预览；只看修改前时转到修改后。 */
 export function togglePreview() {
@@ -251,6 +265,27 @@ export function basis(doc: Doc, v: Version): { version: Version; pdf: string | n
   }
   return { version: cur ?? v, pdf: cur?.pdf ?? null, patches }
 }
+
+// 用示例论文上手
+
+export type TourStep = 'mark' | 'say' | 'submit' | 'work' | 'failed' | 'review'
+
+/** 走到了哪一步，由论文现在的样子决定，所以中途退出也能接上。 */
+export function tourStep({ doc, settings, draft, compare }: State): TourStep | null {
+  const v = versionOf(doc)
+  if (!doc || !v || compare || !settings?.tour || doc.root !== settings.tour) return null
+  if (draft && !draft.id) return 'say'
+  if (!v.parentId) return pendingOf(v).length ? 'submit' : 'mark'
+  return v.status === 'failed' ? 'failed' : v.status === 'writing' || v.status === 'compiling' ? 'work' : 'review'
+}
+
+export async function startTour() {
+  set({ sheet: null, inspector: true })
+  await useFolder(window.api.startTour())
+  set({ settings: await window.api.getSettings(), ...(get().tool === 'select' || get().tool === 'area' ? { tool: 'highlight' as Tool } : {}) })
+}
+
+export const endTour = () => save({ tour: undefined })
 
 let browsing = 0
 let opening = 0
@@ -496,7 +531,7 @@ export function groupingOf(s: State): GroupDraft | null {
 /** 新建一组。 */
 export const startGroup = (notes: string[] = []) => {
   const { doc } = get()
-  if (doc) set({ group: { id: null, version: doc.current, name: '', notes, comment: '' }, draft: null, inspector: true, tab: 'notes' })
+  if (doc) set({ group: { id: null, version: doc.current, name: '', notes, comment: '' }, draft: null, note: null, inspector: true, tab: 'notes' })
 }
 
 /** 每条批注所在各组的名称。 */
@@ -533,6 +568,18 @@ export async function submit() {
   await attempt(window.api.submit(doc.id, v.id, overall))
 }
 
+/** 删掉一条批注；next 时接着选中列表里的下一条。 */
+export function removeNote(id: string, next = false) {
+  const { doc, draft, note } = get()
+  const v = versionOf(doc)
+  const list = inOrder(v?.annotations ?? [])
+  const at = list.findIndex((a) => a.id === id)
+  if (!doc || !v || at < 0) return
+  if (draft?.id === id) set({ draft: null })
+  if (note === id) set({ note: next ? ((list[at + 1] ?? list[at - 1])?.id ?? null) : null })
+  void attempt(window.api.removeAnnotation(doc.id, v.id, id))
+}
+
 let revealSeq = 0
 export function revealChange(id: string, side?: Side) {
   const { mode, open, compare } = get()
@@ -541,7 +588,7 @@ export function revealChange(id: string, side?: Side) {
     return void openChat()
   }
   const s: Side = side ?? (mode === 'new' ? 'new' : (open?.side ?? 'old'))
-  set({ open: { change: id, side: mode === 'old' ? 'old' : mode === 'new' ? 'new' : s }, draft: null, reveal: { kind: 'change', id, n: ++revealSeq } })
+  set({ open: { change: id, side: mode === 'old' ? 'old' : mode === 'new' ? 'new' : s }, draft: null, note: null, reveal: { kind: 'change', id, n: ++revealSeq } })
   const { doc } = get()
   if (compare) showCompare({ ...compare, changes: compare.changes.map((c) => (c.id === id ? { ...c, seen: true } : c)) })
   else if (doc) void window.api.markSeen(doc.id, doc.current, id)
@@ -558,8 +605,9 @@ export function stepChange(d: 1 | -1) {
   revealChange(changes[at < 0 ? (d > 0 ? 0 : changes.length - 1) : (at + d + changes.length) % changes.length].id)
 }
 
+/** 选中一条批注，并滚动到它。 */
 export function revealNote(id: string) {
-  set({ reveal: { kind: 'note', id, n: ++revealSeq } })
+  set({ note: id, reveal: { kind: 'note', id, n: ++revealSeq } })
 }
 
 /** 颜色表示改了什么：蓝为改写与新增，红为删除，灰为保留原文，橙为等待决定。 */

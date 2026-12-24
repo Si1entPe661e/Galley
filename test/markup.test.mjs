@@ -91,3 +91,155 @@ test('标注：四种工具与颜色，序号与列表和 Codex 收到的一致�
     await ui.close()
   }
 })
+
+test('批注：框里改这一条的样子，删除键删掉选中的，撤销和重做', { timeout: 90000 * slow }, async () => {
+  const ui = await launch()
+  const { page } = ui
+  const look = (name) => page.locator(`.composer .kinds [aria-label="${name}"]`)
+  const tool = (name) => page.locator(`.tools [aria-label="${name}"]`)
+  const composer = () => page.locator('.composer')
+  const saved = () => composer().waitFor({ state: 'detached' })
+  const names = () => page.locator('.inspector .rows strong').allInnerTexts()
+  const list = (...want) => page.waitForFunction((w) => [...document.querySelectorAll('.inspector .rows strong')].map((s) => s.innerText).join() === w, want.join())
+  const chosen = (name) => page.waitForFunction((n) => (document.querySelector('.inspector .rows .row[aria-current=true] strong')?.innerText ?? '') === n, name)
+  const menu = (id) => ui.app.evaluate(({ Menu }, id) => Menu.getApplicationMenu().items.flatMap((i) => i.submenu?.items ?? []).find((i) => i.accelerator === id).click(), id)
+  const [undo, redo] = [() => menu('Cmd+Z'), () => menu('Shift+Cmd+Z')]
+  /** 点开页面上的一条。 */
+  const open = async (ink) => {
+    const at = await page.locator(`.notes [data-ink=${ink}] :is(rect, line)`).first().boundingBox()
+    await page.mouse.click(at.x + 30, at.y + at.height / 2 - (at.height < 4 ? 4 : 0))
+    await composer().waitFor()
+  }
+  try {
+    assert.ok(await tool('撤销').isDisabled() && await tool('重做').isDisabled())
+    // 框里换颜色和标法，只改这一条，光标还在批注里
+    await ui.select('Airports are important', 'for cities.')
+    if (process.env.SHOTS) await page.waitForTimeout(400), await ui.shot('look-new')
+    await look('绿色').click()
+    await look('下划线').click()
+    await page.keyboard.type('甲')
+    await page.keyboard.press('Enter')
+    await saved()
+    await list('甲')
+    assert.equal(await page.locator('.notes [data-ink=green] line.underline').count() > 0, true)
+    assert.equal(await tool('黄色').getAttribute('aria-checked'), 'true')
+    assert.equal(await tool('高亮').getAttribute('aria-checked'), 'true')
+    await ui.note('This paper look at', 'what happens', '乙')
+    await ui.note('Households who dislike noise', undefined, '丙')
+    await list('甲', '乙', '丙')
+
+    // 在列表里选中，删除键删掉它，接着选中下一条
+    await page.locator('.inspector .rows .row').first().click()
+    await chosen('甲')
+    await page.locator('.notes .on').first().waitFor({ state: 'attached' })
+    if (process.env.SHOTS) await page.waitForTimeout(400), await ui.shot('look-selected')
+    await page.keyboard.press('Backspace')
+    await list('乙', '丙')
+    await chosen('乙')
+    await page.keyboard.press('Delete')
+    await list('丙')
+    // 撤销放回来并选中，重做再删掉
+    await tool('撤销').click()
+    await list('乙', '丙')
+    await chosen('乙')
+    await undo()
+    await list('甲', '乙', '丙')
+    await chosen('甲')
+    assert.equal(await page.locator('.notes [data-ink=green] line.underline').count() > 0, true)
+    await redo()
+    await list('乙', '丙')
+    await undo()
+    await list('甲', '乙', '丙')
+    // Esc 取消选中，删除键不再起作用
+    await page.locator('.inspector .rows .row').nth(1).click()
+    await chosen('乙')
+    await page.keyboard.press('Escape')
+    await chosen('')
+    await page.keyboard.press('Backspace')
+    await page.waitForTimeout(200)
+    assert.equal((await names()).length, 3)
+
+    // 点开一条，没动过字时删除键删掉它；动过字以后只删字
+    await open('green')
+    await page.keyboard.press('Backspace')
+    await saved()
+    await list('乙', '丙')
+    await undo()
+    await list('甲', '乙', '丙')
+    await open('green')
+    if (process.env.SHOTS) await page.waitForTimeout(400), await ui.shot('look-edit')
+    await page.keyboard.type('子')
+    await page.keyboard.press('Backspace')
+    assert.equal(await page.locator('.composer textarea').inputValue(), '甲')
+    // 打字时撤销的是文字
+    await page.keyboard.type('丑')
+    await undo()
+    await page.waitForFunction(() => !document.querySelector('.composer textarea').value.includes('丑'))
+    assert.equal((await names()).length, 3)
+    await page.keyboard.press('Escape')
+    await saved()
+
+    // 改颜色也能撤销；正在写的先存下，再退回
+    await open('green')
+    await look('红色').click()
+    await tool('撤销').click()
+    await saved()
+    await page.locator('.notes [data-ink=green] line').first().waitFor({ state: 'attached' })
+    assert.equal(await page.locator('.notes [data-ink=red]').count(), 0)
+    await tool('重做').click()
+    await page.locator('.notes [data-ink=red] line').first().waitFor({ state: 'attached' })
+
+    // 刚标上、还没写的，删除键和撤销都是去掉它，不动别的
+    for (const drop of [() => page.keyboard.press('Backspace'), undo]) {
+      await ui.select('We estimate')
+      await drop()
+      await saved()
+      await page.waitForTimeout(150)
+      assert.deepEqual(await names(), ['甲', '乙', '丙'])
+    }
+    // 写了一半的，撤销再重做，字还在
+    await ui.select('We estimate')
+    await page.keyboard.type('丁')
+    await tool('撤销').click()
+    await saved()
+    await list('甲', '乙', '丙')
+    await tool('重做').click()
+    await list('甲', '乙', '丙', '丁')
+
+    // 列表里点别的一条，写到一半的先存下
+    await open('red')
+    await page.keyboard.type('改')
+    await page.locator('.inspector .rows .row').nth(1).click()
+    await saved()
+    await list('甲改', '乙', '丙', '丁')
+    await chosen('乙')
+
+    // 分组也一起撤销
+    await page.locator('.dock .pill').click()
+    await page.locator('.dock input').click()
+    await page.keyboard.type('组')
+    await page.keyboard.press('Enter')
+    await page.locator('.groups li').waitFor()
+    await undo()
+    await page.locator('.groups li').waitFor({ state: 'detached' })
+
+    // 设置开着时不动批注
+    await menu('Cmd+,')
+    await page.locator('.sheet').waitFor()
+    await undo()
+    await page.keyboard.press('Escape')
+    await page.locator('.sheet').waitFor({ state: 'detached' })
+    assert.equal((await names())[0], '甲改')
+
+    // 提交以后从头记起
+    await page.locator('.inspector .primary').click()
+    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 40000 * slow })
+    assert.ok(await tool('撤销').isDisabled() && await tool('重做').isDisabled())
+    await page.locator('.tree li button').first().click()
+    await list('甲改', '乙', '丙', '丁')
+    assert.ok(await tool('撤销').isDisabled())
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})

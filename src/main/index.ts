@@ -1,17 +1,18 @@
 import { BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
-import { access, constants, mkdir, rename, writeFile } from 'node:fs/promises'
+import { access, constants, cp, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
 import { locale, many, setLanguage, shown, tr } from '../shared/i18n'
 import { backdropOf } from '../shared/palettes'
 import { type CommandName, commands } from '../shared/shortcuts'
-import type { Change, Chat, FileKind, Folder, Settings } from '../shared/types'
+import type { Change, Chat, FileKind, Folder, Settings, Setup } from '../shared/types'
 import { Chats } from './chat'
 import { Codex, message } from './codex'
 import { Docs } from './docs'
 import { firstPdf, listFolder, rootFor } from './files'
 import { LOGS, OLD_STORES, moveIn } from './home'
 import { clearLog, flushLog, log, logFolder, readLog, startLog } from './log'
+import { checkFolder, checkTex } from './setup'
 import { listSkills } from './skills'
 import { Away, fillStores } from './store'
 import { clearCache, projectFiles } from './tex'
@@ -67,7 +68,7 @@ const project = () => settings.recents.find((r) => existsSync(r)) ?? null
 
 async function openFolder(path: string): Promise<Folder> {
   await listFolder(path)
-  await saveSettings({ recents: [path, ...settings.recents.filter((r) => r !== path)].slice(0, 8) })
+  await saveSettings({ recents: [path, ...settings.recents.filter((r) => r !== path && r !== sample())].slice(0, 8) })
   const folder = await browse(path)
   const last = settings.lastPdf[path] && join(path, settings.lastPdf[path])
   return { ...folder, open: last && existsSync(last) ? last : firstPdf(folder) }
@@ -79,6 +80,29 @@ async function restore(): Promise<Folder | null> {
   if (!dir) return null
   if (!settings.pdf || !existsSync(settings.pdf)) return openFolder(dir)
   return { ...(await browse(dir)), open: settings.pdf }
+}
+
+/** 示例论文放在应用数据里，不占用户的文件夹。 */
+const sample = () => join(app.getPath('userData'), 'Sample Paper')
+
+/** 打开示例论文；上次走完了的，换一份新的从头开始。 */
+async function startTour(): Promise<Folder> {
+  const root = sample()
+  if (settings.tour !== root || !existsSync(root)) {
+    whenIdle()
+    await docs.forget(root)
+    await rm(root, { recursive: true, force: true })
+    await cp(join(__dirname, 'sample'), root, { recursive: true })
+    await saveSettings({ tour: root })
+  }
+  return openFolder(root)
+}
+
+/** 回到窗口时会再查一次，刚装好的 Codex 这时接上。 */
+async function checkSetup(): Promise<Setup> {
+  if (codex.state.status === 'missing' || codex.state.status === 'error') void codex.start().catch(() => {})
+  const [tex, folder] = await Promise.all([checkTex(), checkFolder(settings.recents[0])])
+  return { tex, folder }
 }
 
 async function pickFolder(): Promise<Folder | null> {
@@ -202,11 +226,14 @@ async function installUpdate() {
 }
 
 /** 只是读取，次数又多，出错才记。 */
-const QUIET = /^(get|read|list|sourceRects$|markSeen$|browse$)/
+const QUIET = /^(get|read|list|checkSetup$|sourceRects$|markSeen$|browse$)/
 
 const handlers: Record<string, (...a: any[]) => unknown> = {
   openFolderDialog: pickFolder,
   restore,
+  checkSetup,
+  openPrivacy: () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'),
+  startTour,
   browse,
   openFile: async (path: string) => {
     const error = await shell.openPath(path)
@@ -228,12 +255,12 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   readObject: (id: string, sha: string) => docs.object(id, sha),
   readSource: (id: string, v: string, f: string) => docs.source(id, v, f),
   setPlainText: (id: string, t: string) => docs.setPlainText(id, t),
-  addAnnotation: (id, v, a) => docs.addAnnotation(id, v, a),
-  updateAnnotation: (id, v, a, p) => docs.updateAnnotation(id, v, a, p),
+  addAnnotation: (id, v, a, g) => docs.addAnnotation(id, v, a, g),
+  updateAnnotation: (id, v, a, p, g) => docs.updateAnnotation(id, v, a, p, g),
   removeAnnotation: (id, v, a) => docs.removeAnnotation(id, v, a),
   saveGroup: (id, v, g) => docs.saveGroup(id, v, g),
-  joinGroups: (id, v, a, g) => docs.joinGroups(id, v, a, g),
   removeGroup: (id, v, g) => docs.removeGroup(id, v, g),
+  stepNotes: (id, v, back) => docs.stepNotes(id, v, back),
   submit: (id, v, o) => docs.submit(id, v, o),
   retry: (id, v) => docs.retry(id, v),
   stop: (id, v) => docs.stop(id, v),
@@ -399,8 +426,8 @@ function buildMenu() {
       {
         label: tr('Edit', '编辑'),
         submenu: [
-          { role: 'undo', label: tr('Undo', '撤销') },
-          { role: 'redo', label: tr('Redo', '重做') },
+          command('undo'),
+          command('redo'),
           { type: 'separator' },
           { role: 'cut', label: tr('Cut', '剪切') },
           { role: 'copy', label: tr('Copy', '拷贝') },
@@ -446,7 +473,7 @@ function buildMenu() {
         submenu: [command('changeBack'), command('changeNext'), { type: 'separator' }, command('versionBack'), command('versionNext')]
       },
       { role: 'windowMenu', label: tr('Window', '窗口') },
-      { role: 'help', label: tr('Help', '帮助'), submenu: [command('shortcuts')] }
+      { role: 'help', label: tr('Help', '帮助'), submenu: [command('start'), command('shortcuts')] }
     ])
   )
 }

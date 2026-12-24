@@ -1,5 +1,6 @@
 # Guide
 
+- [Getting started](#getting-started)
 - [Shortcuts](#shortcuts)
 - [Comments](#comments)
 - [Skills](#skills)
@@ -8,6 +9,14 @@
 - [Chat](#chat)
 - [Where things are stored](#where-things-are-stored)
 - [Development](#development)
+
+## Getting started
+
+The first screen shows whether Codex and LaTeX are ready. If one is missing, a button opens its official download page. Install it, come back to Galley, and the row updates without a restart. If you had a folder open before and macOS no longer lets Galley read it, there's a button for that as well.
+
+"Try the Sample Paper" opens a two-page paper with a mistake in it. A hint at the bottom tells you what to do next: mark the sentence, say what's wrong, submit, look at the edit. It's a real edit, so it needs Codex and counts toward your usage. You can close the hint at any point, or quit and pick up where you left off.
+
+To see the screen again, choose Help → Get Started. The sample paper starts over if you closed the hint last time.
 
 ## Shortcuts
 
@@ -19,6 +28,8 @@
 | Select text without commenting | <kbd>⇧⌘T</kbd> |
 | Comment on a figure or table | <kbd>⇧⌘R</kbd>, then drag a box |
 | Mention a skill or a file | <kbd>@</kbd> in a comment |
+| Delete the selected comment | <kbd>⌫</kbd> |
+| Undo / redo | <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> |
 | Submit all comments | <kbd>⌘↩</kbd> |
 | Before / After / Side by Side | <kbd>⌘1</kbd> / <kbd>⌘2</kbd> / <kbd>⌘3</kbd> |
 | Preview, typeset and without marks | <kbd>⌘4</kbd> |
@@ -43,7 +54,9 @@ If white pages are hard on your eyes, pick a paper color under PDF Pages on the 
 
 ## Comments
 
-The tools at the right edge of the page set how your marks look: highlight, underline or strikethrough, in one of eight colors. Galley remembers the last ones you used. While a comment is open they change that comment, so you can also click an old mark and give it another color. If you strike something out and leave the comment empty, Codex deletes it.
+The tools at the right edge of the page set how your marks look: highlight, underline or strikethrough, in one of eight colors. Galley remembers the last ones you used. The comment box has the same choices, but there they only change the comment you're on, so you can also click an old mark and give it another color. If you strike something out and leave the comment empty, Codex deletes it.
+
+To delete a comment, click its mark or its row in the list and press <kbd>⌫</kbd>. Once you've started typing in the comment box, <kbd>⌫</kbd> only deletes text. The arrows below the colors undo and redo what you did to comments and groups, deleting included. Submitting starts the history over.
 
 Comments are numbered from the top of the page down, and the same numbers run down the left margin of the page. Codex sees the numbers and the colors too, so "same as 3" or "shorten everything in green" works. Adding a comment further up shifts the numbers below it.
 

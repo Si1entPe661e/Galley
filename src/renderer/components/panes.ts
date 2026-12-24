@@ -27,6 +27,9 @@ export const panes: {
   reroll?: () => void
 } = { handles: {}, leader: 'old', placed: {} }
 
+/** 正在写的批注先存下，再去别处。 */
+export const leave = (go: () => void) => void (panes.commitDraft?.() ?? Promise.resolve()).then(go)
+
 const across = (s: Side): Side => (s === 'old' ? 'new' : 'old')
 const eye = (el: HTMLElement) => el.clientHeight * 0.42
 

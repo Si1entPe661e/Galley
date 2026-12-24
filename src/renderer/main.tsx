@@ -7,27 +7,45 @@ import { locale, setLanguage, tr } from '../shared/i18n'
 import { variablesOf } from '../shared/palettes'
 import type { CommandName } from '../shared/shortcuts'
 import { ChatWindow } from './components/Chat'
+import { stepNotes } from './components/Composer'
 import { Inspector } from './components/Inspector'
 import { Pane } from './components/Pane'
 import { Settings } from './components/Settings'
 import { Shortcuts } from './components/Shortcuts'
 import { Skills } from './components/Skills'
+import { Sheet } from './components/Sheet'
 import { Sidebar } from './components/Sidebar'
+import { Start } from './components/Start'
 import { Tools } from './components/Tools'
+import { Tour } from './components/Tour'
 import { Toolbar, zoomBy } from './components/Toolbar'
 import { IconButton, Segmented } from './components/controls'
 import { VersionName } from './components/LineKey'
-import { panes, zoomTo } from './components/panes'
+import { leave, panes, zoomTo } from './components/panes'
 import { openPdf } from './pdf'
-import { LAYOUT, attempt, closeChat, comparable, cycleTheme, deleted, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, useApp, useFolder, versionOf, viewable } from './state'
-
-/** 正在写的批注先存下，再离开当前视图。 */
-const leave = (go: () => void) => void (panes.commitDraft?.() ?? Promise.resolve()).then(go)
+import { LAYOUT, attempt, closeChat, comparable, cycleTheme, deleted, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, tourStep, useApp, useFolder, versionOf, viewable } from './state'
 
 function view(mode: 'old' | 'new' | 'split') {
   const { doc, mode: now, preview } = get()
   const v = versionOf(doc)
   if (comparable(doc, v) && viewable(v)) set({ mode, preview: mode !== 'old' && mode !== now && preview, open: null, draft: null })
+}
+
+/** 光标在哪个输入框里。 */
+const field = () => document.activeElement?.closest<HTMLElement>('input, textarea, select') ?? null
+
+/** 在打字时撤销的是文字；批注框刚打开、还没动过字时，撤销的是批注。 */
+function step(name: 'undo' | 'redo') {
+  if (field() && !field()!.closest('.composer.whole')) document.execCommand(name)
+  else if (!get().sheet) void stepNotes(name === 'undo')
+}
+
+/** 选中了批注：删除键删掉它，Esc 取消选中。 */
+function onKey(e: KeyboardEvent) {
+  const { note, draft, sheet, open } = get()
+  if (!note || draft || sheet || open || field() || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+  if (e.key === 'Escape') set({ note: null })
+  else if (e.key === 'Backspace' || e.key === 'Delete') removeNote(note, true)
 }
 
 function commands(name: CommandName | 'chat-open') {
@@ -42,6 +60,7 @@ function commands(name: CommandName | 'chat-open') {
     case 'settings':
     case 'skills':
     case 'shortcuts':
+    case 'start':
       return set({ sheet: sheet === name ? null : name })
     case 'source':
       return void (doc && v && attempt(window.api.writeBack(doc.id, v.id)))
@@ -83,6 +102,9 @@ function commands(name: CommandName | 'chat-open') {
     case 'strike':
     case 'area':
       return setTool(name)
+    case 'undo':
+    case 'redo':
+      return step(name)
     case 'submit':
       return leave(submit)
     case 'changeBack':
@@ -134,7 +156,7 @@ dress(at.get('palette') ?? undefined, at.get('paper') ?? undefined)
 
 function App() {
   const s = useApp(
-    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, comparing: !!x.compare, booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
+    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, comparing: !!x.compare, step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
   )
   setLanguage(s.language)
   useLayoutEffect(() => void (s.settled && dress(s.palette, s.paper)), [s.settled, s.palette, s.paper])
@@ -153,11 +175,13 @@ function App() {
     addEventListener('focus', refresh)
     addEventListener('focus', front)
     addEventListener('blur', front)
+    addEventListener('keydown', onKey)
     return () => {
       off.forEach((f) => f())
       removeEventListener('focus', refresh)
       removeEventListener('focus', front)
       removeEventListener('blur', front)
+      removeEventListener('keydown', onKey)
     }
   }, [])
 
@@ -173,7 +197,7 @@ function App() {
   const compare = comparable(s.doc, v)
   const mode = !compare ? 'new' : viewable(v) ? s.mode : 'old'
   return (
-    <div className={`app ${s.folder && s.sidebar ? 'with-sidebar' : ''} ${s.doc && s.inspector ? 'with-inspector' : ''}`} style={{ '--sidebar': `${s.layout?.sidebar ?? LAYOUT.sidebar}px`, '--inspector': `${s.layout?.inspector ?? LAYOUT.inspector}px` } as any}>
+    <div className={`app ${s.folder && s.sidebar ? 'with-sidebar' : ''} ${s.doc && s.inspector ? 'with-inspector' : ''} ${s.step ? `tour-${s.step}` : ''}`} style={{ '--sidebar': `${s.layout?.sidebar ?? LAYOUT.sidebar}px`, '--inspector': `${s.layout?.inspector ?? LAYOUT.inspector}px` } as any}>
       <main>
         {s.doc && v ? (
           <div className={`panes ${mode}`} key={s.doc.id}>
@@ -184,20 +208,20 @@ function App() {
           </div>
         ) : (
           s.booted && !s.folder && (
-            <div className="welcome">
-              <button className="primary large" onClick={() => void useFolder(window.api.openFolderDialog())}>{tr('Open Folder', '打开文件夹')}</button>
-            </div>
+            <div className="welcome"><Start /></div>
           )
         )}
         {s.folder && <ChatWindow />}
         <Toolbar />
         {s.doc && v && !s.comparing && <Tools />}
+        <Tour />
       </main>
       {s.sidebar && <Sidebar />}
       {s.doc && s.inspector && <Inspector />}
       {s.sheet === 'settings' && <Settings />}
       {s.sheet === 'skills' && <Skills />}
       {s.sheet === 'shortcuts' && <Shortcuts />}
+      {s.sheet === 'start' && <Sheet title={tr('Get Started', '快速上手')} className="starting"><Start /></Sheet>}
       {s.toast && (
         <div className="toast glass" role="status" onClick={() => set({ toast: null })}>
           {s.toast.text}

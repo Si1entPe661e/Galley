@@ -14,6 +14,8 @@ const EXTRA = [
 
 /** 从访达启动的应用拿不到终端里的 PATH，这里从登录 shell 读取。 */
 export const ready: Promise<void> = new Promise((resolve) => {
+  // 测试时只在给定的几个目录里找
+  if (process.env.ZHUPI_PATH) return resolve(void (process.env.PATH = process.env.ZHUPI_PATH))
   const shell = process.env.SHELL || '/bin/zsh'
   execFile(shell, ['-ilc', 'printf "<<%s>>" "$PATH"'], { timeout: 6000 }, (_err, stdout) => {
     const found = /<<([\s\S]*?)>>/.exec(stdout ?? '')?.[1] ?? ''

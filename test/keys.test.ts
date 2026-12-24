@@ -7,7 +7,7 @@ test('快捷键互不重复，也不占用系统和编辑菜单的键', () => {
   const sorted = (k: string) => k.split('+').sort().join('+')
   const used = Object.values(commands()).flatMap((c) => (c.keys ? [sorted(c.keys)] : []))
   assert.equal(new Set(used).size, used.length)
-  const taken = ['Cmd+Q', 'Cmd+W', 'Cmd+H', 'Alt+Cmd+H', 'Cmd+M', 'Cmd+Z', 'Shift+Cmd+Z', 'Cmd+X', 'Cmd+C', 'Cmd+V', 'Cmd+A', 'Ctrl+Cmd+F', 'Cmd+Tab', 'Cmd+Space'].map(sorted)
+  const taken = ['Cmd+Q', 'Cmd+W', 'Cmd+H', 'Alt+Cmd+H', 'Cmd+M', 'Cmd+X', 'Cmd+C', 'Cmd+V', 'Cmd+A', 'Ctrl+Cmd+F', 'Cmd+Tab', 'Cmd+Space'].map(sorted)
   assert.deepEqual(used.filter((k) => taken.includes(k)), [])
 })
 

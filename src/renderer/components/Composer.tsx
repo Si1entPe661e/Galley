@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { tr } from '../../shared/i18n'
 import { groupName, openGroups } from '../../shared/notes'
 import { words } from '../../shared/text'
@@ -6,7 +6,8 @@ import type { Rect } from '../../shared/types'
 import { Icon } from '../icon'
 import { locateChange, touching } from '../locate'
 import { type PdfFile, type Region, cropPng, openPdf, regionsToRects } from '../pdf'
-import { type Draft, attempt, basis, comparable, get, set, startGroup, versionOf } from '../state'
+import { type Draft, attempt, basis, changed, comparable, get, removeNote, revealNote, set, startGroup, versionOf } from '../state'
+import { Look } from './Tools'
 import { GrowText, IconButton, Stepper } from './controls'
 import { panes } from './panes'
 
@@ -16,12 +17,9 @@ export async function saveDraft(draft: Draft, file: PdfFile): Promise<string | u
   const v = versionOf(doc)
   if (!doc || !v) return
   set({ draft: null })
-  const join = async (id: string) => {
-    if (draft.groups.join() !== (draft.id ? draft.was.join() : '')) await attempt(window.api.joinGroups(doc.id, v.id, id, draft.groups))
-  }
+  const groups = draft.groups.join() === (draft.id ? draft.was.join() : '') ? undefined : draft.groups
   if (draft.id) {
-    await attempt(window.api.updateAnnotation(doc.id, v.id, draft.id, { comment: draft.comment.trim(), draws, pen: draft.pen, ink: draft.ink, submitted: false }))
-    await join(draft.id)
+    await attempt(window.api.updateAnnotation(doc.id, v.id, draft.id, { comment: draft.comment.trim(), draws, pen: draft.kind === 'text' ? draft.pen : undefined, ink: draft.ink, submitted: false }, groups))
     return draft.id
   }
   const page = draft.rects[0].page
@@ -66,14 +64,28 @@ export async function saveDraft(draft: Draft, file: PdfFile): Promise<string | u
       comment: draft.comment.trim(),
       draws,
       imageData: draft.kind === 'area' ? await cropPng(file, draft.rects[0]) : undefined
-    })
+    }, groups)
   )
   // 没有存下，写好的还在
   if (!id) return void set({ draft })
-  await join(id)
   set({ tab: 'notes' })
   return id
 }
+
+/** 撤销或重做一步批注。正在写的先存下，撤销退回的就是它；刚标上、还没写的，撤销就是去掉它。 */
+export async function stepNotes(back: boolean) {
+  const { doc, draft, compare } = get()
+  if (!doc || compare) return
+  if (draft && !changed(draft)) set({ draft: null })
+  else await panes.commitDraft?.()
+  if (back && draft && !draft.id && !changed(draft)) return
+  const step = await attempt(window.api.stepNotes(doc.id, doc.current, back))
+  if (!step) return
+  set({ tab: 'notes', note: null })
+  if (step.note) revealNote(step.note)
+}
+
+const MODIFIERS = ['Meta', 'Shift', 'Control', 'Alt', 'CapsLock', 'Fn']
 
 export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
   const draws = get().draws
@@ -85,30 +97,45 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
   const latest = useRef(draft)
   latest.current = draft
   const save = () => void saveDraft(latest.current, file)
+  // 刚打开、还没动过字时，选中的是整条批注：删除键删掉它，撤销也不是撤销打字
+  const [whole, setWhole] = useState(true)
   useEffect(() => {
     panes.commitDraft = async () => {
-      const d = latest.current
-      const { doc, draws } = get()
-      const old = d.id ? versionOf(doc)?.annotations.find((a) => a.id === d.id) : undefined
       // 删除线本身就是要求，不写批注也留下；特意选了组的也留下
-      const same = old ? old.comment === d.comment.trim() && old.draws === draws && (old.pen ?? 'highlight') === d.pen && (old.ink ?? 'yellow') === d.ink : !d.comment.trim() && d.pen !== 'strike'
-      if (same && d.groups.join() === d.was.join()) set({ draft: null })
-      else await saveDraft(d, file)
+      if (changed(latest.current)) await saveDraft(latest.current, file)
+      else set({ draft: null })
     }
     return () => void (panes.commitDraft = undefined)
   }, [file])
   return (
-    <section className="composer glass" aria-label={tr('Comment', '批注')}>
+    <section
+      className={`composer glass ${whole ? 'whole' : ''} ${draft.id ? 'saved' : ''}`}
+      aria-label={tr('Comment', '批注')}
+      onPointerDownCapture={(e) => (e.target as HTMLElement).matches('textarea') && setWhole(false)}
+      onKeyDownCapture={(e) => {
+        if (!whole || MODIFIERS.includes(e.key) || (e.metaKey && e.key.toLowerCase() === 'z')) return
+        if ((e.key !== 'Backspace' && e.key !== 'Delete') || e.metaKey || e.altKey || e.ctrlKey || e.nativeEvent.isComposing) return setWhole(false)
+        e.preventDefault()
+        e.stopPropagation()
+        if (e.repeat) return
+        if (draft.id) removeNote(draft.id)
+        else set({ draft: null })
+      }}
+    >
       <GrowText
         autoFocus
         mention
         value={draft.comment}
         placeholder={tr('Comment', '批注')}
-        onChange={(comment) => set({ draft: { ...draft, comment } })}
+        onChange={(comment) => {
+          setWhole(false)
+          set({ draft: { ...draft, comment } })
+        }}
         onEnter={save}
         onEscape={() => set({ draft: null })}
         onCopyEmpty={() => draft.quote}
       />
+      <Look pen={draft.kind === 'text' ? draft.pen : undefined} ink={draft.ink} onChange={(look) => set({ draft: { ...latest.current, ...look } })} />
       {groups.length > 0 && (
         <div className="joins" role="group" aria-label={tr('Groups', '分组')} onMouseDown={(e) => e.preventDefault()}>
           {groups.map((g) => (
@@ -120,18 +147,7 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
       <footer>
         <Stepper value={draws} onChange={(n) => set({ draws: n, draft: { ...draft } })} />
         <span className="space" />
-        {draft.id && (
-          <IconButton
-            icon="trash"
-            label={tr('Delete', '删除')}
-            size={0.78}
-            onClick={() => {
-              const { doc } = get()
-              set({ draft: null })
-              if (doc) void attempt(window.api.removeAnnotation(doc.id, doc.current, draft.id!))
-            }}
-          />
-        )}
+        {draft.id && <IconButton icon="trash" label={tr('Delete', '删除')} size={0.78} onClick={() => removeNote(draft.id!)} />}
         <button className="send" aria-label={tr('Save', '保存')} onClick={save}>
           <Icon name="arrow.up" size={0.8} />
         </button>

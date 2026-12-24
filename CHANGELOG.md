@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Get Started: the first time you open Galley, it checks for Codex and LaTeX and links to the official download page for anything that's missing. You can then try the whole thing on a sample paper, from marking a sentence to reading the edit. It's in the Help menu too
+- If macOS doesn't let Galley read your folder, Galley now says so and takes you to the right page in System Settings
+- Settings → Codex has a link to install Codex when it's missing, and Galley notices once it's there without a restart
+- The comment box has a row for the kind of mark and its color. It changes only that comment; the tools at the right edge still set what the next one looks like
+- Delete removes the selected comment. Click a mark on the page or a row in the list to select it
+- Undo and redo for comments and groups, with two buttons below the colors, or ⌘Z and ⇧⌘Z. While you're typing, ⌘Z still undoes text
+- Opening an old comment puts the cursor at the end of its text, not the beginning
+
 ## 0.6.1 - 2026-12-23
 
 - Versions in Recently Deleted are now removed for good after 30 days, and the list shows how many days each one has left. For versions you deleted in 0.6.0, the days count from when you deleted them

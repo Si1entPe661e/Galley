@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { beside, many, series, shown, tr } from '../../shared/i18n'
 import { askedOf, inOrder, openGroups } from '../../shared/notes'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
-import { LAYOUT, attempt, comparable, get, groupingOf, groupsOf, namesOf, numbersOf, openChat, partway, pendingOf, revealChange, revealNote, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
+import { LAYOUT, attempt, comparable, get, groupingOf, groupsOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
 import { Icon } from '../icon'
 import { defines } from '../figure'
 import { Grip } from './Grip'
@@ -12,6 +12,7 @@ import { GroupBody, Grouping, Groups, Unit } from './Groups'
 import { Legend, LineKey } from './LineKey'
 import { TexText } from './TexText'
 import { GrowText, IconButton, Segmented, Spinner } from './controls'
+import { leave } from './panes'
 
 export function Inspector() {
   const { doc, tab, overall, comparing } = useApp(useShallow((s) => ({ doc: s.doc!, tab: s.tab, overall: s.overall, comparing: !!s.compare })))
@@ -39,7 +40,7 @@ export function Inspector() {
               { value: 'changes', label: tr('Changes', '修改') },
               { value: 'notes', label: `${tr('Comments', '批注')}${pending.length ? ` ${pending.length}` : ''}` }
             ]}
-            onChange={(t) => set({ tab: t })}
+            onChange={(t) => set({ tab: t, note: null })}
           />
         ) : (
           <h2>{comparing ? tr('Differences', '差异') : clashes ? tr('Merge', '合并') : v.merged && view === 'request' ? tr('Merge instructions', '合并要求') : growing ? tr('Changes', '修改') : tr('Comments', '批注')}</h2>
@@ -130,6 +131,7 @@ const Draft = ({ text, raw }: { text: string; raw: boolean }) => <TexText parts=
 
 function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
   const grouping = useApp(groupingOf)
+  const selected = useApp((s) => (s.draft ? s.draft.id : s.note))
   const names = groupsOf(doc, v)
   return (
     <ul className="rows">
@@ -139,19 +141,22 @@ function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
           a={a}
           n={i + 1}
           groups={names.get(a.id)}
+          selected={!grouping && selected === a.id}
           picked={grouping && !a.submitted ? grouping.notes.includes(a.id) : undefined}
-          onOpen={() => (!grouping ? revealNote(a.id) : !a.submitted && toggleGrouped([a.id]))}
-          onRemove={grouping ? undefined : () => void attempt(window.api.removeAnnotation(doc.id, v.id, a.id))}
+          onOpen={() => (!grouping ? leave(() => revealNote(a.id)) : !a.submitted && toggleGrouped([a.id]))}
+          onRemove={grouping ? undefined : () => removeNote(a.id)}
         />
       ))}
     </ul>
   )
 }
 
-function NoteRow({ a, n, groups, picked, waiting, draft, raw, onOpen, onRemove }: { a: Annotation; n: number; groups?: string[]; picked?: boolean; waiting?: boolean; draft?: string; raw?: boolean; onOpen?: () => void; onRemove?: () => void }) {
+function NoteRow({ a, n, groups, selected, picked, waiting, draft, raw, onOpen, onRemove }: { a: Annotation; n: number; groups?: string[]; selected?: boolean; picked?: boolean; waiting?: boolean; draft?: string; raw?: boolean; onOpen?: () => void; onRemove?: () => void }) {
+  const row = useRef<HTMLLIElement>(null)
+  useEffect(() => void (selected && row.current!.scrollIntoView({ block: 'nearest' })), [selected])
   return (
-    <li className={waiting ? 'shimmer' : a.submitted && onOpen ? 'done' : ''}>
-      <button className={`row ${picked ? 'on' : ''}`} disabled={!onOpen} aria-pressed={picked} onMouseDown={(e) => picked !== undefined && e.preventDefault()} onClick={onOpen}>
+    <li ref={row} className={waiting ? 'shimmer' : a.submitted && onOpen ? 'done' : ''}>
+      <button className={`row ${picked ? 'on' : ''} ${selected ? 'open' : ''}`} disabled={!onOpen} aria-current={selected || undefined} aria-pressed={picked} onMouseDown={(e) => picked !== undefined && e.preventDefault()} onClick={onOpen}>
         <span className="number">{n}</span>
         <i className="mark" data-ink={a.ink ?? 'yellow'} />
         <span className="body">
