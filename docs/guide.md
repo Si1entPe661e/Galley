@@ -108,9 +108,13 @@ In Side by Side both pages scroll and zoom together. The lock at the bottom sepa
 
 ## Versions
 
-Right-click a version to rename it, export its PDF, update your source files with it, hide it, or delete it.
+Right-click a version to rename it, export its PDF, update your source files with it, or delete it.
 
-After a merge, the versions that went into it fold into one row, such as "4 versions". Click the row to open it, and click again to close it. To hide other versions, right-click one and choose Hide, or select several and click the crossed-out eye. Show in the same menu brings a version back, and it then stays visible. Hiding doesn't delete anything. The original always stays visible, and so does the version you're on.
+Every submission makes a version, so a few small edits in a row are collected into a group, such as "Versions 2–6, 5 edits". Click the group to see all of its edits at once: Before is the paper as it was before the first one, After is the result of the last one. You can comment there as on any version. To go through the edits one at a time, or to pick another option for one of them, click the arrow to open the group and choose a version. Grouping only changes how the list looks. The versions stay separate.
+
+A group ends when you update your source files or give its last version a name, and the next edit starts a new one. It also ends at a version that failed, so you can always see that one and retry it. Merges, and branches made from an older version, start their own groups too. To change a group, right-click a version and choose Start a New Group Here or Join the Group Above, or select versions that follow one another and click the stack button. Right-click the group itself to name it, ungroup it, or delete it.
+
+After a merge, the versions that went into it fold into one row, such as "4 versions". Click the row to open it, and click again to close it. The original always stays visible, and so does the version you're on.
 
 Deleting a version also deletes the ones made from it. They go to Settings → Recently Deleted, and Restore brings them all back, along with any deleted version they were made from. After 30 days they're removed for good, the next time you open the paper. Delete All does it right away. If you delete the wrong version, you can also click Undo in the message that appears.
 

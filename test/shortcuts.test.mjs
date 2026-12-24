@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, slow } from './driver.mjs'
+import { launch, ready, slow } from './driver.mjs'
 
-const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 * slow })
 const at = (page, text) => page.waitForFunction((t) => document.querySelector('.change-panel nav span')?.textContent === t, text)
 const version = (page, name) => page.waitForFunction((n) => document.querySelector('.tree [aria-current=true] span')?.textContent === n, name)
 

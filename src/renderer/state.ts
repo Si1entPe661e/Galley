@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import { series, shown, tr } from '../shared/i18n'
+import { numbered, series, shown, tr } from '../shared/i18n'
 import { lineage } from '../shared/merge'
-import { rowsOf } from '../shared/tree'
+import { rounds, roundKey, rowsOf } from '../shared/tree'
 import { relaid } from '../shared/looks'
 import { groupName, inOrder, openGroups } from '../shared/notes'
 import { type Annotation, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Deletion, type Doc, type Folder, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Rect, type Settings, type Update, type Version } from '../shared/types'
@@ -57,6 +57,8 @@ export interface Compare {
   changes: Change[]
   /** 各版本的线型，增减版本时保持不变。 */
   lines: Record<string, number>
+  /** 不是比较，而是把一组合起来看：组里第一个版本。 */
+  whole?: string
 }
 
 interface State {
@@ -237,6 +239,9 @@ export function togglePreview() {
   set({ preview: on, mode: mode === 'old' ? 'new' : mode, open: null, draft: null })
 }
 
+/** 正在比较的几个版本；合起来看一组不算。 */
+export const comparisonOf = (s: State): Compare | null => (s.compare?.whole ? null : s.compare)
+
 export const versionOf = (doc: Doc | null, id?: string | null): Version | undefined =>
   doc?.versions.find((v) => v.id === (id === undefined ? doc.current : id))
 
@@ -265,7 +270,7 @@ const laid = new WeakMap<Change[], boolean>()
 
 /** “修改后”直接看重新排好的 PDF，不沿用旧稿的版面。 */
 export function laidOut(doc: Doc, v: Version): boolean {
-  if (get().compare || !comparable(doc, v) || !viewable(v)) return false
+  if (comparisonOf(get()) || !comparable(doc, v) || !viewable(v)) return false
   const { pdf, changes } = proofed(v)
   if (!pdf || !doc.main) return false
   if (!laid.has(changes)) laid.set(changes, relaid(changes))
@@ -393,7 +398,8 @@ export function receiveDoc(next: Doc) {
   if (!saved || saved.id !== next.id) return
   const moved = saved.current !== next.current
   const usable = (id: string) => versionOf(next, id)?.status === 'ready'
-  const c = !moved && compare?.ids.every(usable) ? compare : null
+  const same = !compare?.whole || spanOf(next, compare.whole)?.join() === compare.ids.join()
+  const c = !moved && same && compare?.ids.every(usable) ? compare : null
   if (compare && !c) comparing++
   set({
     saved: next,
@@ -409,6 +415,11 @@ export function receiveDoc(next: Doc) {
 
 // 选择与比较版本
 
+const asked = (doc: Doc, whole: string) => {
+  const all = roundOf(doc, whole)
+  return { request: all.flatMap((v) => v.request), replies: all.flatMap((v) => v.replies) }
+}
+
 function overlay(doc: Doc, c: Compare | null): Doc {
   if (!c) return doc
   const view = (v: Version): Version => ({
@@ -416,11 +427,10 @@ function overlay(doc: Doc, c: Compare | null): Doc {
     parentId: c.ids[0],
     merged: undefined,
     origin: 'edit',
-    annotations: [],
-    request: [],
-    replies: [],
     overall: '',
-    changes: c.changes.map((x) => ({ ...x, chosen: x.from!.findIndex((f) => f.includes(c.focus)) }))
+    // 合起来看时还能接着批注，各次的答复也都在
+    ...(c.whole ? asked(doc, c.whole) : { annotations: [], request: [], replies: [] }),
+    changes: c.changes.map((x) => ({ ...x, chosen: x.from!.findIndex((f) => f.includes(c.focus)), ...(c.whole && { from: undefined, by: undefined }) }))
   })
   return { ...doc, current: c.focus, versions: doc.versions.map((v) => (v.id === c.focus ? view(v) : v)) }
 }
@@ -434,7 +444,8 @@ export function showCompare(compare: Compare, patch: Partial<State> = {}) {
 }
 
 export async function startCompare() {
-  const { saved, picked, compare } = get()
+  const { saved, picked } = get()
+  const compare = comparisonOf(get())
   if (!saved || picked.length < 2) return
   const n = ++comparing
   const ids = saved.versions.map((v) => v.id).filter((id) => picked.includes(id))
@@ -447,59 +458,116 @@ export async function startCompare() {
   showCompare({ ids, focus, changes, lines }, { mode: compare ? get().mode : 'split', preview: false, tab: 'changes', inspector: true, open: null, draft: null, reveal: null })
 }
 
-export function endCompare() {
+/** 回到当前版本自己的修改。 */
+function own() {
   const { saved, compare } = get()
   comparing++
   if (saved && compare) set({ compare: null, doc: saved, open: null, reveal: null, ...fresh(saved) })
+}
+
+export function endCompare() {
+  if (comparisonOf(get())) own()
   set({ picked: [] })
 }
 
-/** 列表里看得见的版本，收起来的不算。 */
-const listed = (doc: Doc, unfolded: string[]) => rowsOf(doc.versions, doc.current, new Set(unfolded)).flatMap((r) => (r.kind === 'version' ? [r.v.id] : []))
+// 前后相接的几版归成一组
+
+const roundOf = (doc: Doc, id: string): Version[] => rounds(doc.versions).find((r) => r.some((v) => v.id === id)) ?? []
+
+/** 合起来看一组时的起止：这组之前的那一版，和组里最后完成的一版。 */
+export function spanOf(doc: Doc, first: string): [string, string] | null {
+  const all = roundOf(doc, first)
+  const last = all.findLast((v) => v.status === 'ready')
+  return all.length > 1 && all[0].id === first && last ? [all[0].parentId!, last.id] : null
+}
+
+/** 组的名字；没有起过时，用最后一版自己起的名字，或从第几版到第几版。 */
+export function roundName(doc: Doc, ids: string[]): string {
+  const [first, last] = [versionOf(doc, ids[0])!, versionOf(doc, ids.at(-1))!]
+  const [a, b] = [numbered(first.name), numbered(last.name)]
+  return first.round ?? (a && b ? tr(`Versions ${a}–${b}`, `版本 ${a}–${b}`) : shown(last.name))
+}
+
+/** 合起来看一组的全部改动，像看一个版本。 */
+export async function goRound(first: string) {
+  const { saved } = get()
+  const ids = saved && spanOf(saved, first)
+  if (!ids) return
+  const n = ++comparing
+  const changes = await attempt(window.api.compare(saved.id, ids))
+  if (!changes || n !== comparing) return
+  if (!changes.length) return toast(tr('These edits cancel out', '这几次改动互相抵消了'))
+  if (get().saved?.current !== ids[1]) await attempt(window.api.selectVersion(saved.id, ids[1]))
+  const now = get().saved
+  if (now?.id !== saved.id || now.current !== ids[1]) return
+  showCompare({ ids, focus: ids[1], changes, lines: {}, whole: first }, { ...fresh(now), tab: 'changes', picked: [], open: null, draft: null, reveal: null })
+}
+
+const rowsNow = (s: State) => (s.saved ? rowsOf(s.saved.versions, s.saved.current, new Set(s.unfolded), s.compare?.whole ?? null) : [])
+
+/** 展开或收起一组；收起时正在看中间的一版，就合起来看。 */
+export function toggleRound(ids: string[], open: boolean) {
+  const { saved, compare, unfolded } = get()
+  const key = roundKey(ids[0])
+  set({ unfolded: open ? unfolded.filter((k) => k !== key) : [...unfolded, key] })
+  if (open && saved && compare?.whole !== ids[0] && ids.slice(0, -1).includes(saved.current)) void goRound(ids[0])
+}
+
+/** 列表里看得见的版本；收起来的一组算它的最后一版。 */
+const listed = () => [...new Set(rowsNow(get()).flatMap((r) => (r.kind === 'version' ? [r.v.id] : r.kind === 'round' && !r.open ? [r.ids.at(-1)!] : [])))]
 
 /** 选中或取消一个版本；第一次选时，当前版本也在内。 */
 export function pick(id: string, range = false) {
-  const { saved, picked, compare } = get()
+  const { saved, picked } = get()
   const usable = (x: string) => versionOf(saved, x)?.status === 'ready'
   if (!saved || !usable(id)) return
   if (!picked.length && id === saved.current) return set({ picked: [id] })
   const from = picked.length ? picked : usable(saved.current) ? [saved.current] : []
   let next = [...from]
   if (range && from.length) {
-    const all = listed(saved, get().unfolded)
+    const all = listed()
     const [a, b] = [all.indexOf(from.at(-1)!), all.indexOf(id)].sort((x, y) => x - y)
     next.push(...all.slice(a, b + 1).filter((x) => usable(x) && !from.includes(x)))
   } else if (!from.includes(id)) next.push(id)
   else if (picked.length) next = from.filter((x) => x !== id)
   if (next.length < 2) return endCompare()
   set({ picked: next })
-  if (compare) void startCompare()
+  if (comparisonOf(get())) void startCompare()
 }
 
 export async function goVersion(id: string) {
-  endCompare()
+  // 在展开着的一组里换来换去时，一直展开着
+  const open = rowsNow(get()).find((r) => r.kind === 'round' && r.open && r.ids.includes(id))
+  if (open?.kind === 'round') set({ unfolded: [...new Set([...get().unfolded, roundKey(open.ids[0])])] })
+  own()
+  set({ picked: [] })
   const { saved } = get()
   if (!saved) return
   if (saved.current !== id) await attempt(window.api.selectVersion(saved.id, id))
   if (versionOf(saved, id)?.status === 'conflict') void openChat()
 }
 
-/** 收起选中的几个版本。 */
-export async function tuckPicked() {
+/** 把选中的几个版本折成一组。 */
+export async function foldPicked() {
   const { saved, picked } = get()
   if (!saved) return
   endCompare()
-  set({ unfolded: get().unfolded.filter((id) => !picked.includes(id)) })
-  await attempt(window.api.tuckVersions(saved.id, picked, true))
+  set({ unfolded: get().unfolded.filter((k) => !picked.some((id) => k === roundKey(id))) })
+  await attempt(window.api.foldVersions(saved.id, picked))
 }
 
 /** 按版本树的顺序看上一个或下一个版本。 */
 export function stepVersion(d: 1 | -1) {
-  const { saved, unfolded } = get()
+  const { saved, compare } = get()
   if (!saved) return
-  const list = listed(saved, unfolded)
-  const next = list[list.indexOf(saved.current) + d]
-  if (next) void goVersion(next)
+  // 一组的标题也算一处，后面接着它最后的一版
+  const list = rowsNow(get()).flatMap((r, i, all) => {
+    if (r.kind !== 'round') return r.kind === 'version' ? [r.v.id] : []
+    const next = all[i + 1]
+    return [roundKey(r.ids[0]), ...(r.open || (next?.kind === 'version' && next.v.id === r.ids.at(-1)) ? [] : [r.ids.at(-1)!])]
+  })
+  const next = list[list.indexOf(compare?.whole ? roundKey(compare.whole) : saved.current) + d]
+  if (next) void (next.startsWith('+') ? goRound(next.slice(1)) : goVersion(next))
 }
 
 export async function mergePicked(note: string) {
@@ -513,7 +581,7 @@ export const nameOf = (doc: Doc | null, id: string) => shown(versionOf(doc, id)?
 /** 比较与合并时，原文与各个方案分别是哪些版本的文字。 */
 export function sourcesOf(v: Version, c: Change): { original: string[]; candidates: string[][] } | null {
   if (!c.from) return null
-  const all = get().compare?.ids ?? [v.parentId!, ...(v.merged ?? [])]
+  const all = comparisonOf(get())?.ids ?? [v.parentId!, ...(v.merged ?? [])]
   return {
     original: all.filter((id) => id === all[0] || !c.from!.some((f) => f.includes(id))),
     candidates: c.candidates.map((_, i) => c.from![i] ?? [])
@@ -555,7 +623,7 @@ export const pendingOf = (v?: Version): Annotation[] => v?.annotations.filter((a
 /** 正在分组时的那一组；列表没有显示时不算。 */
 export function groupingOf(s: State): GroupDraft | null {
   const v = versionOf(s.doc)
-  const listed = s.inspector && !s.compare && (!comparable(s.doc, v) || (v!.status === 'ready' && s.tab === 'notes'))
+  const listed = s.inspector && !comparisonOf(s) && (!comparable(s.doc, v) || (v!.status === 'ready' && s.tab === 'notes'))
   return listed && s.group?.version === v?.id ? s.group : null
 }
 

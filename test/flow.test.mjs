@@ -3,10 +3,9 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, slow } from './driver.mjs'
+import { launch, ready, slow } from './driver.mjs'
 
 const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
-const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 20000 * slow })
 const state = (root) => JSON.parse(readFileSync(join(root, '.galley', readdirSync(join(root, '.galley')).find((f) => f.endsWith('.json'))), 'utf8'))
 
 test('批注、多方案、选择、对照、分支，原稿保持不变', { timeout: 60000 * slow }, async () => {
@@ -75,7 +74,8 @@ test('批注、多方案、选择、对照、分支，原稿保持不变', { tim
     await page.waitForFunction(() => document.querySelectorAll('.pane[data-side="new"] .notes rect:not(.soft)').length > 0 || document.querySelectorAll('.pane[data-side="new"] .notes rect').length > 0)
     await page.locator('.dock .primary').click()
     await ready(page, 3)
-    await page.locator('.tree li > button:first-child').nth(1).click()
+    await page.locator('.tree .toggle').click()
+    await page.locator('.tree li', { hasText: /^版本 2(?!–)/ }).locator('button').first().click()
     await page.locator('.rows .row').first().click()
     await page.locator('.option').nth(0).click()
     await ready(page, 4)

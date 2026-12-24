@@ -2,11 +2,10 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, slow } from './driver.mjs'
+import { launch, ready, slow } from './driver.mjs'
 
 const doc = (ui) => JSON.parse(readFileSync(join(ui.root, '.galley', readdirSync(join(ui.root, '.galley')).find((f) => /^main-.*\.json$/.test(f))), 'utf8'))
 const notes = (ui) => doc(ui).versions.find((v) => v.id === doc(ui).current).annotations
-const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 * slow })
 const until = async (get, what) => {
   for (let i = 0; i < 80 * slow; i++, await new Promise((r) => setTimeout(r, 100))) if (await get()) return
   assert.fail(what)

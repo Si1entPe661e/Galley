@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, slow } from './driver.mjs'
+import { launch, ready, slow } from './driver.mjs'
 
-const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 40000 * slow })
 const view = (page, n) => page.locator('.toolbar [role=radio]').nth(n).click()
 /** 表格在新版面上换成了重新排好的图，里面那处只画框。 */
 const swapped = (page) => page.waitForFunction(() => document.querySelectorAll('.pane[data-side="new"] .crop canvas').length === 1 && document.querySelectorAll('.crop .frame').length === 1)

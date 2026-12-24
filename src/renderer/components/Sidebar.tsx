@@ -2,13 +2,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { many, shown, tr } from '../../shared/i18n'
 import { tips } from '../../shared/merge'
-import { graph, rowsOf } from '../../shared/tree'
-import type { Doc } from '../../shared/types'
+import { type Row, graph, lineOf, roundKey, rowsOf } from '../../shared/tree'
+import type { Doc, VersionStatus } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
-import { LAYOUT, attempt, cycleTheme, endCompare, get, goVersion, lineageOf, mergePicked, nameOf, pick, set, startCompare, tuckPicked, useApp, useFolder, versionOf } from '../state'
+import { LAYOUT, attempt, comparisonOf, cycleTheme, endCompare, foldPicked, get, goRound, goVersion, lineageOf, mergePicked, nameOf, pick, roundName, set, startCompare, toggleRound, useApp, useFolder, versionOf } from '../state'
 import { Files } from './Files'
 import { Grip } from './Grip'
 import { GrowText, IconButton, Spinner, stamp } from './controls'
+import { leave } from './panes'
 
 export function Sidebar() {
   const { folder, doc, codex, height } = useApp(useShallow((s) => ({ folder: s.folder, doc: s.saved, codex: s.codex, height: s.settings?.layout?.versions })))
@@ -57,9 +58,9 @@ export function Sidebar() {
   )
 }
 
-/** 选中几个版本后：比较，或合并。 */
+/** 选中几个版本后：比较、合并，或折成一组。 */
 function Picked({ doc }: { doc: Doc }) {
-  const { picked, comparing } = useApp(useShallow((s) => ({ picked: s.picked, comparing: !!s.compare })))
+  const { picked, comparing } = useApp(useShallow((s) => ({ picked: s.picked, comparing: !!comparisonOf(s) })))
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const open = picked.length > 1
@@ -75,6 +76,7 @@ function Picked({ doc }: { doc: Doc }) {
   }, [open])
   if (!open) return null
   const heads = tips(doc.versions, picked)
+  const inLine = !!lineOf(doc.versions, picked)
   const merge = () => {
     if (busy || (!note.trim() && heads.length < 2)) return
     setBusy(true)
@@ -93,7 +95,7 @@ function Picked({ doc }: { doc: Doc }) {
         >
           {tr('Merge', '合并')}
         </button>
-        <IconButton icon="eye.slash" label={tr('Hide', '隐藏')} size={0.84} onClick={() => void tuckPicked()} />
+        <IconButton icon="rectangle.stack" label={inLine ? tr('Group', '折成一组') : tr('Only versions in a row can be grouped', '前后相接的版本才能折成一组')} size={0.84} disabled={!inLine} onClick={() => void foldPicked()} />
       </div>
     </div>
   )
@@ -135,8 +137,8 @@ const LANE = 16
 const NARROW = 9
 
 function Tree({ doc }: { doc: Doc }) {
-  const { picked, editing, unfolded, width } = useApp(useShallow((s) => ({ picked: s.picked, editing: s.renaming, unfolded: s.unfolded, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
-  const rows = useMemo(() => rowsOf(doc.versions, doc.current, new Set(unfolded)), [doc.versions, doc.current, unfolded])
+  const { picked, editing, unfolded, whole, width } = useApp(useShallow((s) => ({ picked: s.picked, editing: s.renaming, unfolded: s.unfolded, whole: s.compare?.whole ?? null, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
+  const rows = useMemo(() => rowsOf(doc.versions, doc.current, new Set(unfolded), whole), [doc.versions, doc.current, unfolded, whole])
   const { lane, lanes, edges } = useMemo(() => graph(doc.versions, rows), [doc.versions, rows])
   const trail = useMemo(() => lineageOf(doc, doc.current), [doc.versions, doc.current])
   const tops = useMemo(() => rows.reduce<number[]>((all, r) => [...all, all.at(-1)! + (r.kind === 'fold' ? FOLD : ROW)], [0]), [rows])
@@ -158,16 +160,26 @@ function Tree({ doc }: { doc: Doc }) {
   const list = useRef<HTMLUListElement>(null)
   useLayoutEffect(() => {
     list.current?.querySelector('li:has([aria-current="true"])')?.scrollIntoView({ block: 'nearest' })
-  }, [doc.id, doc.current])
+  }, [doc.id, doc.current, whole])
+  const stateOf = (id: string) => versionOf(doc, id)!.status
   const fold = (run: string[], open: boolean) => set({ unfolded: open ? unfolded.filter((id) => !run.includes(id)) : [...unfolded, ...run] })
   return (
     <div className={`tree ${picked.length ? 'picking' : ''}`} style={{ height: tops.at(-1) }}>
+      {rows.map((r, i) => {
+        // 一组的标题和它下面的几版连成一块
+        if (r.kind !== 'round') return null
+        let end = i + 1
+        while (end < rows.length && inside(rows[end], r.ids)) end++
+        return end > i + 1 ? <div key={r.ids[0]} className="round-block" style={{ top: 10 + tops[i], height: tops[end] - tops[i] }} /> : null
+      })}
       <svg width={indent} height={tops.at(-1)}>
         {lines.map((e) => <path key={e.id} d={e.d} className={e.on ? 'trail' : ''} />)}
         {rows.map((r, i) =>
           r.kind === 'version' ? (
-            <circle key={r.v.id} cx={x(i)} cy={y(i)} r={r.v.id === doc.current ? 5.5 : 4.5} className={`${trail.has(r.v.id) ? 'trail' : ''} ${r.v.id === doc.current ? 'current' : ''} ${r.v.status}`} />
-          ) : r.open ? null : (
+            <circle key={r.v.id} cx={x(i)} cy={y(i)} r={r.v.id === doc.current && !whole ? 5.5 : 4.5} className={`${trail.has(r.v.id) ? 'trail' : ''} ${r.v.id === doc.current && !whole ? 'current' : ''} ${r.v.status}`} />
+          ) : r.open ? null : r.kind === 'round' ? (
+            <rect key={r.ids[0]} x={x(i) - 4.5} y={y(i) - 9} width={9} height={18} rx={4.5} className={`${r.ids.some((id) => trail.has(id)) ? 'trail' : ''} ${whole === r.ids[0] ? 'current' : ''} ${stateOf(r.ids.at(-1)!)}`} />
+          ) : (
             <g key={r.ids[0]} className={`fold ${r.ids.some((id) => trail.has(id)) ? 'trail' : ''}`}>
               {[-5, 0, 5].map((d) => <circle key={d} cx={x(i)} cy={y(i) + d} r={1.4} />)}
             </g>
@@ -185,34 +197,49 @@ function Tree({ doc }: { doc: Doc }) {
                 </button>
               </li>
             )
+          if (r.kind === 'round') {
+            const [first, last] = [r.ids[0], r.ids.at(-1)!]
+            const usable = doc.versions.findLast((v) => r.ids.includes(v.id) && v.status === 'ready')?.id
+            const alone = !r.open && !rows.some((x) => x.kind === 'version' && x.v.id === last)
+            const state = stateOf(last)
+            return (
+              <li key={`round ${first}`} style={{ height: ROW }} className={`round ${alone && usable && picked.includes(usable) ? 'on' : ''}`}>
+                {editing === roundKey(first) ? (
+                  <Rename name={roundName(doc, r.ids)} indent={indent} onDone={(name) => name !== roundName(doc, r.ids) && void attempt(window.api.nameRound(doc.id, first, name))} />
+                ) : (
+                  <button
+                    style={{ paddingLeft: indent }}
+                    aria-current={whole === first}
+                    onClick={(e) => (e.metaKey || e.shiftKey ? usable && pick(usable, e.shiftKey) : leave(() => (usable ? void goRound(first) : toggleRound(r.ids, r.open))))}
+                    onDoubleClick={() => set({ renaming: roundKey(first) })}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      void attempt(window.api.roundMenu(doc.id, first)).then((x) => x === 'rename' && set({ renaming: roundKey(first) }))
+                    }}
+                  >
+                    <span>{roundName(doc, r.ids)}</span>
+                    {alone && state !== 'ready' ? <State status={state} /> : <small>{tr(many(r.ids.length, 'edit'), `${r.ids.length} 次修改`)}</small>}
+                  </button>
+                )}
+                {alone && usable && editing !== roundKey(first) && <Tick name={roundName(doc, r.ids)} on={picked.includes(usable)} onClick={() => pick(usable)} />}
+                {editing !== roundKey(first) && (
+                  <button className="toggle" aria-expanded={r.open} aria-label={r.open ? tr('Collapse', '收起') : tr('Expand', '展开')} onClick={() => leave(() => toggleRound(r.ids, r.open))}>
+                    <Icon name="chevron.right" size={0.56} />
+                  </button>
+                )}
+              </li>
+            )
+          }
           const { v } = r
           return <li key={v.id} style={{ height: ROW }} className={picked.includes(v.id) ? 'on' : ''}>
             {editing === v.id ? (
-              <input
-                autoFocus
-                defaultValue={shown(v.name)}
-                style={{ marginLeft: indent }}
-                aria-label={tr('Name', '名称')}
-                onFocus={(e) => e.currentTarget.select()}
-                onBlur={(e) => {
-                  set({ renaming: null })
-                  void attempt(window.api.renameVersion(doc.id, v.id, e.currentTarget.value))
-                }}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return
-                  if (e.key === 'Enter') e.currentTarget.blur()
-                  if (e.key === 'Escape') {
-                    e.currentTarget.value = shown(v.name)
-                    e.currentTarget.blur()
-                  }
-                }}
-              />
+              <Rename name={shown(v.name)} indent={indent} onDone={(name) => void attempt(window.api.renameVersion(doc.id, v.id, name))} />
             ) : (
               <button
                 style={{ paddingLeft: indent }}
-                aria-current={v.id === doc.current}
+                aria-current={v.id === doc.current && !whole}
                 className={v.status === 'conflict' ? 'asking' : ''}
-                onClick={(e) => (e.metaKey || e.shiftKey ? pick(v.id, e.shiftKey) : void goVersion(v.id))}
+                onClick={(e) => (e.metaKey || e.shiftKey ? pick(v.id, e.shiftKey) : leave(() => void goVersion(v.id)))}
                 onDoubleClick={() => set({ renaming: v.id })}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -220,26 +247,54 @@ function Tree({ doc }: { doc: Doc }) {
                 }}
               >
                 <span>{shown(v.name)}</span>
-                {v.status === 'writing' || v.status === 'compiling' ? (
-                  <Spinner size={12} />
-                ) : v.status === 'failed' ? (
-                  <Icon name="exclamationmark.triangle" size={0.7} />
-                ) : v.status === 'conflict' ? (
-                  <Icon name="questionmark.circle" size={0.8} />
-                ) : (
-                  <time>{stamp(v.createdAt)}</time>
-                )}
+                {v.status === 'ready' ? <time>{stamp(v.createdAt)}</time> : <State status={v.status} />}
               </button>
             )}
             {v.status === 'ready' && doc.versions.length > 1 && editing !== v.id && (
-              <button className="tick" role="checkbox" aria-checked={picked.includes(v.id)} aria-label={tr(`Select ${shown(v.name)}`, `选择 ${shown(v.name)}`)} onClick={() => pick(v.id)}>
-                <Icon name="checkmark" size={0.6} />
-              </button>
+              <Tick name={shown(v.name)} on={picked.includes(v.id)} onClick={() => pick(v.id)} />
             )}
           </li>
         })}
       </ul>
     </div>
+  )
+}
+
+/** 这一行是不是组里的一版。 */
+const inside = (r: Row, ids: string[]) => r.kind === 'version' && ids.includes(r.v.id)
+
+function State({ status }: { status: VersionStatus }) {
+  if (status === 'writing' || status === 'compiling') return <Spinner size={12} />
+  return status === 'failed' ? <Icon name="exclamationmark.triangle" size={0.7} /> : <Icon name="questionmark.circle" size={0.8} />
+}
+
+const Tick = ({ name, on, onClick }: { name: string; on: boolean; onClick: () => void }) => (
+  <button className="tick" role="checkbox" aria-checked={on} aria-label={tr(`Select ${name}`, `选择 ${name}`)} onClick={onClick}>
+    <Icon name="checkmark" size={0.6} />
+  </button>
+)
+
+function Rename({ name, indent, onDone }: { name: string; indent: number; onDone: (name: string) => void }) {
+  return (
+    <input
+      autoFocus
+      defaultValue={name}
+      style={{ marginLeft: indent }}
+      aria-label={tr('Name', '名称')}
+      onFocus={(e) => e.currentTarget.select()}
+      onBlur={(e) => {
+        set({ renaming: null })
+        onDone(e.currentTarget.value)
+      }}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return
+        if (e.key === 'Enter') e.currentTarget.blur()
+        if (e.key === 'Escape') {
+          e.currentTarget.value = name
+          e.currentTarget.blur()
+        }
+      }}
+    />
   )
 }
 

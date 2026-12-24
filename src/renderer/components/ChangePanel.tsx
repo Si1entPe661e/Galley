@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { askedOf } from '../../shared/notes'
 import { beside, tr } from '../../shared/i18n'
 import { diff } from '../../shared/text'
@@ -8,7 +9,7 @@ import { defines, pictured, useFigure, usePreviews, waiting } from '../figure'
 import { PLAIN } from '../locate'
 import { labelsOf, learn } from '../marks'
 import type { PdfFile } from '../pdf'
-import { attempt, get, namesOf, partway, set, sourcesOf, stepChange, tintOf, useApp } from '../state'
+import { attempt, comparisonOf, get, namesOf, partway, set, sourcesOf, stepChange, tintOf, useApp } from '../state'
 import { IconButton, Spinner, Stepper } from './controls'
 import { VersionName } from './LineKey'
 import { panes } from './panes'
@@ -17,10 +18,10 @@ import { TexText } from './TexText'
 
 export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { file: PdfFile; doc: Doc; version: Version; change: Change; wide: boolean; maxHeight: number }) {
   const at = version.changes.indexOf(change)
-  // 比较时只看，不改
-  const comparing = useApp((s) => !!s.compare)
+  // 比较或合起来看时只看，不改
+  const { comparing, whole } = useApp(useShallow((s) => ({ comparing: !!comparisonOf(s), whole: !!s.compare?.whole })))
   // 还没有全部改完时也只看
-  const fixed = comparing || partway(version)
+  const fixed = comparing || whole || partway(version)
   const names = namesOf(doc, version, change)
   const from = comparing ? sourcesOf(version, change) : null
   const title = (ids: string[]) => <span className="versions-of">{ids.map((id) => <VersionName key={id} id={id} />)}</span>
@@ -108,7 +109,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
               onMouseEnter={() => setPeek(i)}
               onMouseLeave={() => setPeek(null)}
             >
-              <b>{from ? title(from.candidates[i]) : (names?.candidates[i] ?? i + 1)}<Check /></b>
+              <b>{from ? title(from.candidates[i]) : (names?.candidates[i] ?? (whole ? tr('After', '修改后') : i + 1))}<Check /></b>
               {change.candidates[i].trim() ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><TexText parts={p.filter((x) => x.kind !== 'del')} raw={raw} block={drawn} labels={labels} /></Look> : <div className="tex removed">{tr('Removed', '删除')}</div>}
             </button>
           ))}

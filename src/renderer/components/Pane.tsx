@@ -9,11 +9,11 @@ import { figureAt, figureOf, pictured, spread } from '../figure'
 import { GAP, starts } from '../flow'
 import { gradually, turn } from '../later'
 import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, outline, rectsToRegions, regionsToRects } from '../pdf'
-import { PLAIN, placed, placedAt } from '../locate'
+import { PLAIN, holding, placed, placedAt } from '../locate'
 import { type Block, type Mark, addedIn, cramped, labelsOf, markAt, marked, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
 import { followed, stickAt } from '../sticky'
-import { type Side, attempt, basis, comparable, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, revealChange, set, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
+import { type Side, attempt, basis, comparable, comparisonOf, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, revealChange, set, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
 import { ChangePanel } from './ChangePanel'
 import { Composer, moveNote } from './Composer'
 import { Peek, Swap } from './Shot'
@@ -76,7 +76,7 @@ function useRegions(doc: Doc, v: Version, changes: Change[], file: PdfFile | nul
 }
 
 /** 批注的位置随 PDF 变化时，按所选文字重新定位。 */
-function useNotes(list: { a: Annotation; rects: Rect[]; pdf: string | null }[], file: PdfFile | null, changed: Map<string, Region[]>) {
+function useNotes(list: { a: Annotation; rects: Rect[]; pdf: string | null; ids?: string[] }[], file: PdfFile | null, changed: Map<string, Region[]>) {
   const [moved, setMoved] = useState<Map<string, Region[]>>(new Map())
   const key = `${file?.sha} ${list.map((x) => x.a.id).join()}`
   useEffect(() => {
@@ -97,10 +97,10 @@ function useNotes(list: { a: Annotation; rects: Rect[]; pdf: string | null }[], 
     })
     return () => void (live = false)
   }, [key])
-  return list.map(({ a, rects, pdf }) => {
+  return list.map(({ a, rects, pdf, ids }) => {
     if (a.kind === 'note') return { a, regions: moved.get(a.id) ?? rectsToRegions(rects.slice(0, 1)) }
     // 所在的句子又换了方案时，跟到那处修改上
-    const at = pdf && pdf !== file?.sha ? (a.changeIds ?? []).flatMap((id) => changed.get(id) ?? []) : []
+    const at = pdf && pdf !== file?.sha ? (ids ?? a.changeIds ?? []).flatMap((id) => changed.get(id) ?? []) : []
     const found = moved.get(a.id)
     return { a, regions: a.parentRects && at.length ? at : (found ?? (at.length ? at : rectsToRegions(rects))) }
   })
@@ -312,8 +312,8 @@ function Added({ doc, v, c, file, regions, page, size: [w, h] }: { doc: Doc; v: 
 }
 
 export function Pane({ side, split }: { side: Side; split: boolean }) {
-  const { doc, comparison, tool, zoom, draft, note: selected, open, hover, reveal, linked, preview } = useApp(
-    useShallow((s) => ({ doc: s.doc!, comparison: s.compare, tool: s.tool, zoom: s.zoom, draft: s.draft, note: s.draft ? s.draft.id : s.note, open: s.open, hover: s.hover, reveal: s.reveal, linked: s.linked, preview: s.preview }))
+  const { doc, comparison, whole, tool, zoom, draft, note: selected, open, hover, reveal, linked, preview } = useApp(
+    useShallow((s) => ({ doc: s.doc!, comparison: comparisonOf(s), whole: !!s.compare?.whole, tool: s.tool, zoom: s.zoom, draft: s.draft, note: s.draft ? s.draft.id : s.note, open: s.open, hover: s.hover, reveal: s.reveal, linked: s.linked, preview: s.preview }))
   )
   const current = versionOf(doc)!
   const compare = comparable(doc, current)
@@ -367,9 +367,12 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     useMemo(
       () =>
         compare && !fresh
-          ? [...(side === 'old' ? v.request.map((a) => ({ a, rects: a.rects, pdf: a.pdf })) : []), ...v.annotations.map((a) => ({ a, rects: a.parentRects ?? a.rects, pdf: a.parentRects ? null : a.pdf }))]
+          ? whole
+            ? // 旧稿是这组之前的那一版：按文字找，找不到就跟到改写的那处
+              v.annotations.map((a) => ({ a, rects: [], pdf: a.pdf, ids: holding(v.changes, a.quote) }))
+            : [...(side === 'old' ? v.request.map((a) => ({ a, rects: a.rects, pdf: a.pdf })) : []), ...v.annotations.map((a) => ({ a, rects: a.parentRects ?? a.rects, pdf: a.parentRects ? null : a.pdf }))]
           : v.annotations.map((a) => ({ a, rects: a.rects, pdf: a.pdf })),
-      [v, side, compare, fresh]
+      [v, side, compare, fresh, whole]
     ),
     file,
     regions

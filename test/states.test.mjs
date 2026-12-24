@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen, slow } from './driver.mjs'
+import { launch, ready, reopen, slow } from './driver.mjs'
 
 test('停止后批注回到待提交', { timeout: 60000 * slow }, async () => {
   const ui = await launch({ env: { FAKE_DELAY: '6000' } })
@@ -41,7 +41,7 @@ test('失败可见，重启后批注与版本仍在，外部改动收为新版�
     // 失败的版本可以重试
     await page.locator('.tree li > button:first-child').nth(1).click()
     await page.locator('.dock.failed .primary').click()
-    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 3, null, { timeout: 20000 * slow })
+    await ready(page, 3)
     assert.deepEqual(again.errors, [])
   } finally {
     await again.close()
@@ -55,7 +55,7 @@ test('新版 PDF 打不开时，批注照样留下', { timeout: 90000 * slow }, 
   try {
     await ui.note('Airports are important', 'for cities.', '换成 Airports shape cities.')
     await ui.page.locator('.dock .primary').click()
-    await ui.page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 * slow })
+    await ready(ui.page, 2)
     await ui.close()
     writeFileSync(join(at(), 'objects', state().versions[1].pdf), 'broken\n%%EOF\n')
     ui = await reopen(ui)
@@ -92,20 +92,20 @@ test('升级：设置、批注与缓存从 Zhupi 带到 Galley，旧版本照样
   try {
     await ui.note('The main challenge', 'randomly assigned', '更有力')
     await ui.page.locator('.dock .primary').click()
-    await ui.page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 * slow })
+    await ready(ui.page, 2)
   } finally {
     await ui.close()
   }
   ui = await reopen(ui, { ZHUPI_DATA: '', ZHUPI_CACHE: '', ZHUPI_LIBRARY: join(ui.base, 'lib') })
   try {
     assert.equal(await ui.app.evaluate(({ app }) => app.getPath('userData')), now.data)
-    await ui.page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2)
+    await ready(ui.page, 2)
     assert.deepEqual(JSON.parse(readFileSync(join(now.data, 'settings.json'), 'utf8')).recents, settings.recents)
     assert.ok(existsSync(join(now.cache, 'build')))
     assert.ok(!existsSync(old.data) && !existsSync(old.cache))
     await ui.note('Our estimate', 'one-decibel', '再短一点')
     await ui.page.locator('.dock .primary').click()
-    await ui.page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 3, null, { timeout: 25000 * slow })
+    await ready(ui.page, 3)
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()
@@ -129,7 +129,7 @@ test('修改时看得到 Codex 的进展，完成后收起', { timeout: 60000 * 
     await page.locator('.dock.run p', { hasText: '2/2' }).waitFor()
     await page.waitForFunction(() => document.querySelectorAll('.rows .tex').length === 2)
     await ui.shot('progress-writing')
-    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 * slow })
+    await ready(page, 2)
     assert.equal(await page.locator('.dock.run').count(), 0)
     assert.deepEqual(await page.evaluate(() => window.api.getProgress()), [])
     assert.deepEqual(ui.errors, [])

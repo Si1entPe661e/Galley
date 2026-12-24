@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useShallow } from 'zustand/react/shallow'
 import { locale, setLanguage, tr } from '../shared/i18n'
+import { roundKey } from '../shared/tree'
 import { variablesOf } from '../shared/palettes'
 import type { CommandName } from '../shared/shortcuts'
 import { ChatWindow } from './components/Chat'
@@ -23,7 +24,7 @@ import { IconButton, Segmented } from './components/controls'
 import { VersionName } from './components/LineKey'
 import { leave, panes, zoomTo } from './components/panes'
 import { openPdf } from './pdf'
-import { LAYOUT, attempt, closeChat, comparable, cycleTheme, deleted, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, tourStep, useApp, useFolder, versionOf, viewable } from './state'
+import { LAYOUT, attempt, closeChat, comparable, comparisonOf, cycleTheme, deleted, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, tourStep, useApp, useFolder, versionOf, viewable } from './state'
 
 function view(mode: 'old' | 'new' | 'split') {
   const { doc, mode: now, preview } = get()
@@ -50,6 +51,7 @@ function onKey(e: KeyboardEvent) {
 
 function commands(name: CommandName | 'chat-open') {
   const { doc, folder, sheet } = get()
+  const whole = get().compare?.whole
   const v = versionOf(doc)
   switch (name) {
     case 'open':
@@ -69,9 +71,9 @@ function commands(name: CommandName | 'chat-open') {
     case 'reveal':
       return void (doc && attempt(window.api.showFile(`${doc.root}/${doc.pdfPath}`)))
     case 'rename':
-      return doc && v ? set({ renaming: v.id, sidebar: true }) : undefined
+      return doc && v ? set({ renaming: whole ? roundKey(whole) : v.id, sidebar: true }) : undefined
     case 'delete':
-      return void (doc && v && attempt(window.api.deleteVersion(doc.id, doc.current)))
+      return void (doc && v && attempt(window.api.deleteVersion(doc.id, whole ?? doc.current)))
     case 'old':
     case 'new':
     case 'split':
@@ -157,7 +159,7 @@ dress(at.get('palette') ?? undefined, at.get('paper') ?? undefined)
 
 function App() {
   const s = useApp(
-    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, comparing: !!x.compare, step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
+    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, comparing: !!comparisonOf(x), step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
   )
   setLanguage(s.language)
   useLayoutEffect(() => void (s.settled && dress(s.palette, s.paper)), [s.settled, s.palette, s.paper])

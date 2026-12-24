@@ -166,3 +166,10 @@ export function touching(rects: Rect[], regions: Map<string, Region[]>): { ids: 
   }
   return { ids: [...ids], inside: covered > 0 && covered === rects.length }
 }
+
+/** 这段话落在哪几处改写后的文字里。 */
+export function holding(changes: Change[], quote: string): string[] {
+  const flat = (s: string) => ` ${words(s).map((w) => w.t).join(' ')} `
+  const needle = flat(quote)
+  return needle.trim() ? changes.filter((c) => c.chosen >= 0 && flat(plainTex(c.candidates[c.chosen])).includes(needle)).map((c) => c.id) : []
+}

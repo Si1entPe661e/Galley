@@ -28,6 +28,9 @@ const STORED: [RegExp, string, string][] = [
   [/^(?:Not changed|未修改)$/, 'Not changed', '未修改']
 ]
 
+/** 没有改过名的版本，名字里的序号。 */
+export const numbered = (name: string) => Number(/^(?:Version|版本) (\d+)$/.exec(name)?.[1] ?? 0)
+
 /** 版本名称、错误与答复按当前界面语言显示；用户和 Codex 写的文字原样返回。 */
 export function shown(text: string): string {
   const hit = STORED.find(([re]) => re.test(text))

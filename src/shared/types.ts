@@ -93,8 +93,10 @@ export interface Version {
   parentId: string | null
   /** 合并进来的其他版本；changes 相对 parentId 而言。 */
   merged?: string[]
-  /** 在列表里收起或留在外面；没有选过时，合并进后面某一版的自动收起。 */
-  tucked?: boolean
+  /** true 是从它另起一组，false 是并入上一组；没有选过时，连续的修改自动归成一组。 */
+  starts?: boolean
+  /** 以它开头的那一组的名字。 */
+  round?: string
   name: string
   createdAt: number
   origin: 'import' | 'edit'
@@ -170,6 +172,8 @@ export interface Doc {
   current: string
   /** 与文件夹内容一致的版本。 */
   synced: string
+  /** 上次用来更新源文件的版本；由它接着改的另起一组。 */
+  wrote?: string
   /** 最近删除，新的在前。 */
   trash?: Trashed[]
 }
@@ -400,7 +404,11 @@ export interface Api {
   /** 确认后移到最近删除。 */
   deleteVersion(docId: string, versionId: string): Promise<void>
   /** 在列表里收起这些版本，或者放回来。 */
-  tuckVersions(docId: string, versionIds: string[], away: boolean): Promise<void>
+  /** 把前后相接的几版折成一组。 */
+  foldVersions(docId: string, versionIds: string[]): Promise<void>
+  /** 组以它的第一个版本称呼。 */
+  nameRound(docId: string, first: string, name: string): Promise<void>
+  roundMenu(docId: string, first: string): Promise<'rename' | null>
   restoreVersion(docId: string, versionId: string): Promise<void>
   /** 确认后清空最近删除。 */
   emptyTrash(docId: string): Promise<void>

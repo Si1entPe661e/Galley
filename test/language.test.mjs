@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen, slow } from './driver.mjs'
+import { launch, ready, reopen, slow } from './driver.mjs'
 
-const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 * slow })
 const row = (page, name) => page.locator('.tree li', { hasText: name })
 const settings = (ui) => JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8'))
 const menu = (ui) =>

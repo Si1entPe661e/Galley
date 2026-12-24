@@ -5,7 +5,7 @@ import { basename, join, relative, resolve } from 'node:path'
 import { locale, many, setLanguage, shown, tr } from '../shared/i18n'
 import { backdropOf } from '../shared/palettes'
 import { type CommandName, commands } from '../shared/shortcuts'
-import { hidden } from '../shared/tree'
+import { joinable, rounds } from '../shared/tree'
 import type { Change, Chat, FileKind, Folder, Settings, Setup } from '../shared/types'
 import { Chats } from './chat'
 import { Codex, message } from './codex'
@@ -270,18 +270,35 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   versionMenu: (id: string, versionId: string) => {
     const doc = docs.get(id)
     const v = doc.versions.find((x) => x.id === versionId)!
-    const away = hidden(doc.versions).has(versionId)
+    const inside = rounds(doc.versions).some((r) => r.slice(1).some((x) => x.id === versionId))
     return popup<'rename'>((done) => [
       { ...item('rename'), label: tr('Rename', '重命名'), click: () => done('rename') },
       { ...item('export'), enabled: !!v.pdf, click: () => void exportPdf(id, versionId) },
       { ...item('source'), enabled: !!doc.main && v.status === 'ready', click: () => void writeBack(id, versionId) },
-      { label: away ? tr('Show', '取消隐藏') : tr('Hide', '隐藏'), enabled: !!v.parentId, click: () => docs.tuck(id, [versionId], !away) },
+      ...(inside
+        ? [{ label: tr('Start a New Group Here', '从这里另起一组'), click: () => docs.split(id, versionId, true) }]
+        : joinable(doc.versions, versionId)
+          ? [{ label: tr('Join the Group Above', '并入上一组'), click: () => docs.split(id, versionId, false) }]
+          : []),
       { type: 'separator' },
       { ...item('delete'), label: tr('Delete', '删除'), enabled: !!v.parentId, click: () => void deleteVersion(id, versionId) }
     ])
   },
   deleteVersion,
-  tuckVersions: (id: string, ids: string[], away: boolean) => docs.tuck(id, ids, away),
+  foldVersions: (id: string, ids: string[]) => docs.fold(id, ids),
+  nameRound: (id: string, first: string, name: string) => docs.nameRound(id, first, name),
+  roundMenu: (id: string, first: string) => {
+    const doc = docs.get(id)
+    const v = rounds(doc.versions).find((r) => r[0].id === first)?.findLast((x) => x.status === 'ready')
+    return popup<'rename'>((done) => [
+      { ...item('rename'), label: tr('Rename', '重命名'), click: () => done('rename') },
+      { ...item('export'), enabled: !!v?.pdf, click: () => void exportPdf(id, v!.id) },
+      { ...item('source'), enabled: !!doc.main && !!v, click: () => void writeBack(id, v!.id) },
+      { label: tr('Ungroup', '拆开'), click: () => docs.ungroup(id, first) },
+      { type: 'separator' },
+      { ...item('delete'), label: tr('Delete', '删除'), click: () => void deleteVersion(id, first) }
+    ])
+  },
   restoreVersion: (id: string, versionId: string) => docs.restore(id, versionId),
   emptyTrash: async (id: string) => {
     if (await confirm(tr('Permanently delete these versions?', '永久删除这些版本？'), tr('Delete', '删除'))) await docs.emptyTrash(id)

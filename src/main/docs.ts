@@ -5,6 +5,7 @@ import { beside, many, shown, tr } from '../shared/i18n'
 import { type Annotation, type Change, type Doc, type Engine, type Group, KEPT_DAYS, type NewAnnotation, type Progress, type Rect, type Reply, type Settings, type Trashed, type Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
 import { textRects } from '../shared/sticky'
+import { folded, lineOf, rounds } from '../shared/tree'
 import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
 import { partial } from '../shared/partial'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
@@ -313,6 +314,7 @@ export class Docs extends EventEmitter {
       name: this.nextName(doc),
       origin: 'import',
       parentId: parent.id,
+      starts: doc.wrote === parent.id || undefined,
       sources: await store.putAll(files),
       pdf: fresh,
       overall: asked,
@@ -541,10 +543,33 @@ export class Docs extends EventEmitter {
     this.commit(e)
   }
 
-  /** 在列表里收起或放回；原稿总在外面。 */
-  tuck(id: string, versionIds: string[], away: boolean) {
+  // 前后相接的几版归成一组，只影响列表怎么显示
+
+  fold(id: string, versionIds: string[]) {
     const e = this.entry(id)
-    for (const v of e.doc.versions) if (v.parentId && versionIds.includes(v.id)) v.tucked = away
+    const line = lineOf(e.doc.versions, versionIds)
+    if (!line) return
+    const to = folded(e.doc.versions, line)
+    for (const v of e.doc.versions) if (to.has(v.id)) v.starts = to.get(v.id)
+    this.commit(e)
+  }
+
+  /** 从这一版另起一组，或并入上一组。 */
+  split(id: string, versionId: string, starts: boolean) {
+    const e = this.entry(id)
+    this.version(e, versionId).starts = starts
+    this.commit(e)
+  }
+
+  ungroup(id: string, first: string) {
+    const e = this.entry(id)
+    for (const v of rounds(e.doc.versions).find((r) => r[0].id === first)?.slice(1) ?? []) v.starts = true
+    this.commit(e)
+  }
+
+  nameRound(id: string, first: string, name: string) {
+    const e = this.entry(id)
+    this.version(e, first).round = name.trim() || undefined
     this.commit(e)
   }
 
@@ -656,6 +681,7 @@ export class Docs extends EventEmitter {
     this.remember(e, base)
     const v = this.blank({
       parentId: base.id,
+      starts: e.doc.wrote === base.id || undefined,
       name: this.nextName(e.doc),
       status: 'writing',
       request: structuredClone(inOrder(batch)),
@@ -1227,7 +1253,7 @@ export class Docs extends EventEmitter {
       copy.createdAt = Date.now()
       copy.origin = 'edit'
       copy.annotations = []
-      copy.groups = undefined
+      copy.groups = copy.starts = copy.round = undefined
       this.remember(e, copy)
       e.doc.versions.push(copy)
       e.doc.current = copy.id
@@ -1371,7 +1397,7 @@ export class Docs extends EventEmitter {
       await writeFile(join(e.doc.root, file), text)
       log('app', 'write', { file: join(e.doc.root, file), length: text.length })
     }
-    e.doc.synced = versionId
+    e.doc.synced = e.doc.wrote = versionId
     this.commit(e)
   }
 }

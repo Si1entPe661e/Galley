@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { launch, slow } from './driver.mjs'
+import { launch, ready, slow } from './driver.mjs'
 
 const skill = (dir, name, about) => (mkdirSync(dir, { recursive: true }), writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${about}\n---\n\nRule from ${name}.\n`))
 /** skills 里一个是文件夹，一个是指向别处的链接。 */
@@ -115,7 +115,7 @@ test('批注与整体要求用 @ 引用 Skill 和文件，内容随提交发给 
     await page.keyboard.type('和 @main.tex、@refs/long.txt、@refs/plot.png')
     await page.keyboard.press('Escape')
     await page.locator('.inspector .primary').click()
-    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 25000 * slow })
+    await ready(page, 2)
 
     const asked = (i) => JSON.parse(readFileSync(join(ui.base, 'data/asked.jsonl'), 'utf8').trim().split('\n').at(i))
     const [{ text }, ...images] = asked(0)

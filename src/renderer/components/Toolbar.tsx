@@ -1,7 +1,7 @@
 import { useShallow } from 'zustand/react/shallow'
 import { tr } from '../../shared/i18n'
 import { VersionName } from './LineKey'
-import { attempt, closeChat, comparable, endCompare, get, nameOf, openChat, partway, proofed, set, showCompare, togglePreview, useApp, versionOf, viewable } from '../state'
+import { attempt, closeChat, comparable, comparisonOf, endCompare, get, nameOf, openChat, partway, proofed, set, showCompare, togglePreview, useApp, versionOf, viewable } from '../state'
 import { IconButton, Segmented, Spinner } from './controls'
 import { Icon } from '../icon'
 import { zoomTo } from './panes'
@@ -14,7 +14,7 @@ export function zoomBy(f: number) {
 
 export function Toolbar() {
   const { folder, doc, comparing, mode, preview, zoom, sidebar, inspector } = useApp(
-    useShallow((s) => ({ folder: s.folder, doc: s.doc, comparing: s.compare, mode: s.mode, preview: s.preview, zoom: s.zoom, sidebar: s.sidebar, inspector: s.inspector }))
+    useShallow((s) => ({ folder: s.folder, doc: s.doc, comparing: comparisonOf(s), mode: s.mode, preview: s.preview, zoom: s.zoom, sidebar: s.sidebar, inspector: s.inspector }))
   )
   const v = versionOf(doc)
   const compare = comparable(doc, v)

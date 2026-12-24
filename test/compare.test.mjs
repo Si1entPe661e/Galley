@@ -2,11 +2,10 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen, slow } from './driver.mjs'
+import { launch, ready, reopen, slow } from './driver.mjs'
 
 const file = (root) => join(root, '.galley', readdirSync(join(root, '.galley')).find((f) => f.endsWith('.json') && !f.startsWith('.')))
 const state = (root) => JSON.parse(readFileSync(file(root), 'utf8'))
-const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 * slow })
 const view = (page, n) => page.locator('.toolbar [role=radio]').nth(n).click()
 const preview = (page) => page.locator('.toolbar [aria-label="预览"]').click()
 const text = (page, side) => page.evaluate((s) => document.querySelector(`.pane[data-side="${s}"] .textLayer`)?.textContent ?? '', side)

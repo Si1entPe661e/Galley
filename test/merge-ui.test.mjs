@@ -206,7 +206,7 @@ test('按要求合并：写明取舍、改写并另外加一句；停止后回�
   }
 })
 
-test('版本很多时：打开就看得到当前的，轨道不挤，选中几版可以收起', { timeout: 60000 * slow }, async () => {
+test('版本很多时：打开就看得到当前的，轨道不挤，收起来的可以逐层展开', { timeout: 60000 * slow }, async () => {
   let ui = await launch()
   try {
     await ui.close()
@@ -240,17 +240,14 @@ test('版本很多时：打开就看得到当前的，轨道不挤，选中几�
     // 点开再收起
     const n = await list.count()
     await page.locator('.tree button.fold').last().click()
+    // 里面的两支各是一组
+    await page.waitForFunction((n) => document.querySelectorAll('.tree li').length === n, n + 2)
+    await page.locator('.tree .toggle').last().click()
     await page.waitForFunction((n) => document.querySelectorAll('.tree li').length === n, n + 4)
+    await page.locator('.tree .toggle').last().click()
     await page.locator('.tree button.fold').last().click()
     await page.waitForFunction((n) => document.querySelectorAll('.tree li').length === n, n)
 
-    // 选中几版收起来；当前的那一版仍在外面，下次打开也还收着
-    const near = page.locator('.tree li:has(.tick)').nth(-2)
-    await near.hover()
-    await near.locator('.tick').click()
-    await page.locator('.picked [aria-label="隐藏"]').click()
-    await until(() => state(ui.root).versions.filter((v) => v.tucked).length === 2, '记下收起的版本')
-    await page.waitForFunction((n) => document.querySelectorAll('.tree li').length === n, n - 1)
     assert.equal(await page.locator('.tree [aria-current="true"]').count(), 1)
     assert.deepEqual(ui.errors, [])
   } finally {
@@ -301,7 +298,9 @@ test('面板边缘可以拖动，尺寸会记住，双击恢复', { timeout: 600
     writeFileSync(file(ui.root), JSON.stringify(doc))
     ui = await reopen(ui)
     ;({ page } = ui)
-    await page.waitForFunction(() => document.querySelectorAll('.tree li').length === 17)
+    // 一版接一版的归成一组，展开后才有这么多行
+    await page.locator('.tree .toggle').click()
+    await page.waitForFunction(() => document.querySelectorAll('.tree li').length === 18)
     await page.waitForTimeout(600)
     const before = (await size('.versions'))[1]
     await drag('版本区高度', 0, -120)

@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen, slow } from './driver.mjs'
+import { launch, ready, reopen, slow } from './driver.mjs'
 
-const ready = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n, n, { timeout: 25000 * slow })
 const names = (page) => page.locator('.tree li > button:first-child > span').allInnerTexts()
 const rows = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree li').length === n, n)
 const settings = (ui) => JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8'))
@@ -52,7 +51,6 @@ test('删除版本先确认，能从最近删除恢复；菜单里写着快捷�
       ['重命名', 'Alt+Cmd+Return', true],
       ['导出 PDF…', 'Shift+Cmd+E', true],
       ['更新源文件…', 'Cmd+S', true],
-      ['隐藏', null, true],
       ['删除', 'Alt+Cmd+Backspace', true]
     ])
 

@@ -10,7 +10,8 @@
 - Delete removes the selected comment. Click a mark on the page or a row in the list to select it
 - Undo and redo for comments and groups, with two buttons below the colors, or ⌘Z and ⇧⌘Z. While you're typing, ⌘Z still undoes text
 - Opening an old comment puts the cursor at the end of its text, not the beginning
-- Versions can be hidden. After a merge, the ones that went into it fold into a single row that you can click open. Right-click a version, or select several, to hide them yourself
+- Small edits in a row are collected into one group in the version list, such as "Versions 2–6, 5 edits". Click the group to see everything it changed at once, and comment on it like any version. Open it to look at each edit, go back to one, or branch from it. Updating your source files or naming a version ends the group. You can also split, join, name and delete groups yourself
+- After a merge, the versions that went into it fold into a single row that you can click open
 - The version list stays readable with dozens of versions, and it opens at the version you're on
 - Boxes around tables cover the whole table, header row included, also when the paper sets its tables through its own command. Before, a box could land on a paragraph nearby
 - When an edit changes the layout of the whole paper, such as columns or headers and footers, or mostly replaces tables, After shows the newly typeset PDF with the new words highlighted. The list says what changed in the layout

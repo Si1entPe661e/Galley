@@ -15,7 +15,7 @@ mkdirSync(tmp, { recursive: true })
 const run = (cmd, ...args) => execFileSync(cmd, args.map(String), { stdio: ['ignore', 'ignore', 'inherit'] })
 const SCHEMES = ['light', 'dark']
 
-const { launch } = await import(resolve('test/driver.mjs'))
+const { launch, ready } = await import(resolve('test/driver.mjs'))
 const paper = join(tmp, 'airport-noise')
 if (!existsSync(paper)) cpSync('test/fixtures/paper', paper, { recursive: true, filter: (f) => !/\/\._/.test(f) })
 
@@ -27,7 +27,10 @@ async function open(scheme, width, height) {
   return ui
 }
 
-const compiled = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree circle.ready').length === n && !document.querySelector('.toolbar .spinner, .dock .spinner'), n, { timeout: 60000 })
+const compiled = async (page, n) => {
+  await ready(page, n, 60000)
+  await page.waitForFunction(() => !document.querySelector('.toolbar .spinner, .dock .spinner'), null, { timeout: 60000 })
+}
 
 /** 给截图加上窗口按钮和圆角。 */
 function frame(width, height, scheme) {

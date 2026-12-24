@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen, slow } from './driver.mjs'
+import { launch, ready, reopen, slow } from './driver.mjs'
 
 test('标注：四种工具与颜色，序号与列表和 Codex 收到的一致，记住上次的选择', { timeout: 90000 * slow }, async () => {
   let ui = await launch()
@@ -70,7 +70,7 @@ test('标注：四种工具与颜色，序号与列表和 Codex 收到的一致�
     assert.equal(await tool('选择文字').getAttribute('aria-checked'), 'true')
 
     await page.locator('.inspector .primary').click()
-    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 40000 * slow })
+    await ready(page, 2)
     const sent = JSON.parse(readFileSync(join(ui.base, 'data/asked.jsonl'), 'utf8').split('\n')[0])[0].text
     const list = [...sent.matchAll(/<annotation id="(\d+)">\nadded: (\d+)\n[\s\S]*?mark: (.+)\n[\s\S]*?comment: (.+)\n/g)].map((m) => m.slice(1))
     assert.deepEqual(list, [
@@ -245,7 +245,7 @@ test('批注：框里改这一条的样子，删除键删掉选中的，撤销�
 
     // 提交以后从头记起
     await page.locator('.inspector .primary').click()
-    await page.waitForFunction(() => document.querySelectorAll('.tree circle.ready').length === 2, null, { timeout: 40000 * slow })
+    await ready(page, 2)
     assert.ok(await tool('撤销').isDisabled() && await tool('重做').isDisabled())
     await page.locator('.tree li button').first().click()
     await list('甲改', '乙', '丙', '丁')

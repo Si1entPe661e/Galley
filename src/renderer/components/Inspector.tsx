@@ -5,7 +5,7 @@ import { askedOf, inOrder, openGroups } from '../../shared/notes'
 import { quoted } from '../../shared/sticky'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
-import { LAYOUT, attempt, comparable, get, groupingOf, groupsOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
+import { LAYOUT, attempt, comparable, comparisonOf, get, groupingOf, groupsOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
 import { Icon } from '../icon'
 import { defines, partsOf } from '../../shared/looks'
 import { Grip } from './Grip'
@@ -16,7 +16,7 @@ import { GrowText, IconButton, Segmented, Spinner } from './controls'
 import { leave } from './panes'
 
 export function Inspector() {
-  const { doc, tab, overall, comparing } = useApp(useShallow((s) => ({ doc: s.doc!, tab: s.tab, overall: s.overall, comparing: !!s.compare })))
+  const { doc, tab, overall, comparing } = useApp(useShallow((s) => ({ doc: s.doc!, tab: s.tab, overall: s.overall, comparing: !!comparisonOf(s) })))
   const v = versionOf(doc)!
   const compare = comparable(doc, v)
   const pending = pendingOf(v)

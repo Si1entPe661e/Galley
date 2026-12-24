@@ -5,9 +5,9 @@ import { quoted, textRects } from '../../shared/sticky'
 import { words } from '../../shared/text'
 import type { Annotation, Doc, NewAnnotation, Rect, Version } from '../../shared/types'
 import { Icon } from '../icon'
-import { locateChange, touching } from '../locate'
+import { holding, locateChange, touching } from '../locate'
 import { type PdfFile, type Region, cropPng, openPdf, regionsToRects } from '../pdf'
-import { type Draft, type Side, attempt, basis, changed, comparable, get, laidOut, removeNote, revealNote, set, startGroup, versionOf } from '../state'
+import { type Draft, type Side, attempt, basis, changed, comparable, comparisonOf, get, laidOut, removeNote, revealNote, set, startGroup, versionOf } from '../state'
 import { followed, sight, stickAt } from '../sticky'
 import { Look } from './Tools'
 import { GrowText, IconButton, Stepper } from './controls'
@@ -48,6 +48,11 @@ async function placing(doc: Doc, v: Version, draft: Pick<Draft, 'side' | 'kind' 
     }
   }
   const imageData = draft.kind === 'area' ? await cropPng(file, draft.rects[0]) : draft.kind === 'note' ? await sight(file, draft).catch(() => undefined) : undefined
+  // 合起来看一组时，另一侧不是这一版的上级，只记它自己的位置
+  if (get().compare?.whole) {
+    const own = holding(versionOf(get().saved, v.id)?.changes ?? [], draft.quote)
+    return { rects, changeIds: own.length ? own : undefined, pdf, pageSize: file.sizes[page - 1], imageData }
+  }
   return { rects, parentRects, changeIds: ids.length ? ids : undefined, pdf, pageSize: file.sizes[page - 1], imageData }
 }
 
@@ -93,8 +98,8 @@ export async function moveNote(a: Annotation, side: Side, file: PdfFile, to: { p
 
 /** 撤销或重做一步批注。正在写的先存下，撤销退回的就是它；刚标上、还没写的，撤销就是去掉它。 */
 export async function stepNotes(back: boolean) {
-  const { doc, draft, compare } = get()
-  if (!doc || compare) return
+  const { doc, draft } = get()
+  if (!doc || comparisonOf(get())) return
   if (draft && !changed(draft)) set({ draft: null })
   else await panes.commitDraft?.()
   if (back && draft && !draft.id && !changed(draft)) return

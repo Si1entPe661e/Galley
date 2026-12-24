@@ -8,7 +8,7 @@ let names = [
   "ellipsis", "chevron.up.chevron.down", "arrow.turn.left.up", "photo", "tablecells", "curlybraces",
   "doc.plaintext", "doc.zipper", "doc", "bubble.left", "square.and.pencil", "clock.arrow.circlepath", "terminal",
   "magnifyingglass", "puzzlepiece.extension", "house", "doc.on.doc", "chevron.up",
-  "circle.lefthalf.filled", "sun.max", "moon", "lock", "lock.open", "eye", "eye.slash", "note.text", "questionmark.circle",
+  "circle.lefthalf.filled", "sun.max", "moon", "lock", "lock.open", "eye", "rectangle.stack", "note.text", "questionmark.circle",
   "highlighter", "underline", "strikethrough", "arrow.uturn.backward", "arrow.uturn.forward",
   "paintpalette", "internaldrive", "list.bullet.rectangle",
 ]
