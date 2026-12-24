@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-23
+
 - Deleting a version now asks first, and deleted versions go to Settings → Recently Deleted, where you can restore them. They stay there until you click Delete All
 - Settings is split into General, Appearance, Codex, Paper, Recently Deleted, Storage and Logs
 - Themes: Tokyo Night, Catppuccin, Dracula, Nord, Gruvbox, Rosé Pine and Solarized, next to Galley's own colors. Each has a light and a dark version, and dark PDFs take on the theme's colors
