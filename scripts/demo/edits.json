@@ -1,0 +1,49 @@
+{
+  "Cut the throat-clearing": {
+    "file": "main.tex",
+    "original": "It is very important to note that the effect is concentrated among homes that were quiet before the opening, and that it is not present for homes that were already noisy.",
+    "candidates": [
+      "The effect is concentrated among homes that were quiet before the opening and is absent for homes that were already noisy."
+    ]
+  },
+  "Say this in half the words": {
+    "file": "sections/intro.tex",
+    "original": "A lot of people live near airports, and these people are exposed to noise, and the noise is something that many researchers have been looking at for a long time in the literature \\citep{nelson2004,boes2011}.",
+    "candidates": [
+      "Many people live near airports, and researchers have long studied their exposure to noise \\citep{nelson2004,boes2011}.",
+      "Airport noise affects many nearby residents and has long attracted scholarly attention \\citep{nelson2004,boes2011}.",
+      "Researchers have long studied noise exposure among the many people who live near airports \\citep{nelson2004,boes2011}."
+    ]
+  },
+  "Does 0.61 square with Table 1?": {
+    "reply": "Table 1 reports a 4.2 percent decline for newly exposed homes. A decline of 0.61 percent per decibel would imply an average exposure increase of about 6.9 decibels. The manuscript does not report that increase, so the figures cannot be reconciled from the available information. The two estimates also use the same coefficient notation for different quantities."
+  },
+  "Too hedgy": {
+    "file": "sections/method.tex",
+    "original": "We think that this assumption is maybe reasonable because the contour was drawn by an engineering model that did not use the housing data in any way at all.",
+    "candidates": [
+      "The engineering model used to draw the noise contour excluded housing data, lending support to the parallel-trends assumption."
+    ]
+  },
+  "Shorter": {
+    "file": "main.tex",
+    "original": "It is very important to note that the effect is concentrated among homes that were quiet before the opening, and that it is not present for homes that were already noisy.",
+    "candidates": [
+      "The effect is concentrated among previously quiet homes and is absent among already noisy homes."
+    ]
+  },
+  "Tighten": {
+    "file": "sections/intro.tex",
+    "original": "Households who dislike noise move away, and airports are built where land is cheap.",
+    "candidates": [
+      "Noise-sensitive households move away, and airports are built where land is cheap."
+    ]
+  },
+  "Drop the roadmap": {
+    "file": "sections/intro.tex",
+    "original": "% TODO: add a roadmap paragraph\nThe rest of the paper is organized as follows. Section~\\ref{sec:method} describes the design. Section~\\ref{sec:results} reports the results.",
+    "candidates": [
+      ""
+    ]
+  }
+}

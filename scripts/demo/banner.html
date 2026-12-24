@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- 主页横幅和主题拼图，由 make.mjs 截成图片。标题照论文排版：Latin Modern、页边行号，改动用应用里的划线和蓝字。 -->
+<style>
+  @font-face { font-family: LM; src: url('lmroman17.otf'); }
+  :root {
+    color-scheme: light dark;
+    --page: light-dark(#fff, #232325);
+    --ink: light-dark(#000, #e6e6e6);
+    --faint: light-dark(#a3a3a9, #6e6e74);
+    --cut: light-dark(#8b8b90, #87878d);
+    --blue: light-dark(#0b63c4, #6cb4ff);
+    --edge: light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.14));
+    --wash: light-dark(rgb(0 136 255 / 0.07), rgb(0 145 255 / 0.13));
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1280px; background: none; -webkit-font-smoothing: antialiased; }
+
+  .banner { position: relative; width: 1280px; height: 520px; overflow: hidden; border-radius: 26px; background: var(--page); box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink); }
+  .words { position: absolute; left: 88px; top: 92px; }
+  .name { display: flex; align-items: center; gap: 13px; margin-left: -4px; font: 600 25px/1 system-ui; letter-spacing: -0.01em; }
+  .name img { width: 52px; height: 52px; }
+  ol { list-style: none; padding: 0; margin-top: 44px; counter-reset: line; font: 48px/76px LM; letter-spacing: -0.012em; white-space: nowrap; }
+  li { position: relative; counter-increment: line; }
+  li::before { content: counter(line); position: absolute; left: -44px; width: 18px; text-align: right; font: 15px/76px LM; letter-spacing: 0; color: var(--faint); }
+  del { color: var(--cut); text-decoration: line-through; text-decoration-thickness: 2px; }
+  ins { color: var(--blue); text-decoration: none; }
+  .box { display: inline-block; margin: 6px 0 0 -12px; padding: 0 12px; line-height: 64px; border-radius: 8px; background: var(--wash); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--blue) 45%, transparent); }
+
+  .shot { position: absolute; left: 676px; top: 62px; width: 960px; border-radius: 19px; box-shadow: 0 26px 70px light-dark(rgb(20 30 60 / 0.2), rgb(0 0 0 / 0.6)), 0 4px 14px light-dark(rgb(20 30 60 / 0.08), rgb(0 0 0 / 0.4)); }
+  @media (prefers-color-scheme: dark) { .light { display: none; } }
+  @media (prefers-color-scheme: light) { .dark { display: none; } }
+
+  .themes { position: relative; width: 1280px; height: 800px; margin-top: 40px; overflow: hidden; border-radius: 26px; }
+  .themes i { position: absolute; top: 26px; width: 12px; height: 12px; border-radius: 50%; }
+  .themes img { position: absolute; inset: 0; width: 100%; }
+  .themes img:nth-child(2) { clip-path: polygon(31% 0, 100% 0, 100% 100%, 23% 100%); }
+  .themes img:nth-child(3) { clip-path: polygon(56% 0, 100% 0, 100% 100%, 48% 100%); }
+  .themes img:nth-child(4) { clip-path: polygon(81% 0, 100% 0, 100% 100%, 73% 100%); }
+</style>
+
+<div class="banner">
+  <div class="words">
+    <div class="name"><img src="icon.png" alt="">Galley</div>
+    <ol>
+      <li>Mark up the PDF.</li>
+      <li><del>Then go find it in the TeX.</del></li>
+      <li><span class="box"><ins>Codex fixes the TeX.</ins></span></li>
+    </ol>
+  </div>
+  <img class="shot light" src="options-light-framed.png" alt="">
+  <img class="shot dark" src="options-dark-framed.png" alt="">
+</div>
+
+<div class="themes">
+  <img src="theme-0.png" alt=""><img src="theme-1.png" alt=""><img src="theme-2.png" alt=""><img src="theme-3.png" alt="">
+  <i style="left: 24px; background: #ff5f57"></i><i style="left: 44px; background: #febc2e"></i><i style="left: 64px; background: #28c840"></i>
+</div>

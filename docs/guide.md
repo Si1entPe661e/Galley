@@ -136,4 +136,6 @@ pnpm run package    # release/Galley-<version>.dmg
 - `src/shared`: getting prose out of TeX, diffs, aligning versions by sentence, the two interface languages
 - `src/renderer`: the interface. `locate.ts` finds edits on the page, `marks.ts` typesets them into the old layout, and `flow.ts` matches positions between two PDFs
 
+The pictures in the README are taken from the app. After a visible change, build it and run `node scripts/demo/make.mjs` to take them again. No window opens. It needs ffmpeg, webp, ImageMagick, TeX and Chrome.
+
 Branches, version numbers and releases are covered in [Releasing](releasing.md).

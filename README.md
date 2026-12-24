@@ -1,16 +1,26 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="128" alt="Galley icon">
+<a href="https://github.com/Si1entPe661e/Galley/releases/latest"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.webp">
+  <img src="docs/images/banner-light.webp" width="100%" alt="Galley. Mark up the PDF. Codex fixes the TeX.">
+</picture></a>
 </p>
-
-<h1 align="center">Galley</h1>
-
-<p align="center">Mark up the PDF. Codex fixes the TeX.</p>
 
 <p align="center">
   <a href="https://github.com/Si1entPe661e/Galley/releases/latest"><b>Download for Mac</b></a> ·
   <a href="docs/guide.md">Guide</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/Si1entPe661e/Galley/issues">Issues</a>
 </p>
+
+<p align="center">
+  <a href="https://github.com/Si1entPe661e/Galley/releases/latest"><img src="https://img.shields.io/github/v/release/Si1entPe661e/Galley?label=release&color=0b63c4" alt="Latest release"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/macOS%2013%2B-Apple%20silicon-555" alt="macOS 13 or later on Apple silicon"></a>
+  <a href="https://developers.openai.com/codex/cli"><img src="https://img.shields.io/badge/runs%20on-Codex%20CLI-555" alt="Runs on the Codex CLI"></a>
+</p>
+
+You notice problems in the PDF, but you have to fix them in the TeX. So you find the sentence on page 7, find it again somewhere in `results.tex`, fix it, recompile, and lose your place.
+
+Galley is a Mac app that lets you stay on the page. Highlight a sentence, type "too hedgy", keep reading. At the end, submit the whole pile. Codex edits the source, the paper recompiles, and every change comes back boxed on the page, right where you left the comment.
 
 <p align="center">
 <picture>
@@ -19,27 +29,24 @@
 </picture>
 </p>
 
-You notice problems in the PDF, but you have to fix them in the TeX. So you find the sentence on page 7, find it again somewhere in `results.tex`, fix it, recompile, and lose your place.
-
-In Galley you write on the page. Highlight a sentence, type "too hedgy", keep reading. When you get to the end, submit the whole pile at once. Codex edits the source, the paper recompiles, and every change comes back boxed on the page you marked up, right where you left the comment.
-
 ## Be as blunt as you like
 
-These are comments from the paper in the animation, with what Codex actually did.
+Four comments on the paper above, and what Codex did with them.
 
-| Comment | Result |
+| You write | You get |
 | --- | --- |
 | Cut the throat-clearing | <del>It is very important to note that the</del> The effect is concentrated among homes that were quiet before the opening<del>, and that it is not present</del> and is absent for homes that were already noisy. |
-| Say this in half the words | Three shorter sentences to choose from. Pick one, or reroll with a hint. |
-| Does 0.61 square with Table 1? | No edit, only an answer: "A decline of 0.61 percent per decibel would imply an average exposure increase of about 6.9 decibels. The manuscript does not report that increase." |
+| Say this in half the words | Three rewrites to pick from. One of them: "Researchers have long studied noise exposure among the many people who live near airports." |
+| Too hedgy | <del>We think that this assumption is maybe reasonable because the contour was drawn by</del> The engineering model used to draw the noise contour excluded housing data, lending support to the parallel-trends assumption. |
+| Does 0.61 square with Table 1? | An answer, and no edit: "A decline of 0.61 percent per decibel would imply an average exposure increase of about 6.9 decibels. The manuscript does not report that increase." |
 
 ## The page holds still
 
 Rewrite one sentence and a normal PDF reflows until nothing is where you remember it. Galley sets the new words into the old layout instead, with deletions struck through and additions in blue. Page 7 is still page 7.
 
-Press <kbd>⌘4</kbd> when you want to see the paper as it will really print.
+Press <kbd>⌘4</kbd> to see the paper as it will really print.
 
-## Keep every draft
+## Two drafts, one page
 
 <p align="center">
 <picture>
@@ -48,36 +55,67 @@ Press <kbd>⌘4</kbd> when you want to see the paper as it will really print.
 </picture>
 </p>
 
-Each batch of comments makes a new version and leaves the old ones alone. You can go back to any of them and try something else from there.
+Each batch of comments makes a new version and leaves the old ones alone, so you can go back to any of them and try something else from there.
 
-Select a few versions to compare them on the page. Solid boxes are one version's changes, dashed boxes are another's. If you like parts of both, merge them. Codex does the merging, and where two versions contradict each other it asks you which one is right.
+Pick two versions to see both on the same page. Solid boxes are one version's changes, dashed boxes are the other's. If you like parts of each, merge them. Codex does the merging, and asks you wherever the two contradict each other.
+
+## Easy on the eyes at 2 a.m.
+
+<p align="center">
+  <img src="docs/images/themes.webp" width="100%" alt="The Galley window in four themes: Tokyo Night, Nord, Rosé Pine and Gruvbox">
+</p>
+
+Eight themes, each in light and dark. In the dark, the PDF goes dark too and its figures keep their colors. If white pages bother you in daylight, give them a cream, yellow or green tint. The file itself never changes.
 
 ## Install
 
 1. Download the `.dmg` from the [latest release](https://github.com/Si1entPe661e/Galley/releases/latest) and drag Galley to Applications.
 2. Open it. macOS will refuse the first time, because the app isn't notarized. Go to System Settings → Privacy & Security and click Open Anyway.
+3. Open the folder that holds your paper.
 
 You need a Mac with Apple silicon and macOS 13 or later, the [Codex CLI](https://developers.openai.com/codex/cli) with an account, and MacTeX or TeX Live. From then on Galley updates itself.
 
+The [guide](docs/guide.md) covers the rest: [groups of comments](docs/guide.md#groups), [skills and files](docs/guide.md#skills-and-files), [chat](docs/guide.md#chat) and every [shortcut](docs/guide.md#shortcuts).
+
 ## Questions
 
-**Will it mess with my files?**<br>
-Comments never change your PDF or your `.tex` files. The edited copies are kept next to the paper in a hidden `.galley` folder, or in a folder you pick in Settings, until you choose Update Source Files. The chat window (<kbd>⌘J</kbd>) is the exception: that's a full Codex session in your project folder, so it edits files directly, with whatever permissions your Codex config gives it.
+<details>
+<summary><b>Will it mess with my files?</b></summary><br>
 
-**What if I only have the PDF?**<br>
+Comments never change your PDF or your `.tex` files. The edited copies are kept next to the paper in a hidden `.galley` folder, or in a folder you pick in Settings, until you choose Update Source Files.
+
+The chat window (<kbd>⌘J</kbd>) is the exception. That's a full Codex session in your project folder, so it edits files directly, with whatever permissions your Codex config gives it.
+</details>
+
+<details>
+<summary><b>What if I only have the PDF?</b></summary><br>
+
 You can still comment and get rewrites, drawn over the original text. There's no source to recompile, so you won't get a new typeset PDF.
+</details>
 
-**Does it work with Overleaf?**<br>
+<details>
+<summary><b>Does it work with Overleaf?</b></summary><br>
+
 There's no sync. Download or clone the project and open the folder.
+</details>
 
-**What does it cost?**<br>
+<details>
+<summary><b>What does it cost?</b></summary><br>
+
 Galley uses your own Codex login, so edits count toward your plan's limits.
+</details>
 
-**Does it speak Chinese?**<br>
+<details>
+<summary><b>Does it speak Chinese?</b></summary><br>
+
 Yes. Papers can be in Chinese, and you can switch the interface in Settings → General.
+</details>
 
-**Why "Galley"?**<br>
+<details>
+<summary><b>Why "Galley"?</b></summary><br>
+
 Galley proofs were the long trial sheets a printer sent back for the author to scribble on.
+</details>
 
 ## Build it yourself
 
