@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { bytes, tr } from '../../shared/i18n'
 import type { LogArea, LogEntry } from '../../shared/types'
+import { leaving } from '../motion'
 import { attempt } from '../state'
 import { Row, Segmented } from './controls'
 
@@ -26,21 +27,21 @@ export function Logs() {
   return (
     <>
       <div className="card">
-        <Row label={tr('Size', '大小')}>
+        <Row label={tr('Size', '大小', '大小')}>
           <span className="value">{bytes(size)}</span>
-          <button className="pill" onClick={() => void attempt(window.api.showLogs())}>{tr('Show in Finder', '在访达中显示')}</button>
-          <button className="pill" onClick={() => void attempt(window.api.clearLogs()).then(load)}>{tr('Clear', '清除')}</button>
+          <button className="pill" onClick={() => void attempt(window.api.showLogs())}>{tr('Show in Finder', '在访达中显示', '在 Finder 中顯示')}</button>
+          <button className="pill" onClick={() => void attempt(window.api.clearLogs()).then(load)}>{tr('Clear', '清除', '清除')}</button>
         </Row>
       </div>
       <Segmented
-        label={tr('Show', '显示')}
+        label={tr('Show', '显示', '顯示')}
         value={area}
         options={[
-          { value: 'all', label: tr('All', '全部') },
+          { value: 'all', label: tr('All', '全部', '全部') },
           { value: 'codex', label: 'Codex' },
           { value: 'tex', label: 'TeX' },
           { value: 'app', label: 'Galley' },
-          { value: 'bad', label: tr('Errors', '错误') }
+          { value: 'bad', label: tr('Errors', '错误', '錯誤') }
         ]}
         onChange={setArea}
       />
@@ -58,7 +59,7 @@ export function Logs() {
                 <span className="what">{e.what}{e.error && ` · ${e.error}`}</span>
                 <span className="ms">{e.ms !== undefined && took(e.ms)}</span>
               </button>
-              {open === key && <pre>{[e.error, e.data].filter(Boolean).join('\n\n') || '—'}</pre>}
+              {open === key && <pre ref={leaving} className="unroll">{[e.error, e.data].filter(Boolean).join('\n\n') || '—'}</pre>}
             </li>
           )
         })}

@@ -113,7 +113,7 @@ function One({ a, at, card, ink, width, height, tone, names, n, covered, onOpen,
       data-ink={ink}
       data-note={a.id}
       style={{ ...place, '--rows': card?.rows, '--covered': `${covered}px`, ...(drag && { translate: `${drag.x}px ${drag.y}px` }) } as any}
-      aria-label={`${tr('Sticky Note', '便签')}: ${a.comment}`}
+      aria-label={`${tr('Sticky Note', '便签', '便條')}: ${a.comment}`}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}

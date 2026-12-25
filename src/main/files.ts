@@ -21,8 +21,8 @@ const order = new Intl.Collator('zh', { numeric: true }).compare
 export async function listFolder(path: string): Promise<Folder> {
   const name = basename(path) || path
   const entries = await readdir(path, { withFileTypes: true }).catch((err) => {
-    if (err.code === 'EPERM' || err.code === 'EACCES') throw new Error(tr(`macOS isn’t letting Galley read “${name}”`, `macOS 没有允许 Galley 读取“${name}”`))
-    throw new Error(tr(`Couldn’t open “${name}”`, `无法打开“${name}”`))
+    if (err.code === 'EPERM' || err.code === 'EACCES') throw new Error(tr(`macOS isn’t letting Galley read “${name}”`, `macOS 没有允许 Galley 读取“${name}”`, `macOS 不允許 Galley 讀取「${name}」`))
+    throw new Error(tr(`Couldn’t open “${name}”`, `无法打开“${name}”`, `無法打開「${name}」`))
   })
   const items = await Promise.all(
     entries

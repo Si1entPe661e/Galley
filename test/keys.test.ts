@@ -13,7 +13,7 @@ test('快捷键互不重复，也不占用系统和编辑菜单的键', () => {
 
 test('列表包含菜单里的每一个快捷键，修饰键按系统顺序写', () => {
   assert.deepEqual(['Cmd+/', 'Shift+Cmd+R', 'Alt+Cmd+Up', 'Ctrl+Cmd+S', 'Cmd+Return'].map((k) => glyphs(k).join('')), ['⌘/', '⇧⌘R', '⌥⌘↑', '⌃⌘S', '⌘↩'])
-  for (const language of ['en', 'zh'] as const) {
+  for (const language of ['en', 'zh', 'zh-Hant'] as const) {
     setLanguage(language)
     const rows = shortcuts().flat().flatMap((g) => g.rows)
     const listed = rows.flatMap((r) => r.keys.map((k) => k.join('')))

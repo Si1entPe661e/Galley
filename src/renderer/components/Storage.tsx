@@ -22,33 +22,33 @@ export function Storage({ settings }: { settings: Settings }) {
   return (
     <>
       <div className="card">
-        <Row label={tr('Keep versions in', '版本存放在')}>
+        <Row label={tr('Keep versions in', '版本存放在', '版本存放位置')}>
           {busy ? (
             <Spinner />
           ) : (
             <Select value={settings.store ? 'custom' : 'project'} onChange={(w) => w !== 'custom' && move(w)}>
-              <option value="project">{tr('Each project’s .galley', '各项目的 .galley')}</option>
+              <option value="project">{tr('Each project’s .galley', '各项目的 .galley', '各專案的 .galley')}</option>
               {settings.store && <option value="custom">{nameOf(settings.store)}</option>}
-              <option value="choose">{tr('Another folder…', '其他文件夹…')}</option>
+              <option value="choose">{tr('Another folder…', '其他文件夹…', '其他檔案夾…')}</option>
             </Select>
           )}
         </Row>
       </div>
       {!!usage?.projects.length && (
-        <div className="card" role="group" aria-label={tr('Projects', '项目')}>
+        <div className="card" role="group" aria-label={tr('Projects', '项目', '專案')}>
           {usage.projects.map((p) => (
             <Row key={p.root} label={nameOf(p.root)} title={p.dir}>
               <span className="value">{bytes(p.size)}</span>
-              <IconButton icon="folder" label={tr('Show in Finder', '在访达中显示')} size={0.8} onClick={() => void attempt(window.api.showFile(p.dir))} />
+              <IconButton icon="folder" label={tr('Show in Finder', '在访达中显示', '在 Finder 中顯示')} size={0.8} onClick={() => void attempt(window.api.showFile(p.dir))} />
             </Row>
           ))}
         </div>
       )}
       {usage && (
         <div className="card">
-          <Row label={tr('Build cache', '编译缓存')}>
+          <Row label={tr('Build cache', '编译缓存', '編譯快取')}>
             <span className="value">{bytes(usage.cache)}</span>
-            <button className="pill" disabled={busy || !usage.cache} onClick={() => void act(() => attempt(window.api.clearCache()))}>{tr('Clear', '清除')}</button>
+            <button className="pill" disabled={busy || !usage.cache} onClick={() => void act(() => attempt(window.api.clearCache()))}>{tr('Clear', '清除', '清除')}</button>
           </Row>
         </div>
       )}

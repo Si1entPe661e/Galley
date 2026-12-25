@@ -27,7 +27,14 @@ export const ready: Promise<void> = new Promise((resolve) => {
 
 export async function which(name: string): Promise<string | null> {
   await ready
-  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+  return find(name, (process.env.PATH ?? '').split(delimiter))
+}
+
+/** 只是用一下的小工具：先在常见的几处找，找到就不等 shell，它启动可能要好几秒。 */
+export const handy = async (name: string) => (process.env.ZHUPI_PATH ? null : await find(name, EXTRA)) ?? which(name)
+
+async function find(name: string, dirs: string[]): Promise<string | null> {
+  for (const dir of dirs) {
     const p = join(dir, name)
     try {
       await access(p, constants.X_OK)

@@ -9,6 +9,7 @@ import { Icon } from '../icon'
 import { defines, pictured, useFigure, usePreviews, waiting } from '../figure'
 import { PLAIN } from '../locate'
 import { labelsOf, learn } from '../marks'
+import { awake } from '../motion'
 import type { PdfFile } from '../pdf'
 import { attempt, comparisonOf, get, namesOf, partway, set, sourcesOf, stepChange, tintOf, useApp } from '../state'
 import { IconButton, Spinner, Stepper } from './controls'
@@ -86,19 +87,19 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
 
   const grid = wide && !drawn && change.candidates.length + change.rolling > 1
   return (
-    <section className={`change-panel glass ${fixed ? 'plain' : ''}`} style={{ '--tint': tintOf(change), maxHeight } as any} aria-label={tr('Options', '修改方案')}>
+    <section className={`change-panel glass ${fixed ? 'plain' : ''}`} style={{ '--tint': tintOf(change), maxHeight } as any} aria-label={tr('Options', '修改方案', '修改方案')}>
       <header>
         <p>{comment || (place ? <TitleText {...place} /> : version.overall)}</p>
         <nav>
-          <IconButton icon="chevron.left" label={tr('Previous', '上一处')} size={0.7} onClick={() => stepChange(-1)} />
+          <IconButton icon="chevron.left" label={tr('Previous', '上一处', '上一處')} size={0.7} onClick={() => stepChange(-1)} />
           <span>{at + 1}/{version.changes.length}</span>
-          <IconButton icon="chevron.right" label={tr('Next', '下一处')} size={0.7} onClick={() => stepChange(1)} />
-          <IconButton icon="xmark" label={tr('Close', '关闭')} size={0.66} onClick={() => set({ open: null })} />
+          <IconButton icon="chevron.right" label={tr('Next', '下一处', '下一處')} size={0.7} onClick={() => stepChange(1)} />
+          <IconButton icon="xmark" label={tr('Close', '关闭', '關閉')} size={0.66} onClick={() => set({ open: null })} />
         </nav>
       </header>
-      <div className="options">
+      <div ref={awake} className="options">
         <button className={`option original ${change.chosen < 0 ? 'chosen' : ''}`} aria-pressed={change.chosen < 0} onClick={() => choose(-1)}>
-          <b>{from ? title(from.original) : (names?.original ?? tr('Original', '原文'))}<Check /></b>
+          <b>{from ? title(from.original) : (names?.original ?? tr('Original', '原文', '原文'))}<Check /></b>
           <Look doc={doc} version={version} change={change} i={-1} on={drawn}><TexText parts={original} raw={raw} block={drawn} labels={labels} /></Look>
         </button>
         <div className={grid ? 'grid' : 'list'}>
@@ -111,8 +112,8 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
               onMouseEnter={() => setPeek(i)}
               onMouseLeave={() => setPeek(null)}
             >
-              <b>{from ? title(from.candidates[i]) : (names?.candidates[i] ?? (whole ? tr('After', '修改后') : i + 1))}<Check /></b>
-              {change.candidates[i].trim() ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><TexText parts={p.filter((x) => x.kind !== 'del')} raw={raw} block={drawn} labels={labels} /></Look> : <div className="tex removed">{tr('Removed', '删除')}</div>}
+              <b>{from ? title(from.candidates[i]) : (names?.candidates[i] ?? (whole ? tr('After', '修改后', '修改後') : i + 1))}<Check /></b>
+              {change.candidates[i].trim() ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><TexText parts={p.filter((x) => x.kind !== 'del')} raw={raw} block={drawn} labels={labels} /></Look> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
             </button>
           ))}
           {Array.from({ length: change.rolling }, (_, i) => (
@@ -123,14 +124,14 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
       {!fixed && <footer>
         <input
           value={note}
-          placeholder={tr('Instructions', '要求')}
-          aria-label={tr('Instructions', '要求')}
+          placeholder={tr('Instructions', '要求', '要求')}
+          aria-label={tr('Instructions', '要求', '要求')}
           onChange={(e) => setNote(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && roll()}
         />
         <Stepper value={count} onChange={setCount} max={6} />
         <button className={`pill ${note.trim() ? 'main' : ''}`} disabled={!!change.rolling} onClick={roll}>
-          {change.rolling ? <Spinner /> : null}{tr('Reroll', '再抽')}
+          {change.rolling ? <Spinner /> : null}{tr('Reroll', '再抽', '再抽')}
         </button>
       </footer>}
     </section>

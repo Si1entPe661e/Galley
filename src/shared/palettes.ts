@@ -86,11 +86,11 @@ export interface Paper {
 }
 
 export const PAPERS: Paper[] = [
-  { id: 'cream', name: () => tr('Cream', '米白'), light: '#fcf8ef', dark: '#2b2721', ink: '#ddd4c4' },
-  { id: 'yellow', name: () => tr('Yellow', '浅黄'), light: '#fdfae5', dark: '#2a2918', ink: '#dcd9b8' },
-  { id: 'green', name: () => tr('Green', '浅绿'), light: '#eaf6eb', dark: '#1c2a20', ink: '#cadccd' },
-  { id: 'blue', name: () => tr('Blue', '浅蓝'), light: '#edf4fb', dark: '#1c2633', ink: '#cad6e4' },
-  { id: 'gray', name: () => tr('Gray', '浅灰'), light: '#eeeeef', dark: '#303033', ink: '#dadade' }
+  { id: 'cream', name: () => tr('Cream', '米白', '米白'), light: '#fcf8ef', dark: '#2b2721', ink: '#ddd4c4' },
+  { id: 'yellow', name: () => tr('Yellow', '浅黄', '淺黃'), light: '#fdfae5', dark: '#2a2918', ink: '#dcd9b8' },
+  { id: 'green', name: () => tr('Green', '浅绿', '淺綠'), light: '#eaf6eb', dark: '#1c2a20', ink: '#cadccd' },
+  { id: 'blue', name: () => tr('Blue', '浅蓝', '淺藍'), light: '#edf4fb', dark: '#1c2633', ink: '#cad6e4' },
+  { id: 'gray', name: () => tr('Gray', '浅灰', '淺灰'), light: '#eeeeef', dark: '#303033', ink: '#dadade' }
 ]
 
 export const paperOf = (id?: string) => PAPERS.find((p) => p.id === id)

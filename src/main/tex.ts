@@ -4,7 +4,7 @@ import { basename, dirname, extname, isAbsolute, join, normalize, relative, reso
 import { gunzipSync } from 'node:zlib'
 import { many, tr } from '../shared/i18n'
 import type { Engine, Rect } from '../shared/types'
-import { run, which } from './env'
+import { handy, run, which } from './env'
 import { CACHE, OLD_CACHE } from './home'
 import { log } from './log'
 
@@ -47,7 +47,7 @@ export async function findMain(root: string, pdfPath: string): Promise<string | 
   const same = mains.find((m) => basename(m).replace(/\.[^.]+$/, '') === basename(pdfPath).replace(/\.pdf$/i, ''))
   if (same) return same
   if (!mains.length) return null
-  const pdftotext = await which('pdftotext')
+  const pdftotext = await handy('pdftotext')
   if (!pdftotext) return mains.length === 1 ? mains[0] : null
   const { out } = await run(pdftotext, ['-l', '6', join(root, pdfPath), '-'], root, 20000)
   const want = tokens(Buffer.from(out, 'latin1').toString('utf8'))
@@ -249,7 +249,7 @@ async function mirror(root: string, dir: string, main: string, sources: Record<s
   const home = (await realpath(CACHE)) + sep
   for (const d of ['', ...own]) {
     await mkdir(join(dir, d), { recursive: true })
-    if (!(await realpath(join(dir, d))).startsWith(home)) throw new Error(tr('Couldn’t create the build folder', '无法建立编译目录'))
+    if (!(await realpath(join(dir, d))).startsWith(home)) throw new Error(tr('Couldn’t create the build folder', '无法建立编译目录', '無法建立編譯目錄'))
   }
   await fill(dir, sources)
 }
@@ -299,7 +299,7 @@ const MINUTE = 60000
 export const patience = (pace?: number) => (pace ? Math.min(30 * MINUTE, Math.max(5 * MINUTE, pace * 4)) : 15 * MINUTE)
 const tooLong = (limit: number) => {
   const n = Math.round(limit / MINUTE)
-  return tr(`Compiling took more than ${many(n, 'minute')} and was stopped`, `编译超过 ${n} 分钟，已停止`)
+  return tr(`Compiling took more than ${many(n, 'minute')} and was stopped`, `编译超过 ${n} 分钟，已停止`, `編譯超過 ${n} 分鐘，已停止`)
 }
 
 const locks = new Map<string, Promise<unknown>>()
@@ -387,7 +387,7 @@ async function build(
     await step(latexmk, [mode, '-f', '-g', '-outdir=.', '-auxdir=.', ...(once ? ['-bibtex-', '-e', '$max_repeat=1'] : []), ...flags, file])
   } else {
     const tex = await which(engine)
-    if (!tex) return { ...none, errors: [tr('TeX not found', '未找到 TeX')] }
+    if (!tex) return { ...none, errors: [tr('TeX not found', '未找到 TeX', '找不到 TeX')] }
     await step(tex, [...flags, file])
     if (!once) {
       const biber = existsSync(join(cwd, stem + '.bcf')) && (await which('biber'))
@@ -437,7 +437,7 @@ async function inputsOf(fls: string, cwd: string, dir: string, up: number): Prom
 
 /** 日志里的错误。缺文件时 TeX 随后报的“Emergency stop”没有信息，只留缺的是什么。 */
 export function problems(log: string): string[] {
-  const missing = [...log.matchAll(/^! (?:LaTeX Error: File|I can't find file) [`'"](.+?)['"](?: not found|\.)/gm)].map((m) => tr(`Missing file ${m[1]}`, `缺少文件 ${m[1]}`))
+  const missing = [...log.matchAll(/^! (?:LaTeX Error: File|I can't find file) [`'"](.+?)['"](?: not found|\.)/gm)].map((m) => tr(`Missing file ${m[1]}`, `缺少文件 ${m[1]}`, `缺少檔案 ${m[1]}`))
   const lines = [...log.matchAll(/^(?:\.\/)?([^:\n]+\.\w+):(\d+): (.+)$/gm)].filter((m) => !missing.length || !/^(Emergency stop|\s*==> Fatal)/.test(m[3]))
   return [...new Set([...missing, ...lines.map((m) => `${m[1]}:${m[2]}: ${m[3]}`)])]
 }
@@ -471,7 +471,7 @@ export interface SyncSource {
 
 /** PDF 位置 → 源文件行。 */
 export async function pdfToSource(s: SyncSource, rect: Rect, size: [number, number]): Promise<{ file: string; line: number } | null> {
-  const bin = await which('synctex')
+  const bin = await handy('synctex')
   if (!bin) return null
   const dir = await syncDir(s.sha, s.pdfFile, s.synctexFile)
   const x = (rect.x + Math.min(rect.w / 2, 0.05)) * size[0]
@@ -491,7 +491,7 @@ export async function pdfToSource(s: SyncSource, rect: Rect, size: [number, numb
 
 /** 源文件行区间 → PDF 位置。 */
 export async function sourceToPdf(s: SyncSource, file: string, from: number, to: number, size: [number, number]): Promise<Rect[]> {
-  const bin = await which('synctex')
+  const bin = await handy('synctex')
   if (!bin) return []
   const dir = await syncDir(s.sha, s.pdfFile, s.synctexFile)
   const seen = new Map<string, Rect>()

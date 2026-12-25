@@ -83,7 +83,7 @@ function permissions(p: Json): string {
     else if (v && typeof v === 'object') Object.values(v).forEach(visit)
   }
   visit(p?.fileSystem)
-  if (p?.network?.enabled) out.push(tr('Network', '网络'))
+  if (p?.network?.enabled) out.push(tr('Network', '网络', '網路'))
   return [...new Set(out)].join('\n')
 }
 
@@ -246,7 +246,7 @@ export class Chats extends EventEmitter {
     const s = this.session(root)
     const id = randomUUID()
     const steer = s.chat.running && s.turn
-    if (s.chat.running && !steer) throw new Error(tr('Still connecting to Codex', '正在连接 Codex'))
+    if (s.chat.running && !steer) throw new Error(tr('Still connecting to Codex', '正在连接 Codex', '正在連接 Codex'))
     s.chat.items.push({ id, type: 'user', text })
     s.chat.running = true
     s.stopped = false
@@ -258,7 +258,7 @@ export class Chats extends EventEmitter {
         if (ok) return
         s.chat.running = true
       }
-      if (this.codex.state.status === 'signedOut') throw new Error(tr('Sign in to Codex first', '尚未登录 Codex'))
+      if (this.codex.state.status === 'signedOut') throw new Error(tr('Sign in to Codex first', '尚未登录 Codex', '尚未登入 Codex'))
       if (!s.live) {
         const options = await this.options(s)
         if (s.stopped) return this.finish(s)
@@ -306,7 +306,7 @@ export class Chats extends EventEmitter {
   private down() {
     for (const s of this.sessions.values()) {
       s.live = false
-      this.finish(s, tr('Codex disconnected', 'Codex 已断开'))
+      this.finish(s, tr('Codex disconnected', 'Codex 已断开', 'Codex 已中斷連線'))
     }
   }
 
@@ -353,7 +353,7 @@ export class Chats extends EventEmitter {
         break
       case 'turn/completed':
         if (s.turn && p.turn.id && p.turn.id !== s.turn) break
-        this.finish(s, p.turn.status === 'failed' ? (p.turn.error?.message ?? tr('Request failed', '请求失败')) : undefined)
+        this.finish(s, p.turn.status === 'failed' ? (p.turn.error?.message ?? tr('Request failed', '请求失败', '請求失敗')) : undefined)
         break
     }
   }

@@ -1,5 +1,6 @@
 import { useShallow } from 'zustand/react/shallow'
 import { many, tr } from '../../shared/i18n'
+import { leaving } from '../motion'
 import { useApp, nameOf } from '../state'
 
 /** 实线、虚线、点线、点划线、双点划线、长划线；再多时用同样的线型加粗。 */
@@ -33,13 +34,13 @@ export function VersionName({ id, brief = false }: { id: string; brief?: boolean
 export function Legend() {
   const { ids, changes } = useApp(useShallow((s) => ({ ids: s.compare!.ids, changes: s.compare!.changes })))
   return (
-    <ul className="legend" aria-label={tr('Legend', '图例')}>
+    <ul ref={leaving} className="legend unroll" aria-label={tr('Legend', '图例', '圖例')}>
       {ids.map((id) => {
         const n = changes.filter((c) => c.by?.includes(id)).length
         return (
           <li key={id} className={n ? '' : 'none'}>
             <VersionName id={id} />
-            {n > 0 && <span>{tr(many(n, 'change'), `${n} 处`)}</span>}
+            {n > 0 && <span>{tr(many(n, 'change'), `${n} 处`, `${n} 處`)}</span>}
           </li>
         )
       })}

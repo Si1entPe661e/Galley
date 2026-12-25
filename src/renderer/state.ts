@@ -63,6 +63,10 @@ export interface Compare {
 
 interface State {
   folder: Folder | null
+  /** 点了还没到的那一处：文件、文件夹的路径，或版本列表里的一行。界面先动起来，内容在后台读。 */
+  going: { kind: 'pdf' | 'folder' | 'version'; to: string } | null
+  /** 页面已经显示出来的是哪一篇。 */
+  shown: string | null
   /** 界面显示的文档；比较时，其中 focus 版本的修改换成了与 ids[0] 的差异。 */
   doc: Doc | null
   /** 实际的文档。 */
@@ -115,6 +119,8 @@ interface State {
 
 export const useApp = create<State>(() => ({
   folder: null,
+  going: null,
+  shown: null,
   doc: null,
   saved: null,
   compare: null,
@@ -163,10 +169,10 @@ export function toast(text: string, action?: Toast['action']) {
 
 /** 删除版本以后：说明去了哪里，可以马上撤销。 */
 export function deleted({ docId, versionId, name, count }: Deletion) {
-  const one = tr(`“${shown(name)}”`, `「${shown(name)}」`)
-  const what = count > 1 ? tr(`${one} and ${count - 1} more`, `${one}等 ${count} 个版本`) : one
-  toast(tr(`${what} moved to Recently Deleted for ${KEPT_DAYS} days`, `${what}已移到最近删除，保留 ${KEPT_DAYS} 天`), {
-    label: tr('Undo', '撤销'),
+  const one = tr(`“${shown(name)}”`, `「${shown(name)}」`, `「${shown(name)}」`)
+  const what = count > 1 ? tr(`${one} and ${count - 1} more`, `${one}等 ${count} 个版本`, `${one}等 ${count} 個版本`) : one
+  toast(tr(`${what} moved to Recently Deleted for ${KEPT_DAYS} days`, `${what}已移到最近删除，保留 ${KEPT_DAYS} 天`, `${what}已移到「最近刪除」，保留 ${KEPT_DAYS} 天`), {
+    label: tr('Undo', '撤销', '還原'),
     run: () => void attempt(window.api.restoreVersion(docId, versionId))
   })
 }
@@ -311,6 +317,18 @@ export const endTour = () => save({ tour: undefined })
 
 let browsing = 0
 let opening = 0
+let trips = 0
+
+/** 去一处要等的地方：先记下要去哪里，做完再清掉。 */
+async function travel(kind: NonNullable<State['going']>['kind'], to: string, work: () => Promise<unknown>) {
+  const n = ++trips
+  set({ going: { kind, to } })
+  try {
+    await work()
+  } finally {
+    if (n === trips) set({ going: null })
+  }
+}
 
 export async function useFolder(p: Promise<Folder | null>) {
   const n = ++browsing
@@ -323,7 +341,7 @@ export async function useFolder(p: Promise<Folder | null>) {
 }
 
 /** 进入一层目录，不影响正在看的 PDF。 */
-export const browse = (path: string) => useFolder(window.api.browse(path))
+export const browse = (path: string) => travel('folder', path, () => useFolder(window.api.browse(path)))
 
 /** 回到窗口时重新读取当前目录。 */
 export async function refresh() {
@@ -333,13 +351,14 @@ export async function refresh() {
   if (next && get().folder === folder) set({ folder: next })
 }
 
-export async function openPdfEntry(path: string) {
-  const n = ++opening
-  const doc = await attempt(window.api.openDoc(path))
-  if (!doc || n !== opening) return
-  comparing++
-  set({ doc, saved: doc, compare: null, picked: [], unfolded: [], draft: null, open: null, reveal: null, overall: '', group: null, into: [], renaming: null, ...fresh(doc) })
-}
+export const openPdfEntry = (path: string) =>
+  travel('pdf', path, async () => {
+    const n = ++opening
+    const doc = await attempt(window.api.openDoc(path))
+    if (!doc || n !== opening) return
+    comparing++
+    set({ doc, saved: doc, compare: null, picked: [], unfolded: [], draft: null, open: null, reveal: null, overall: '', group: null, into: [], renaming: null, ...fresh(doc) })
+  })
 
 export async function newChat() {
   await openChat()
@@ -451,7 +470,7 @@ export async function startCompare() {
   const ids = saved.versions.map((v) => v.id).filter((id) => picked.includes(id))
   const changes = await attempt(window.api.compare(saved.id, ids))
   if (!changes || n !== comparing) return
-  if (!changes.length) return toast(tr('The selected versions are identical', '所选版本内容相同'))
+  if (!changes.length) return toast(tr('The selected versions are identical', '所选版本内容相同', '所選版本內容相同'))
   const focus = compare && ids.indexOf(compare.focus) > 0 ? compare.focus : ids.at(-1)!
   const lines = Object.fromEntries(ids.flatMap((id) => (compare && id in compare.lines ? [[id, compare.lines[id]]] : [])))
   for (const id of ids) lines[id] ??= ids.findIndex((_, i) => !Object.values(lines).includes(i))
@@ -502,7 +521,7 @@ export function gistOf(doc: Doc, v: Version): string {
   if (v.merged?.length) {
     const names = [v.parentId!, ...v.merged].flatMap((id) => versionOf(doc, id)?.name ?? [])
     const all = names.map((n) => String(numbered(n) || shown(n)))
-    return tr(`Merged ${all.slice(0, -1).join(', ')} and ${all.at(-1)}`, `合并 ${all.slice(0, -1).join('、')} 和 ${all.at(-1)}`)
+    return tr(`Merged ${all.slice(0, -1).join(', ')} and ${all.at(-1)}`, `合并 ${all.slice(0, -1).join('、')} 和 ${all.at(-1)}`, `合併 ${all.slice(0, -1).join('、')} 和 ${all.at(-1)}`)
   }
   return beside(v.request.map((a) => a.comment.trim() || a.quote.trim())) || v.overall
 }
@@ -522,7 +541,7 @@ export async function goRound(key: string) {
   const n = ++comparing
   const changes = await attempt(window.api.compare(saved.id, ids))
   if (!changes || n !== comparing) return
-  if (!changes.length) return toast(tr('These edits cancel out', '这几次改动互相抵消了'))
+  if (!changes.length) return toast(tr('These edits cancel out', '这几次改动互相抵消了', '這幾次改動互相抵消了'))
   if (get().saved?.current !== ids[1]) await attempt(window.api.selectVersion(saved.id, ids[1]))
   const now = get().saved
   if (now?.id !== saved.id || now.current !== ids[1]) return
@@ -596,11 +615,16 @@ export async function foldPicked() {
 /** 列表里选中的是不是这一行。 */
 export const isHere = (r: Row, current: string, whole?: string | null) => (r.kind === 'version' ? !whole && r.v.id === current : whole === r.key || (!r.open && r.ids.includes(current)))
 
+/** going 里怎么称呼这一行。 */
+export const rowKey = (r: Row) => (r.kind === 'version' ? r.v.id : roundKey(r.key))
+
 /** 看这一行：一个版本，或合起来看一组；收起来的一组，最后一版还在改或失败了的，去看那一版。 */
 export function goRow(r: Row) {
-  if (r.kind === 'version') return goVersion(r.v.id)
-  const last = r.ids.at(-1)!
-  return !r.open && versionOf(get().saved, last)?.status !== 'ready' ? goVersion(last) : goRound(r.key)
+  return travel('version', rowKey(r), () => {
+    if (r.kind === 'version') return goVersion(r.v.id)
+    const last = r.ids.at(-1)!
+    return !r.open && versionOf(get().saved, last)?.status !== 'ready' ? goVersion(last) : goRound(r.key)
+  })
 }
 
 /** 按列表的顺序看上一行或下一行。 */

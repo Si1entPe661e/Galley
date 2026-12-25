@@ -4,7 +4,7 @@ import { Sheet } from './Sheet'
 
 export function Shortcuts() {
   return (
-    <Sheet title={tr('Keyboard Shortcuts', '快捷键')} className="shortcuts">
+    <Sheet title={tr('Keyboard Shortcuts', '快捷键', '鍵盤快速鍵')} className="shortcuts">
       <div className="columns">
         {shortcuts().map((groups, i) => (
           <div key={i}>

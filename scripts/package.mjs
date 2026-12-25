@@ -18,7 +18,7 @@ const app = join(volume, `${NAME}.app`)
 sh('ditto', '--noextattr', '--norsrc', dist, app)
 
 const res = join(app, 'Contents/Resources')
-for (const f of readdirSync(res)) if (f.endsWith('.lproj') && !/^(zh_CN|en)\.lproj$/.test(f)) rmSync(join(res, f), { recursive: true })
+for (const f of readdirSync(res)) if (f.endsWith('.lproj') && !/^(zh_CN|zh_TW|en)\.lproj$/.test(f)) rmSync(join(res, f), { recursive: true })
 rmSync(join(res, 'default_app.asar'), { force: true })
 for (const f of ['LICENSE', 'LICENSES.chromium.html']) cpSync(join(dist, '..', f), join(res, f))
 mkdirSync(join(res, 'app'))

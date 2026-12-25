@@ -64,7 +64,7 @@ export interface Places {
 /** 上次存放版本的文件夹现在找不到，多半是移动硬盘没有接上。 */
 export class Away extends Error {
   constructor(place: string) {
-    super(tr(`Couldn’t find “${basename(place)}”, where the versions are kept`, `找不到存放版本的“${basename(place)}”`))
+    super(tr(`Couldn’t find “${basename(place)}”, where the versions are kept`, `找不到存放版本的“${basename(place)}”`, `找不到存放版本的「${basename(place)}」`))
   }
 }
 
@@ -107,7 +107,7 @@ async function carry(from: string, to: string): Promise<void> {
   if (await covered(from, to, before)) return
   // 没搬完就仍用原来的那份，这次放过去的记录会过时，不能留下
   for (const n of await records(to)) if (!before.includes(n)) await rm(join(to, n), { force: true })
-  throw new Error(tr(`Couldn’t move the versions to “${basename(dirname(to))}”`, `无法把版本移到“${basename(dirname(to))}”`))
+  throw new Error(tr(`Couldn’t move the versions to “${basename(dirname(to))}”`, `无法把版本移到“${basename(dirname(to))}”`, `無法把版本移到「${basename(dirname(to))}」`))
 }
 
 /** 每份内容最近一次存入的时间。 */
@@ -217,7 +217,7 @@ export class Store {
   }
 
   get(sha: string): Promise<Buffer> {
-    if (!isHash(sha)) throw new Error(tr('Invalid object', '无效对象'))
+    if (!isHash(sha)) throw new Error(tr('Invalid object', '无效对象', '無效的物件'))
     return this.use(() => readFile(this.objectPath(sha)))
   }
 

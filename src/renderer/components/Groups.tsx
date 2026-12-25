@@ -4,6 +4,7 @@ import { INKS, PENS, groupName, spans } from '../../shared/notes'
 import { commands } from '../../shared/shortcuts'
 import type { Annotation, Doc, Group, Version } from '../../shared/types'
 import { Icon } from '../icon'
+import { leaving, lively } from '../motion'
 import { type GroupDraft, type Tool, attempt, get, saveGroup, set, toggleGrouped } from '../state'
 import { ICON, inkName } from './Tools'
 import { GrowText, IconButton } from './controls'
@@ -11,7 +12,7 @@ import { GrowText, IconButton } from './controls'
 const toolOf = (a: Annotation): Tool => (a.kind === 'text' ? (a.pen ?? 'highlight') : a.kind)
 
 /** 按钮里数目后面的词，地方不够时省去。 */
-export const Unit = ({ n }: { n: number }) => (n ? <span className="unit">{tr(n === 1 ? ' Comment' : ' Comments', '')}</span> : null)
+export const Unit = ({ n }: { n: number }) => (n ? <span className="unit">{tr(n === 1 ? ' Comment' : ' Comments', '', '')}</span> : null)
 
 /** 一组里各条的序号，与共同的批注。 */
 export function GroupBody({ group, list, numbers, onOpen }: { group: Group; list: Annotation[]; numbers: Map<string, number>; onOpen?: () => void }) {
@@ -31,11 +32,11 @@ export function GroupBody({ group, list, numbers, onOpen }: { group: Group; list
 export function Groups({ doc, v, groups, numbers }: { doc: Doc; v: Version; groups: Group[]; numbers: Map<string, number> }) {
   if (!groups.length) return null
   return (
-    <ul className="groups" aria-label={tr('Groups', '分组')}>
+    <ul ref={lively} className="groups unroll" aria-label={tr('Groups', '分组', '群組')}>
       {groups.map((g) => (
-        <li key={g.id}>
+        <li key={g.id} ref={leaving}>
           <GroupBody group={g} list={v.annotations} numbers={numbers} onOpen={() => set({ group: { ...g, version: v.id }, draft: null })} />
-          <IconButton className="remove" icon="xmark" label={tr('Ungroup', '取消分组')} size={0.56} onClick={() => void attempt(window.api.removeGroup(doc.id, v.id, g.id))} />
+          <IconButton className="remove" icon="xmark" label={tr('Ungroup', '取消分组', '取消群組')} size={0.56} onClick={() => void attempt(window.api.removeGroup(doc.id, v.id, g.id))} />
         </li>
       ))}
     </ul>
@@ -60,9 +61,9 @@ export function Grouping({ group, pending }: { group: GroupDraft; pending: Annot
   const colors = INKS.map((ink) => ({ key: ink, label: inkName(ink), look: <i />, notes: pending.filter((a) => (a.ink ?? 'yellow') === ink) }))
   const marks = ([...PENS, 'area', 'note'] as Tool[]).map((t) => ({ key: t, label: all[t].label, look: <Icon name={ICON[t]} size={0.72} />, notes: pending.filter((a) => toolOf(a) === t) }))
   return (
-    <div className="dock" onFocus={(e) => (e.target as HTMLElement).matches('input, textarea') && (field.current = e.target as HTMLElement)}>
+    <div ref={leaving} className="dock unroll" onFocus={(e) => (e.target as HTMLElement).matches('input, textarea') && (field.current = e.target as HTMLElement)}>
       {pending.length > 0 && (
-        <div className="kinds" role="group" aria-label={tr('Select by color or mark', '按颜色或标法选择')} onMouseDown={(e) => e.preventDefault()}>
+        <div className="kinds" role="group" aria-label={tr('Select by color or mark', '按颜色或标法选择', '依顏色或標示方式選擇')} onMouseDown={(e) => e.preventDefault()}>
           {[colors, marks].map((list, i) => (
             <div key={i} className={i ? '' : 'inks'}>
               {list.filter((k) => k.notes.length).map((k) => (
@@ -77,16 +78,16 @@ export function Grouping({ group, pending }: { group: GroupDraft; pending: Annot
       <input
         value={group.name}
         maxLength={24}
-        placeholder={tr('Name', '名称')}
-        aria-label={tr('Name', '名称')}
+        placeholder={tr('Name', '名称', '名稱')}
+        aria-label={tr('Name', '名称', '名稱')}
         onChange={(e) => set({ group: { ...get().group!, name: e.target.value } })}
         onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void saveGroup()}
       />
-      <GrowText autoFocus mention value={group.comment} placeholder={tr('Comment for the group', '这一组的批注')} onChange={(comment) => set({ group: { ...get().group!, comment } })} onEnter={() => void saveGroup()} />
+      <GrowText autoFocus mention value={group.comment} placeholder={tr('Comment for the group', '这一组的批注', '這個群組的註解')} onChange={(comment) => set({ group: { ...get().group!, comment } })} onEnter={() => void saveGroup()} />
       <div className="actions">
-        <button className="pill" onClick={() => set({ group: null })}>{tr('Cancel', '取消')}</button>
+        <button className="pill" onClick={() => set({ group: null })}>{tr('Cancel', '取消', '取消')}</button>
         <button className="primary" disabled={!group.name.trim() && !group.comment.trim()} onClick={() => void saveGroup()}>
-          {n ? tr(`Group ${n}`, `${n} 条归为一组`) : group.id ? tr('Save', '保存') : tr('New Group', '新建分组')}
+          {n ? tr(`Group ${n}`, `${n} 条归为一组`, `將 ${n} 則組成群組`) : group.id ? tr('Save', '保存', '儲存') : tr('New Group', '新建分组', '新增群組')}
           <Unit n={n} />
         </button>
       </div>

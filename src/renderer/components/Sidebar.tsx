@@ -5,20 +5,22 @@ import { tips } from '../../shared/merge'
 import { type Row, graph, lineOf, rowsOf } from '../../shared/tree'
 import type { Doc, VersionStatus } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
-import { LAYOUT, attempt, comparisonOf, cycleTheme, endCompare, foldPicked, get, gistOf, goRow, isHere, lineageOf, mergePicked, nameOf, pick, roundGist, roundKey, roundName, set, startCompare, toggleRound, useApp, useFolder, versionOf } from '../state'
+import { awake, leaving, still } from '../motion'
+import { openPdf } from '../pdf'
+import { LAYOUT, attempt, basis, comparable, comparisonOf, cycleTheme, endCompare, foldPicked, get, gistOf, goRow, isHere, lineageOf, mergePicked, nameOf, pick, roundGist, roundKey, roundName, rowKey, set, startCompare, toggleRound, useApp, useFolder, versionOf } from '../state'
 import { Files } from './Files'
 import { Grip } from './Grip'
 import { GrowText, IconButton, Spinner, stamp } from './controls'
 import { leave } from './panes'
 
 export function Sidebar() {
-  const { folder, doc, codex, height } = useApp(useShallow((s) => ({ folder: s.folder, doc: s.saved, codex: s.codex, height: s.settings?.layout?.versions })))
+  const { folder, on, doc, codex, height } = useApp(useShallow((s) => ({ folder: s.folder, on: s.sidebar, doc: s.saved, codex: s.codex, height: s.settings?.layout?.versions })))
   const box = useRef<HTMLDivElement>(null)
   if (!folder) return null
   return (
-    <aside className="sidebar glass">
+    <aside ref={awake} className={`sidebar glass ${on ? '' : 'away'}`} inert={!on}>
       <div className="bar">
-        <IconButton icon="sidebar.left" label={tr('Hide Sidebar', '隐藏边栏')} onClick={() => set({ sidebar: false })} />
+        <IconButton icon="sidebar.left" label={tr('Hide Sidebar', '隐藏边栏', '隱藏側邊欄')} onClick={() => set({ sidebar: false })} />
       </div>
       <button className="folder" onClick={() => void useFolder(window.api.folderMenu())}>
         <Icon name="folder" size={0.86} />
@@ -30,7 +32,7 @@ export function Sidebar() {
         <>
           <Grip
             edge="top"
-            label={tr('Versions height', '版本区高度')}
+            label={tr('Versions height', '版本区高度', '版本區高度')}
             size={() => box.current!.clientHeight}
             range={() => [96, Math.min(box.current!.scrollHeight, box.current!.parentElement!.clientHeight - 330)]}
             onSize={(versions) => ({ versions })}
@@ -47,13 +49,13 @@ export function Sidebar() {
           <span>Codex</span>
           {codex?.status === 'ready' && codex.usage[0] ? <Ring percent={100 - codex.usage[0].percent} /> : null}
           {codex?.status === 'starting' ? <Spinner /> : null}
-          {codex && ['signedOut', 'missing', 'error'].includes(codex.status) ? <em>{codex.status === 'signedOut' ? tr('Sign In', '登录') : tr('Not connected', '未连接')}</em> : null}
+          {codex && ['signedOut', 'missing', 'error'].includes(codex.status) ? <em>{codex.status === 'signedOut' ? tr('Sign In', '登录', '登入') : tr('Not connected', '未连接', '未連線')}</em> : null}
         </button>
         <UpdateButton />
-        <IconButton icon="puzzlepiece.extension" label={tr('Skills', 'Skill')} size={0.86} onClick={() => set({ sheet: 'skills' })} />
+        <IconButton icon="puzzlepiece.extension" label={tr('Skills', 'Skill', 'Skill')} size={0.86} onClick={() => set({ sheet: 'skills' })} />
         <Theme />
       </div>
-      <Grip edge="right" label={tr('Sidebar width', '边栏宽度')} size={() => get().settings?.layout?.sidebar ?? LAYOUT.sidebar} range={() => [208, Math.min(560, innerWidth * 0.4)]} onSize={(sidebar) => ({ sidebar })} />
+      <Grip edge="right" label={tr('Sidebar width', '边栏宽度', '側邊欄寬度')} size={() => get().settings?.layout?.sidebar ?? LAYOUT.sidebar} range={() => [208, Math.min(560, innerWidth * 0.4)]} onSize={(sidebar) => ({ sidebar })} />
     </aside>
   )
 }
@@ -83,19 +85,19 @@ function Picked({ doc }: { doc: Doc }) {
     void mergePicked(note.trim()).finally(() => setBusy(false))
   }
   return (
-    <div className="dock picked" role="group" aria-label={tr('Selected versions', '所选版本')}>
-      <GrowText value={note} placeholder={tr('Merge instructions', '合并要求')} onChange={setNote} onEnter={merge} />
+    <div ref={leaving} className="dock picked" role="group" aria-label={tr('Selected versions', '所选版本', '所選版本')}>
+      <GrowText value={note} placeholder={tr('Merge instructions', '合并要求', '合併要求')} onChange={setNote} onEnter={merge} />
       <div className="actions">
-        <button className="pill" aria-pressed={comparing} onClick={() => (comparing ? endCompare() : void startCompare())}>{comparing ? tr('Done', '结束比较') : tr('Compare', '比较')}</button>
+        <button className="pill" aria-pressed={comparing} onClick={() => (comparing ? endCompare() : void startCompare())}>{comparing ? tr('Done', '结束比较', '結束比較') : tr('Compare', '比较', '比較')}</button>
         <button
           className="primary"
           disabled={busy || (!note.trim() && heads.length < 2)}
-          title={heads.length < 2 ? tr(`${nameOf(doc, heads[0])} already includes the others`, `${nameOf(doc, heads[0])} 已包含其余版本`) : undefined}
+          title={heads.length < 2 ? tr(`${nameOf(doc, heads[0])} already includes the others`, `${nameOf(doc, heads[0])} 已包含其余版本`, `${nameOf(doc, heads[0])} 已包含其餘版本`) : undefined}
           onClick={merge}
         >
-          {tr('Merge', '合并')}
+          {tr('Merge', '合并', '合併')}
         </button>
-        <IconButton icon="rectangle.stack" label={inLine ? tr('Group', '归成一组') : tr('Only versions in a row can be grouped', '前后相接的版本才能归成一组')} size={0.84} disabled={!inLine} onClick={() => void foldPicked()} />
+        <IconButton icon="rectangle.stack" label={inLine ? tr('Group', '归成一组', '組成群組') : tr('Only versions in a row can be grouped', '前后相接的版本才能归成一组', '前後相接的版本才能組成群組')} size={0.84} disabled={!inLine} onClick={() => void foldPicked()} />
       </div>
     </div>
   )
@@ -105,24 +107,24 @@ function Picked({ doc }: { doc: Doc }) {
 function UpdateButton() {
   const u = useApp((s) => s.update)
   if (u?.status !== 'ready' && u?.status !== 'manual') return null
-  return <button className="pill main" title={tr(`Update to ${u.version}`, `更新到 ${u.version}`)} onClick={() => void attempt(window.api.installUpdate())}>{tr('Update', '更新')}</button>
+  return <button className="pill main" title={tr(`Update to ${u.version}`, `更新到 ${u.version}`, `更新到 ${u.version}`)} onClick={() => void attempt(window.api.installUpdate())}>{tr('Update', '更新', '更新')}</button>
 }
 
 /** 点击依次切换：自动、深色、浅色。 */
 function Theme() {
   const theme = useApp((s) => s.settings?.theme) ?? 'auto'
   const [icon, name] = {
-    auto: ['circle.lefthalf.filled', tr('Auto', '自动')],
-    dark: ['moon', tr('Dark', '深色')],
-    light: ['sun.max', tr('Light', '浅色')]
+    auto: ['circle.lefthalf.filled', tr('Auto', '自动', '自動')],
+    dark: ['moon', tr('Dark', '深色', '深色')],
+    light: ['sun.max', tr('Light', '浅色', '淺色')]
   }[theme] as [SymbolName, string]
-  return <IconButton icon={icon} label={tr(`Appearance: ${name}`, `外观：${name}`)} size={0.86} onClick={() => void cycleTheme()} />
+  return <IconButton icon={icon} label={tr(`Appearance: ${name}`, `外观：${name}`, `外觀：${name}`)} size={0.86} onClick={() => void cycleTheme()} />
 }
 
 function Ring({ percent }: { percent: number }) {
   const c = 2 * Math.PI * 7
   return (
-    <svg className="ring" viewBox="0 0 18 18" aria-label={tr(`${percent}% left`, `剩余 ${percent}%`)}>
+    <svg className="ring" viewBox="0 0 18 18" aria-label={tr(`${percent}% left`, `剩余 ${percent}%`, `剩餘 ${percent}%`)}>
       <circle cx="9" cy="9" r="7" />
       <circle cx="9" cy="9" r="7" strokeDasharray={`${(c * percent) / 100} ${c}`} className={percent < 15 ? 'low' : ''} />
     </svg>
@@ -142,7 +144,7 @@ const LANE = 16
 const NARROW = 9
 
 function Tree({ doc }: { doc: Doc }) {
-  const { picked, editing, unfolded, whole, width } = useApp(useShallow((s) => ({ picked: s.picked, editing: s.renaming, unfolded: s.unfolded, whole: s.compare?.whole ?? null, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
+  const { going, picked, editing, unfolded, whole, width } = useApp(useShallow((s) => ({ going: s.going?.kind === 'version' ? s.going.to : null, picked: s.picked, editing: s.renaming, unfolded: s.unfolded, whole: s.compare?.whole ?? null, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
   const rows = useMemo(() => rowsOf(doc.versions, doc.current, new Set(unfolded), whole), [doc.versions, doc.current, unfolded, whole])
   const { lane, lanes, edges } = useMemo(() => graph(doc.versions, rows), [doc.versions, rows])
   const trail = useMemo(() => lineageOf(doc, doc.current), [doc.versions, doc.current])
@@ -176,41 +178,61 @@ function Tree({ doc }: { doc: Doc }) {
   // 打开论文或换到别的版本时，让它在眼前；刚展开的一组也是
   const list = useRef<HTMLUListElement>(null)
   const opened = useRef<string | null>(null)
+  /** 让第 a 到第 b 行都在眼前；放不下时先看得到第 a 行。行可能还在移动，按它们要去的位置算。 */
+  const bring = (a: number, b: number, smooth: boolean) => {
+    const box = list.current?.closest('.versions')
+    if (!box || a < 0) return
+    const start = list.current!.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+    const top = Math.min(start + tops[a] - 12, Math.max(box.scrollTop, start + tops[b] + highs[b] + 12 - box.clientHeight))
+    if (Math.abs(top - box.scrollTop) > 1) box.scrollTo({ top, behavior: smooth && !still() ? 'smooth' : 'auto' })
+  }
+  const seen = useRef('')
   useLayoutEffect(() => {
-    list.current?.querySelector('li:has([aria-current="true"])')?.scrollIntoView({ block: 'nearest' })
+    const at = rows.findIndex((r) => isHere(r, doc.current, whole))
+    bring(at, at, seen.current === doc.id)
+    seen.current = doc.id
   }, [doc.id, doc.current, whole])
   const show = () => {
     const key = opened.current
     opened.current = null
     const at = rows.findIndex((r) => r.kind === 'round' && r.key === key && r.open)
     const r = rows[at]
-    if (r?.kind !== 'round') return
-    for (const i of [at + r.ids.length, at]) list.current?.children[i]?.scrollIntoView({ block: 'nearest' })
+    if (r?.kind === 'round') bring(at, at + r.ids.length, true)
   }
   const packed = rows.some((r) => r.kind === 'round')
+  /** 点了就先选中，不等内容到。 */
+  const chosen = (r: Row) => (going ? rowKey(r) === going : isHere(r, doc.current, whole))
+  /** 指着一行时先在后台打开它的 PDF，点下去就有。 */
+  const soon = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const warm = (id: string | undefined) => {
+    clearTimeout(soon.current)
+    const v = versionOf(doc, id)
+    const { pdf } = v ? basis(doc, comparable(doc, v) ? versionOf(doc, v.parentId)! : v) : { pdf: null }
+    if (pdf) soon.current = setTimeout(() => void openPdf(doc.id, pdf).catch(() => {}), 80)
+  }
   return (
-    <div className={`tree ${picked.length ? 'picking' : ''} ${packed ? 'packed' : ''}`} style={{ height: total }} onTransitionEnd={(e) => e.target === e.currentTarget && show()}>
+    <div ref={awake} className={`tree ${picked.length ? 'picking' : ''} ${packed ? 'packed' : ''}`} style={{ height: total }} onTransitionEnd={(e) => e.target === e.currentTarget && show()}>
       {rows.map((r, i) => {
         // 一组是一张卡片：收起时后面叠着一层，展开后框住里面的各版
         if (r.kind !== 'round') return null
         const end = r.open ? i + r.ids.length : i
-        return <div key={r.key} className={`pack ${r.open ? 'open' : ''}`} style={{ top: 10 + tops[i], height: tops[end] + highs[end] - tops[i] + (r.open ? EDGE : 0) }} />
+        return <div key={r.key} className={`pack ${r.open ? 'open' : ''}`} style={{ transform: `translateY(${tops[i]}px)`, height: tops[end] + highs[end] - tops[i] + (r.open ? EDGE : 0) }} />
       })}
       <svg width={indent} height={total}>
-        {lines.map((e) => <path key={e.id} d={e.d} className={e.on ? 'trail' : ''} />)}
+        {lines.map((e) => <path key={e.id} style={{ d: `path("${e.d}")` }} className={e.on ? 'trail' : ''} />)}
         {rows.map((r, i) => {
           if (r.kind === 'round' && r.open) return null
           const ids = r.kind === 'round' ? r.ids : [r.v.id]
           const v = versionOf(doc, ids.at(-1))!
-          const here = isHere(r, doc.current, whole)
+          const here = chosen(r)
           const look = { className: `node ${ids.some((id) => trail.has(id)) ? 'trail' : ''} ${here ? 'current' : ''} ${v.status}` }
           // 一个版本是圆点，收起来的一组是胶囊
-          return r.kind === 'round' ? <rect key={r.key} {...look} x={x(i) - 4.5} y={y(i) - 9} width={9} height={18} rx={4.5} /> : <circle key={v.id} {...look} cx={x(i)} cy={y(i)} r={here ? 5.5 : 4.5} />
+          return r.kind === 'round' ? <rect key={r.key} {...look} style={{ x: x(i) - 4.5, y: y(i) - 9 } as any} width={9} height={18} rx={4.5} /> : <circle key={v.id} {...look} style={{ cx: x(i), cy: y(i), r: here ? 5.5 : 4.5 }} />
         })}
       </svg>
-      <ul ref={list}>
+      <ul ref={list} style={{ height: total }}>
         {rows.map((r, i) => {
-          const place = { height: highs[i], marginBottom: (tops[i + 1] ?? total) - tops[i] - highs[i] }
+          const place = { height: highs[i], transform: `translateY(${tops[i]}px)` }
           if (r.kind === 'round') {
             const { key, ids, open } = r
             const name = roundName(doc, key)
@@ -226,7 +248,9 @@ function Tree({ doc }: { doc: Doc }) {
               <li key={`round ${key}`} style={place} className={`round ${!open && usable && picked.includes(usable) ? 'on' : ''}`}>
                 <button
                   style={{ paddingLeft: indent }}
-                  aria-current={isHere(r, doc.current, whole)}
+                  aria-current={chosen(r)}
+                  onPointerEnter={() => warm(ids[0])}
+                  onPointerLeave={() => clearTimeout(soon.current)}
                   onClick={(e) => (e.metaKey || e.shiftKey ? usable && pick(usable, e.shiftKey) : leave(() => void goRow(r)))}
                   onDoubleClick={() => set({ renaming: roundKey(key) })}
                   onContextMenu={(e) => {
@@ -239,7 +263,7 @@ function Tree({ doc }: { doc: Doc }) {
                   <span className="gist">{roundGist(doc, key)}</span>
                 </button>
                 {!open && usable && <Tick name={name} on={picked.includes(usable)} onClick={() => pick(usable)} />}
-                <button className="toggle" aria-expanded={open} aria-label={open ? tr('Collapse', '收起') : tr(`Show ${ids.length} versions`, `展开 ${ids.length} 个版本`)} onClick={() => leave(toggle)}>
+                <button className="toggle" aria-expanded={open} aria-label={open ? tr('Collapse', '收起', '收起') : tr(`Show ${ids.length} versions`, `展开 ${ids.length} 个版本`, `展開 ${ids.length} 個版本`)} onClick={() => leave(toggle)}>
                   <Icon name="chevron.right" size={0.62} />
                 </button>
               </li>
@@ -247,13 +271,15 @@ function Tree({ doc }: { doc: Doc }) {
           }
           const { v } = r
           const gist = gistOf(doc, v)
-          return <li key={v.id} style={place} className={`${r.within ? 'within' : ''} ${picked.includes(v.id) ? 'on' : ''}`}>
+          return <li key={v.id} ref={leaving} style={place} className={`${r.within ? 'within' : ''} ${picked.includes(v.id) ? 'on' : ''}`}>
             {editing === v.id ? (
               <Rename name={shown(v.name)} indent={indent} onDone={(name) => void attempt(window.api.renameVersion(doc.id, v.id, name))} />
             ) : (
               <button
                 style={{ paddingLeft: r.within ? indent - EDGE : indent }}
-                aria-current={isHere(r, doc.current, whole)}
+                aria-current={chosen(r)}
+                onPointerEnter={() => warm(v.id)}
+                onPointerLeave={() => clearTimeout(soon.current)}
                 className={v.status === 'conflict' ? 'asking' : ''}
                 onClick={(e) => (e.metaKey || e.shiftKey ? pick(v.id, e.shiftKey) : leave(() => void goRow(r)))}
                 onDoubleClick={() => set({ renaming: v.id })}
@@ -285,7 +311,7 @@ function State({ status }: { status: VersionStatus }) {
 }
 
 const Tick = ({ name, on, onClick }: { name: string; on: boolean; onClick: () => void }) => (
-  <button className="tick" role="checkbox" aria-checked={on} aria-label={tr(`Select ${name}`, `选择 ${name}`)} onClick={onClick}>
+  <button className="tick" role="checkbox" aria-checked={on} aria-label={tr(`Select ${name}`, `选择 ${name}`, `選擇 ${name}`)} onClick={onClick}>
     <Icon name="checkmark" size={0.6} />
   </button>
 )
@@ -296,7 +322,7 @@ function Rename({ name, indent, onDone }: { name: string; indent: number; onDone
       autoFocus
       defaultValue={name}
       style={{ marginLeft: indent }}
-      aria-label={tr('Name', '名称')}
+      aria-label={tr('Name', '名称', '名稱')}
       onFocus={(e) => e.currentTarget.select()}
       onBlur={(e) => {
         set({ renaming: null })

@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { type Language, tr } from '../../shared/i18n'
+import { LANGUAGES, type Language, tr } from '../../shared/i18n'
 import type { CodexState, Settings, Setup } from '../../shared/types'
 import { Icon } from '../icon'
 import { attempt, save, set, startTour, useApp, useFolder } from '../state'
@@ -39,29 +39,28 @@ export function Connect({ codex, children }: { codex: CodexState; children?: Rea
     return () => removeEventListener('focus', again)
   }, [lost])
   if (codex.status === 'starting') return <Spinner />
-  if (codex.signingIn) return <button className="pill" onClick={() => void attempt(window.api.cancelSignIn())}>{tr('Cancel', '取消')}</button>
+  if (codex.signingIn) return <button className="pill" onClick={() => void attempt(window.api.cancelSignIn())}>{tr('Cancel', '取消', '取消')}</button>
   if (codex.status === 'ready') return children
   if (codex.status === 'missing')
     return (
       <>
-        <span className="value">{tr('Not installed', '未安装')}</span>
-        <Get href={CODEX}>{tr('Get Codex', '获取 Codex')}</Get>
+        <span className="value">{tr('Not installed', '未安装', '未安裝')}</span>
+        <Get href={CODEX}>{tr('Get Codex', '获取 Codex', '取得 Codex')}</Get>
       </>
     )
   if (codex.status === 'error')
     return (
       <>
         <span className="value" title={codex.error}>{codex.error}</span>
-        <button className="pill" onClick={() => void attempt(window.api.checkSetup())}>{tr('Try Again', '重试')}</button>
+        <button className="pill" onClick={() => void attempt(window.api.checkSetup())}>{tr('Try Again', '重试', '重試')}</button>
       </>
     )
-  return <button className="pill main" onClick={() => void attempt(window.api.signIn())}>{tr('Sign In', '登录')}</button>
+  return <button className="pill main" onClick={() => void attempt(window.api.signIn())}>{tr('Sign In', '登录', '登入')}</button>
 }
 
 export const Languages = ({ settings }: { settings: Settings }) => (
   <Select value={settings.language ?? 'en'} onChange={(l) => void save({ language: l as Language })}>
-    <option value="en">English</option>
-    <option value="zh">中文</option>
+    {Object.entries(LANGUAGES).map(([l, name]) => <option key={l} value={l}>{name}</option>)}
   </Select>
 )
 
@@ -79,32 +78,32 @@ const Checks = () => {
   if (!settings || !codex) return null
   return (
     <div className="card">
-      <Row label={tr('Language', '语言')}><Languages settings={settings} /></Row>
+      <Row label={tr('Language', '语言', '語言')}><Languages settings={settings} /></Row>
       <Row label="Codex">
-        <Connect codex={codex}><Good>{tr('Signed in', '已登录')}</Good></Connect>
+        <Connect codex={codex}><Good>{tr('Signed in', '已登录', '已登入')}</Good></Connect>
       </Row>
       <Row label="LaTeX">
         {!tex ? (
           <Spinner />
         ) : tex.missing.length ? (
           <>
-            <span className="value">{tex.name ? tr(`No ${tex.missing.join(', ')}`, `缺少 ${tex.missing.join('、')}`) : tr('Not installed', '未安装')}</span>
-            <Get href={MACTEX}>{tr('Get MacTeX', '获取 MacTeX')}</Get>
+            <span className="value">{tex.name ? tr(`No ${tex.missing.join(', ')}`, `缺少 ${tex.missing.join('、')}`, `缺少 ${tex.missing.join('、')}`) : tr('Not installed', '未安装', '未安裝')}</span>
+            <Get href={MACTEX}>{tr('Get MacTeX', '获取 MacTeX', '取得 MacTeX')}</Get>
           </>
         ) : (
-          <Good>{tex.name ?? tr('Installed', '已安装')}</Good>
+          <Good>{tex.name ?? tr('Installed', '已安装', '已安裝')}</Good>
         )}
       </Row>
       {folder && (
         <Row label={folder.name}>
           {folder.access === 'write' ? (
-            <Good>{tr('Can edit', '可读写')}</Good>
+            <Good>{tr('Can edit', '可读写', '可讀寫')}</Good>
           ) : folder.access === 'read' ? (
-            <span className="value">{tr('Read only', '只读')}</span>
+            <span className="value">{tr('Read only', '只读', '唯讀')}</span>
           ) : (
             <>
-              <span className="value">{tr('No access', '没有权限')}</span>
-              <button className="pill main" onClick={() => void attempt(window.api.openPrivacy())}>{tr('System Settings', '系统设置')}</button>
+              <span className="value">{tr('No access', '没有权限', '沒有權限')}</span>
+              <button className="pill main" onClick={() => void attempt(window.api.openPrivacy())}>{tr('System Settings', '系统设置', '系統設定')}</button>
             </>
           )}
         </Row>
@@ -122,7 +121,7 @@ const Demo = () => (
     </p>
     <i style={{ width: '97%' }} />
     <i style={{ width: '64%' }} />
-    <span className="say">{tr('Fix the grammar', '改语法')}</span>
+    <span className="say">{tr('Fix the grammar', '改语法', '改文法')}</span>
   </div>
 )
 
@@ -137,11 +136,11 @@ export function Start() {
   return (
     <div className="start">
       <Demo />
-      <h1>{tr('Mark up the PDF. Codex fixes the TeX.', '在 PDF 上批注，Codex 改 TeX')}</h1>
+      <h1>{tr('Mark up the PDF. Codex fixes the TeX.', '在 PDF 上批注，Codex 改 TeX', '在 PDF 上加註解，Codex 改 TeX')}</h1>
       <Checks />
       <div className="actions">
-        <button className="primary large" onClick={() => void startTour()}>{tr('Try the Sample Paper', '用示例论文试试')}</button>
-        <button className="pill" onClick={() => void open()}>{tr('Open Folder', '打开文件夹')}</button>
+        <button className="primary large" onClick={() => void startTour()}>{tr('Try the Sample Paper', '用示例论文试试', '用範例論文試試看')}</button>
+        <button className="pill" onClick={() => void open()}>{tr('Open Folder', '打开文件夹', '打開檔案夾')}</button>
       </div>
     </div>
   )

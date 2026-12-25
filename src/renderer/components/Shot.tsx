@@ -1,7 +1,8 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Change, Doc, Version } from '../../shared/types'
 import { colour, useTone } from '../dark'
 import { type Figure, fitting, sizeOf, useFigure } from '../figure'
+import { leaving, still } from '../motion'
 import type { PdfFile, Region } from '../pdf'
 import { tintOf, useApp } from '../state'
 
@@ -67,6 +68,7 @@ function Piece({ file, region, marks, tone, scale }: Omit<Props, 'regions' | 'ov
       ctx.fillStyle = tone === 'add' ? (dark ? 'rgb(28 66 112)' : 'rgb(206 228 255)') : dark ? 'rgb(104 42 40)' : 'rgb(255 220 217)'
       for (const m of marks)
         if (m.page === region.page) for (const l of m.lines) ctx.fillRect((l.x0 * pw - x - 0.8) * k, (l.y0 * ph - y - 0.4) * k, ((l.x1 - l.x0) * pw + 1.6) * k, ((l.y1 - l.y0) * ph + 1.6) * k)
+      if (host.current && !host.current.childElementCount && !still()) canvas.animate([{ opacity: 0 }, { opacity: 1 }], 180)
       host.current?.replaceChildren(canvas)
     }
     const timer = setTimeout(() => void draw().catch(() => {}), host.current?.childElementCount ? 120 : 0)
@@ -110,6 +112,7 @@ function Inner({ doc, v, c, region }: { doc: Doc; v: Version; c: Change; region:
 export function Peek({ doc, v, c, scale, left, top, room, margin, shown }: { doc: Doc; v: Version; c: Change; scale: number; left: number; top: number; room: number; margin: number; shown: boolean }) {
   const figure = useFigure(doc, v, c, c.chosen)
   const el = useRef<HTMLDivElement>(null)
+  const box = useCallback((e: HTMLDivElement | null) => ((el.current = e), leaving(e)), [])
   // 太靠下时往上让，整块都看得到
   useLayoutEffect(() => {
     const box = el.current?.getBoundingClientRect()
@@ -121,7 +124,7 @@ export function Peek({ doc, v, c, scale, left, top, room, margin, shown }: { doc
   if (!figure || (shown && full(figure))) return null
   const wide = Math.max(...figure.after.map((r) => sizeOf(figure.fresh, r).w))
   return (
-    <div ref={el} className="peek" style={{ left: left - 9, top: top - 9, transformOrigin: '50% 30%' }}>
+    <div ref={box} className="peek" style={{ left: left - 9, top: top - 9, transformOrigin: '50% 30%' }}>
       <Shot file={figure.fresh} regions={figure.after} marks={figure.added} tone="add" scale={Math.min(scale, room / wide)} />
     </div>
   )

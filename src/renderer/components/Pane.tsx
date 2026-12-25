@@ -8,7 +8,8 @@ import { colour, useTone } from '../dark'
 import { figureAt, figureOf, pictured, spread } from '../figure'
 import { GAP, starts } from '../flow'
 import { gradually, turn } from '../later'
-import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, outline, rectsToRegions, regionsToRects } from '../pdf'
+import { Before, SLOW, awake, leaving, onResize, settle, still, unsettle } from '../motion'
+import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, outline, pdfAt, rectsToRegions, regionsToRects } from '../pdf'
 import { PLAIN, holding, placed, placedAt } from '../locate'
 import { type Block, type Mark, addedIn, cramped, labelsOf, markAt, marked, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
@@ -18,7 +19,7 @@ import { ChangePanel } from './ChangePanel'
 import { Composer, moveNote } from './Composer'
 import { Peek, Swap } from './Shot'
 import { Stickies } from './Sticky'
-import { bind, drive, panes, place, restore, scrolled, sync, zoomTo } from './panes'
+import { bind, drive, ease, halt, panes, place, restore, riding, scrolled, sync, zoomTo } from './panes'
 
 const TOP = 74
 const SIDE = 28
@@ -27,10 +28,12 @@ function usePdf(docId: string, sha: string | null): PdfFile | null {
   const [file, setFile] = useState<PdfFile | null>(null)
   useEffect(() => {
     let live = true
-    if (sha) void attempt(openPdf(docId, sha)).then((f) => live && f && setFile(f))
+    // 打不开时也不再等
+    if (sha) void attempt(openPdf(docId, sha)).then((f) => live && (f ? setFile(f) : set({ shown: docId })))
     return () => void (live = false)
   }, [docId, sha])
-  return file
+  // 打开过的当场就有，换过去时不空一帧
+  return pdfAt(docId, sha) ?? file
 }
 
 /** 各处修改的位置。找到过的直接用，其余从眼前的页开始，在后台补齐。 */
@@ -138,22 +141,35 @@ const PageCanvas = memo(function PageCanvas({ file, n, scale }: { file: PdfFile;
   const host = useRef<HTMLDivElement>(null)
   const layer = useRef<{ builder: any; file: PdfFile } | null>(null)
   const tone = useTone()
-  const id = `${file.sha} ${n} ${scale} ${tone?.key} ${window.devicePixelRatio}`
-  const show = (canvas: HTMLCanvasElement) => {
-    host.current?.querySelector(':scope > canvas')?.remove()
-    host.current?.prepend(canvas)
+  const page = `${file.sha} ${n} ${tone?.key} ${window.devicePixelRatio} `
+  const id = page + scale
+  /** 换上一张：同一页只是大小变了就直接换，内容变了则在原处淡过去；白纸上刚画好的（fresh）淡入，画过的直接在。 */
+  const show = (canvas: HTMLCanvasElement, fresh = false) => {
+    if (!host.current) return
+    const old = [...host.current.querySelectorAll(':scope > canvas')]
+    const same = shown.current.startsWith(page)
+    old.length ? old.at(-1)!.after(canvas) : host.current.prepend(canvas)
+    const clear = () => old.forEach((c) => c.remove())
+    if (still() || (old.length ? same : !fresh)) return clear()
+    canvas.animate([{ opacity: 0 }, { opacity: 1 }], old.length ? 200 : 140).finished.then(clear, clear)
   }
   // 画过的在第一帧就出现
   const shown = useRef('')
   useLayoutEffect(() => {
-    const canvas = reuse(id)
-    if (canvas) show(canvas)
-    shown.current = canvas ? id : ''
+    // 这个大小还没画过，先用同一页别的大小的
+    const near = drawn.has(id) || shown.current.startsWith(page) ? id : [...drawn.keys()].findLast((k) => k.startsWith(page))
+    const canvas = near && reuse(near)
+    if (!canvas) return
+    show(canvas)
+    shown.current = near
   }, [id])
   useEffect(() => {
     let live = true
     let task: any = null
+    const redraw = !!shown.current
     const draw = async () => {
+      // 视图还在移动时先用原来的，停下再画清楚
+      if (redraw) await panes.moving
       const page = await file.doc.getPage(n)
       if (!live) return
       if (shown.current !== id) {
@@ -166,7 +182,7 @@ const PageCanvas = memo(function PageCanvas({ file, n, scale }: { file: PdfFile;
         await task.promise
         if (!live) return
         if (tone) colour(canvas, page.imageCoordinates, tone)
-        show(canvas)
+        show(canvas, true)
         keep(id, canvas)
         shown.current = id
       }
@@ -335,6 +351,8 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   const base = basis(doc, shown)
   const patched = base.version !== shown
   const file = usePdf(doc.id, base.pdf)
+  // 要看的那一版还没到，等得久时原来的先变淡
+  const late = useApp((s) => s.going?.kind === 'version') || (!!file && !!base.pdf && file.sha !== base.pdf)
   const changes = compare && (viewable(v) || v.status === 'conflict') ? v.changes : NONE
   /** 眼前的页。 */
   const page = useRef((): number => 1)
@@ -398,12 +416,21 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   const bump = useCallback(() => setDrawn((n) => n + 1), [])
   const scroller = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
-  const [top, setTop] = useState(0)
   useLayoutEffect(() => {
     const el = scroller.current!
-    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }))
-    ro.observe(el)
-    return () => ro.disconnect()
+    const fit = () => {
+      const { paddingLeft, paddingRight } = el.style
+      const [w, h] = [el.clientWidth - (parseFloat(paddingLeft) || 0) - (parseFloat(paddingRight) || 0), el.clientHeight]
+      setBox((b) => (b.w === w && b.h === h ? b : { w, h }))
+    }
+    // 第一帧就按实际大小排
+    fit()
+    panes.fit.add(fit)
+    const off = onResize(el, fit)
+    return () => {
+      panes.fit.delete(fit)
+      off()
+    }
   }, [])
 
   const maxW = file ? Math.max(...file.sizes.map((s) => s[0])) : 612
@@ -426,6 +453,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   listed.current = notes
   const before = useRef<{ file: PdfFile; scale: number; width: number; toU: (px: number) => number } | null>(null)
   const seen = useRef({ top: 0, left: 0 })
+  const scaled = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useLayoutEffect(() => {
     if (!file) return
     const el = scroller.current!
@@ -443,10 +471,14 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       const h = file.sizes[i][1]
       return layout.tops[i] + (d < 0 ? d : Math.min(d, h) * scale + Math.max(0, d - h))
     }
-    panes.handles[side] = { el, file, toU, toPx, regions, has: (id) => !!(regions.get(id) ?? listed.current.find((x) => x.a.id === id)?.regions)?.length }
+    panes.handles[side] = { el, file, toU, toPx, regions, look, has: (id) => !!(regions.get(id) ?? listed.current.find((x) => x.a.id === id)?.regions)?.length }
     // 缩放时手指或视线所在的内容不动
     const old = before.current
     if (old?.file === file && old.scale !== scale) {
+      // 大小还在变时，先不排看不见的文字层
+      el.dataset.scaling = ''
+      clearTimeout(scaled.current)
+      scaled.current = setTimeout(() => delete el.dataset.scaling, 150)
       const { x, y } = panes.focus?.side === side ? panes.focus : { x: box.w / 2, y: box.h * 0.42 }
       const { top, left } = seen.current
       place(side, top > 0 || panes.focus ? toPx(old.toU(top + y)) - y : 0, ((left + x - old.width / 2) * scale) / old.scale + width / 2 - x)
@@ -455,7 +487,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     before.current = { file, scale, width, toU }
     if (split) bind()
     return () => void delete panes.handles[side]
-  }, [side, split, regions, layout, file, scale, width])
+  }, [side, split, regions, layout, file, scale, width, box])
 
   const extent = (rs: Region[]) => {
     const page = rs[0].page
@@ -469,14 +501,35 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     }
   }
 
+  // 只备好附近的页；滚动时换了页才重新渲染
+  const [near, setNear] = useState<[number, number]>([0, 0])
+  const way = useRef<number | null>(null)
+  const look = (coming?: number) => {
+    if (coming !== undefined) way.current = coming
+    else if (!riding(side) && !panes.moving) way.current = null
+    const now = scrollTop()
+    const [from, end] = [Math.min(now, way.current ?? now) - box.h * 0.8, Math.max(now, way.current ?? now) + box.h * 1.8]
+    const first = layout.tops.findIndex((t, i) => t + file!.sizes[i][1] * scale > from)
+    const last = layout.tops.findLastIndex((t) => t < end)
+    setNear((o) => (o[0] === first && o[1] === last ? o : [first, last]))
+  }
+
   // 切换视图后停在原来的位置
   const done = useRef(reveal?.n ?? 0)
   const settled = useRef(false)
+  const waited = useRef(!file)
   useLayoutEffect(() => {
     if (settled.current || !file || !box.w) return
     settled.current = true
+    // 新打开的一篇滑进来，读到了才有的一侧淡入
+    const first = get().shown !== doc.id
+    if ((first || waited.current) && !still()) settle(scroller.current!.querySelector('.pages')!, first ? { opacity: 0, translate: '0px 16px' } : { opacity: 0 }, 420)
+    if (first) set({ shown: doc.id })
     if (compare && done.current === (reveal?.n ?? 0)) restore(side, key)
   })
+  useLayoutEffect(() => {
+    if (file && box.w) look()
+  }, [layout, box, side])
 
   useEffect(() => {
     if (split && linked) sync()
@@ -497,17 +550,14 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     const el = scroller.current!
     const room = reveal.kind === 'change' && open?.side === side ? 380 : 80
     if (e.top < el.scrollTop + TOP || e.bottom + room > el.scrollTop + el.clientHeight || split) {
-      panes.leader = side
-      delete panes.placed[side]
-      el.scrollTo({ top: Math.max(0, e.top - TOP - 26), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      ease(side, e.top - TOP - 26)
     }
   }, [reveal, regions, notes, file, layout])
 
   const locate = (e: { clientX: number; clientY: number }) => {
     if (!file) return null
-    const el = scroller.current!.getBoundingClientRect()
-    const x = e.clientX - el.left + scroller.current!.scrollLeft
-    const y = e.clientY - el.top + scroller.current!.scrollTop
+    const sheet = scroller.current!.querySelector('.pages')!.getBoundingClientRect()
+    const [x, y] = [e.clientX - sheet.left, e.clientY - sheet.top]
     const i = layout.tops.findIndex((t, k) => y >= t && y <= t + file.sizes[k][1] * scale)
     if (i < 0) return null
     const [pw, ph] = file.sizes[i]
@@ -545,6 +595,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
 
   const down = (e: PointerEvent) => {
     if (inPopover(e) || e.button) return
+    halt()
     press.current = { x: e.clientX, y: e.clientY }
     writing.current = !!get().draft
     saving.current = panes.commitDraft?.()
@@ -558,7 +609,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   // 指针停在一处修改上时，浮现它重新排好的样子
   const [peek, setPeek] = useState<string | null>(null)
   const looking = useRef<{ id: string | null; timer?: ReturnType<typeof setTimeout> }>({ id: null })
-  const look = (id: string | null) => {
+  const hint = (id: string | null) => {
     if (looking.current.id === id) return
     clearTimeout(looking.current.timer)
     setPeek(null)
@@ -580,7 +631,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     const u = inPopover(e) ? null : under(e)
     const id = u?.change ?? null
     if (get().hover !== id) set({ hover: id })
-    look(id)
+    hint(id)
     scroller.current!.classList.toggle('pointing', !!u)
   }
 
@@ -673,6 +724,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
 
   const wheel = useRef((_: WheelEvent) => {})
   wheel.current = (e) => {
+    halt()
     if (e.ctrlKey) {
       e.preventDefault()
       const r = scroller.current!.getBoundingClientRect()
@@ -689,18 +741,15 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     return () => el.removeEventListener('wheel', on)
   }, [])
 
-  const visible = (i: number) => {
-    const t = layout.tops[i]
-    return t + file!.sizes[i][1] * scale > top - box.h * 0.8 && t < top + box.h * 1.8
-  }
-
   /** 右侧工具占的宽度。 */
   const rail = !comparing && (!split || side === 'new') ? 50 : 0
   /** 练习时底部提示占的高度。 */
   const foot = step ? 64 : 0
-  const popover = (rs: Region[], w: number, node: (maxHeight: number) => ReactNode, flip = 0) => {
-    // 页面上没有对应的位置，放在眼前
-    const eye = scrollTop() + TOP - 12
+  /** 页面上没有对应的位置时放在眼前；打开后就不再跟着动。 */
+  const eyes = useRef({ id: '', y: 0 })
+  const popover = (id: string, rs: Region[], w: number, node: (maxHeight: number) => ReactNode, flip = 0) => {
+    if (eyes.current.id !== id) eyes.current = { id, y: scrollTop() + TOP - 12 }
+    const eye = eyes.current.y
     const e = rs.length ? extent(rs) : { left: 0, right: box.w, top: eye, bottom: eye }
     const height = e.bottom - e.top
     const max = Math.max(300, box.h - TOP - 26 - foot - Math.min(height, box.h * 0.4) - 34)
@@ -709,9 +758,9 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     // 下方放不下时移到选区上方
     const above = flip > 0 && e.bottom + flip > scrollTop() + box.h - foot && e.top - flip > scrollTop() + TOP - 20
     return (
-      <div className={`popover ${above ? 'above' : ''}`} style={{ left: x, top: above ? e.top - 12 : e.bottom + 12, width: w }}>
+      <Popover key={flip ? id : 'change'} id={id} size={flip ? '' : `${opened?.candidates.length} ${opened?.rolling}`} at={x} width={w} from={(e.left + e.right) / 2 - x} above={above} top={e.top - 12} bottom={e.bottom + 12}>
         {node(max)}
-      </div>
+      </Popover>
     )
   }
 
@@ -759,23 +808,22 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   return (
     <div
       ref={scroller}
-      className={`pane ${(tool === 'area' || tool === 'note') && canAnnotate ? 'area' : ''} ${busy ? 'busy' : ''}`}
+      className={`pane ${(tool === 'area' || tool === 'note') && canAnnotate ? 'area' : ''} ${busy ? 'busy' : ''} ${late ? 'late' : ''}`}
       data-side={side}
       data-scale={scale}
       data-sha={file?.sha ?? ''}
       onScroll={(e) => {
         const { scrollTop: top, scrollLeft: left } = e.currentTarget
         seen.current = { top, left }
-        setTop(Math.round(top / 100) * 100)
-        look(null)
+        hint(null)
         scrolled(side, key)
       }}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
-      onPointerLeave={() => look(null)}
+      onPointerLeave={() => hint(null)}
     >
-      {file && (
+      {file && box.w > 0 && (
         <div className="pages" style={{ width, height: layout.height }}>
           {file.sizes.map((size, i) => {
             const n = i + 1
@@ -788,7 +836,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                   { left: left(n), top: layout.tops[i], width: size[0] * scale, height: size[1] * scale, '--scale-factor': scale } as any
                 }
               >
-                {visible(i) && (
+                {i >= near[0] && i <= near[1] && (
                   <>
                     <PageCanvas file={file} n={n} scale={scale} />
                     {patched &&
@@ -818,7 +866,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                       {lasso && <Highlight regions={rectsToRegions([lasso])} page={n} size={size} soft={false} area ink={penNow().ink} />}
                     </svg>
                     <Numbers notes={notes} numbers={numbers} names={names} faded={leftOut} index={index} page={n} size={size} scale={scale} badges={clean ? [] : margins(changes, regions, file, n)} />
-                    <svg className={`boxes ${after ? 'after' : ''} ${comparing ? 'by-line' : ''}`} viewBox={`0 0 ${size[0]} ${size[1]}`}>
+                    <svg ref={awake} className={`boxes ${after ? 'after' : ''} ${comparing ? 'by-line' : ''}`} viewBox={`0 0 ${size[0]} ${size[1]}`}>
                       {laid && changes.map((c) => regions.get(c.id)?.some((r) => r.page === n) && <Added key={`a${c.id}`} doc={doc} v={v} c={c} file={file} regions={regions.get(c.id)!} page={n} size={size} />)}
                       {after &&
                         changes.map((c) => {
@@ -886,7 +934,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                         <button
                           key={c.id}
                           className={`badge ${c.by ? 'keyed' : ''} ${hover === c.id ? 'hover' : ''} ${open?.change === c.id ? 'open' : ''}`}
-                          aria-label={c.by ? series(c.by.map((id) => nameOf(doc, id))) : tr(many(c.candidates.length, 'option'), `${c.candidates.length} 个方案`)}
+                          aria-label={c.by ? series(c.by.map((id) => nameOf(doc, id))) : tr(many(c.candidates.length, 'option'), `${c.candidates.length} 个方案`, `${c.candidates.length} 個方案`)}
                           style={{ '--tint': tintOf(c), [left ? 'right' : 'left']: `calc(${(left ? 1 - file.edges[n - 1].left : file.edges[n - 1].right) * 100}% + ${8 + shift * (c.by ? 44 : 26)}px)`, top: `${y * 100}%`, transformOrigin: left ? '100% 0' : undefined, scale: String(Math.min(1, 0.5 + scale * 0.4)) } as any}
                           onPointerDown={(e) => e.stopPropagation()}
                           onPointerUp={(e) => e.stopPropagation()}
@@ -907,13 +955,44 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
             return <Peek key={peeked.id} doc={doc} v={v} c={peeked} scale={scale} left={e.left} top={e.top} room={box.w - 44 - rail} margin={rail} shown={(after || split) && !cramped(marks.get(peeked.id))} />
           })() : null}
           {opened && openedAt
-            ? popover(openedAt, Math.min(pictured(opened) ? 680 : opened.candidates.length + opened.rolling > 1 && !split ? 760 : 460, box.w - 24 - rail), (h) => (
+            ? popover(opened.id, openedAt, Math.min(pictured(opened) ? 680 : opened.candidates.length + opened.rolling > 1 && !split ? 760 : 460, box.w - 24 - rail), (h) => (
                 <ChangePanel file={file} doc={doc} version={v} change={opened} wide={!split && box.w > 700} maxHeight={h} />
               ))
             : null}
-          {draft?.side === side && draft.rects.length ? popover(rectsToRegions(draft.rects), 340, () => <Composer key={draft.id ?? draft.quote} draft={draft} file={file} />, 200) : null}
+          {draft?.side === side && draft.rects.length ? popover(draft.id ?? `${draft.quote} ${draft.rects[0].page} ${draft.rects[0].y}`, rectsToRegions(draft.rects), 340, () => <Composer draft={draft} file={file} />, 200) : null}
         </div>
       )}
+    </div>
+  )
+}
+
+/** 从所指的地方长出来的浮层；内容换成另一处时，整块移过去并改变大小。 */
+function Popover({ id, size, at, width, from, above, top, bottom, children }: { id: string; size: string; at: number; width: number; from: number; above: boolean; top: number; bottom: number; children: ReactNode }) {
+  const el = useRef<HTMLDivElement>(null)
+  const box = useCallback((e: HTMLDivElement | null) => ((el.current = e), leaving(e)), [])
+  // 放在上面还是下面，打开时定下，滚动和打字时不再翻来翻去
+  const [up] = useState(above)
+  const panel = () => el.current!.lastElementChild as HTMLElement
+  const last = useRef(id)
+  const play = (was: DOMRect) => {
+    const p = panel()
+    const other = last.current !== id
+    last.current = id
+    unsettle(el.current!)
+    p.getAnimations().forEach((a) => a.cancel())
+    const now = p.getBoundingClientRect()
+    settle(el.current!, { translate: `${was.left - now.left}px ${was.top - now.top}px` })
+    // 里面按最后的宽度排好，只有外框在变
+    p.style.setProperty('--final', `${now.width}px`)
+    p.dataset.sizing = ''
+    const box = p.animate([{ width: `${was.width}px`, height: `${was.height}px` }, { width: `${now.width}px`, height: `${now.height}px` }], { duration: SLOW, easing: getComputedStyle(p).getPropertyValue('--spring') })
+    box.onfinish = box.oncancel = () => void delete p.dataset.sizing
+    if (other) p.querySelector('.options')?.animate([{ opacity: 0 }, { opacity: 1 }], 220)
+  }
+  return (
+    <div ref={box} className={`popover ${up ? 'above' : ''}`} style={{ left: at, top: up ? top : bottom, width, '--from': `${from}px` } as any}>
+      <Before on={`${id} ${size}`} measure={() => panel().getBoundingClientRect()} play={play} />
+      {children}
     </div>
   )
 }

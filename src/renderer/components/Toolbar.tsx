@@ -4,6 +4,7 @@ import { VersionName } from './LineKey'
 import { attempt, closeChat, comparable, comparisonOf, endCompare, get, nameOf, openChat, partway, proofed, set, showCompare, togglePreview, useApp, versionOf, viewable } from '../state'
 import { IconButton, Segmented, Spinner } from './controls'
 import { Icon } from '../icon'
+import { leaving } from '../motion'
 import { zoomTo } from './panes'
 
 export function zoomBy(f: number) {
@@ -22,46 +23,46 @@ export function Toolbar() {
     <div className="toolbar">
       <div className="cluster">
         {!sidebar && (
-          <div className="group glass" style={{ marginLeft: 76 }}>
-            <IconButton icon="sidebar.left" label={tr('Show Sidebar', '显示边栏')} onClick={() => set({ sidebar: true })} />
+          <div ref={leaving} className="group glass" style={{ marginLeft: 76 }}>
+            <IconButton icon="sidebar.left" label={tr('Show Sidebar', '显示边栏', '顯示側邊欄')} onClick={() => set({ sidebar: true })} />
           </div>
         )}
         {folder && <ChatButton />}
       </div>
       <div className="cluster center">
         {doc && v && compare && (
-          <div className="group glass">
+          <div ref={leaving} className="group glass">
             {comparing ? (
               <Segmented
-                label={tr('View', '视图')}
+                label={tr('View', '视图', '顯示方式')}
                 value={mode === 'split' ? 'split' : mode === 'old' ? comparing.ids[0] : comparing.focus}
-                options={[...comparing.ids.map((id) => ({ value: id, name: nameOf(doc, id), label: <VersionName id={id} brief={comparing.ids.length > 3} /> })), { value: 'split', label: tr('Side by Side', '对照') }]}
+                options={[...comparing.ids.map((id) => ({ value: id, name: nameOf(doc, id), label: <VersionName id={id} brief={comparing.ids.length > 3} /> })), { value: 'split', label: tr('Side by Side', '对照', '對照') }]}
                 onChange={(id) => {
                   const next = id === 'split' ? 'split' : id === comparing.ids[0] ? 'old' : 'new'
                   showCompare({ ...comparing, focus: next === 'new' ? id : comparing.focus }, { mode: next, preview: next !== 'old' && next !== mode && preview, open: null })
                 }}
               />
             ) : <Segmented
-              label={tr('View', '视图')}
+              label={tr('View', '视图', '顯示方式')}
               value={mode}
               options={[
-                { value: 'old', label: tr('Before', '修改前') },
-                { value: 'new', label: tr('After', '修改后'), disabled: !viewable(v) },
-                { value: 'split', label: tr('Side by Side', '对照'), disabled: !viewable(v) }
+                { value: 'old', label: tr('Before', '修改前', '修改前') },
+                { value: 'new', label: tr('After', '修改后', '修改後'), disabled: !viewable(v) },
+                { value: 'split', label: tr('Side by Side', '对照', '對照'), disabled: !viewable(v) }
               ]}
               onChange={(m) => set({ mode: m, preview: m !== 'old' && m !== mode && preview, open: null, draft: null })}
             />}
             <button
               className={`icon-button ${preview ? 'active' : ''}`}
-              aria-label={tr('Preview', '预览')}
-              title={tr('Preview', '预览')}
+              aria-label={tr('Preview', '预览', '預覽')}
+              title={tr('Preview', '预览', '預覽')}
               aria-pressed={preview}
               disabled={!viewable(v) || (partway(v) && !!doc.main && !proofed(v).pdf)}
               onClick={togglePreview}
             >
               {v.building ? <Spinner size={13} /> : <Icon name="eye" size={0.84} />}
             </button>
-            {comparing && <IconButton icon="xmark" label={tr('End Comparison', '结束比较')} size={0.7} onClick={endCompare} />}
+            {comparing && <IconButton icon="xmark" label={tr('End Comparison', '结束比较', '結束比較')} size={0.7} onClick={endCompare} />}
           </div>
         )}
       </div>
@@ -69,12 +70,12 @@ export function Toolbar() {
         {doc && v && (
           <>
             <div className="group glass zoom">
-              <IconButton icon="minus" label={tr('Zoom Out', '缩小')} size={0.78} onClick={() => zoomBy(1 / 1.15)} />
-              <IconButton icon="plus" label={tr('Zoom In', '放大')} size={0.78} onClick={() => zoomBy(1.15)} disabled={zoom !== 'fit' && zoom >= 4} />
+              <IconButton icon="minus" label={tr('Zoom Out', '缩小', '縮小')} size={0.78} onClick={() => zoomBy(1 / 1.15)} />
+              <IconButton icon="plus" label={tr('Zoom In', '放大', '放大')} size={0.78} onClick={() => zoomBy(1.15)} disabled={zoom !== 'fit' && zoom >= 4} />
             </div>
             <div className="group glass">
-              <IconButton icon="square.and.arrow.up" label={tr('Export', '导出')} onClick={() => void attempt(window.api.exportMenu(doc.id, v.id))} />
-              {!inspector && <IconButton icon="sidebar.right" label={tr('Show Inspector', '显示检查器')} onClick={() => set({ inspector: true })} />}
+              <IconButton icon="square.and.arrow.up" label={tr('Export', '导出', '輸出')} onClick={() => void attempt(window.api.exportMenu(doc.id, v.id))} />
+              {!inspector && <IconButton icon="sidebar.right" label={tr('Show Inspector', '显示检查器', '顯示檢閱器')} onClick={() => set({ inspector: true })} />}
             </div>
           </>
         )}

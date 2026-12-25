@@ -123,7 +123,7 @@ export function called(names: string[]): string {
     else runs.push([n])
   }
   const all = series([...runs.map((r) => (r.length > 1 ? `${r[0]}–${r.at(-1)}` : `${r[0]}`)), ...own])
-  return runs.length ? tr(`Versions ${all}`, `版本 ${all}`) : all
+  return runs.length ? tr(`Versions ${all}`, `版本 ${all}`, `版本 ${all}`) : all
 }
 
 export type Row<V = Version> =

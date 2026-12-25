@@ -16,6 +16,12 @@ const press = (ui, keys) =>
     hit[0].click()
   }, keys)
 
+/** 等到 ok 成立。 */
+const until = async (ok, what) => {
+  for (let i = 0; i < 100 * slow && !ok(); i++) await new Promise((r) => setTimeout(r, 100))
+  assert.ok(ok(), what)
+}
+
 test('⌘/ 列出快捷键，Esc 只关上列表，写到一半的批注还在', { timeout: 60000 * slow }, async () => {
   const ui = await launch()
   const { page } = ui
@@ -46,11 +52,11 @@ test('⌘/ 列出快捷键，Esc 只关上列表，写到一半的批注还在',
 
     // 最小的窗口也放得下，没有裁字
     await ui.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 600))
-    for (const language of ['zh', 'en']) {
+    for (const language of ['zh', 'zh-Hant', 'en']) {
       await press(ui, 'Cmd+,')
-      await page.locator('.field', { hasText: /语言|Language/ }).locator('select').selectOption(language)
+      await page.locator('.field', { hasText: /语言|語言|Language/ }).locator('select').selectOption(language)
       await press(ui, 'Cmd+/')
-      await page.locator('.shortcuts h2', { hasText: { zh: '快捷键', en: 'Keyboard Shortcuts' }[language] }).waitFor()
+      await page.locator('.shortcuts h2', { hasText: { zh: '快捷键', 'zh-Hant': '鍵盤快速鍵', en: 'Keyboard Shortcuts' }[language] }).waitFor()
       await page.waitForTimeout(450)
       if (process.env.SHOTS) await ui.shot(`shortcuts-small-${language}`)
       const over = await page.evaluate(() => {
@@ -114,13 +120,11 @@ test('只用键盘：逐处看修改、再抽、换版本、更新源文件、�
     const tex = join(root, 'sections/intro.tex')
     const before = readFileSync(tex, 'utf8')
     await press(ui, 'Cmd+S')
-    await page.waitForTimeout(500)
+    await until(() => readFileSync(tex, 'utf8') !== before, '源文件没有更新')
     assert.equal(await ui.app.evaluate(() => globalThis.asked), '用「版本 2」更新源文件？')
-    assert.notEqual(readFileSync(tex, 'utf8'), before)
     await page.waitForFunction(() => !document.querySelector('.toolbar .spinner'))
     await press(ui, 'Shift+Cmd+E')
-    await page.waitForTimeout(500)
-    assert.ok(existsSync(join(base, 'out.pdf')))
+    await until(() => existsSync(join(base, 'out.pdf')), 'PDF 没有导出')
     await press(ui, 'Alt+Cmd+R')
     await page.waitForTimeout(150)
     assert.equal(await ui.app.evaluate(() => globalThis.shown), join(root, 'main.pdf'))

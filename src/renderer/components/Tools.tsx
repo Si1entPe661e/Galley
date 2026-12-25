@@ -9,18 +9,18 @@ import { type Tool, changed, setInk, setTool, useApp, versionOf } from '../state
 import { stepNotes } from './Composer'
 
 export const ICON: Record<Tool, SymbolName> = { select: 'character.cursor.ibeam', highlight: 'highlighter', underline: 'underline', strike: 'strikethrough', area: 'rectangle.dashed', note: 'note.text' }
-export const inkName = (ink: Ink) => ({ yellow: tr('Yellow', '黄色'), red: tr('Red', '红色'), green: tr('Green', '绿色'), blue: tr('Blue', '蓝色'), purple: tr('Purple', '紫色'), pink: tr('Pink', '粉色'), orange: tr('Orange', '橙色'), gray: tr('Gray', '灰色') })[ink]
+export const inkName = (ink: Ink) => ({ yellow: tr('Yellow', '黄色', '黃色'), red: tr('Red', '红色', '紅色'), green: tr('Green', '绿色', '綠色'), blue: tr('Blue', '蓝色', '藍色'), purple: tr('Purple', '紫色', '紫色'), pink: tr('Pink', '粉色', '粉紅色'), orange: tr('Orange', '橙色', '橙色'), gray: tr('Gray', '灰色', '灰色') })[ink]
 
 const Pick = ({ on, label, ink, onClick, children }: { on: boolean; label: string; ink?: Ink; onClick: () => void; children: ReactNode }) => (
   <button role="radio" data-ink={ink} aria-checked={on} aria-label={label} title={label} onClick={onClick}>{children}</button>
 )
 const Pens = <T extends Tool>({ all, value, size, onPick }: { all: readonly T[]; value: Tool; size: number; onPick: (t: T) => void }) => (
-  <div role="radiogroup" aria-label={tr('Tool', '工具')}>
+  <div role="radiogroup" aria-label={tr('Tool', '工具', '工具')}>
     {all.map((t) => <Pick key={t} on={t === value} label={commands()[t].label} onClick={() => onPick(t)}><Icon name={ICON[t]} size={size} /></Pick>)}
   </div>
 )
 const Inks = ({ value, onPick }: { value: Ink; onPick: (c: Ink) => void }) => (
-  <div role="radiogroup" aria-label={tr('Color', '颜色')} className="inks">
+  <div role="radiogroup" aria-label={tr('Color', '颜色', '顏色')} className="inks">
     {INKS.map((c) => <Pick key={c} ink={c} on={c === value} label={inkName(c)} onClick={() => onPick(c)}><i /></Pick>)}
   </div>
 )

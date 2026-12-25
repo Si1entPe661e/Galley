@@ -134,7 +134,7 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
   return (
     <section
       className={`composer glass ${whole ? 'whole' : ''} ${draft.id ? 'saved' : ''}`}
-      aria-label={tr('Comment', '批注')}
+      aria-label={tr('Comment', '批注', '註解')}
       onPointerDownCapture={(e) => (e.target as HTMLElement).matches('textarea') && setWhole(false)}
       onKeyDownCapture={(e) => {
         if (!whole || MODIFIERS.includes(e.key) || (e.metaKey && e.key.toLowerCase() === 'z')) return
@@ -150,7 +150,7 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
         autoFocus
         mention
         value={draft.comment}
-        placeholder={tr('Comment', '批注')}
+        placeholder={tr('Comment', '批注', '註解')}
         onChange={(comment) => {
           setWhole(false)
           set({ draft: { ...draft, comment } })
@@ -161,18 +161,18 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
       />
       <Look pen={draft.kind === 'text' ? draft.pen : undefined} ink={draft.ink} onChange={(look) => set({ draft: { ...latest.current, ...look } })} />
       {groups.length > 0 && (
-        <div className="joins" role="group" aria-label={tr('Groups', '分组')} onMouseDown={(e) => e.preventDefault()}>
+        <div className="joins" role="group" aria-label={tr('Groups', '分组', '群組')} onMouseDown={(e) => e.preventDefault()}>
           {groups.map((g) => (
             <button key={g.id} className="pill" aria-pressed={draft.groups.includes(g.id)} title={g.comment || undefined} onClick={() => toggle(g.id)}>{groupName(g)}</button>
           ))}
-          <IconButton icon="plus" label={tr('New Group', '新建分组')} size={0.6} onClick={() => void saveDraft(latest.current, file).then((id) => id && startGroup([id]))} />
+          <IconButton icon="plus" label={tr('New Group', '新建分组', '新增群組')} size={0.6} onClick={() => void saveDraft(latest.current, file).then((id) => id && startGroup([id]))} />
         </div>
       )}
       <footer>
         <Stepper value={draws} onChange={(n) => set({ draws: n, draft: { ...draft } })} />
         <span className="space" />
-        {draft.id && <IconButton icon="trash" label={tr('Delete', '删除')} size={0.78} onClick={() => removeNote(draft.id!)} />}
-        <button className="send" aria-label={tr('Save', '保存')} onClick={save}>
+        {draft.id && <IconButton icon="trash" label={tr('Delete', '删除', '刪除')} size={0.78} onClick={() => removeNote(draft.id!)} />}
+        <button className="send" aria-label={tr('Save', '保存', '儲存')} onClick={save}>
           <Icon name="arrow.up" size={0.8} />
         </button>
       </footer>

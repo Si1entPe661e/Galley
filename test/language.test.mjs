@@ -16,7 +16,7 @@ const han = (page) =>
     const out = []
     const re = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-    while (walk.nextNode()) if (re.test(walk.currentNode.data) && !['中文'].includes(walk.currentNode.data)) out.push(walk.currentNode.data)
+    while (walk.nextNode()) if (re.test(walk.currentNode.data) && !['简体中文', '繁體中文'].includes(walk.currentNode.data)) out.push(walk.currentNode.data)
     for (const e of document.querySelectorAll('*')) for (const a of ['aria-label', 'title', 'placeholder', 'alt']) if (re.test(e.getAttribute(a) ?? '')) out.push(`${a}=${e.getAttribute(a)}`)
     return out
   })
@@ -139,6 +139,58 @@ test('默认英文：各处没有中文、没有裁字；设置里切换即时�
     await page.locator('.field', { hasText: '语言' }).locator('select').selectOption('en')
     await row(page, 'Versions 2–4').waitFor()
     assert.deepEqual(await han(page), [])
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+/** 只在简体里用的字。 */
+const SIMPLE = /[网络连录断开请败无启动响应时内档编译没个选还许读删后带进择写现会从载页装默认访达显夹这组并拆历对话关于隐闭辑贝贴屏处冲确复过钟检验滚侧几浅黄绿蓝论减设键导预览缩适宽边栏观划线签点发骤运问权绝诉继续项级颜标称条归为试体码给题样图错误储语订阅词额区结较余当来插荐缓视红练]/
+
+test('繁体中文：各处没有简体字、没有裁字', { timeout: 120000 * slow }, async () => {
+  const ui = await launch({ language: 'zh-Hant' })
+  const { page } = ui
+  const check = async (where) => {
+    await page.waitForTimeout(300)
+    if (process.env.SHOTS) await ui.shot(`hant-${where}`)
+    assert.deepEqual((await han(page)).filter((s) => SIMPLE.test(s)), [], where)
+    assert.deepEqual(await clipped(page), [], where)
+    assert.deepEqual(await adrift(page), [], where)
+  }
+  try {
+    assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-TW')
+    const labels = await menu(ui)
+    assert.ok(labels.includes('檢查更新…') && labels.includes('側邊欄'), labels.join())
+    assert.deepEqual(labels.filter((l) => SIMPLE.test(l)), [])
+    await ui.note('Airports are important', 'for cities.', 'Change to Airports shape cities.')
+    await ui.note('The main challenge', 'randomly assigned', 'Make this stronger', 3)
+    await check('notes')
+    await page.locator('.dock .pill').click()
+    await check('group')
+    await page.locator('.dock .pill').click()
+    await page.locator('.dock .primary').click()
+    await check('working')
+    await ready(page, 2)
+    await row(page, '版本 2').waitFor()
+    await page.locator('.rows .row').first().click()
+    await page.locator('.change-panel').waitFor()
+    await check('options')
+    await page.keyboard.press('Escape')
+    await page.locator('.toolbar [role=radio]').nth(2).click()
+    await check('split')
+    await page.locator('.chat-button').click()
+    await page.locator('.chat.open').waitFor()
+    await check('chat')
+    await page.keyboard.press('Escape')
+    await page.locator('.account').click()
+    for (const name of ['一般', '外觀', 'Codex', '論文', '最近刪除', '儲存空間', '記錄']) {
+      await page.getByRole('tab', { name, exact: true }).click()
+      await check(`settings-${name}`)
+    }
+    await page.locator('.sheet header .icon-button').click()
+    await page.getByRole('button', { name: 'Skill' }).click()
+    await check('skills')
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()

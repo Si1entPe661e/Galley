@@ -38,12 +38,18 @@ export function Segmented<T extends string>(p: {
   useLayoutEffect(() => {
     const el = root.current!
     const own = [...el.children].slice(1) as HTMLElement[]
-    const place = () => {
-      el.style.setProperty('--x', `${own[at].offsetLeft - 2}px`)
-      el.style.setProperty('--w', `${own[at].offsetWidth}px`)
+    const place = (glide: boolean) => {
+      const [x, w] = [`${own[at].offsetLeft - 2}px`, `${own[at].offsetWidth}px`]
+      if (el.style.getPropertyValue('--x') === x && el.style.getPropertyValue('--w') === w) return
+      const thumb = el.firstElementChild as HTMLElement
+      // 换了一段才滑过去；只是宽度变了，底块要贴着它
+      if (!glide) thumb.style.transition = 'none'
+      el.style.setProperty('--x', x)
+      el.style.setProperty('--w', w)
+      if (!glide) void thumb.offsetWidth, (thumb.style.transition = '')
     }
-    place()
-    const watch = new ResizeObserver(place)
+    place(true)
+    const watch = new ResizeObserver(() => place(false))
     own.forEach((b) => watch.observe(b, { box: 'border-box' }))
     return () => watch.disconnect()
   }, [at, p.options.length])
@@ -70,13 +76,13 @@ export function Segmented<T extends string>(p: {
 export function Stepper(p: { value: number; onChange: (n: number) => void; min?: number; max?: number }) {
   const { min = 1, max = 8 } = p
   return (
-    <div className="stepper" role="group" aria-label={tr('Number of options', '方案数')} title={tr('Number of options', '方案数')}>
+    <div className="stepper" role="group" aria-label={tr('Number of options', '方案数', '方案數')} title={tr('Number of options', '方案数', '方案數')}>
       <Icon name="dice" size={0.78} />
-      <button aria-label={tr('Fewer', '减少')} disabled={p.value <= min} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onChange(p.value - 1)}>
+      <button aria-label={tr('Fewer', '减少', '減少')} disabled={p.value <= min} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onChange(p.value - 1)}>
         <Icon name="minus" size={0.62} />
       </button>
       <output>{p.value}</output>
-      <button aria-label={tr('More', '增加')} disabled={p.value >= max} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onChange(p.value + 1)}>
+      <button aria-label={tr('More', '增加', '增加')} disabled={p.value >= max} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onChange(p.value + 1)}>
         <Icon name="plus" size={0.62} />
       </button>
     </div>
@@ -103,7 +109,7 @@ export function stamp(t: number) {
   const same = d.toDateString() === new Date().toDateString()
   return same
     ? d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    : d.toLocaleDateString(locale(), { month: tr('short', 'numeric'), day: 'numeric' })
+    : d.toLocaleDateString(locale(), { month: tr('short', 'numeric', 'numeric'), day: 'numeric' })
 }
 
 export function Spinner({ size = 14 }: { size?: number }) {
@@ -125,11 +131,6 @@ export function GrowText(p: {
   const ref = useRef<HTMLTextAreaElement>(null)
   const mention = useMention(ref, p.value, p.onChange)
   useLayoutEffect(() => {
-    const el = ref.current!
-    el.style.height = '0'
-    el.style.height = `${Math.min(p.max ?? 140, el.scrollHeight)}px`
-  }, [p.value, p.max])
-  useLayoutEffect(() => {
     if (!p.autoFocus) return
     const el = ref.current!
     el.focus({ preventScroll: true })
@@ -140,7 +141,8 @@ export function GrowText(p: {
     <>
       <textarea
         ref={ref}
-        rows={1}
+        className="grow"
+        style={{ maxHeight: p.max ?? 140 }}
         value={p.value}
         placeholder={p.placeholder}
         aria-label={p.placeholder}

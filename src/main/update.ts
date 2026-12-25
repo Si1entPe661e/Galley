@@ -50,7 +50,7 @@ export class Updater extends EventEmitter {
     if (!had) this.to({ status: 'checking' })
     try {
       const r = await net.fetch(FEED, { cache: 'no-store', headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20000) })
-      if (!r.ok) throw new Error(tr(`Couldn’t check for updates (${r.status})`, `无法检查更新（${r.status}）`))
+      if (!r.ok) throw new Error(tr(`Couldn’t check for updates (${r.status})`, `无法检查更新（${r.status}）`, `無法檢查更新（${r.status}）`))
       const release = parseRelease(await r.json())
       if (had && (!release || !newer(release.version, had))) return
       if (!release || !newer(release.version, this.state.current)) return this.to({ status: 'latest', version: undefined })
@@ -64,7 +64,7 @@ export class Updater extends EventEmitter {
       this.to({ status: 'ready', version })
     } catch (err) {
       if (this.staged) this.to({ status: 'ready', version: had! })
-      else this.to({ status: 'failed', error: /^net::|fetch|abort|timeout|terminated/i.test(message(err)) ? tr('Couldn’t reach GitHub', '无法连接 GitHub') : message(err) })
+      else this.to({ status: 'failed', error: /^net::|fetch|abort|timeout|terminated/i.test(message(err)) ? tr('Couldn’t reach GitHub', '无法连接 GitHub', '無法連線到 GitHub') : message(err) })
     }
   }
 
@@ -92,7 +92,7 @@ export class Updater extends EventEmitter {
     await pipeline(createReadStream(file), hash)
     if (hash.digest('hex') === sha256) return file
     await rm(file)
-    throw new Error(tr('The download doesn’t match its checksum', '下载的安装包校验不符'))
+    throw new Error(tr('The download doesn’t match its checksum', '下载的安装包校验不符', '下載的安裝檔驗證不符'))
   }
 
   private async fetch(url: string, file: string, from: number, size: number) {
@@ -100,7 +100,7 @@ export class Updater extends EventEmitter {
     let idle = setTimeout(() => abort.abort(), 30000)
     try {
       const r = await net.fetch(url, { signal: abort.signal, headers: from ? { range: `bytes=${from}-` } : {} })
-      if (!r.ok || !r.body) throw new Error(tr(`Download failed (${r.status})`, `下载失败（${r.status}）`))
+      if (!r.ok || !r.body) throw new Error(tr(`Download failed (${r.status})`, `下载失败（${r.status}）`, `下載失敗（${r.status}）`))
       let done = r.status === 206 ? from : 0
       const count = new Transform({
         transform: (chunk, _enc, next) => {
@@ -129,7 +129,7 @@ export class Updater extends EventEmitter {
   private async unpack(file: string, version: string): Promise<string> {
     const sh = async (cmd: string, ...args: string[]) => {
       const r = await run(cmd, args, tmpdir())
-      if (r.code) throw new Error(tr('Couldn’t open the download', '无法打开下载的安装包'))
+      if (r.code) throw new Error(tr('Couldn’t open the download', '无法打开下载的安装包', '無法打開下載的安裝檔'))
       return r.out.trim()
     }
     const room = await this.room()
@@ -147,7 +147,7 @@ export class Updater extends EventEmitter {
     await sh('codesign', '--verify', '--deep', '--strict', next)
     const plist = join(next, 'Contents/Info.plist')
     const [id, v] = [await sh('plutil', '-extract', 'CFBundleIdentifier', 'raw', plist), await sh('plutil', '-extract', 'CFBundleShortVersionString', 'raw', plist)]
-    if (id !== 'local.zhupi.app' || v !== version) throw new Error(tr('The download doesn’t match its checksum', '下载的安装包校验不符'))
+    if (id !== 'local.zhupi.app' || v !== version) throw new Error(tr('The download doesn’t match its checksum', '下载的安装包校验不符', '下載的安裝檔驗證不符'))
     return next
   }
 

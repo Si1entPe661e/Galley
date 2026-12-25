@@ -110,7 +110,7 @@ Galley uses your own Codex login, so edits count toward your plan's limits.
 <details>
 <summary><b>Does it speak Chinese?</b></summary><br>
 
-Yes. Papers can be in Chinese, and you can switch the interface in Settings → General.
+Yes. Papers can be in Chinese, and the interface comes in Simplified and Traditional Chinese. Switch it in Settings → General.
 </details>
 
 <details>

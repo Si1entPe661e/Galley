@@ -376,6 +376,10 @@ async function faceOf(doc: PDFDocumentProxy): Promise<string> {
 }
 
 const cache = new Map<string, Promise<PdfFile>>()
+const opened = new Map<string, PdfFile>()
+
+/** 已经打开的，不用等。 */
+export const pdfAt = (docId: string, sha: string | null) => opened.get(`${docId}/${sha}`) ?? null
 
 export function openPdf(docId: string, sha: string): Promise<PdfFile> {
   const id = `${docId}/${sha}`
@@ -419,10 +423,11 @@ export function openPdf(docId: string, sha: string): Promise<PdfFile> {
     return file
   })()
   cache.set(id, p)
-  p.catch(() => cache.delete(id))
+  p.then((f) => cache.get(id) === p && opened.set(id, f), () => cache.delete(id))
   while (cache.size > 10) {
     const [old, file] = cache.entries().next().value!
     cache.delete(old)
+    opened.delete(old)
     // 留出时间让仍在显示它的视图切走
     void file.then((f) => setTimeout(() => void f.doc.loadingTask.destroy(), 10000)).catch(() => {})
   }

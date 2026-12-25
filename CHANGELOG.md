@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Movement in the app is smoother. When you show or hide a sidebar, go between Before, After and Side by Side, or zoom, the page moves from where it was to where it ends up. It used to jump there, sometimes with a flash of a very small page in between
+- Going to an edit slides both pages together, and the options panel moves and resizes to the next edit without shaking. Scroll or press on the page partway and it stops where it is
+- Panels, sheets, messages, sidebars, folders, lists and chat replies come and go smoothly
+- Opening a paper or a version responds the moment you click. The row lights up and the old page makes way while the new one loads, and versions fade into each other in place
+- Opening a paper is much faster on Macs where the shell takes a while to start. It used to wait for the shell each time
+- The interface is also available in Traditional Chinese. Choose it in Settings → General
+- With Reduce Motion on in macOS, you can type as soon as Chat opens. Before, you had to click the text field first
+
 ## 0.6.3 - 2026-12-24
 
 - The version list has one kind of group instead of two. Small edits in a row, and a merge with the versions that went into it, both take a single row that says which versions are inside, such as "Versions 2–5". The row looks like a small stack of cards; the arrow opens it, and clicking it shows everything the group changed

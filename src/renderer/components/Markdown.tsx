@@ -70,7 +70,7 @@ function one(t: Token): ReactNode {
     case 'code':
       return (
         <div className="code">
-          <IconButton icon="doc.on.doc" label={tr('Copy', '拷贝')} size={0.7} onClick={() => void navigator.clipboard.writeText(t.text)} />
+          <IconButton icon="doc.on.doc" label={tr('Copy', '拷贝', '拷貝')} size={0.7} onClick={() => void navigator.clipboard.writeText(t.text)} />
           <pre>{t.text}</pre>
         </div>
       )

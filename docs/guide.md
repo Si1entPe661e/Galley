@@ -161,7 +161,7 @@ pnpm run package    # release/Galley-<version>.dmg
 `pnpm test` takes file name fragments, for example `pnpm test text. merge.`.
 
 - `src/main`: versions, TeX and SyncTeX, the Codex app-server client, chat, updates
-- `src/shared`: getting prose out of TeX, diffs, aligning versions by sentence, the two interface languages
+- `src/shared`: getting prose out of TeX, diffs, aligning versions by sentence, the interface text in English, Simplified and Traditional Chinese
 - `src/renderer`: the interface. `locate.ts` finds edits on the page, `marks.ts` typesets them into the old layout, and `flow.ts` matches positions between two PDFs
 
 The pictures in the README are taken from the app. After a visible change, build it and run `node scripts/demo/make.mjs` to take them again. No window opens. It needs ffmpeg, webp, ImageMagick, TeX and Chrome.

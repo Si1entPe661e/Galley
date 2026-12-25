@@ -15,6 +15,7 @@ import { Shortcuts } from './components/Shortcuts'
 import { Skills } from './components/Skills'
 import { Sheet } from './components/Sheet'
 import { Sidebar } from './components/Sidebar'
+import { Stage } from './components/Stage'
 import { Start } from './components/Start'
 import { Tools } from './components/Tools'
 import { Tour } from './components/Tour'
@@ -22,8 +23,9 @@ import { Toolbar, zoomBy } from './components/Toolbar'
 import { IconButton, Segmented } from './components/controls'
 import { VersionName } from './components/LineKey'
 import { leave, panes, zoomTo } from './components/panes'
+import { leaving } from './motion'
 import { openPdf } from './pdf'
-import { LAYOUT, attempt, closeChat, comparable, comparisonOf, cycleTheme, deleted, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, renameNow, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, tourStep, useApp, useFolder, versionOf, viewable } from './state'
+import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, renameNow, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, tourStep, useApp, useFolder, versionOf, viewable } from './state'
 
 function view(mode: 'old' | 'new' | 'split') {
   const { doc, mode: now, preview } = get()
@@ -124,8 +126,8 @@ function commands(name: CommandName | 'chat-open') {
 function Link() {
   const linked = useApp((s) => s.linked)
   return (
-    <div className="link glass">
-      <IconButton icon={linked ? 'lock' : 'lock.open'} label={linked ? tr('Scroll Separately', '取消同步') : tr('Scroll Together', '同步滚动')} size={0.78} onClick={() => set({ linked: !linked })} />
+    <div ref={leaving} className="link glass">
+      <IconButton icon={linked ? 'lock' : 'lock.open'} label={linked ? tr('Scroll Separately', '取消同步', '取消同步') : tr('Scroll Together', '同步滚动', '同步捲動')} size={0.78} onClick={() => set({ linked: !linked })} />
     </div>
   )
 }
@@ -135,9 +137,9 @@ function Focus() {
   const { compare, doc } = useApp(useShallow((s) => ({ compare: s.compare, doc: s.doc! })))
   if (!compare || compare.ids.length < 3) return null
   return (
-    <div className="focus group glass">
+    <div ref={leaving} className="focus group glass">
       <Segmented
-        label={tr('Right side', '右侧')}
+        label={tr('Right side', '右侧', '右側')}
         value={compare.focus}
         options={compare.ids.slice(1).map((id) => ({ value: id, name: nameOf(doc, id), label: <VersionName id={id} brief={compare.ids.length > 3} /> }))}
         onChange={(focus) => showCompare({ ...compare, focus })}
@@ -158,7 +160,7 @@ dress(at.get('palette') ?? undefined, at.get('paper') ?? undefined)
 
 function App() {
   const s = useApp(
-    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, comparing: !!comparisonOf(x), step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
+    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, going: x.going?.kind === 'pdf' ? x.going.to : null, shown: x.shown, zoom: x.zoom, comparing: !!comparisonOf(x), step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
   )
   setLanguage(s.language)
   useLayoutEffect(() => void (s.settled && dress(s.palette, s.paper)), [s.settled, s.palette, s.paper])
@@ -168,7 +170,8 @@ function App() {
   useEffect(() => {
     const off = [window.api.onDoc(receiveDoc), window.api.onProgress((progress) => set({ progress })), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update })), window.api.onDeleted(deleted)]
     void (async () => {
-      set({ codex: await window.api.getCodex(), settings: await window.api.getSettings(), update: await window.api.getUpdate(), progress: await window.api.getProgress() })
+      const [codex, settings, update, progress] = await Promise.all([window.api.getCodex(), window.api.getSettings(), window.api.getUpdate(), window.api.getProgress()])
+      set({ codex, settings, update, progress })
       set({ tool: get().settings?.pen ?? 'highlight' })
       await useFolder(window.api.restore())
       set({ booted: true })
@@ -198,11 +201,16 @@ function App() {
   const v = versionOf(s.doc)
   const compare = comparable(s.doc, v)
   const mode = !compare ? 'new' : viewable(v) ? s.mode : 'old'
+  // 要换成另一篇：原来的页面当时就淡出，新的在后台读；读得久时先放一张空白的纸
+  const away = !!s.going && s.going !== (s.doc && `${s.doc.root}/${s.doc.pdfPath}`)
+  const bare = away || (!!s.doc && !!v && s.shown !== s.doc.id && !!basis(s.doc, v).pdf)
   return (
     <div className={`app ${s.folder && s.sidebar ? 'with-sidebar' : ''} ${s.doc && s.inspector ? 'with-inspector' : ''} ${s.step ? `tour-${s.step}` : ''}`} style={{ '--sidebar': `${s.layout?.sidebar ?? LAYOUT.sidebar}px`, '--inspector': `${s.layout?.inspector ?? LAYOUT.inspector}px` } as any}>
       <main>
+        {bare && <i ref={leaving} className="blank" style={s.zoom === 'fit' ? undefined : { width: 612 * s.zoom }} />}
         {s.doc && v ? (
-          <div className={`panes ${mode}`} key={s.doc.id}>
+          <div ref={leaving} className={`panes ${mode} ${away ? 'away' : ''}`} key={s.doc.id}>
+            {mode === 'split' && <i className="seam" />}
             {mode !== 'new' && <Pane key="old" side="old" split={mode === 'split'} />}
             {mode !== 'old' && <Pane key="new" side="new" split={mode === 'split'} />}
             {mode === 'split' && <Link />}
@@ -218,14 +226,15 @@ function App() {
         {s.doc && v && !s.comparing && <Tools />}
         <Tour />
       </main>
-      {s.sidebar && <Sidebar />}
-      {s.doc && s.inspector && <Inspector />}
+      <Sidebar />
+      {s.doc && <Inspector />}
+      <Stage />
       {s.sheet === 'settings' && <Settings />}
       {s.sheet === 'skills' && <Skills />}
       {s.sheet === 'shortcuts' && <Shortcuts />}
-      {s.sheet === 'start' && <Sheet title={tr('Get Started', '快速上手')} className="starting"><Start /></Sheet>}
+      {s.sheet === 'start' && <Sheet title={tr('Get Started', '快速上手', '快速入門')} className="starting"><Start /></Sheet>}
       {s.toast && (
-        <div className="toast glass" role="status" onClick={() => set({ toast: null })}>
+        <div key={s.toast.text} ref={leaving} className="toast glass" role="status" onClick={() => set({ toast: null })}>
           {s.toast.text}
           {s.toast.action && <button onClick={s.toast.action.run}>{s.toast.action.label}</button>}
         </div>

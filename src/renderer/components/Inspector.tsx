@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, memo, useEffect, useRef, useState } from 'react'
+import { Fragment, type ReactNode, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { beside, many, series, shown, tr } from '../../shared/i18n'
 import { askedOf, inOrder, openGroups } from '../../shared/notes'
@@ -9,6 +9,7 @@ import type { Annotation, Change, Doc, Progress, Version } from '../../shared/ty
 import { LAYOUT, attempt, comparable, comparisonOf, get, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, roundName, scopeOf, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
 import { type Title, useTitles } from '../captions'
 import { Icon } from '../icon'
+import { awake, leaving, still } from '../motion'
 import { PLAIN, defines, partsOf } from '../../shared/looks'
 import { Grip } from './Grip'
 import { GroupBody, Grouping, Groups, Unit } from './Groups'
@@ -18,7 +19,7 @@ import { GrowText, IconButton, Segmented, Spinner } from './controls'
 import { leave } from './panes'
 
 export function Inspector() {
-  const { doc, tab, overall, comparing } = useApp(useShallow((s) => ({ doc: s.doc!, tab: s.tab, overall: s.overall, comparing: !!comparisonOf(s) })))
+  const { doc, on, tab, overall, comparing, mix } = useApp(useShallow((s) => ({ doc: s.doc!, on: s.inspector, tab: s.tab, overall: s.overall, comparing: !!comparisonOf(s), mix: s.compare && (s.compare.whole ?? s.compare.ids.join()) })))
   const v = versionOf(doc)!
   const compare = comparable(doc, v)
   const pending = pendingOf(v)
@@ -33,70 +34,70 @@ export function Inspector() {
   const growing = partway(v) && !v.request.length
   const view = comparing || clashes || growing ? 'changes' : !compare ? 'notes' : v.status !== 'ready' ? 'request' : tab
   return (
-    <aside className="inspector glass">
+    <aside ref={awake} className={`inspector glass ${on ? '' : 'away'}`} inert={!on}>
       <div className="bar">
         {compare && v.status === 'ready' && !comparing ? (
           <Segmented
-            label={tr('List', '列表')}
+            label={tr('List', '列表', '列表')}
             value={tab}
             options={[
-              { value: 'changes', label: tr('Changes', '修改') },
-              { value: 'notes', label: `${tr('Comments', '批注')}${pending.length ? ` ${pending.length}` : ''}` }
+              { value: 'changes', label: tr('Changes', '修改', '修改') },
+              { value: 'notes', label: `${tr('Comments', '批注', '註解')}${pending.length ? ` ${pending.length}` : ''}` }
             ]}
             onChange={(t) => set({ tab: t, note: null })}
           />
         ) : (
-          <h2>{comparing ? tr('Differences', '差异') : clashes ? tr('Merge', '合并') : v.merged && view === 'request' ? tr('Merge instructions', '合并要求') : growing ? tr('Changes', '修改') : tr('Comments', '批注')}</h2>
+          <h2>{comparing ? tr('Differences', '差异', '差異') : clashes ? tr('Merge', '合并', '合併') : v.merged && view === 'request' ? tr('Merge instructions', '合并要求', '合併要求') : growing ? tr('Changes', '修改', '修改') : tr('Comments', '批注', '註解')}</h2>
         )}
         <span className="space" />
-        <IconButton icon="sidebar.right" label={tr('Hide Inspector', '隐藏检查器')} onClick={() => set({ inspector: false })} />
+        <IconButton icon="sidebar.right" label={tr('Hide Inspector', '隐藏检查器', '隱藏檢閱器')} onClick={() => set({ inspector: false })} />
       </div>
       {comparing && <Legend />}
       {view === 'changes' && v.status === 'ready' && !comparing && <Scope />}
       <div className="scroll">
-        {view === 'changes' && <Changes doc={doc} v={v} />}
+        {view === 'changes' && <Changes key={`${v.id} ${mix}`} doc={doc} v={v} />}
         {growing && drafts && <ul className="rows">{latest(drafts, v).map(([k, t]) => <li key={k} className="draft"><q>{doc.main ? render(excerpt(t)) : t}</q></li>)}</ul>}
-        {view === 'notes' && <Notes doc={doc} v={v} list={v.annotations} />}
+        {view === 'notes' && <Notes key={v.id} doc={doc} v={v} list={v.annotations} />}
         {view === 'request' && <ul className="rows">{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} groups={names.get(a.id)} waiting={busy && drafts?.[a.id] === undefined} draft={drafts?.[a.id]} raw={!doc.main} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{(v.merged || !v.request.length) && v.overall && <li className="ask">{v.overall}</li>}{(v.merged || !v.request.length) && drafts && Object.entries(drafts).map(([k, t]) => t.trim() && <li key={k} className="draft"><Draft text={t} raw={!doc.main} /></li>)}</ul>}
       </div>
       {busy && (
-        <div className="dock run">
+        <div ref={leaving} className="dock run unroll">
           <Spinner size={16} />
-          <span>{(progress ? progress.step === 'compiling' : v.status !== 'writing') ? tr('Compiling', '编译中') : v.merged ? tr('Merging', '合并中') : tr('Editing', '修改中')}</span>
+          <span>{(progress ? progress.step === 'compiling' : v.status !== 'writing') ? tr('Compiling', '编译中', '編譯中') : v.merged ? tr('Merging', '合并中', '合併中') : tr('Editing', '修改中', '修改中')}</span>
           <span className="space" />
           {progress && <Clock since={progress.since} />}
-          <IconButton icon="stop.fill" label={tr('Stop', '停止')} size={0.7} onClick={() => stop(doc, v)} />
-          {progress && progress.step !== 'compiling' && <p>{doing(progress)}</p>}
+          <IconButton icon="stop.fill" label={tr('Stop', '停止', '停止')} size={0.7} onClick={() => stop(doc, v)} />
+          {progress && progress.step !== 'compiling' && <p ref={leaving} className="unroll">{doing(progress)}</p>}
         </div>
       )}
       {clashes > 0 && (
-        <div className="dock run">
-          <span>{tr(many(clashes, 'conflict'), `${clashes} 处冲突`)}</span>
+        <div ref={leaving} className="dock run unroll">
+          <span>{tr(many(clashes, 'conflict'), `${clashes} 处冲突`, `${clashes} 處衝突`)}</span>
           <span className="space" />
-          <button className="pill main" onClick={() => void openChat()}>{tr('Resolve', '解决')}</button>
+          <button className="pill main" onClick={() => void openChat()}>{tr('Resolve', '解决', '解決')}</button>
         </div>
       )}
       {v.status === 'failed' && (
-        <div className="dock failed">
+        <div ref={leaving} className="dock failed unroll">
           <p>{v.error && shown(v.error)}</p>
-          <button className="primary" onClick={() => void attempt(window.api.retry(doc.id, v.id))}>{tr('Try Again', '重试')}</button>
+          <button className="primary" onClick={() => void attempt(window.api.retry(doc.id, v.id))}>{tr('Try Again', '重试', '重試')}</button>
         </div>
       )}
       {view === 'notes' && grouping && <Grouping group={grouping} pending={pending} />}
       {view === 'notes' && !grouping && (
-        <div className="dock">
+        <div ref={leaving} className="dock unroll">
           <Groups doc={doc} v={v} groups={openGroups(v)} numbers={numbers} />
-          <GrowText mention value={overall} placeholder={tr('Overall instructions', '整体要求')} onChange={(s) => set({ overall: s })} />
+          <GrowText mention value={overall} placeholder={tr('Overall instructions', '整体要求', '整體要求')} onChange={(s) => set({ overall: s })} />
           <div className="actions">
-            <button className="pill" onClick={() => startGroup()}>{tr('Group', '分组')}</button>
+            <button className="pill" onClick={() => startGroup()}>{tr('Group', '分组', '群組')}</button>
             <button className="primary" disabled={!pending.length && !overall.trim()} onClick={() => void submit()}>
-              {pending.length ? tr(`Submit ${pending.length}`, `提交 ${pending.length} 条`) : tr('Submit', '提交')}
+              {pending.length ? tr(`Submit ${pending.length}`, `提交 ${pending.length} 条`, `提交 ${pending.length} 則`) : tr('Submit', '提交', '提交')}
               <Unit n={pending.length} />
             </button>
           </div>
         </div>
       )}
-      <Grip edge="left" label={tr('Inspector width', '检查器宽度')} size={() => get().settings?.layout?.inspector ?? LAYOUT.inspector} range={() => [252, Math.min(640, innerWidth * 0.4)]} onSize={(inspector) => ({ inspector })} />
+      <Grip edge="left" label={tr('Inspector width', '检查器宽度', '檢閱器寬度')} size={() => get().settings?.layout?.inspector ?? LAYOUT.inspector} range={() => [252, Math.min(640, innerWidth * 0.4)]} onSize={(inspector) => ({ inspector })} />
     </aside>
   )
 }
@@ -108,9 +109,9 @@ function Scope() {
   if (!key) return null
   const [one, all] = [nameOf(saved, saved.current), roundName(saved, key)]
   return (
-    <div className="scope">
+    <div ref={leaving} className="scope unroll">
       <Segmented
-        label={tr('Changes from', '看哪些修改')}
+        label={tr('Changes from', '看哪些修改', '看哪些修改')}
         value={whole ? 'all' : 'one'}
         options={[
           { value: 'one', label: <span>{one}</span>, name: one },
@@ -130,12 +131,12 @@ function stop(doc: Doc, v: Version) {
 
 /** Codex 此刻在做什么。 */
 function doing({ step, thought, done, total }: Progress) {
-  if (step === 'reading') return tr('Reading the source', '正在读取源码')
-  if (step === 'sending') return tr('Sending to Codex', '正在发给 Codex')
-  if (step === 'retrying') return tr('Reconnecting to Codex', '正在重新连接 Codex')
-  if (step === 'thinking') return thought || tr('Codex is thinking', 'Codex 正在思考')
-  if (done && !total) return tr(`Codex has written ${many(done, 'change')}`, `Codex 已写 ${done} 处`)
-  return done ? tr(`Codex is writing ${done} of ${total}`, `Codex 正在写 ${done}/${total}`) : tr('Codex is writing', 'Codex 正在写')
+  if (step === 'reading') return tr('Reading the source', '正在读取源码', '正在讀取原始碼')
+  if (step === 'sending') return tr('Sending to Codex', '正在发给 Codex', '正在傳送給 Codex')
+  if (step === 'retrying') return tr('Reconnecting to Codex', '正在重新连接 Codex', '正在重新連線 Codex')
+  if (step === 'thinking') return thought || tr('Codex is thinking', 'Codex 正在思考', 'Codex 正在思考')
+  if (done && !total) return tr(`Codex has written ${many(done, 'change')}`, `Codex 已写 ${done} 处`, `Codex 已寫 ${done} 處`)
+  return done ? tr(`Codex is writing ${done} of ${total}`, `Codex 正在写 ${done}/${total}`, `Codex 正在寫 ${done}/${total}`) : tr('Codex is writing', 'Codex 正在写', 'Codex 正在寫')
 }
 
 function Clock({ since }: { since: number }) {
@@ -159,7 +160,7 @@ function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
   const selected = useApp((s) => (s.draft ? s.draft.id : s.note))
   const names = groupsOf(doc, v)
   return (
-    <ul className="rows">
+    <ul ref={awake} className="rows">
       {inOrder(list).map((a, i) => (
         <NoteRow
           key={a.id}
@@ -178,9 +179,10 @@ function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
 
 function NoteRow({ a, n, groups, selected, picked, waiting, draft, raw, onOpen, onRemove }: { a: Annotation; n: number; groups?: string[]; selected?: boolean; picked?: boolean; waiting?: boolean; draft?: string; raw?: boolean; onOpen?: () => void; onRemove?: () => void }) {
   const row = useRef<HTMLLIElement>(null)
-  useEffect(() => void (selected && row.current!.scrollIntoView({ block: 'nearest' })), [selected])
+  const box = useCallback((e: HTMLLIElement | null) => ((row.current = e), leaving(e)), [])
+  useEffect(() => void (selected && row.current!.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' })), [selected])
   return (
-    <li ref={row} className={waiting ? 'shimmer' : a.submitted && onOpen ? 'done' : ''}>
+    <li ref={box} className={waiting ? 'shimmer' : a.submitted && onOpen ? 'done' : ''}>
       <button className={`row ${picked ? 'on' : ''} ${selected ? 'open' : ''}`} disabled={!onOpen} aria-current={selected || undefined} aria-pressed={picked} onMouseDown={(e) => picked !== undefined && e.preventDefault()} onClick={onOpen}>
         <span className="number">{n}</span>
         <i className={`mark ${a.kind === 'note' ? 'stuck' : ''}`} data-ink={a.ink ?? 'yellow'} />
@@ -192,7 +194,7 @@ function NoteRow({ a, n, groups, selected, picked, waiting, draft, raw, onOpen, 
         </span>
         {picked !== undefined ? <span className="tick"><Icon name="checkmark" size={0.56} /></span> : a.draws > 1 && <span className="count">{a.draws}</span>}
       </button>
-      {onRemove && <IconButton className="remove" icon="xmark" label={tr('Delete', '删除')} size={0.56} onClick={onRemove} />}
+      {onRemove && <IconButton className="remove" icon="xmark" label={tr('Delete', '删除', '刪除')} size={0.56} onClick={onRemove} />}
     </li>
   )
 }
@@ -205,7 +207,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
     return beside(askedOf(v, c.annotationIds)) || c.note || series(names ?? [])
   }
   return (
-    <ul className="rows">
+    <ul ref={awake} className="rows">
       {v.overall && v.changes.some((c) => !title(c)) && <li className="ask">{v.overall}</li>}
       {v.changes.map((c) => {
         const place = titles(c)
@@ -249,7 +251,7 @@ const Brief = memo(function Brief({ c, under, number, tex }: { c: Change; under?
   const { was, now, cells } = briefOf(c)
   // 没有源码的论文，文字照原样
   const text = c.file === PLAIN ? (s: string) => s : render
-  if (under === 'ask') return <q>{cells && tex ? <TitleText number={number!} tex={tex} /> : cells ? <Cells list={cells} /> : <>{number && number + tr(' · ', '　')}{text(was)}</>}</q>
+  if (under === 'ask') return <q>{cells && tex ? <TitleText number={number!} tex={tex} /> : cells ? <Cells list={cells} /> : <>{number && number + tr(' · ', '　', '　')}{text(was)}</>}</q>
   if (cells) return under ? <q><Cells list={cells} /></q> : <span className="brief"><Cells list={cells} /></span>
   if (!now) return <q className={defines(c) ? '' : 'strike'}>{text(was)}</q>
   return under ? <q>{text(now)}</q> : <><span className="brief">{text(now)}</span>{was && <q>{text(was)}</q>}</>
@@ -259,7 +261,7 @@ const Brief = memo(function Brief({ c, under, number, tex }: { c: Change; under?
 const Cells = ({ list }: { list: [string, string][] }): ReactNode =>
   list.map(([was, now], i) => (
     <Fragment key={i}>
-      {i > 0 && tr(' · ', '　')}
+      {i > 0 && tr(' · ', '　', '　')}
       {was && (now ? render(was) : <s>{render(was)}</s>)}
       {was && now && ' →\u00a0'}
       {now && <b>{render(now)}</b>}
@@ -269,14 +271,14 @@ const Cells = ({ list }: { list: [string, string][] }): ReactNode =>
 /** 整篇的版式改了什么。 */
 function layoutOf(c: Change): string {
   const names = {
-    columns: tr('Columns', '分栏'),
-    heads: tr('Headers and footers', '页眉页脚'),
-    margins: tr('Margins', '页边距'),
-    titles: tr('Headings', '标题样式'),
-    spacing: tr('Line spacing', '行距'),
-    captions: tr('Captions', '图表标题')
+    columns: tr('Columns', '分栏', '分欄'),
+    heads: tr('Headers and footers', '页眉页脚', '頁首頁尾'),
+    margins: tr('Margins', '页边距', '邊界'),
+    titles: tr('Headings', '标题样式', '標題樣式'),
+    spacing: tr('Line spacing', '行距', '行距'),
+    captions: tr('Captions', '图表标题', '圖表標題')
   }
-  return series(partsOf(c).map((k) => names[k])) || tr('Layout command', '排版命令')
+  return series(partsOf(c).map((k) => names[k])) || tr('Layout command', '排版命令', '排版指令')
 }
 
 interface Digest {
@@ -309,7 +311,7 @@ function digest(was: string, now: string): Digest {
     if (cells.length) return { was: '', now: '', cells }
   }
   const [a, b] = [was, now].map((s) => s.trim() && excerpt(table ? outside(s) : s))
-  return { was: a, now: now.trim() && a === b ? tr('Layout', '排版') : b }
+  return { was: a, now: now.trim() && a === b ? tr('Layout', '排版', '排版') : b }
 }
 
 /** 表格以外的字：标题、注。 */

@@ -9,7 +9,7 @@ const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
 const state = (root) => JSON.parse(readFileSync(join(root, '.galley', readdirSync(join(root, '.galley')).find((f) => f.endsWith('.json'))), 'utf8'))
 
 test('批注、多方案、选择、对照、分支，原稿保持不变', { timeout: 60000 * slow }, async () => {
-  const ui = await launch()
+  const ui = await launch({ motion: true })
   const { page, root } = ui
   try {
     const before = sha(join(root, 'main.pdf'))
@@ -95,7 +95,7 @@ test('批注、多方案、选择、对照、分支，原稿保持不变', { tim
 
 test('没有 TeX 的 PDF 以覆盖文字呈现', { timeout: 60000 * slow }, async () => {
   const { rmSync } = await import('node:fs')
-  const ui = await launch({ prepare: (r) => ['main.tex', 'sections', 'refs.bib', 'figures'].forEach((f) => rmSync(join(r, f), { recursive: true })) })
+  const ui = await launch({ motion: true, prepare: (r) => ['main.tex', 'sections', 'refs.bib', 'figures'].forEach((f) => rmSync(join(r, f), { recursive: true })) })
   try {
     await ui.page.waitForTimeout(500)
     await ui.note('The main challenge', 'randomly assigned', '更有力', 2)

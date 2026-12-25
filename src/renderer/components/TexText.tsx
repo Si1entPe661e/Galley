@@ -29,7 +29,7 @@ export function render(text: string, labels?: Map<string, string>) {
 }
 
 /** 表或图的编号和标题。 */
-export const TitleText = memo(({ number, tex }: { number: string; tex: string }) => <>{number && number + tr(' · ', '　')}{render(tex)}</>)
+export const TitleText = memo(({ number, tex }: { number: string; tex: string }) => <>{number && number + tr(' · ', '　', '　')}{render(tex)}</>)
 
 const isBlock = (s: string) => /\\begin\{|\\\[|\\(?:includegraphics|caption|toprule)/.test(s)
 
