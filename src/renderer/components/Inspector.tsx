@@ -4,6 +4,7 @@ import { beside, many, series, shown, tr } from '../../shared/i18n'
 import { askedOf, inOrder, openGroups } from '../../shared/notes'
 import { quoted } from '../../shared/sticky'
 import { editedCells, tabular, tablesIn } from '../../shared/tables'
+import { authorsOf } from '../../shared/people'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
 import { LAYOUT, attempt, changed, comparable, comparisonOf, get, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, roundName, scopeOf, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
@@ -15,6 +16,7 @@ import { Grip } from './Grip'
 import { GroupBody, Grouping, Groups, Unit } from './Groups'
 import { Legend, LineKey } from './LineKey'
 import { TexText, TitleText, render } from './TexText'
+import { Who } from './Who'
 import { GrowText, IconButton, Segmented, Spinner } from './controls'
 import { leave } from './panes'
 
@@ -187,6 +189,7 @@ function NoteRow({ a, n, groups, selected, picked, waiting, draft, raw, onOpen, 
       <button className={`row ${picked ? 'on' : ''} ${selected ? 'open' : ''}`} disabled={!onOpen} aria-current={selected || undefined} aria-pressed={picked} onMouseDown={(e) => picked !== undefined && e.preventDefault()} onClick={onOpen}>
         <span className="number">{n}</span>
         <i className={`mark ${a.kind === 'note' ? 'stuck' : ''}`} data-ink={a.ink ?? 'yellow'} />
+        <Who ids={[a.author]} />
         <span className="body">
           {a.comment && <strong>{a.comment}</strong>}
           {a.quote && <q className={a.pen}>{quoted(a)}</q>}
@@ -221,6 +224,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
             onMouseLeave={() => set({ hover: null })}
           >
             {c.by ? <span className="keys">{c.by.map((id) => <LineKey key={id} id={id} />)}</span> : <i className={`dot ${c.seen ? 'seen' : ''}`} />}
+            <Who ids={authorsOf(c)} />
             <span className="body">
               {title(c) ? <><strong>{title(c)}</strong><Brief c={c} under="ask" {...place} /></> : place ? <><strong><TitleText {...place} /></strong><Brief c={c} under="title" /></> : <Brief c={c} />}
             </span>
@@ -234,6 +238,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
           <li key={r.annotationId}>
             <button className="row reply" onClick={() => a && revealNote(a.id)}>
               <i className="mark" data-ink={a?.ink ?? 'yellow'} />
+              <Who ids={[a?.author]} />
               <span className="body">
                 <strong>{a?.comment}</strong>
                 <span>{shown(r.text)}</span>

@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { beside, interrupted, locale, many, shown, tr, unnamed } from '../shared/i18n'
-import { type Annotation, type Change, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Progress, type Rect, type Reply, type Settings, type Span, type Trashed, type Version } from '../shared/types'
+import { type Annotation, type Change, type Compared, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Progress, type Rect, type Reply, type Settings, type Span, type Trashed, type Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
 import { textRects } from '../shared/sticky'
 import { folded, keyOf, lineOf, rounds } from '../shared/tree'
@@ -1047,7 +1047,7 @@ export class Docs extends EventEmitter {
       e.doc.current = v.id
     }
     if (!v.merged) void this.write(e, v)
-    else void this.fuse(e, v, await this.differences(e, [v.parentId!, ...v.merged], true), v.overall)
+    else void this.fuse(e, v, credited(await this.differences(e, [v.parentId!, ...v.merged], true)), v.overall)
   }
 
   stop(id: string, versionId: string) {
@@ -1407,19 +1407,19 @@ export class Docs extends EventEmitter {
 
   // 比较与合并
 
-  async compare(id: string, ids: string[]): Promise<Change[]> {
+  async compare(id: string, ids: string[]): Promise<Compared[]> {
     return this.differences(this.entry(id), ids, false)
   }
 
   /** 以共同来源对齐，列出其余版本与第一个版本逐处的差异；合并时每一处都等待决定。 */
-  private async differences(e: Entry, ids: string[], merging: boolean): Promise<Change[]> {
+  private async differences(e: Entry, ids: string[], merging: boolean): Promise<Compared[]> {
     const { versions } = e.doc
     const list = ids.map((id) => this.version(e, id))
     if (list.length < 2 || list.some((v) => v.status !== 'ready')) throw new Error(tr('The selected versions aren’t finished yet', '所选版本还没有完成', '所選版本還沒有完成'))
     const source = common(versions, ids)
     const shared = lineage(versions, source)
     const [root, first, ...rest] = await Promise.all([this.version(e, source), ...list].map((v) => e.store.texts(v)))
-    const out: Change[] = []
+    const out: Compared[] = []
     for (const [file, text] of Object.entries(first)) {
       const base = root[file] ?? text
       for (const s of compareSources(base, [text, ...rest.map((t) => t[file] ?? base)], /\.(tex|ltx|txt)$/i.test(file))) {
@@ -1430,6 +1430,11 @@ export class Docs extends EventEmitter {
           else if (squash(t) !== squash(s.original)) options.push({ text: t, from: [ids[i + 1]] })
         })
         const texts = new Map(ids.map((id, i): [string, string] => [id, i ? s.texts[i - 1] : s.original]))
+        const causes = this.causes(versions, texts, shared, file, s.base)
+        const notes = causes.flatMap(({ v, c }) => {
+          const comments = askedOf(v, c.annotationIds)
+          return comments.length ? comments : [c.note]
+        })
         out.push({
           id: uid(),
           annotationIds: [],
@@ -1441,7 +1446,8 @@ export class Docs extends EventEmitter {
           seen: false,
           rolling: 0,
           from: options.map((o) => o.from),
-          note: this.reason(versions, texts, shared, file, s.base) || undefined,
+          note: beside([...new Set(notes)]) || undefined,
+          authors: [...new Set(causes.map(({ c }) => c.author))],
           ...(merging ? { conflict: { base: s.base } } : { by: ids.filter((id) => squash(texts.get(id)!) !== squash(s.base)) })
         })
       }
@@ -1449,9 +1455,9 @@ export class Docs extends EventEmitter {
     return out
   }
 
-  /** 这处差异当初是因为哪些批注改的。 */
-  private reason(versions: Version[], texts: Map<string, string>, shared: Set<string>, file: string, base: string): string {
-    const out = new Set<string>()
+  /** 这处差异是由哪些版本里的哪几处修改来的。 */
+  private causes(versions: Version[], texts: Map<string, string>, shared: Set<string>, file: string, base: string): { v: Version; c: Change }[] {
+    const out: { v: Version; c: Change }[] = []
     for (const [id, text] of texts) {
       const here = squash(text)
       for (const v of versions) {
@@ -1460,13 +1466,11 @@ export class Docs extends EventEmitter {
           if (c.file !== file || c.chosen < 0) continue
           const [was, now] = [squash(c.original), squash(c.candidates[c.chosen])]
           const mine = now ? !!here && (here.includes(now) || now.includes(here)) && here !== squash(base) : squash(base).includes(was) && !here.includes(was)
-          if (!mine) continue
-          const comments = askedOf(v, c.annotationIds)
-          for (const s of comments.length ? comments : [c.note]) if (s) out.add(s)
+          if (mine) out.push({ v, c })
         }
       }
     }
-    return beside([...out])
+    return out
   }
 
   /** 合并到第一个版本之上，由 Codex 逐处决定。 */
@@ -1476,7 +1480,7 @@ export class Docs extends EventEmitter {
     const heads = tips(e.doc.versions, ids)
     // 没有要求时，已经包含在其他所选版本里的不必再合并
     const all = note ? [...heads, ...ids.filter((x) => !heads.includes(x))] : heads
-    const list = all.length > 1 ? await this.differences(e, all, true) : []
+    const list = all.length > 1 ? credited(await this.differences(e, all, true)) : []
     if (!note && !list.length) throw new Error(tr('The selected versions are identical', '所选版本内容相同', '所選版本內容相同'))
     const v = this.blank(e.doc, { parentId: all[0], merged: all.slice(1), name: this.nextName(e.doc), overall: note, status: 'writing' })
     e.doc.versions.push(v)
@@ -1492,7 +1496,7 @@ export class Docs extends EventEmitter {
     if (v.status !== 'conflict') return
     const note = request.trim()
     for (const c of v.changes) if (c.conflict) c.conflict.pick = picks[c.id]
-    const list = v.changes.map((c) => (c.conflict?.pick === undefined ? c : { ...c, chosen: c.conflict.pick, conflict: undefined }))
+    const list = v.changes.map((c) => ({ author: undefined, ...c, ...(c.conflict?.pick !== undefined && { chosen: c.conflict.pick, conflict: undefined }) }))
     if (!note && list.some((c) => c.conflict)) return this.commit(e)
     if (note) v.overall = [v.overall, note].filter(Boolean).join('\n')
     void this.fuse(e, v, list, note, new Set(Object.keys(picks)))
@@ -1850,6 +1854,9 @@ const part = (doc: Doc, p: string) =>
 
 const key = (v: Version) => v.changes.map((c) => c.chosen).join(',')
 
+/** 合并时，只有一个人改过的还算他的，不知道是谁的也照旧；几个人都改过的，算合并的人的。 */
+const credited = (list: Compared[]) => list.map(({ authors, ...c }): Change => (authors.length === 1 ? { ...c, author: authors[0] } : c))
+
 /** 一个版本里的修改，都是要这个版本的人让改的；从别处带来的不变。 */
 const signed = (v: Version, changes = v.changes) => changes.map((c) => ({ author: v.author, ...c }))
 
@@ -1912,6 +1919,7 @@ export function arrange(reply: MergeReply, texts: Record<string, string>, list: 
         c.candidates.unshift(text)
         c.from!.unshift([])
         c.chosen = 0
+        delete c.author
       }
     } else {
       problems.push(`difference ${p.difference}: "use" must be one of ${ids.map((_, i) => letter(i)).join(', ')} or "new".`)

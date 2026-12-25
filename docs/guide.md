@@ -6,6 +6,7 @@
 - [Skills](#skills)
 - [Reading the changes](#reading-the-changes)
 - [Versions](#versions)
+- [Who did what](#who-did-what)
 - [Chat](#chat)
 - [Where things are stored](#where-things-are-stored)
 - [Development](#development)
@@ -131,6 +132,14 @@ To select more than one, hover over a version and click the circle at the end of
 **Compare** uses the earliest version as the base. Each version gets a line style: solid, dashed, dotted, dash-dot, dash-dot-dot, long dash, then the same six again but thicker. The legend on the right counts how many places each version changed since the versions' common ancestor. Where several versions changed the same place, the margin shows all their lines.
 
 **Merge** sends Codex every difference between the versions, plus your instructions if you wrote any. It settles differences in wording by itself. Differences in substance, such as numbers or conclusions, come back to you as questions in Chat. The result is a new version, and you can still open any change in it and switch to the other wording.
+
+## Who did what
+
+Once a second person has worked on a paper, a small circle next to every comment, group, edit and version shows whose it is, on the page as well as in the lists. It holds the first letter of the name. Point at it to read the whole name. If two people share a first letter, the one who joined later gets another letter too. The color goes with the person, not with the color of the mark. Until then the paper looks the way it always has.
+
+An edit belongs to whoever submitted it. After a merge, what only one person had changed is still theirs. What several people had changed, or Codex put in new words, goes to whoever merged. When you look at a whole group or compare versions, a place that several people changed shows all of them.
+
+If you use two Macs, give yourself the same name on both and you count as one person. Work from 0.6.4 and earlier was saved without a name, so it has no circle.
 
 ## Chat
 

@@ -71,6 +71,12 @@ export interface Change {
   conflict?: Conflict
 }
 
+/** 比较的结果，不存。 */
+export interface Compared extends Change {
+  /** 改过这处的人；不知道是谁的是 undefined。 */
+  authors: (string | undefined)[]
+}
+
 /** 源码里的一段。 */
 export interface Span {
   file: string
@@ -456,7 +462,7 @@ export interface Api {
   /** 确认后用这个版本更新文件夹里的源文件。 */
   writeBack(docId: string, versionId: string): Promise<void>
   /** 其余版本与第一个版本逐处的差异。 */
-  compare(docId: string, ids: string[]): Promise<Change[]>
+  compare(docId: string, ids: string[]): Promise<Compared[]>
   /** 由 Codex 合并到第一个版本之上，note 为合并要求，可以为空。 */
   mergeVersions(docId: string, ids: string[], note: string): Promise<void>
   settleMerge(docId: string, versionId: string, picks: Record<string, number>, note: string): Promise<void>

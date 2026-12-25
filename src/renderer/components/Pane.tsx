@@ -1,6 +1,7 @@
 import { Fragment, type PointerEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { many, series, tr } from '../../shared/i18n'
+import { type Face, authorsOf, facesOf } from '../../shared/people'
 import { plainTex, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
 import { type Tone, colour, useTone } from '../dark'
@@ -18,6 +19,7 @@ import { ChangePanel } from './ChangePanel'
 import { Composer, moveNote } from './Composer'
 import { Peek, Swap } from './Shot'
 import { Stickies } from './Sticky'
+import { Who, facesFor } from './Who'
 import { type Laid, arrive, bind, drive, ease, gone, halt, headOf, panes, place, riding, scrolled, stay, topOf, turnOver, zoomTo } from './panes'
 
 const TOP = 74
@@ -337,17 +339,39 @@ const within = ({ lines: [a] }: Region, { lines: [b] }: Region) => {
 /** 占的面积。 */
 const area = (rs: Region[]) => rs.reduce((n, r) => n + r.lines.reduce((k, l) => k + (l.x1 - l.x0) * (l.y1 - l.y0), 0), 0)
 
-/** 有多个方案的修改，把个数标在同一行的页边；比较时，几个版本都改过的地方标出它们的线型；双栏时标在靠近的一侧，同一行有几处就依次排开。 */
-function margins(changes: Change[], regions: Map<string, Region[]>, file: PdfFile, page: number) {
-  const out: { c: Change; y: number; left: boolean; shift: number }[] = []
+/** 页边序号的字号（pt）：页面缩小时相对放大。 */
+const lettering = (scale: number) => Math.max(7.4, Math.min(13, 10 / scale))
+/** 页边头像的大小（屏幕像素），随序号一起变。 */
+const faceSize = (scale: number) => lettering(scale) * scale * 1.5
+/** 方案数随页面缩小。 */
+const shrunk = (scale: number) => Math.min(1, 0.5 + scale * 0.4)
+
+/** 页边的一处：谁改的，有几个方案。people 是头像占多宽，wide 是一共占多宽，at 是离正文多远（屏幕像素）。 */
+interface Margin {
+  c: Change
+  y: number
+  left: boolean
+  badge: boolean
+  people: number
+  at: number
+  wide: number
+}
+
+/** 是谁改的，以及有几个方案，标在同一行的页边；比较时，几个版本都改过的地方标出它们的线型；双栏时标在靠近的一侧，同一行有几处就依次排开。 */
+function margins(changes: Change[], regions: Map<string, Region[]>, file: PdfFile, page: number, faces: Map<string, Face>, scale: number): Margin[] {
+  const out: Margin[] = []
   if (!file.edges.length) return out
   for (const c of changes) {
     const r = regions.get(c.id)?.[0]
-    if (r?.page !== page || (c.by ?? c.candidates).length < 2) continue
+    const badge = (c.by ?? c.candidates).length > 1
+    const heads = facesFor(faces, authorsOf(c)).length
+    const people = heads && heads * (faceSize(scale) + 2) + 4
+    if (r?.page !== page || !(badge || people)) continue
     const l = r.lines[0]
     const left = file.edges[page - 1].columns && Math.max(...r.lines.map((q) => q.x1)) < 0.53
     const y = (l.y0 + Math.min(l.y1, l.y0 + 0.02)) / 2
-    out.push({ c, y, left, shift: out.filter((o) => o.left === left && Math.abs(o.y - y) < 0.014).length })
+    const wide = people + (badge ? (c.by ? 44 : 26) * (people ? shrunk(scale) : 1) : 0)
+    out.push({ c, y, left, badge, people, at: out.filter((o) => o.left === left && Math.abs(o.y - y) < 0.014).reduce((n, o) => n + o.wide, 0), wide })
   }
   return out
 }
@@ -461,6 +485,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
 
   const numbers = useMemo(() => numbersOf(doc, v), [doc, v])
   const names = useMemo(() => groupsOf(doc, v), [doc, v])
+  const faces = useApp((s) => facesOf(s.saved))
   const [index, setIndex] = useState<TextIndex | null>(null)
   useEffect(() => {
     let on = true
@@ -868,8 +893,8 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     if (!edge) return []
     const [w, h] = file.sizes[n - 1].map((s) => s * scale)
     return [
-      ...(clean ? [] : margins(changes, regions, file, n)).map((m) => ({ x: m.left ? edge.left * w - 34 - m.shift * 26 : edge.right * w + 8 + m.shift * 26, y: m.y * h - 10, width: m.c.by ? 44 : 26, height: 20 })),
-      ...notes.flatMap(({ a, regions: [r] }) => (a.kind !== 'note' && r?.page === n && numbers.has(a.id) ? [{ x: edge.left * w - 40, y: r.lines[0].y0 * h, width: 28, height: 14 }] : []))
+      ...(clean ? [] : margins(changes, regions, file, n, faces, scale)).map((m) => ({ x: m.left ? edge.left * w - 8 - m.at - m.wide : edge.right * w + 8 + m.at, y: m.y * h - 10, width: m.wide, height: 20 })),
+      ...notes.flatMap(({ a, regions: [r] }) => (a.kind !== 'note' && r?.page === n && numbers.has(a.id) ? [{ x: edge.left * w - (faces.has(a.author ?? '') ? 62 : 40), y: r.lines[0].y0 * h, width: faces.has(a.author ?? '') ? 50 : 28, height: 14 }] : []))
     ]
   }
 
@@ -940,7 +965,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                       {flawed.filter((r) => r.page === n).flatMap((r) => r.lines).map((l, k) => <rect key={k} className="flawed" x={l.x0 * size[0] - 2} y={l.y0 * size[1] - 1.5} width={(l.x1 - l.x0) * size[0] + 4} height={(l.y1 - l.y0) * size[1] + 3} rx={3} />)}
                       {lasso && <Highlight regions={rectsToRegions([lasso])} page={n} size={size} soft={false} area ink={penNow().ink} />}
                     </svg>
-                    <Numbers notes={notes} numbers={numbers} names={names} faded={leftOut} index={index} page={n} size={size} scale={scale} badges={clean ? [] : margins(changes, regions, file, n)} />
+                    <Numbers notes={notes} numbers={numbers} names={names} faded={leftOut} faces={faces} index={index} page={n} size={size} scale={scale} badges={clean ? [] : margins(changes, regions, file, n, faces, scale)} />
                     <svg ref={awake} className={`boxes ${after ? 'after' : ''} ${comparing ? 'by-line' : ''}`} viewBox={`0 0 ${size[0]} ${size[1]}`}>
                       {laid && changes.map((c) => regions.get(c.id)?.some((r) => r.page === n) && <Added key={`a${c.id}`} doc={doc} v={v} c={c} file={file} regions={regions.get(c.id)!} page={n} size={size} />)}
                       {after &&
@@ -994,6 +1019,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                       taken={taken(n)}
                       names={names}
                       numbers={numbers}
+                      faces={faces}
                       tone={(a) => (leftOut(a) ? 'out' : a.id === selected && !grouping ? 'on' : a.submitted ? 'soft' : '')}
                       onOpen={(a) => {
                         saving.current = drafting.commit()
@@ -1005,21 +1031,28 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                       }}
                     />
                     {!clean &&
-                      margins(changes, regions, file, n).map(({ c, y, left, shift }) => (
-                        <button
-                          key={c.id}
-                          className={`badge ${c.by ? 'keyed' : ''} ${hover === c.id ? 'hover' : ''} ${open?.change === c.id ? 'open' : ''}`}
-                          aria-label={c.by ? series(c.by.map((id) => nameOf(doc, id))) : tr(many(c.candidates.length, 'option'), `${c.candidates.length} 个方案`, `${c.candidates.length} 個方案`)}
-                          style={{ '--tint': tintOf(c), [left ? 'right' : 'left']: `calc(${(left ? 1 - file.edges[n - 1].left : file.edges[n - 1].right) * 100}% + ${8 + shift * (c.by ? 44 : 26)}px)`, top: `${y * 100}%`, transformOrigin: left ? '100% 0' : undefined, scale: String(Math.min(1, 0.5 + scale * 0.4)) } as any}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onPointerUp={(e) => e.stopPropagation()}
-                          onPointerMove={(e) => (e.stopPropagation(), get().hover !== c.id && set({ hover: c.id }))}
-                          onPointerLeave={() => set({ hover: null })}
-                          onClick={() => revealChange(c.id, side)}
-                        >
-                          {c.by ? c.by.map((id) => <LineKey key={id} id={id} />) : c.candidates.length}
-                        </button>
-                      ))}
+                      margins(changes, regions, file, n, faces, scale).map(({ c, y, left, badge, people, at }) => {
+                        const from = (d: number) => ({ [left ? 'right' : 'left']: `calc(${(left ? 1 - file.edges[n - 1].left : file.edges[n - 1].right) * 100}% + ${8 + at + d}px)`, top: `${y * 100}%` })
+                        return (
+                          <Fragment key={c.id}>
+                            {people > 0 && <span className="author" style={{ ...from(0), '--face': `${faceSize(scale)}px` } as any}><Who ids={authorsOf(c)} /></span>}
+                            {badge && (
+                              <button
+                                className={`badge ${c.by ? 'keyed' : ''} ${hover === c.id ? 'hover' : ''} ${open?.change === c.id ? 'open' : ''}`}
+                                aria-label={c.by ? series(c.by.map((id) => nameOf(doc, id))) : tr(many(c.candidates.length, 'option'), `${c.candidates.length} 个方案`, `${c.candidates.length} 個方案`)}
+                                style={{ '--tint': tintOf(c), ...from(people), transformOrigin: left ? '100% 0' : undefined, scale: String(shrunk(scale)) } as any}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onPointerUp={(e) => e.stopPropagation()}
+                                onPointerMove={(e) => (e.stopPropagation(), get().hover !== c.id && set({ hover: c.id }))}
+                                onPointerLeave={() => set({ hover: null })}
+                                onClick={() => revealChange(c.id, side)}
+                              >
+                                {c.by ? c.by.map((id) => <LineKey key={id} id={id} />) : c.candidates.length}
+                              </button>
+                            )}
+                          </Fragment>
+                        )
+                      })}
                   </>
                 )}
               </div>
@@ -1105,17 +1138,18 @@ interface NumbersProps {
   numbers: Map<string, number>
   names: Map<string, string[]>
   faded: (a: Annotation) => boolean
+  faces: Map<string, Face>
   index: TextIndex | null
   page: number
   size: [number, number]
   scale: number
-  /** 页边已有的方案数，序号与组名让到它们外侧。 */
+  /** 页边已有的作者和方案数，序号与组名让到它们外侧。 */
   badges: ReturnType<typeof margins>
 }
 
-/** 正文左侧的一列序号，与标注的第一行对齐，同一行的并排；所在的组列在右侧页边，圆点是标注的颜色。页面缩小时字号相对放大。 */
-function Numbers({ notes, numbers, names, faded, index, page, size: [w, h], scale, badges }: NumbersProps) {
-  const font = Math.max(7.4, Math.min(13, 10 / scale))
+/** 正文左侧的一列序号，与标注的第一行对齐，同一行的并排，前面是写的人；所在的组列在右侧页边，圆点是标注的颜色。 */
+function Numbers({ notes, numbers, names, faded, faces, index, page, size: [w, h], scale, badges }: NumbersProps) {
+  const font = lettering(scale)
   const here = notes
     .filter(({ a, regions }) => a.kind !== 'note' && numbers.has(a.id) && regions[0]?.page === page)
     .map(({ a, regions: [{ lines: [l] }] }) => ({
@@ -1128,9 +1162,10 @@ function Numbers({ notes, numbers, names, faded, index, page, size: [w, h], scal
     .sort((a, b) => a.n - b.n)
   if (!here.length) return null
   const [left, right] = index?.sides(page) ?? [0.12, 0.88]
-  const taken = (side: boolean) => Math.max(0, ...badges.filter((b) => !!b.left === side).map((b) => (12 + (b.shift + 1) * (b.c.by ? 44 : 26)) / scale))
-  const edge = left * w - Math.max(taken(true), Math.min(font * 2.6, left * w * 0.4))
-  const start = right * w + Math.max(taken(false), Math.min(font * 1.6, (1 - right) * w * 0.25))
+  // 有头像时占得宽，只让开同一行的；没有时整列对齐
+  const taken = (side: boolean, y: number) => Math.max(0, ...badges.filter((b) => b.left === side && (!faces.size || Math.abs(b.y * h - y) < font * 1.6)).map((b) => (12 + b.at + b.wide) / scale))
+  const edge = (y: number) => left * w - Math.max(taken(true, y), Math.min(font * 2.6, left * w * 0.4))
+  const start = (y: number) => right * w + Math.max(taken(false, y), Math.min(font * 1.6, (1 - right) * w * 0.25))
   const rows: (typeof here)[] = []
   for (const o of here) {
     const row = rows.find((r) => Math.abs(r[0].y - o.y) < font * 0.85)
@@ -1143,30 +1178,45 @@ function Numbers({ notes, numbers, names, faded, index, page, size: [w, h], scal
     for (const name of new Set(row.flatMap((o) => o.names)))
       tags.push({ y: Math.max(row[0].y, (tags.at(-1)?.y ?? -h) + font * 1.3), name, notes: row.filter((o) => o.names.includes(name)) })
   const dot = font * 0.27
-  return (
+  // 有头像的一行，从右往左排
+  const digits = (n: number) => String(n).length * font * 0.64
+  const spots = rows.map((row) => {
+    let x = edge(row[0].y)
+    return row.toReversed().map((o) => {
+      const right = x
+      const face = faces.has(o.a.author ?? '') ? right - digits(o.n) - font * 0.45 : null
+      x = (face === null ? right - digits(o.n) : face - font * 1.5) - font * 0.5
+      return { o, right, face }
+    }).toReversed()
+  })
+  return <>
     <svg className="numbers" viewBox={`0 0 ${w} ${h}`} style={{ fontSize: font }}>
-      {rows.map((row) => (
-        <text key={row[0].n} x={edge} y={row[0].y + font * 0.35} textAnchor="end">
-          {row.map((o, i) => (
-            <tspan key={o.n} className={o.tone} dx={i ? font * 0.5 : 0}>{o.n}</tspan>
+      {spots.map((row) => (
+        <text key={row[0].o.n} x={edge(row[0].o.y)} y={row[0].o.y + font * 0.35} textAnchor="end">
+          {row.map(({ o, right }, i) => (
+            <tspan key={o.n} className={o.tone} {...(row.some((s) => s.face !== null) ? { x: right } : { dx: i ? font * 0.5 : 0 })}>{o.n}</tspan>
           ))}
         </text>
       ))}
       {tags.map(({ y, name, notes }) => {
-        const x = start + dot * 2 + (notes.length - 1) * dot * 2.6 + font * 0.45
+        const from = start(y)
+        const x = from + dot * 2 + (notes.length - 1) * dot * 2.6 + font * 0.45
         const text = clip(name, (w - font * 0.6 - x) / (font * 0.92))
         if (!text) return null
         return (
           <g key={`${notes[0].n} ${name}`}>
             {notes.map((o, i) => (
-              <circle key={o.n} data-ink={o.a.ink ?? 'yellow'} className={o.tone} cx={start + dot + i * dot * 2.6} cy={y} r={dot} />
+              <circle key={o.n} data-ink={o.a.ink ?? 'yellow'} className={o.tone} cx={from + dot + i * dot * 2.6} cy={y} r={dot} />
             ))}
             <text className={`name ${notes.every((o) => faded(o.a)) ? 'out' : notes.every((o) => o.a.submitted) ? 'soft' : ''}`} x={x} y={y + font * 0.33}>{text}</text>
           </g>
         )
       })}
     </svg>
-  )
+    {spots.flat().map(({ o, face }) => face !== null && (
+      <span key={o.n} className={`author ${o.tone}`} style={{ right: `${(1 - face / w) * 100}%`, top: `${(o.y / h) * 100}%`, '--face': `${faceSize(scale)}px` } as any}><Who ids={[o.a.author]} /></span>
+    ))}
+  </>
 }
 
 const ruler = document.createElement('canvas').getContext('2d')!

@@ -3,8 +3,10 @@ import { tr } from '../../shared/i18n'
 import type { Annotation, Rect } from '../../shared/types'
 import { Icon } from '../icon'
 import { type PdfFile, inkOf } from '../pdf'
+import type { Face } from '../../shared/people'
 import type { Draft } from '../state'
 import { type Card, card } from '../sticky'
+import { Who } from './Who'
 
 type Ink = Awaited<ReturnType<typeof inkOf>>
 
@@ -28,6 +30,7 @@ interface Props {
   names: Map<string, string[]>
   /** 批注的序号，写在便签上。 */
   numbers: Map<string, number>
+  faces: Map<string, Face>
   tone: (a: Annotation) => string
   onOpen: (a: Annotation) => void
   /** 挪到别处；不能挪的不给。 */
@@ -35,7 +38,7 @@ interface Props {
 }
 
 /** 贴在页面上的便签：旁边有空就写出文字，没有就缩成图标，指上去再展开。 */
-export function Stickies({ notes, draft, file, page, scale, covered, taken, names, numbers, tone, onOpen, onMove }: Props) {
+export function Stickies({ notes, draft, file, page, scale, covered, taken, names, numbers, faces, tone, onOpen, onMove }: Props) {
   const [ink, setInk] = useState<Ink>()
   const any = notes.length > 0
   useEffect(() => {
@@ -44,14 +47,15 @@ export function Stickies({ notes, draft, file, page, scale, covered, taken, name
     void inkOf(file, page).then((x: Ink) => live && setInk(x), () => {})
     return () => void (live = false)
   }, [file, page, any])
-  const spots = notes.map(({ a, at }) => `${a.id} ${at.x} ${at.y} ${numbers.get(a.id)} ${names.get(a.id)} ${a.comment}`).join() + taken.map((t) => `${t.x} ${t.y}`).join()
+  const spots = notes.map(({ a, at }) => `${a.id} ${at.x} ${at.y} ${numbers.get(a.id)} ${names.get(a.id)} ${faces.has(a.author ?? '')} ${a.comment}`).join() + taken.map((t) => `${t.x} ${t.y}`).join()
   const cards = useMemo(() => {
     const used = [...taken]
     const size = file.sizes[page - 1]
     for (const { at } of notes) used.push({ x: at.x * size[0] * scale, y: at.y * size[1] * scale, width: at.w * size[0] * scale, height: at.h * size[1] * scale })
     return new Map(
       notes.map(({ a, at }, i) => {
-        const c = card(ink, at, [numbers.get(a.id), ...(names.get(a.id) ?? []), a.comment].join(' '), scale, used.filter((_, k) => k !== taken.length + i))
+        // 头像差不多占两个字母宽
+        const c = card(ink, at, [numbers.get(a.id), ...(faces.has(a.author ?? '') ? ['WW'] : []), ...(names.get(a.id) ?? []), a.comment].join(' '), scale, used.filter((_, k) => k !== taken.length + i))
         if (c.width) used.push(c)
         return [a.id, c]
       })
@@ -125,8 +129,10 @@ function One({ a, at, card, ink, width, height, tone, names, n, covered, onOpen,
       }}
     >
       {!open && (n ? <i>{n}</i> : <Icon name="note.text" size={0.6} />)}
+      {!open && <Who ids={[a.author]} />}
       <span>
         {n && <i>{n}</i>}
+        <Who ids={[a.author]} />
         {names?.map((name, i) => <b key={i}>{name}</b>)}
         {a.comment}
       </span>

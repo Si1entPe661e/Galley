@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { askedOf } from '../../shared/notes'
 import { beside, tr } from '../../shared/i18n'
+import { authorsOf } from '../../shared/people'
 import { diff } from '../../shared/text'
 import type { Change, Doc, Version } from '../../shared/types'
 import { useTitles } from '../captions'
@@ -17,6 +18,7 @@ import { VersionName } from './LineKey'
 import { panes } from './panes'
 import { Fitted } from './Shot'
 import { TexText, TitleText } from './TexText'
+import { Who } from './Who'
 
 export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { file: PdfFile; doc: Doc; version: Version; change: Change; wide: boolean; maxHeight: number }) {
   const at = version.changes.indexOf(change)
@@ -89,6 +91,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
   return (
     <section className={`change-panel glass ${fixed ? 'plain' : ''}`} style={{ '--tint': tintOf(change), maxHeight } as any} aria-label={tr('Options', '修改方案', '修改方案')}>
       <header>
+        <Who ids={authorsOf(change)} />
         <p>{comment || (place ? <TitleText {...place} /> : version.overall)}</p>
         <nav>
           <IconButton icon="chevron.left" label={tr('Previous', '上一处', '上一處')} size={0.7} onClick={() => stepChange(-1)} />

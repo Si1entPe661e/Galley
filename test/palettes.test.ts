@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PALETTES, PAPERS, backdropOf, paletteOf, variablesOf } from '../src/shared/palettes'
+import { HUES } from '../src/shared/people'
 
 const light = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
@@ -26,6 +27,16 @@ test('每种配色深浅两套都看得清', () => {
     if (contrast(p.light, '#000000') < 14) low.push(`${p.id} light`)
     if (contrast(p.dark, p.ink) < 8) low.push(`${p.id} dark`)
   }
+  assert.deepEqual(low, [])
+})
+
+test('头像的字在圆里、圆在底色和纸上都看得清', () => {
+  const low: string[] = []
+  for (const [i, mode] of (['light', 'dark'] as const).entries())
+    for (const hue of HUES.map((h) => h[i])) {
+      if (contrast(hue, ['#ffffff', '#1c1c1e'][i]) < 4.5) low.push(`${mode} ${hue}`)
+      for (const under of [...PALETTES.flatMap(({ [mode]: c }) => [c.bg, c.panel, c.paper ?? c.bg]), ...PAPERS.map((p) => p[mode])]) if (contrast(hue, under) < 3) low.push(`${mode} ${hue} ${under}`)
+    }
   assert.deepEqual(low, [])
 })
 

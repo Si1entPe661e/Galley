@@ -7,6 +7,7 @@ import { Icon } from '../icon'
 import { leaving, lively } from '../motion'
 import { type GroupDraft, type Tool, attempt, get, openGroup, saveGroup, set, toggleGrouped } from '../state'
 import { ICON, inkName } from './Tools'
+import { Who } from './Who'
 import { GrowText, IconButton } from './controls'
 
 const toolOf = (a: Annotation): Tool => (a.kind === 'text' ? (a.pen ?? 'highlight') : a.kind)
@@ -20,7 +21,7 @@ export function GroupBody({ group, list, numbers, onOpen }: { group: Group; list
   return (
     <button className="row cohort" disabled={!onOpen} onClick={onOpen}>
       <span className="head">
-        <strong>{groupName(group)}</strong>
+        <strong><Who ids={[group.author]} />{groupName(group)}</strong>
         <span className="members">{spans(notes.map((a) => numbers.get(a.id)!))}</span>
       </span>
       {group.comment && <span className="wish">{group.comment}</span>}

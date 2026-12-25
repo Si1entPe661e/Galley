@@ -127,4 +127,6 @@ The id is random and belongs to one copy of the app. It's `me` in `settings.json
 
 Where there's no `author`, it isn't known, as in everything up to 0.6.4. Leave it empty.
 
-When people get their own colors or marks, work them out from `author` while drawing. `ink` is the color someone picked for a comment.
+In a merge, an edit keeps its `author` if only one person changed that place, and stays without one if that person isn't known. If several people changed it, or Codex wrote something new, it gets the `author` of the merge.
+
+The circles that show who did what are worked out from `people` and `author` while drawing, in `src/shared/people.ts`. Don't save them. `ink` is something else: the color someone picked for a comment.

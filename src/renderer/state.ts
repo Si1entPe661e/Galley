@@ -4,7 +4,7 @@ import { lineage } from '../shared/merge'
 import { type Row, called, keyOf, rounds, rowsOf } from '../shared/tree'
 import { relaid } from '../shared/looks'
 import { groupName, inOrder, openGroups } from '../shared/notes'
-import { type Annotation, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Deletion, type Doc, type Folder, type Group, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Rect, type Settings, type Update, type Version } from '../shared/types'
+import { type Annotation, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Compared, type Deletion, type Doc, type Folder, type Group, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Rect, type Settings, type Update, type Version } from '../shared/types'
 
 declare global {
   interface Window {
@@ -58,7 +58,7 @@ export interface GroupDraft {
 export interface Compare {
   ids: string[]
   focus: string
-  changes: Change[]
+  changes: Compared[]
   /** 各版本的线型，增减版本时保持不变。 */
   lines: Record<string, number>
   /** 不是比较，而是把一组合起来看：是哪一组。 */

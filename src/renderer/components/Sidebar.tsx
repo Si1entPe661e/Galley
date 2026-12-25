@@ -10,6 +10,7 @@ import { openPdf } from '../pdf'
 import { LAYOUT, attempt, basis, comparable, comparisonOf, cycleTheme, endCompare, foldPicked, get, gistOf, goRow, isHere, lineageOf, mergePicked, nameOf, pick, roundGist, roundKey, roundName, rowNow, set, settled, startCompare, toggleRound, useApp, useFolder, versionOf } from '../state'
 import { Files } from './Files'
 import { Grip } from './Grip'
+import { Who } from './Who'
 import { GrowText, IconButton, Spinner, stamp } from './controls'
 import { leave } from './panes'
 
@@ -254,6 +255,7 @@ function Tree({ doc }: { doc: Doc }) {
                   }}
                 >
                   <span className="name">{name}</span>
+                  <Who ids={ids.map((id) => versionOf(doc, id)!.author)} />
                   {!open && state !== 'ready' && <State status={state} />}
                   <span className="gist">{roundGist(doc, key)}</span>
                 </button>
@@ -284,6 +286,7 @@ function Tree({ doc }: { doc: Doc }) {
                 }}
               >
                 <span className="name">{shown(v.name)}</span>
+                {v.parentId && <Who ids={[v.author]} />}
                 {v.status !== 'ready' ? <State status={v.status} /> : !r.within && <time>{stamp(v.createdAt)}</time>}
                 {gist && <span className="gist">{gist}</span>}
               </button>

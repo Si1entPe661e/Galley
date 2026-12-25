@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Comments, edits and versions are saved with the name of whoever made them. It starts out as the name on your Mac account, and you can change it under Get Started or in Settings → General. The names aren't shown anywhere yet
+- Comments, edits and versions are saved with the name of whoever made them. It starts out as the name on your Mac account, and you can change it under Get Started or in Settings → General. Once a second person has worked on a paper, a small circle with the first letter of their name shows who did what, on the page and in the lists. Point at it to read the whole name
 - From this version on, a paper saved by a newer Galley opens in an older one, and the older one keeps what it doesn't know. If it can't, it asks you to update and leaves the paper alone. Papers from 0.5.4 and later still open
 - Galley keeps earlier copies of a paper's versions in `.galley/backup`. If the current one can't be read, it goes back to the last good one and tells you. Before, the paper started over with no history
 - When a folder in iCloud Drive or Dropbox is used on two Macs, the comments, edits and versions from both end up in one history. Before, the last one to save won. If both changed the same thing, yours stays and the other copy is in the backup
