@@ -130,6 +130,8 @@ export interface Version {
   sources: Record<string, string>
   pdf: string | null
   synctex: string | null
+  /** 论文只排其中几章时，它的 PDF 里有哪些 TeX 文件；整篇都排的，或者还不知道时没有。 */
+  inputs?: string[]
   building: boolean
   buildError?: string
   /** 上次编译太久被停掉，不自动再试。 */
@@ -139,7 +141,7 @@ export interface Version {
   /** 上级源码本来就有的编译错误。 */
   knownErrors: string[]
   /** 已编译过的选择组合，切换时直接复用。 */
-  builds: Record<string, { pdf: string | null; synctex: string | null }>
+  builds: Record<string, Built>
   annotations: Annotation[]
   /** annotations 的分组。 */
   groups?: Group[]
@@ -153,6 +155,13 @@ export interface Version {
   overall: string
   changes: Change[]
   replies: Reply[]
+}
+
+/** 编译一次的结果。 */
+export interface Built {
+  pdf: string | null
+  synctex: string | null
+  inputs?: string[]
 }
 
 /** 还没有全部改完时，先排出来的一份。 */
@@ -192,7 +201,7 @@ export interface Doc {
   name: string
   main: string | null
   engine: Engine
-  /** 编译时实际读到的 TeX 文件；还没编译成功过时没有。 */
+  /** 各个版本编译时读到过的 TeX 文件，连同 \includeonly 没有排的几章；还没编译成功过时没有。 */
   inputs?: string[]
   /** 编译一次全文大约多少毫秒。 */
   pace?: number

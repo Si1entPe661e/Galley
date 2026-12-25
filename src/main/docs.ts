@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { beside, interrupted, locale, many, shown, tr, unnamed } from '../shared/i18n'
-import { type Annotation, type Change, type Compared, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Progress, type Rect, type Reply, type Settings, type Span, type Trashed, type Version } from '../shared/types'
+import { type Annotation, type Built, type Change, type Compared, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Progress, type Rect, type Reply, type Settings, type Span, type Trashed, type Version } from '../shared/types'
 import { common, compareSources, lineage, squash, tips } from '../shared/merge'
 import { textRects } from '../shared/sticky'
 import { folded, keyOf, lineOf, rounds } from '../shared/tree'
@@ -22,7 +22,7 @@ import { Broken, Newer, emptyVersion } from './record'
 import { references } from './skills'
 import { CACHE } from './home'
 import { type Places, Store, type Stray, damaged, sha256, uid } from './store'
-import { type BuildResult, type BuildOptions, type SyncSource, climb, collect, compile, findMain, guessEngine, listMains, pdfProducer, pdfToSource, patience, readSource, severed, sourceToPdf, syncAt, twin, unread, whole } from './tex'
+import { type BuildResult, type BuildOptions, type SyncSource, climb, collect, compile, findMain, guessEngine, limited, listMains, pdfProducer, pdfToSource, patience, readSource, severed, sourceToPdf, syncAt, twin, unread, whole } from './tex'
 
 interface Entry {
   doc: Doc
@@ -484,7 +484,7 @@ export class Docs extends EventEmitter {
       if (broken.has(v.pdf)) Object.assign(v, { pdf: null, synctex: null })
       // 0.5.12 及以前，换了方案还没编译完就退出，留下的是换之前的
       const right = v.builds[key(v)]
-      if (v.status === 'ready' && v.changes.length && Object.keys(v.builds).length && right?.pdf !== v.pdf) Object.assign(v, { pdf: right?.pdf ?? null, synctex: right?.synctex ?? null })
+      if (v.status === 'ready' && v.changes.length && Object.keys(v.builds).length && right?.pdf !== v.pdf) Object.assign(v, right ? built(right) : { pdf: null, synctex: null })
     }
   }
 
@@ -575,16 +575,17 @@ export class Docs extends EventEmitter {
       files[doc.main] = await store.text(main)
     }
     const last = synced?.sources ?? {}
+    const parent = synced ?? doc.versions[0]
     // 以前收进来、论文没有用到的文件，没有删掉就照样带着
     for (const p of [...Object.keys(last), ...also]) {
       if (p in files || (await twin(doc.root, Object.keys(files), p))) continue
       const text = await readSource(doc.root, p).catch(async (err) => {
         // 读不出来的，用到了才要紧
-        if (part(doc, p)) throw err
+        if (part(doc, parent, p)) throw err
         return p in last ? store.text(last[p]) : null
       })
       if (text !== null) files[p] = text
-      else if (part(doc, p) && (await severed(doc.root, p))) throw unread(p)
+      else if (part(doc, parent, p) && (await severed(doc.root, p))) throw unread(p)
     }
     // 换一种编码写的文件，写出来还是同样字节的就没有变
     for (const [p, text] of Object.entries(files))
@@ -593,7 +594,9 @@ export class Docs extends EventEmitter {
         if (was !== null && encode(was).equals(encode(text))) files[p] = was
       }
     const now = Object.fromEntries(Object.entries(files).map(([p, t]) => [p, sha256(t)]))
-    const same = (v: Version) => Object.keys({ ...now, ...v.sources }).every((p) => v.sources[p] === now[p] || !(part(doc, p) || (also.includes(p) && p in now)))
+    /** 哪个版本里有它现在的样子。 */
+    const held = (p: string) => doc.versions.some((v) => v.sources[p] === now[p])
+    const same = (v: Version) => Object.keys({ ...now, ...v.sources }).every((p) => v.sources[p] === now[p] || !(part(doc, v, p) || (also.includes(p) && p in now && !held(p))))
     if (synced && same(synced)) return this.whole(e, synced)
     const known = [...doc.versions].reverse().find(same)
     if (known) {
@@ -603,7 +606,6 @@ export class Docs extends EventEmitter {
     const pdf = await readFile(join(doc.root, doc.pdfPath)).catch(() => null)
     // 还没有写完的不收，自己编译
     const fresh = pdf && whole(pdf) && !doc.versions.some((v) => v.pdf === sha256(pdf)) ? await store.put(pdf) : null
-    const parent = synced ?? doc.versions[0]
     const v = this.blank(doc, {
       name: this.nextName(doc),
       origin: 'import',
@@ -656,26 +658,65 @@ export class Docs extends EventEmitter {
   /** 为导入的 PDF 补上 SyncTeX，顺带预热编译缓存。 */
   private async baseline(e: Entry): Promise<void> {
     const { doc, store } = e
-    const v = doc.versions.find((x) => x.id === doc.current && x.origin === 'import') ?? doc.versions[0]
-    if (!doc.main || (v.synctex && doc.inputs) || v.building) return
+    const now = doc.versions.find((x) => x.id === doc.current)
+    const v = now?.origin === 'import' ? now : doc.versions[0]
+    if (!doc.main || v.building) return
+    if (v.synctex && doc.inputs) return this.reads(e, now ?? v, Promise.resolve()).catch(() => {})
     const was = JSON.stringify([v, doc.inputs])
     const needPdf = !v.pdf
     if (needPdf) {
       v.building = true
       this.commit(e)
     }
-    const r = await this.typeset(e, await store.texts(v))
+    const texts = await store.texts(v)
+    const r = await this.typeset(e, texts)
     if (r.synctex && !v.synctex) v.synctex = await store.put(r.synctex)
     await this.learn(e, r)
+    // 在别处写得编译不过了，当作和上级排的一样
+    const above = doc.versions.find((x) => x.id === v.parentId)
+    v.inputs = parts(texts, r, laid(doc, v) ?? (above && laid(doc, above)))
     if (needPdf) {
       v.building = false
       v.buildError = r.pdf ? undefined : (r.errors[0] ?? tr('Couldn’t compile', '编译失败', '編譯失敗'))
       if (r.pdf) v.pdf = await store.put(r.pdf)
     }
     v.knownErrors = r.errors.map(bare)
-    if (v.changes.length && v.pdf) v.builds[key(v)] = { pdf: v.pdf, synctex: v.synctex }
+    if (v.changes.length && v.pdf) v.builds[key(v)] = built(v)
     // 没有编译出新的东西就不存：几台 Mac 都编译不成时，会轮流存下去
     if (needPdf || JSON.stringify([v, doc.inputs]) !== was) this.commit(e)
+  }
+
+  /** 以前的版本没有记下排的是哪几章；论文只排其中几章时，补编译一次。 */
+  private async reads(e: Entry, v: Version, before = e.base, signal?: AbortSignal): Promise<void> {
+    const { doc, store } = e
+    const once = `${v.id} inputs`
+    if (!doc.main || laid(doc, v)) return
+    const texts = await store.texts(v)
+    if (!limited(texts)) return
+    // 可能正好在编译它
+    await before.catch(() => {})
+    if (laid(doc, v) || e.retried.has(once)) return
+    const r = await this.typeset(e, texts, { signal })
+    if (signal?.aborted) return
+    await this.learn(e, r)
+    const inputs = parts(texts, r)
+    if (!inputs?.includes(doc.main)) return void e.retried.add(once)
+    for (const x of [v, v.builds[key(v)]]) if (x) x.inputs = inputs
+    this.commit(e)
+  }
+
+  /** 同上。编译的时候可能换成了别处改过的那份，换了就再看那一份。 */
+  private async known(id: string, versionId: string): Promise<{ e: Entry; v: Version }> {
+    const e = this.entry(id)
+    const v = this.version(e, versionId)
+    await this.reads(e, v)
+    return this.entry(id) === e ? { e, v } : this.known(id, versionId)
+  }
+
+  /** 收下编译的结果；was 是在这以前排了哪几章。 */
+  private async stow(e: Entry, r: BuildResult, texts: Record<string, string>, was?: string[]): Promise<Built> {
+    await this.learn(e, r)
+    return { pdf: r.pdf ? await e.store.put(r.pdf) : null, synctex: r.synctex ? await e.store.put(r.synctex) : null, inputs: parts(texts, r, was) }
   }
 
   /** 编译全文，并记下用了多久。 */
@@ -689,7 +730,8 @@ export class Docs extends EventEmitter {
   private async learn({ doc, store }: Entry, r: BuildResult): Promise<void> {
     if (!r.pdf && !doc.inputs) return
     const more = r.inputs.filter((p) => !doc.inputs?.includes(p))
-    doc.inputs = [...(doc.inputs ?? []), ...more]
+    // XeLaTeX 停在半途也有 PDF，后面还用到哪些不知道
+    if (doc.inputs || !r.cut) doc.inputs = [...(doc.inputs ?? []), ...more]
     for (const p of more) {
       if (all(doc).some((v) => p in v.sources)) continue
       const text = await readTex(join(doc.root, p)).catch(() => null)
@@ -699,9 +741,21 @@ export class Docs extends EventEmitter {
     }
   }
 
-  /** 交给 Codex 的源文件，不含文件夹里论文没有用到的。 */
-  private used({ doc }: Entry, texts: Record<string, string>): Record<string, string> {
-    return Object.fromEntries(Object.entries(texts).filter(([p]) => part(doc, p)))
+  /** 交给 Codex 的源文件：只有这几个版本的 PDF 里有的，不含没有排的几章和论文没有用到的。 */
+  private used({ doc }: Entry, versions: Version[], texts: Record<string, string>): Record<string, string> {
+    return Object.fromEntries(Object.entries(texts).filter(([p]) => versions.some((v) => part(doc, v, p))))
+  }
+
+  /** 接着 base 改的从它的全部内容开始。它没有排的几章由用户自己写，后来又写过的，用文件夹里现在的。 */
+  private async onto({ doc, store }: Entry, base: Version): Promise<Record<string, string>> {
+    const texts = await store.texts(base)
+    const last = doc.versions.find((v) => v.id === doc.synced)?.sources ?? {}
+    for (const [p, sha] of Object.entries(base.sources)) {
+      if (part(doc, base, p) || last[p] !== sha) continue
+      const now = await readSource(doc.root, p).catch(() => null)
+      if (now !== null && !doc.versions.some((v) => v.sources[p] === sha256(now))) texts[p] = now
+    }
+    return texts
   }
 
   async setPlainText(id: string, text: string) {
@@ -732,6 +786,7 @@ export class Docs extends EventEmitter {
     const { doc } = e
     doc.main = main
     doc.inputs = undefined
+    for (const v of all(doc)) for (const x of [v, ...Object.values(v.builds)]) x.inputs = undefined
     doc.engine = guessEngine(files[main], pdfProducer(pdf))
     if (doc.versions.length === 1) Object.assign(doc.versions[0], { sources, synctex: null })
     else await this.pullFolder(e)
@@ -1107,10 +1162,11 @@ export class Docs extends EventEmitter {
     try {
       const base = this.version(e, v.parentId!)
       await e.base.catch(() => {})
+      await this.reads(e, base, e.base, signal)
       if (signal.aborted) throw new Stopped()
       // 论文没有用到的不交给 Codex，但跟着上级留在新版本里
-      const texts = await store.texts(base)
-      const used = this.used(e, texts)
+      const texts = await this.onto(e, base)
+      const used = this.used(e, [base], texts)
       if (!Object.keys(used).length) throw new Error(tr('There’s no text to edit', '没有可修改的正文', '沒有可修改的內文'))
       const hints = await Promise.all(v.request.map((a) => this.hint(e, base, a)))
       const images: string[] = []
@@ -1255,7 +1311,7 @@ export class Docs extends EventEmitter {
       adopt()
       if (!v.changes.length) {
         if (!v.replies.length) throw new Error(left ?? tr('Codex returned no usable edits', '没有得到可用的修改', '沒有得到可用的修改'))
-        Object.assign(v, { sources: base.sources, pdf: base.pdf, synctex: base.synctex, status: 'ready' })
+        Object.assign(v, { sources: base.sources, ...built(base), status: 'ready' })
         this.finish(e, v)
         return
       }
@@ -1391,13 +1447,11 @@ export class Docs extends EventEmitter {
       const fresh = r.errors.filter((x) => !known!.includes(bare(x)))
       if (fresh.length && revise && repairs < MAX_REPAIRS && (await revise(fresh.slice(0, 8).join('\n')))) continue
       v.sources = await store.putAll(next)
-      await this.learn(e, r)
-      v.pdf = r.pdf ? await store.put(r.pdf) : null
-      v.synctex = r.synctex ? await store.put(r.synctex) : null
+      Object.assign(v, await this.stow(e, r, next, e.doc.versions.find((x) => x.id === v.parentId)?.inputs))
       v.knownErrors = known ?? []
       v.buildError = r.pdf ? left : (fresh[0] ?? r.errors[0] ?? tr('Couldn’t compile', '编译失败', '編譯失敗'))
       v.late = r.late || undefined
-      v.builds[key(v)] = { pdf: v.pdf, synctex: v.synctex }
+      v.builds[key(v)] = built(v)
       break
     }
     v.status = 'ready'
@@ -1420,7 +1474,7 @@ export class Docs extends EventEmitter {
     const shared = lineage(versions, source)
     const [root, first, ...rest] = await Promise.all([this.version(e, source), ...list].map((v) => e.store.texts(v)))
     const out: Compared[] = []
-    for (const [file, text] of Object.entries(first)) {
+    for (const [file, text] of Object.entries(merging ? this.used(e, list, first) : first)) {
       const base = root[file] ?? text
       for (const s of compareSources(base, [text, ...rest.map((t) => t[file] ?? base)], /\.(tex|ltx|txt)$/i.test(file))) {
         const options: { text: string; from: string[] }[] = []
@@ -1475,6 +1529,7 @@ export class Docs extends EventEmitter {
 
   /** 合并到第一个版本之上，由 Codex 逐处决定。 */
   async merge(id: string, ids: string[], request: string): Promise<void> {
+    for (const x of ids) await this.known(id, x)
     const e = this.entry(id)
     const note = request.trim()
     const heads = tips(e.doc.versions, ids)
@@ -1504,11 +1559,13 @@ export class Docs extends EventEmitter {
 
   /** 上级的源码，加上只有被合并的版本才有的文件。 */
   private async origin(e: Entry, v: Version): Promise<Record<string, string>> {
-    const out = await e.store.texts(this.version(e, v.parentId!))
+    const from = this.version(e, v.parentId!)
+    const out = await e.store.texts(from)
     for (const id of v.merged ?? [])
       for (const [file, sha] of Object.entries(e.doc.versions.find((x) => x.id === id)?.sources ?? {})) out[file] ??= await e.store.text(sha)
-    // 在别处改动时新添的文件
-    for (const [file, sha] of Object.entries(v.sources)) out[file] ??= await e.store.text(sha)
+    // 在别处改动时新添的文件，和上级没有排、用了文件夹里的那几章
+    const own = (file: string) => !part(e.doc, from, file) && !v.changes.some((c) => c.file === file)
+    for (const [file, sha] of Object.entries(v.sources)) if (!(file in out) || (from.sources[file] !== sha && own(file))) out[file] = await e.store.text(sha)
     return out
   }
 
@@ -1524,14 +1581,15 @@ export class Docs extends EventEmitter {
     try {
       const base = this.version(e, v.parentId!)
       const texts = await this.origin(e, v)
+      const given = this.used(e, [base, ...doc.versions.filter((x) => v.merged!.includes(x.id))], texts)
       const versions = [base.id, ...v.merged!].map((id) => ({ id, name: shown(doc.versions.find((x) => x.id === id)?.name ?? '') }))
       const { model, effort } = this.settings()
       this.report(v, { step: 'sending' })
       const thread = await this.codex.thread(model, MERGE_INSTRUCTIONS)
       const ask = async (text: string) =>
-        arrange(await this.codex.ask<MergeReply>(thread, { text }, MERGE_SCHEMA, this.effort(model, effort), signal, this.watch(v, settled)), texts, list, versions.map((x) => x.id), picked)
+        arrange(await this.codex.ask<MergeReply>(thread, { text }, MERGE_SCHEMA, this.effort(model, effort), signal, this.watch(v, settled)), given, list, versions.map((x) => x.id), picked)
       const hints = list.map((c): Hint => ({ file: c.file, line: 1 }))
-      let got = await ask(mergePrompt(pickSources(this.used(e, texts), doc.main, hints), versions, list, picked, note))
+      let got = await ask(mergePrompt(pickSources(given, doc.main, hints), versions, list, picked, note))
       for (let n = 0; got.problems.length && n < MAX_REPAIRS; n++)
         got = await ask(`Some of this could not be applied:\n${got.problems.map((p) => `- ${p}`).join('\n')}\n\nReturn the complete corrected JSON, including the parts that were fine.`)
       v.changes = signed(v, got.changes)
@@ -1541,7 +1599,7 @@ export class Docs extends EventEmitter {
         this.commit(e)
         this.emit('conflict', doc, v)
       } else if (!v.changes.length) {
-        Object.assign(v, { sources: base.sources, pdf: base.pdf, synctex: base.synctex, status: 'ready' })
+        Object.assign(v, { sources: base.sources, ...built(base), status: 'ready' })
         this.finish(e, v)
       } else if (!doc.main) {
         v.sources = await store.putAll(this.applied(texts, v.changes))
@@ -1676,7 +1734,7 @@ export class Docs extends EventEmitter {
     }
     const hit = v.builds[k]?.pdf && !store.lacks(v.builds[k].pdf) ? v.builds[k] : null
     if (hit || !doc.main) {
-      if (hit) Object.assign(v, { pdf: hit.pdf, synctex: hit.synctex, buildError: undefined })
+      if (hit) Object.assign(v, built(hit), { buildError: undefined })
       v.building = false
       this.commit(e)
       return
@@ -1686,7 +1744,7 @@ export class Docs extends EventEmitter {
     await new Promise((r) => setTimeout(r, 250))
     if (e.builds.get(v.id) !== ticket) return
     const r = await this.typeset(e, texts)
-    const done = { pdf: r.pdf ? await store.put(r.pdf) : null, synctex: r.synctex ? await store.put(r.synctex) : null }
+    const done = await this.stow(e, r, texts, v.inputs)
     v.builds[k] = done
     if (e.builds.get(v.id) !== ticket) return
     Object.assign(v, done)
@@ -1709,8 +1767,8 @@ export class Docs extends EventEmitter {
     const running = e.previews.get(`${v.id} ${k}`)
     if (running) return running
     const work = (async () => {
-      const r = await this.typeset(e, this.applied(await this.origin(e, v), changes))
-      const done = { pdf: r.pdf ? await store.put(r.pdf) : null, synctex: r.synctex ? await store.put(r.synctex) : null }
+      const texts = this.applied(await this.origin(e, v), changes)
+      const done = await this.stow(e, await this.typeset(e, texts), texts, v.inputs)
       if (!v.builds[k]?.pdf || store.lacks(v.builds[k].pdf)) v.builds[k] = done
       this.commit(e)
     })().finally(() => e.previews.delete(`${v.id} ${k}`))
@@ -1775,17 +1833,35 @@ export class Docs extends EventEmitter {
 
   /** 更新源文件时要换掉哪几个，换成什么；was 是现在的内容。 */
   async pendingWrites(id: string, versionId: string): Promise<{ file: string; text: string; was: Buffer | null }[]> {
-    const { doc, store } = this.entry(id)
-    const texts = await store.texts(this.version(this.entry(id), versionId))
+    const { e, v } = await this.known(id, versionId)
+    const { doc, store } = e
+    const texts = await store.texts(v)
     const out: { file: string; text: string; was: Buffer | null }[] = []
+    /** 这个版本没有用到的，用户自己写的不动，下面三种才换。 */
+    const ours = (file: string, was: Buffer) => {
+      const now = sha256(decode(was))
+      const from = (id: string | null) => doc.versions.find((x) => x.id === id)?.sources[file]
+      const there = doc.versions.filter((x) => x.sources[file] === now)
+      const shown = there.some((x) => part(doc, x, file))
+      const typed = there.filter((x) => x.origin === 'import' && from(x.parentId) !== now)
+      // 这里收下的，后来被用到它的版本盖掉了
+      if (shown && v.origin === 'import' && v.changes.some((c) => c.file === file)) return true
+      // 0.6.4 及以前改过没有排的一章，哪份 PDF 里都看不到
+      if (!shown && !typed.length && there.some((x) => x.changes.some((c) => c.file === file))) return true
+      // 改好的一章后来不排了，还没有写进去：改动在别的版本的 PDF 里看到过，文件也没有再动过
+      return from(doc.synced) === now && doc.versions.some((y) => {
+        const before = lineage(doc.versions, y.id)
+        return y.sources[file] === v.sources[file] && part(doc, y, file) && there.some((x) => before.has(x.id)) && typed.every((x) => before.has(x.id))
+      })
+    }
     /** 这个版本里别处提到过它。 */
     const named = (file: string) => Object.entries(texts).some(([p, text]) => p !== file && text.includes(basename(file).replace(/\.\w+$/, '')))
     for (const [file, text] of Object.entries(texts)) {
       if (file === PLAIN && !doc.main) continue
       const was = await readFile(join(doc.root, file)).catch(absent)
       if (was?.equals(encode(text))) continue
-      // 论文没有用到的，由用户自己管；删掉了而这个版本可能用到的，才补回来
-      if (!part(doc, file) && (was || !named(file))) continue
+      // 没有用到的，由用户自己管；删掉了而这个版本可能用到的，和收进来以后又被 Galley 换掉的，才放回去
+      if (!part(doc, v, file) && !(was ? ours(file, was) : !laid(doc, v) && named(file))) continue
       // 0.6.4 及以前收进来时，不是 UTF-8 的字已经丢了
       if (was && text.includes('\ufffd') && ODD.test(decode(was))) {
         if (was.toString() === text) continue
@@ -1848,9 +1924,21 @@ function inTime(list: Version[]): Version[] {
   return [...list].sort((a, b) => at(a) - at(b))
 }
 
-/** 论文用到的文件；还没编译过时都算。没有用到的只会是一开始收进来的，后来才添的、改过的都算用到：编译中途出错，或者 0.5.11 及以前的论文，inputs 里没有它们。 */
-const part = (doc: Doc, p: string) =>
-  !doc.inputs || p === doc.main || !/\.(tex|ltx|tikz)$/i.test(p) || doc.inputs.includes(p) || !(p in doc.versions[0].sources) || doc.versions.some((v) => v.origin === 'edit' && v.changes.some((c) => c.file === p))
+/** 论文只排其中几章时，这一版排了哪些；整篇都排的不记。没有排到底的，当作和 was 一样，加上这次读到的。 */
+function parts(texts: Record<string, string>, r: BuildResult, was?: string[]): string[] | undefined {
+  if (!limited(texts)) return
+  const read = r.inputs.filter((p) => !r.left.includes(p))
+  return r.pdf && !r.cut ? read : was && [...new Set([...was, ...read])].sort()
+}
+
+/** 记下的这个版本排了哪几章。0.6.4 及以前换过主文件的，记的是照原来的主文件排的，不算。 */
+const laid = (doc: Doc, v: Version) => (doc.main && v.inputs?.includes(doc.main) ? v.inputs : undefined)
+
+/** 这个版本的 PDF 用到的文件。没有记下排了哪几章的，看整篇论文的，还没编译过时都算；没有用到的只会是一开始收进来的，后来才添的、改过的都算用到：编译中途出错，或者 0.5.11 及以前的论文，inputs 里没有它们。 */
+const part = (doc: Doc, v: Version, p: string) =>
+  p === doc.main || !/\.(tex|ltx|tikz)$/i.test(p) || (laid(doc, v)?.includes(p) ?? (!doc.inputs || doc.inputs.includes(p) || !(p in doc.versions[0].sources) || doc.versions.some((x) => x.origin === 'edit' && x.changes.some((c) => c.file === p))))
+
+const built = ({ pdf, synctex, inputs }: Built): Built => ({ pdf, synctex, inputs })
 
 const key = (v: Version) => v.changes.map((c) => c.chosen).join(',')
 

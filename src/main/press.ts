@@ -218,7 +218,7 @@ export class Press {
     }
     this.misses = 0
     // 没有读到的文件，排出来的不是它
-    const good = mine.filter((c) => !this.faults.has(c.file) && (c.file === this.job.main || !r.inputs.length || r.inputs.includes(c.file)))
+    const good = mine.filter((c) => !this.faults.has(c.file) && (c.file === this.job.main || !r.inputs.length || (r.inputs.includes(c.file) && !r.left.includes(c.file))))
     if (good.length && r.pdf) await this.job.show({ pdf: r.pdf, synctex: r.synctex, with: all, only: good.map((c) => c.id), texts, key: `${this.job.id}-draft`, up: this.up })
   }
 

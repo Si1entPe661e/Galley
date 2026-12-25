@@ -373,7 +373,7 @@ test('0.5.11 及以前的论文：后来才添的章节也是论文的一部分'
   // 只编译过第一版，没有认出后来添的
   doc.inputs = ['main.tex']
   const e = (docs as any).entry(doc.id)
-  assert.deepEqual(Object.keys((docs as any).used(e, await e.store.texts(doc.versions[1]))).sort(), ['main.tex', 'new.tex'])
+  assert.deepEqual(Object.keys((docs as any).used(e, [doc.versions[1]], await e.store.texts(doc.versions[1]))).sort(), ['main.tex', 'new.tex'])
   writeFileSync(join(p.root, 'new.tex'), 'A new section, rewritten.\n')
   await docs.pull()
   assert.equal(await docs.source(doc.id, doc.versions[2].id, 'new.tex'), 'A new section, rewritten.\n')

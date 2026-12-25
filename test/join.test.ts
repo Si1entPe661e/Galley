@@ -233,6 +233,18 @@ test('只在一边做的：那边新删的也进最近删除；换了编译方�
   assert.equal(gone.synced, 'v0')
 })
 
+test('排了哪些文件各记各的，不算改动；那边换了主文件，照原来的主文件记下的都不算了', () => {
+  const pdf = { pdf: '1'.repeat(64), synctex: null }
+  const was = doc([version('v0', null, { ...pdf }), version('v1', 'v0', { ...pdf, builds: { '0': { ...pdf } } })], { main: 'main.tex' })
+  const [mine, theirs] = [copy(was), copy(was)]
+  Object.assign(mine.versions[1], { inputs: ['main.tex', 'a.tex'], builds: { '0': { ...pdf, inputs: ['main.tex', 'a.tex'] } } })
+  theirs.versions[1].inputs = ['main.tex']
+  assert.deepEqual([merge(mine, theirs, was).left, mine.versions[1].inputs], [false, ['main.tex', 'a.tex']])
+  theirs.main = 'other.tex'
+  assert.equal(merge(mine, theirs, was).left, false)
+  assert.deepEqual([mine.main, mine.versions[1].inputs, mine.versions[1].builds['0'].inputs], ['other.tex', undefined, undefined])
+})
+
 test('编译时读到过的文件合在一起；那边换了主文件，就只用那边的', () => {
   const was = doc([version('v0', null)], { main: 'main.tex', inputs: ['main.tex'] })
   const [mine, theirs] = [copy(was), copy(was)]

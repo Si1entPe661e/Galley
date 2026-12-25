@@ -7,7 +7,7 @@ import type { Annotation, Doc, Version } from '../shared/types'
 // 只带过来一边有而另一边没有见过的，不取舍文字：两边都改了同一样东西时留这边的，那边的整份在备份里。
 
 /** 当下的状态，和可以重新算出来的。 */
-const DERIVED = new Set(['seen', 'rolling', 'undo', 'redo', 'building', 'proofs', 'pdf', 'synctex', 'builds', 'knownErrors', 'buildError', 'late'])
+const DERIVED = new Set(['seen', 'rolling', 'undo', 'redo', 'building', 'proofs', 'pdf', 'synctex', 'inputs', 'builds', 'knownErrors', 'buildError', 'late'])
 /** 做过的事是不是一样；次序和空着的字段不算。 */
 const same = (...pair: unknown[]) => {
   const [a, b] = pair.map((x) => x && JSON.parse(JSON.stringify(x, (key, value) => (DERIVED.has(key) ? undefined : value))))
@@ -209,8 +209,10 @@ export function join(mine: Doc, other: Doc, was?: Doc, busy: (v: Version) => boo
   }
   for (const k of ['current', 'synced'] as const) while (!has(mine[k])) mine[k] = up.get(mine[k]) ?? mine.versions[0].id
   // 编译时读到过哪些文件，是照主文件记的
-  if (mine.main !== main) mine.inputs = theirs.inputs
-  else if (mine.main === theirs.main && theirs.inputs) mine.inputs = [...new Set([...(mine.inputs ?? []), ...theirs.inputs])]
+  if (mine.main !== main) {
+    mine.inputs = theirs.inputs
+    for (const v of everything(mine)) for (const x of [v, ...Object.values(v.builds)]) x.inputs = undefined
+  } else if (mine.main === theirs.main && theirs.inputs) mine.inputs = [...new Set([...(mine.inputs ?? []), ...theirs.inputs])]
   const people = [...new Set([mine, theirs].flatMap((d) => Object.keys(d.people ?? {})))].map((id) => {
     const [m, t, w] = [mine, theirs, was].map((d) => d?.people?.[id])
     return [id, m && t ? (same(m, w) ? t : m) : (m ?? t)!] as const

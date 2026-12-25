@@ -36,7 +36,7 @@ A record starts with two numbers.
 | Format | Releases | What came in |
 | --- | --- | --- |
 | 1 | 0.5.4 to 0.6.4 | 0.5.8: `pen`, `ink`. 0.5.9: `groups`, `asked`. 0.5.12: `inputs`, `pace`, `late`, `proofs`. 0.6.0: `trash`. 0.6.2: `wrote`, `starts`, `round`, `spot`, `undo`, `redo`, and `note` as a `kind` |
-| 2 | After 0.6.4 | `format`, `needs`, `people`, `author`, `saves` |
+| 2 | After 0.6.4 | `format`, `needs`, `people`, `author`, `saves`, and `inputs` on the versions and `builds` where `\includeonly` leaves chapters out |
 
 Records in format 1 have neither number, and the releases that write them don't check for one.
 
@@ -51,7 +51,7 @@ Records in format 1 have neither number, and the releases that write them don't 
 
 The rules below are what older releases can live with.
 
-**Existing fields stay as they are.** Don't rename, move or remove one, change its type, or give it a new meaning. A new value for `status`, `kind`, `pen`, `ink` or `engine` is a change too: 0.6.4 and earlier can show an empty window when they meet one they don't know.
+**Existing fields stay as they are.** Don't rename, move or remove one, change its type, or give it a new meaning. The `inputs` of a record, for example, lists every TeX file that was opened, also the chapters `\includeonly` leaves out. 0.6.4 and earlier write over a file that isn't on that list without first saving what someone typed there, so the chapters in a PDF are listed in the `inputs` of its version instead. A new value for `status`, `kind`, `pen`, `ink` or `engine` is a change too: 0.6.4 and earlier can show an empty window when they meet one they don't know.
 
 **Unknown fields are kept.** To change something, start from what's there: `{ ...old, name }`. An object rebuilt from the fields you know loses the ones you don't.
 
@@ -67,7 +67,7 @@ The rules below are what older releases can live with.
 
 **`sources` is for text.** It maps paths to objects in UTF-8. A byte that isn't UTF-8 is kept as one character, U+EE00 plus the byte, and `disk.ts` turns it back when the file is written. If most of a file is in another encoding, such as Latin-1 or GBK, that goes for every byte above 0x7F. Text Galley adds to such a file has its accents written the TeX way, `{\'e}` for é. Figures would need a field of their own.
 
-**Some places don't last.** `proofs`, `building`, `rolling`, `undo` and `redo` start over when a paper is opened, and `Rect`, `Conflict` and `Trashed` are built again when things change. Don't keep anything there that has to survive. Don't give a version and an entry in its `builds` a field with the same name either, because 0.6.4 and earlier copy one over the other.
+**Some places don't last.** `proofs`, `building`, `rolling`, `undo` and `redo` start over when a paper is opened, and `Rect`, `Conflict` and `Trashed` are built again when things change. Don't keep anything there that has to survive. A field that a version and an entry in its `builds` both have, such as `inputs`, has to describe the PDF: 0.6.4 and earlier copy one over the other when someone picks another option.
 
 ## When older versions can't open it
 

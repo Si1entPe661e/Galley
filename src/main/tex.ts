@@ -172,6 +172,9 @@ export async function collect(root: string, main: string, inputs?: string[], eas
   return out
 }
 
+/** 用 \includeonly 只排其中几章。 */
+export const limited = (sources: Record<string, string>) => Object.values(sources).some((t) => /\\(?:includeonly|excludeonly)(?![a-zA-Z@])/.test(strip(t)))
+
 export function guessEngine(main: string, producer: string): Engine {
   const magic = /%\s*!TEX\s+(?:TS-)?program\s*=\s*(\w+)/i.exec(main)?.[1]?.toLowerCase()
   if (magic === 'xelatex' || magic === 'lualatex' || magic === 'pdflatex') return magic
@@ -370,6 +373,10 @@ export interface BuildResult {
   errors: string[]
   /** 编译时读到的源文件，相对文件夹的路径。 */
   inputs: string[]
+  /** 其中 \includeonly 没有排的几章，TeX 只看了在不在。 */
+  left: string[]
+  /** 出错停在半途，后面的还没有读到；XeTeX 这时仍有 PDF。 */
+  cut: boolean
   /** 超过时限，被停掉。 */
   late: boolean
   /** 用了多少毫秒。 */
@@ -454,7 +461,7 @@ async function build(
   sources: Record<string, string>,
   { limit = patience(), signal, once, mirrored, up = climb(main, sources), aux = {} }: BuildOptions
 ): Promise<BuildResult> {
-  const none = { pdf: null, synctex: null, errors: [], inputs: [], late: false, took: 0 }
+  const none = { pdf: null, synctex: null, errors: [], inputs: [], left: [], cut: true, late: false, took: 0 }
   if (signal?.aborted) return none
   const dir = mirrorOf(key, root, up)
   if (!mirrored) {
@@ -510,7 +517,8 @@ async function build(
     }
     if (signal?.aborted) return { ...none, took }
   }
-  const errors = problems(await readFile(join(cwd, stem + '.log'), 'utf8').catch(() => ''))
+  const said = await readFile(join(cwd, stem + '.log'), 'utf8').catch(() => '')
+  const errors = problems(said)
   if (late && !once) errors.unshift(tooLong(limit))
   const pdf = await readFile(pdfFile).catch(() => null)
   log('tex', 'compile', { dir: cwd, main, engine, once, bytes: pdf?.length ?? 0, errors }, { ms: took, error: pdf && !late ? undefined : (errors[0] ?? 'no PDF') })
@@ -519,23 +527,31 @@ async function build(
     pdf: !late && pdf && whole(pdf) ? pdf : null,
     synctex: await readFile(syncFile).catch(() => null),
     errors,
-    inputs: await inputsOf(join(cwd, stem + '.fls'), cwd, dir, up),
+    ...(await inputsOf(stem, cwd, dir, up)),
+    cut: late || /Emergency stop\.|==> Fatal error occurred|TeX capacity exceeded|That makes 100 errors/.test(said),
     late,
     took
   }
 }
 
 /** 编译记录里属于这个项目的 TeX 文件。 */
-async function inputsOf(fls: string, cwd: string, dir: string, up: number): Promise<string[]> {
-  const text = await readFile(fls, 'utf8').catch(() => '')
+async function inputsOf(stem: string, cwd: string, dir: string, up: number): Promise<Pick<BuildResult, 'inputs' | 'left'>> {
+  const text = await readFile(join(cwd, `${stem}.fls`), 'utf8').catch(() => '')
   const [here, home] = [await realpath(cwd), await realpath(dir)]
-  const out = new Set<string>()
+  // 每一章都记在主文件的 .aux 里，排了的才写出自己的 .aux；\nofiles 时都不写，分不出来，就都算
+  const wrote = new Set([...text.matchAll(/^OUTPUT (.+)$/gm)].map((m) => resolve(here, m[1])))
+  const aux = wrote.has(resolve(here, `${stem}.aux`)) ? await readFile(join(cwd, `${stem}.aux`), 'utf8').catch(() => '') : ''
+  const chapters = [...aux.matchAll(/^\\@input\{"?([^{}"]+)\.aux"?\}/gm)].map((m) => resolve(here, m[1]))
+  const away = new Set(chapters.filter((p) => !wrote.has(`${p}.aux`)).map((p) => `${p}.tex`))
+  const [out, left] = [new Set<string>(), new Set<string>()]
   for (const [, p] of text.matchAll(/^INPUT (.+)$/gm)) {
     if (!/\.(tex|ltx|tikz)$/i.test(p)) continue
     const rel = posix(relative(home, resolve(here, p)))
-    if (above(rel) <= up && !isAbsolute(rel)) out.add(rel)
+    if (above(rel) > up || isAbsolute(rel)) continue
+    out.add(rel)
+    if (away.has(resolve(here, p))) left.add(rel)
   }
-  return [...out].sort()
+  return { inputs: [...out].sort(), left: [...left] }
 }
 
 /** 日志里的错误。缺文件时 TeX 随后报的“Emergency stop”没有信息，只留缺的是什么。 */
@@ -602,7 +618,9 @@ export async function sourceToPdf(s: SyncSource, file: string, from: number, to:
   const made = await readFile(s.synctexFile).then((b) => gunzipSync(b)).catch(() => null)
   const cache = made?.includes(join(OLD_CACHE, 'build') + sep) ? OLD_CACHE : CACHE
   const actual = await realpath(cache).catch(() => cache)
-  const bases = [...new Set([mirrorOf(s.buildKey, s.root, s.up, actual), mirrorOf(s.buildKey, s.root, s.up, cache), mirrorOf(s.buildKey, s.root, 0, cache)])]
+  const every = Array.from({ length: s.up + 1 }, (_, i) => s.up - i).flatMap((up) => [mirrorOf(s.buildKey, s.root, up, actual), mirrorOf(s.buildKey, s.root, up, cache)])
+  const known = every.filter((base) => made?.includes(base + sep))
+  const bases = [...new Set(known.length ? known : every)]
   // 文件夹之外的，记的是从主文件所在处出发、没有化简的路径
   const at = dirname(s.main)
   const names = bases.flatMap((base) => [join(base, file), `${base}/./${file}`, `${join(base, at)}/${posix(relative(at, file))}`])

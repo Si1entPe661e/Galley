@@ -9,6 +9,7 @@
 - If versions can't be saved, because the disk is full or was unplugged, Galley says so, saves them once it can, and asks before you quit
 - Update Source Files keeps files in Latin-1, GBK and other encodings byte for byte, apart from what the edits change. It leaves files alone that the paper doesn't use, and text that isn't in any version is recorded as one before it's overwritten. Before, accented letters could be damaged and changes made elsewhere lost
 - Compiling no longer overwrites a `.bbl` you edited by hand, or figures the paper draws itself
+- If your thesis uses `\includeonly`, the chapters it leaves out are left alone. A request for the whole paper used to edit them too, and Update Source Files saved those edits even though the PDF never showed them
 - A comment you're still typing is kept when you submit, open another paper, close the window or quit, and when a new version comes in
 - Papers and disks can be renamed or moved without losing versions kept outside the project, and a PDF can be renamed too
 - Edits that finish while Galley is quitting are kept. An option that can't be applied goes back to the one before. A chapter that can't be read for a moment is no longer taken for a deleted one

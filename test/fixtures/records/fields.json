@@ -36,12 +36,13 @@
     "sources": "Record<string, string>",
     "pdf": "string | null",
     "synctex": "string | null",
+    "inputs": "string[] (optional)",
     "building": "boolean",
     "buildError": "string (optional)",
     "late": "boolean (optional)",
     "proofs": "Proof[] (optional)",
     "knownErrors": "string[]",
-    "builds": "Record<string, { pdf: string | null; synctex: string | null }>",
+    "builds": "Record<string, Built>",
     "annotations": "Annotation[]",
     "groups": "Group[] (optional)",
     "undo": "boolean (optional)",
@@ -110,6 +111,11 @@
   "Reply": {
     "annotationId": "string",
     "text": "string"
+  },
+  "Built": {
+    "pdf": "string | null",
+    "synctex": "string | null",
+    "inputs": "string[] (optional)"
   },
   "Proof": {
     "pdf": "string",

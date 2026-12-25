@@ -78,6 +78,32 @@ test('编译错误会被报告', { timeout: 60000 }, async () => {
   assert.ok(r.errors.some((e) => /sections\/intro\.tex:\d+: Undefined control sequence/.test(e)), r.errors.join('\n'))
 })
 
+for (const engine of ['pdflatex', 'xelatex', 'lualatex'] as const)
+  test(`分得出 \\includeonly 没有排的是哪几章：${engine}`, { timeout: 60000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'zhupi-'))
+    dirs.push(dir)
+    mkdirSync(join(dir, 'chapters/ch1'), { recursive: true })
+    const files: Record<string, string> = {
+      'main.tex': '\\documentclass{book}\n\\includeonly{chapters/ch2}\n\\newcommand{\\chap}[1]{\\include{chapters/ch#1}}\n\\begin{document}\n\\include{chapters/第一章}\n\\include{chapters/my part}\n\\chap{1}\n\\chap{2}\n\\input{chapters/tail}\n\\end{document}\n',
+      'chapters/ch1.tex': 'One. \\input{chapters/ch1/more}\n',
+      ...Object.fromEntries(['第一章', 'my part', 'ch1/more', 'ch2', 'tail'].map((f) => [`chapters/${f}.tex`, 'Text.\n']))
+    }
+    for (const [f, t] of Object.entries(files)) writeFileSync(join(dir, f), t)
+    const key = `test-only-${engine}-${process.pid}`
+    keys.push(key)
+    const laid = async (main: string) => {
+      const { inputs, left, cut } = await compile(key, dir, 'main.tex', engine, { ...files, 'main.tex': main })
+      assert.ok(!cut && left.every((p) => inputs.includes(p)))
+      return inputs.filter((p) => !left.includes(p))
+    }
+    const only = await laid(files['main.tex'])
+    assert.deepEqual(only, ['chapters/ch2.tex', 'chapters/tail.tex', 'main.tex'])
+    // 全部都排；\nofiles 时不写 .aux，照样都算
+    const every = Object.keys(files).sort()
+    assert.deepEqual(await laid(files['main.tex'].replace(/\\includeonly.*\n/, '')), every)
+    if (engine === 'pdflatex') assert.deepEqual(await laid(files['main.tex'].replace(/\\includeonly.*\n/, '\\nofiles\n')), every)
+  })
+
 test('图表在文件夹之外：按原来的层级找到，缺文件时说明缺的是什么', { timeout: 60000 }, async () => {
   const top = fixture('paper')
   const dir = join(top, 'Reports')
