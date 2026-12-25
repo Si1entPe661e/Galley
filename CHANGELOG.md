@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.4 - 2026-12-24
+
 - Movement in the app is smoother. When you show or hide a sidebar, go between Before, After and Side by Side, or zoom, the page moves from where it was to where it ends up. It used to jump there, sometimes with a flash of a very small page in between
 - Going to an edit slides both pages together, and the options panel moves and resizes to the next edit without shaking. Scroll or press on the page partway and it stops where it is
 - Panels, sheets, messages, sidebars, folders, lists and chat replies come and go smoothly
