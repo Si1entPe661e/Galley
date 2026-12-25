@@ -6,7 +6,7 @@ import { words } from '../../shared/text'
 import type { Annotation, Doc, NewAnnotation, Rect, Version } from '../../shared/types'
 import { Icon } from '../icon'
 import { holding, locateChange, touching } from '../locate'
-import { type PdfFile, type Region, cropPng, openPdf, regionsToRects } from '../pdf'
+import { type PdfFile, type Region, cropPng, openPdf, rectsToRegions, regionsToRects } from '../pdf'
 import { type Draft, type Side, attempt, basis, changed, comparable, comparisonOf, get, laidOut, removeNote, revealNote, set, startGroup, versionOf } from '../state'
 import { followed, sight, stickAt } from '../sticky'
 import { Look } from './Tools'
@@ -37,7 +37,7 @@ async function placing(doc: Doc, v: Version, draft: Pick<Draft, 'side' | 'kind' 
         return (await Promise.all(hits.map((c) => locateChange(doc, v, c, target, clean ? 'old' : 'new', !clean && base.version !== v)))).flat()
       }
       let at: Region[] = inside ? await changed().catch(() => []) : []
-      if (!at.length) at = (await target.index).find(words(draft.quote).map((w) => w.t), page, 0.7) ?? (await changed().catch(() => []))
+      if (!at.length) at = (await target.index).same(words(draft.quote).map((w) => w.t), await file.index, rectsToRegions(draft.rects), 0.7) ?? (await changed().catch(() => []))
       found = regionsToRects(at)
     }
     if (clean) parentRects = found.length ? found : undefined

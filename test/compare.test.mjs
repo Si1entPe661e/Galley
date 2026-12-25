@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { copyFileSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { launch, ready, reopen, slow } from './driver.mjs'
@@ -145,6 +145,523 @@ for (const clean of [false, true]) test(`对照${clean ? '预览' : '标记'}：
   }
 })
 
+/** 去文件夹里的另一篇。 */
+async function paper(page, name, n) {
+  await page.locator(`.files button[title="${name}.pdf"]`).click()
+  await page.waitForFunction((name) => document.querySelector(`.files button[title="${name}.pdf"]`)?.getAttribute('aria-current') === 'true', name)
+  await ready(page, n, 60000)
+}
+
+/** 两份各页都错开的 PDF：在别处把表格改高，中间一段写长，最后一句也改了；开动画的那次，标题下面还多出两页多。two：文件夹里有两篇，还有相邻的两段整段重写。 */
+async function shifted(motion = false, two = false) {
+  let ui = await launch({ fixture: 'report', prepare: (root) => two && ['tex', 'pdf'].forEach((x) => copyFileSync(join(root, `main.${x}`), join(root, `other.${x}`))) })
+  if (two) for (const name of ['other', 'main']) await paper(ui.page, name, 1)
+  await ui.close()
+  const change = (name, f) => writeFileSync(join(ui.root, name), f(readFileSync(join(ui.root, name), 'utf8')))
+  change('tables/loans.tex', (t) => `\\renewcommand{\\arraystretch}{2.4}\n${t}`)
+  const more = Array.from({ length: 9 }, (_, i) => `第${i + 1}批延长开放的分馆另行核对了门禁与借还两套记录，相差不到百分之${i + 1}。`).join('')
+  const front = Array.from({ length: 100 }, (_, i) => `前言第${i + 1}条说明一处馆舍的开放时间、座位数目与藏书规模，数字取自第${i + 7}份年报。`).join('')
+  if (motion) change('sections/data.tex', (t) => `${front}\n\n${t}`)
+  const anew = (n, lines) => Array.from({ length: lines }, (_, i) => `重写的第${n}段第${i + 1}句，把抽样方法、分馆名单与统计口径重新交代一遍，编号${n * 20 + i}。`).join('')
+  change('sections/body.tex', (t) => {
+    const all = t.split('\n\n')
+    const plain = (p) => p && !p.startsWith('\\') && p.length > 80
+    if (two) all.splice(all.findIndex((p, i) => i > all.length / 5 && plain(p) && plain(all[i + 1])), 2, anew(1, 7), anew(2, 12))
+    return all.map((p, i) => (i === all.length >> 1 ? more + p : p)).join('\n\n').replace(/，[^，]*\s*$/, '，全文到此结束。\n')
+  })
+  ui = await reopen(ui, {}, undefined, motion)
+  const { page } = ui
+  const tops = () => page.evaluate(() => ['old', 'new'].map((s) => document.querySelector(`.pane[data-side="${s}"]`)?.scrollTop))
+  /** 两侧都看得到的各行：在左侧离视线多远、右侧比左侧低多少。 */
+  const lines = () => page.evaluate(() => {
+    const [a, b] = ['old', 'new'].map((s) => {
+      const p = document.querySelector(`.pane[data-side="${s}"]`)
+      const all = [...p.querySelectorAll('.textLayer span')].filter((e) => e.textContent.trim())
+      // 连着后面几段一起认：文中有相同的句子
+      return new Map(all.map((e, i) => [all.slice(i, i + 5).map((e) => e.textContent).join(''), e.getBoundingClientRect().top - p.getBoundingClientRect().top]).filter(([, y]) => y > 0 && y < p.clientHeight))
+    })
+    const eye = document.querySelector('.pane').clientHeight * 0.42
+    return [...a].filter(([t]) => b.has(t)).map(([t, y]) => ({ t, low: y > eye, far: Math.abs(y - eye), off: b.get(t) - y })).sort((p, q) => p.far - q.far)
+  })
+  const off = async (t) => (await lines()).find((l) => l.t.startsWith(t))?.off
+  const wheel = async (side, dy) => {
+    const box = await page.locator(`.pane[data-side="${side}"]`).boundingBox()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    for (let left = Math.abs(dy); left > 0; left -= 40) await page.mouse.wheel(0, Math.sign(dy) * Math.min(40, left))
+    await page.waitForTimeout(200)
+  }
+  /** 两侧看得到的第一个修改框有多高。 */
+  const frames = () => page.evaluate(() => ['old', 'new'].map((s) => { const p = document.querySelector(`.pane[data-side="${s}"]`); return Math.min(...[...p.querySelectorAll('.boxes path')].map((e) => e.getBoundingClientRect().top - p.getBoundingClientRect().top).filter((y) => y > 0)) }))
+  const lock = async () => {
+    await page.locator('.link button').click()
+    await page.waitForTimeout(200)
+  }
+  /** 开关预览，等右侧换好。 */
+  const flip = async () => {
+    const was = await page.locator('.pane[data-side="new"]').getAttribute('data-sha')
+    await preview(page)
+    await page.waitForFunction((was) => document.querySelector('.pane[data-side="new"]').dataset.sha !== was, was, { timeout: 60000 * slow })
+  }
+  await ready(page, 2, 60000)
+  return { ui, page, tops, lines, off, wheel, frames, lock, flip }
+}
+
+test('对照：自己摆齐后再锁定，照摆好的来；错开后再锁定，或者不动再锁定，回到同一处；跳到修改时两侧的框一样高', { timeout: 120000 * slow }, async () => {
+  const { ui, page, tops, lines, off, wheel, frames, lock, flip } = await shifted()
+  try {
+    await view(page, 2)
+    await flip()
+    await page.waitForFunction(() => ['old', 'new'].every((s) => document.querySelector(`.pane[data-side="${s}"] .textLayer`)?.textContent.includes('晚间指')))
+    await wheel('old', 80)
+
+    // 另一侧的表 2 差着一大截，把右侧滚到一样高
+    const table = '2:延长开放时间的分馆'
+    await lock()
+    const before = await off(table)
+    assert.ok(Math.abs(before) > 40, `${before}`)
+    await wheel('new', Math.round(before) + 3)
+    assert.ok(Math.abs(await off(table)) < 5)
+    const [left, right] = await tops()
+    await lock()
+    assert.ok(Math.abs(await off(table)) < 1, `锁定后没有照摆好的来：${await off(table)}`)
+    const kept = await tops()
+    assert.ok(Math.abs(kept[0] - left) < 5 && Math.abs(kept[1] - right) < 5, `锁定后跳到别处：${[left, right]} → ${kept}`)
+    // 还看得到时一直一样高
+    await wheel('new', 40)
+    assert.ok(Math.abs(await off(table)) < 1, `滚动后相差 ${await off(table)}`)
+    await wheel('new', -40)
+    // 滚走再滚回来，还是原来的样子；两侧都一样
+    for (const [side, dy] of [['old', 900], ['new', 900]]) {
+      await wheel(side, dy)
+      const [near] = await lines()
+      assert.ok(Math.abs(near.off) < 3, `滚动后同一行相差 ${near.off}：${near.t}`)
+      await wheel(side, -dy)
+      assert.ok(Math.abs(await off(table)) < 1, `滚回来以后相差 ${await off(table)}`)
+    }
+
+    // 摆齐差得最远的一行。它滚出去以后，另一侧先等着，再对上内容：等的时候不动它，分开再锁定，当场就对齐
+    await lock()
+    const [far] = (await lines()).sort((p, q) => q.off - p.off)
+    await wheel('new', Math.round(far.off))
+    await lock()
+    for (let i = 0; i < 40 && (await off(far.t)) !== undefined; i++) await wheel('old', 20)
+    await wheel('old', 40)
+    const [wait] = await lines()
+    assert.ok(Math.abs(wait.off) > 20, `没有在等：${wait.off}`)
+    await lock()
+    await lock()
+    const again = await off(wait.t)
+    assert.ok(Math.abs(again) < 3, `不动再锁定，仍相差 ${again}：${wait.t}`)
+
+    // 各滚各的，错开以后再锁定
+    await wheel('old', 1200)
+    await lock()
+    await wheel('new', 700)
+    assert.ok(!(Math.abs((await lines())[0]?.off) < 500))
+    await lock()
+    const [near] = await lines()
+    assert.ok(near && Math.abs(near.off) < 3, `重新锁定后同一行相差 ${near?.off}`)
+
+    // 跳到写长的那一段
+    await page.locator('.rows .row', { hasText: '批延长开放的分馆' }).click()
+    await page.waitForTimeout(500)
+    const [a, b] = await frames()
+    assert.ok(a < 200 && Math.abs(a - b) < 2, `两侧的框顶：${[a, b]}`)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('对照：分开时去一处修改，再锁定还是一样高；缩放、窗口变矮、换一篇以后开关预览都不动；论文末尾的方案看得全；不记得在哪里了也去得到', { timeout: 240000 * slow }, async () => {
+  const { ui, page, tops, wheel, lock, flip } = await shifted(false, true)
+  const rest = () => page.waitForTimeout(600)
+  const go = async (t) => {
+    await page.locator('.rows .row', { hasText: t }).click()
+    await rest()
+  }
+  /** 打开的那处的框，在看得到的各侧有多高。 */
+  const frames = () => page.evaluate(() => [...document.querySelectorAll('.pane')].map((p) => Math.min(...[...p.querySelectorAll('.boxes path.open')].map((e) => e.getBoundingClientRect().top - p.getBoundingClientRect().top))))
+  const steady = async (what) => {
+    for (const to of ['关上', '再打开']) {
+      const [was] = await tops()
+      await flip()
+      await rest()
+      const [now] = await tops()
+      assert.ok(Math.abs(now - was) < 2, `${what}，${to}预览，左侧从 ${was} 到了 ${now}`)
+    }
+  }
+  try {
+    // 修改在最后一页的末尾：方案整块都在窗口里
+    for (const n of [0, 1, 2]) {
+      await view(page, n)
+      await go('全文到此结束')
+      const [top, bottom, tall] = await page.evaluate(() => {
+        const e = document.querySelector('.change-panel')
+        const [a, b] = [e.closest('.pane'), e].map((x) => x.getBoundingClientRect())
+        return [b.top - a.top, b.bottom - a.top, a.height]
+      })
+      assert.ok(top > 50 && bottom < tall && bottom - top > 150, `第 ${n + 1} 种视图里，方案从 ${top} 到 ${bottom}，窗口高 ${tall}`)
+      await page.keyboard.press('Escape')
+    }
+
+    // 找到过的位置大家共用一份，放不下时丢掉最早的；丢了也照样去得到
+    await page.evaluate(() => {
+      const { set } = Map.prototype
+      Map.prototype.set = function (k, v) {
+        if (/^[0-9a-f]{64} /.test(k) && Array.isArray(v)) window.found = this
+        return set.call(this, k, v)
+      }
+    })
+    await flip()
+    await rest()
+    await page.waitForFunction(() => window.found?.size > 3)
+    await page.evaluate(() => window.found.clear())
+
+    // 相邻的两段都整段重写了，第二段的开头旁边没有一行是对得上的
+    await lock()
+    await go('重写的第2段')
+    const apart = await frames()
+    assert.ok(apart[0] < 200 && Math.abs(apart[0] - apart[1]) < 2, `分开时去一处修改，两侧的框顶：${apart}`)
+    await lock()
+    await rest()
+    const kept = await frames()
+    assert.ok(kept.every((y, i) => Math.abs(y - apart[i]) < 2), `锁定以后，框从 ${apart} 到了 ${kept}`)
+    await page.keyboard.press('Escape')
+
+    // 开关预览以后没有滚动过：放大，或者窗口变矮，左侧看着的都还在原处
+    await wheel('old', 900)
+    await steady('没有动过')
+    const box = await page.locator('.pane[data-side="old"]').boundingBox()
+    await page.mouse.move(box.x + 200, box.y + box.height * 0.85)
+    await page.keyboard.down('Control')
+    for (let i = 0; i < 10; i++) await page.mouse.wheel(0, -7)
+    await page.keyboard.up('Control')
+    await rest()
+    await steady('放大以后')
+    const size = (h) => ui.app.evaluate(({ BrowserWindow }, h) => { const w = BrowserWindow.getAllWindows()[0]; w.setContentSize(w.getContentSize()[0], h) }, h)
+    const tall = await page.evaluate(() => innerHeight)
+    // 最近滚的是右侧
+    await wheel('new', 60)
+    await size(tall - 220)
+    await rest()
+    await steady('窗口变矮以后')
+    await size(tall)
+
+    // 在一篇里读到后面，再去另一篇：停在开头，开关预览也不去别处
+    await view(page, 1)
+    await wheel('new', 2000)
+    await paper(page, 'other', 2)
+    for (const n of [1, 2]) {
+      await view(page, n)
+      await rest()
+    }
+    assert.deepEqual(await tops(), [0, 0])
+    await flip()
+    await rest()
+    await flip()
+    await rest()
+    assert.deepEqual(await tops(), [0, 0], '换了一篇，开关预览以后')
+
+    // 放大到下面放得下了，方案翻到下面，缩小又翻回上面；写到一半的要求还在
+    await go('全文到此结束')
+    const above = () => page.locator('.popover.above').count()
+    const field = page.locator('.change-panel footer input')
+    await field.fill('再短一点')
+    for (const [button, side] of [[1, 0], [0, 1]]) {
+      for (let i = 0; i < 12 && (await above()) !== side; i++) {
+        await page.locator('.toolbar .zoom button').nth(button).click()
+        await page.waitForTimeout(200)
+      }
+      assert.equal(await above(), side)
+      assert.equal(await field.inputValue(), '再短一点')
+    }
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('对照：切过来就是对齐的；开关预览时不动；连着滚时跟得上；滚到底停稳；换了 PDF 仍找得到修改与批注', { timeout: 180000 * slow }, async () => {
+  const { ui, page, tops, lines, wheel, frames, lock, flip } = await shifted(true)
+  /** 动画走完，眼前几页的文字也排出来了。 */
+  const rest = async () => {
+    await page.waitForTimeout(200)
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.effect.getTiming().iterations !== 1 || a.playState !== 'running') && [...document.querySelectorAll('.pane')].every((p) => {
+      const all = [...p.querySelectorAll('.page')].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 200 && r.top < 700 })
+      return all.length && all.every((e) => e.querySelector('.textLayer span'))
+    }))
+  }
+  /** 视线停在只有一侧才有的文字或空白里时，它的上面或下面是齐的；差不到半行的也算。 */
+  const level = async (what) => {
+    await rest()
+    const all = await lines()
+    const near = [true, false].map((low) => all.find((l) => l.low === low)).filter(Boolean)
+    assert.ok(near.some((l) => Math.abs(l.off) < 7), `${what}：视线上下的两行相差 ${near.map((l) => l.off)}`)
+  }
+  /** 每一帧都滚 dy，共 n 帧，再停手一秒。量出另一侧最久有多少毫秒没跟上、最远落后多少、两侧自己往回走了多少。 */
+  const steady = (side, dy, n) => page.evaluate(([side, dy, n]) => new Promise((done) => {
+    const panes = ['old', 'new'].map((s) => document.querySelector(`.pane[data-side="${s}"]`))
+    let [late, since, far, back, was, stop] = [0, 0, 0, 0, panes.map((p) => p.scrollTop), 0]
+    const go = (t) => {
+      const now = panes.map((p) => p.scrollTop)
+      back = Math.max(back, ...now.map((y, i) => (was[i] - y) * Math.sign(dy)))
+      was = now
+      const off = Math.max(...panes.map((p) => Math.abs(p.querySelector('.pages').getBoundingClientRect().top - p.getBoundingClientRect().top + p.scrollTop)))
+      far = Math.max(far, off)
+      since = off > 20 ? since || t : 0
+      late = Math.max(late, since && t - since)
+      // 与真的滚轮一样，在两帧之间到
+      if (n-- > 0) setTimeout(() => panes[side === 'old' ? 0 : 1].dispatchEvent(new WheelEvent('wheel', { deltaY: dy, bubbles: true, cancelable: true })))
+      else stop ||= t + 1000
+      if (stop && t > stop) done({ late, far, back })
+      else requestAnimationFrame(go)
+    }
+    requestAnimationFrame(go)
+  }), [side, dy, n])
+  const same = async (was, what) => {
+    await rest()
+    const now = await tops()
+    assert.ok(now.every((y, i) => Math.abs(y - was[i]) < 2), `${what}：${was} → ${now}`)
+  }
+  try {
+    // 在“修改后”读到一处，再切到对照
+    await view(page, 1)
+    await flip()
+    for (const dy of [4700, 700]) {
+      await wheel('new', dy)
+      await view(page, 2)
+      await level('切到对照')
+      await view(page, 1)
+      await rest()
+    }
+    // 分开滚动时，切过来也先对齐
+    await view(page, 2)
+    await lock()
+    await view(page, 1)
+    await wheel('new', 400)
+    await view(page, 2)
+    await level('分开滚动时切到对照')
+    await lock()
+    await level('再锁定')
+
+    // 右侧滚动以后，去“修改前”再回来：左侧还停在原来那一行
+    const read = async () => {
+      await rest()
+      return page.evaluate(() => {
+        const p = document.querySelector('.pane[data-side="old"]')
+        const eye = p.clientHeight * 0.42
+        const far = (e) => Math.abs(e.getBoundingClientRect().top - p.getBoundingClientRect().top - eye)
+        const all = [...p.querySelectorAll('.textLayer span')].filter((e) => e.textContent.trim())
+        const i = all.map(far).reduce((best, y, i, ys) => (y < ys[best] ? i : best), 0)
+        return all.slice(i, i + 5).map((e) => e.textContent).join('')
+      })
+    }
+    await wheel('new', 200)
+    await view(page, 0)
+    const there = await read()
+    await view(page, 2)
+    assert.equal(await read(), there, '从修改前切到对照，左侧换了地方')
+    await level('从修改前切到对照')
+    // 去过“修改前”，预览就关了
+    await flip()
+
+    // 在右侧滚动以后开关预览；没有滚动就再锁定
+    await wheel('new', 300)
+    await rest()
+    let at = await tops()
+    await lock()
+    await lock()
+    await same(at, '没有滚动，锁定后却动了')
+    for (const what of ['关上预览', '再打开预览']) {
+      await flip()
+      await level(what)
+      assert.ok(Math.abs((await tops())[0] - at[0]) < 2, `${what}，左侧却动了`)
+    }
+
+    // 停在只有右侧才有的一页中间，关上预览再打开，还是那里
+    await wheel('new', -9000)
+    await wheel('new', 700)
+    await rest()
+    at = await tops()
+    await flip()
+    await rest()
+    assert.ok(at[1] - (await tops())[1] > 100, '关上预览，右侧没有照着左侧')
+    await flip()
+    await same(at, '再打开预览，换了地方')
+
+    // 从开头慢慢滚：另一侧要多走两页多，也边滚边走。连着滚过几页：滑一小会儿就跟上
+    await wheel('old', -4000)
+    await rest()
+    const { far } = await steady('old', 1, 90)
+    assert.ok(far > 50 && far < 500, `另一侧没有边滚边走：落后 ${Math.round(far)}`)
+    await wheel('old', -4000)
+    await rest()
+    const { late } = await steady('old', 5, 400)
+    assert.ok(late > 0 && late < 900, `另一侧一直没有跟上：${Math.round(late)} 毫秒`)
+    await level('连着滚')
+
+    // 滚到底，停下来以后不自己往回跳
+    await wheel('new', 9000)
+    await wheel('new', -900)
+    await rest()
+    const { back } = await steady('new', 15, 70)
+    assert.ok(back < 2, `滚到底又往回跳了 ${back}`)
+    at = await tops()
+    await wheel('new', 100)
+    await same(at, '还没有到底')
+
+    // 刚换上页数少的 PDF，就去最后一页的修改；再换回来
+    const last = page.locator('.rows .row', { hasText: '全文到此结束' })
+    await last.click()
+    await rest()
+    for (const what of ['关上预览', '再打开预览']) {
+      await page.evaluate(() => new Promise((done) => {
+        const sha = () => document.querySelector('.pane[data-side="new"]').dataset.sha
+        const was = sha()
+        document.querySelector('.toolbar [aria-label="预览"]').click()
+        const go = () => {
+          if (sha() === was) return requestAnimationFrame(go)
+          ;[...document.querySelectorAll('.rows .row')].find((e) => e.textContent.includes('全文到此结束')).click()
+          done()
+        }
+        go()
+      }))
+      await page.waitForTimeout(1500)
+      const [a, b] = await frames()
+      assert.ok(a < 920 && Math.abs(a - b) < 2, `${what}就去最后一处修改，两侧的框：${[a, b]}`)
+    }
+    await page.keyboard.press('Escape')
+
+    // 右侧一页末尾的批注，引文在文中重复了好几处：点了就看得到，左侧标出的是同一处，也一样高
+    await wheel('new', -9000)
+    await wheel('new', 4340)
+    await rest()
+    const text = await page.evaluate(() => {
+      const [a, b] = ['old', 'new'].map((s) => document.querySelector(`.pane[data-side="${s}"]`))
+      const left = [...a.querySelectorAll('.textLayer span')].map((e) => e.textContent)
+      const page = [...b.querySelectorAll('.page')].find((e) => e.getBoundingClientRect().bottom > 400)
+      const low = (e) => page.getBoundingClientRect().bottom - e.getBoundingClientRect().top
+      return [...page.querySelectorAll('.textLayer span')].find((e) => low(e) < 170 && e.textContent.length > 14 && left.filter((x) => x.includes(e.textContent)).length > 1).textContent
+    })
+    await ui.note(text, text, '这一行', 1, 'new')
+    await wheel('new', -1500)
+    await page.locator('.rows .row', { hasText: '这一行' }).click()
+    await rest()
+    const [z, y] = await page.evaluate(() => ['old', 'new'].map((s) => { const p = document.querySelector(`.pane[data-side="${s}"]`); return Math.min(...[...p.querySelectorAll('.notes rect')].map((e) => e.getBoundingClientRect().top - p.getBoundingClientRect().top)) }))
+    assert.ok(y > 74 && y < 500, `批注的那一行在 ${y}`)
+    assert.ok(Math.abs(y - z) < 2, `批注的那一行，左侧在 ${z}，右侧在 ${y}`)
+    // 旁边连着数字的几段也一样高，说明左侧不是另一处相同的句子
+    const beside = (await lines()).filter((l) => /\d/.test(l.t) && l.far < 400)
+    assert.ok(beside.length && beside.some((l) => Math.abs(l.off) < 2), `旁边的文字相差 ${beside.map((l) => l.off)}`)
+    await page.keyboard.press('Escape')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('批注一个到处都有的词：在另一份 PDF 里、换了方案、重新打开以后都还是那一处，告诉 Codex 的也是那一行', { timeout: 180000 * slow }, async () => {
+  let ui = await launch()
+  const sha = () => ui.page.locator('.pane[data-side="new"]').getAttribute('data-sha')
+  const changed = (was) => ui.page.waitForFunction((was) => document.querySelector('.pane[data-side="new"]').dataset.sha !== was, was, { timeout: 60000 * slow })
+  // 词、所在的几个字、在源文件的哪一行
+  const picks = [
+    ['noise', 'who dislike noise', 'intro.tex', 4], ['homes', 'by comparing homes', 'intro.tex', 4], ['prices', 'lowers prices by', 'intro.tex', 6],
+    ['homes', 'sample to homes', 'results.tex', 2], ['homes', 'bigger for homes', 'results.tex', 19], ['prices', 'decibels, prices', 'results.tex', 19], ['noise', 'adapt to noise', 'results.tex', 19], ['prices', 'home prices', 'results.tex', 24]
+  ]
+  /** 双击 near 里的 word，写一条批注。 */
+  const mark = async (word, near, comment) => {
+    const spot = () => ui.page.evaluate(([word, near]) => {
+      for (const e of document.querySelectorAll('.pane[data-side="new"] .textLayer span')) {
+        const at = e.firstChild?.nodeType === 3 ? e.firstChild.data.indexOf(near) : -1
+        if (at < 0) continue
+        e.scrollIntoView({ block: 'center' })
+        const r = document.createRange()
+        r.setStart(e.firstChild, at + near.indexOf(word))
+        r.setEnd(e.firstChild, at + near.indexOf(word) + word.length)
+        const b = r.getBoundingClientRect()
+        return [b.x + b.width / 2, b.y + b.height / 2]
+      }
+    }, [word, near])
+    for (let n = 0; !(await spot()); n++) {
+      assert.ok(n < 30, `找不到：${near}`)
+      await ui.page.evaluate((n) => (document.querySelector('.pane[data-side="new"]').scrollTop = n * 300), n)
+      await ui.page.waitForTimeout(150)
+    }
+    await ui.page.waitForTimeout(150)
+    await ui.page.mouse.dblclick(...(await spot()))
+    await ui.page.locator('.composer').waitFor()
+    await ui.page.keyboard.type(comment)
+    await ui.page.keyboard.press('Enter')
+    await ui.page.locator('.composer').waitFor({ state: 'detached' })
+  }
+  /** 点开每一条，看标记盖着的是哪几个字。 */
+  const marked = async () => {
+    const out = []
+    for (const [i, [word, near]] of picks.entries()) {
+      await ui.page.locator('.rows .row', { hasText: `批注${i}号` }).click()
+      const under = await ui.page.waitForFunction(() => {
+        const r = document.querySelector('.pane[data-side="new"] .notes .on rect')?.getBoundingClientRect()
+        if (!r || r.top < 0 || r.bottom > innerHeight) return null
+        const [x, y] = [r.x + r.width / 2, r.y + r.height / 2]
+        for (const e of document.querySelectorAll('.pane[data-side="new"] .textLayer span')) {
+          const b = e.getBoundingClientRect()
+          if (e.firstChild?.nodeType === 3 && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return { text: e.firstChild.data, at: Math.round(((x - b.left) / b.width) * e.firstChild.data.length) }
+        }
+        return null
+      }).then((h) => h.jsonValue(), () => ({ text: '', at: 0 }))
+      const want = under.text.indexOf(near) + near.indexOf(word) + word.length / 2
+      out.push(under.text.includes(near) && Math.abs(under.at - want) < 5 ? near : under.text.slice(Math.max(0, under.at - 20), under.at + 20))
+      await ui.page.keyboard.press('Escape')
+    }
+    return out
+  }
+  const right = picks.map(([, near]) => near)
+  try {
+    const long = Array.from({ length: 8 }, (_, i) => `In year ${i + 1} the airport added ${i + 3} routes and the city gained ${i + 5} thousand jobs.`).join(' ')
+    await ui.note('Airports are important', 'for cities.', `换成 ${long}`)
+    await ui.page.locator('.dock .primary').click()
+    await ready(ui.page, 2)
+    await view(ui.page, 1)
+    await ui.page.waitForTimeout(500)
+    // 没开预览时，写在上一版的 PDF 上
+    for (const [i, [word, near]] of picks.entries()) if (i % 2) await mark(word, near, `批注${i}号`)
+    let was = await sha()
+    await preview(ui.page)
+    await changed(was)
+    await ui.page.waitForTimeout(500)
+    for (const [i, [word, near]] of picks.entries()) if (!(i % 2)) await mark(word, near, `批注${i}号`)
+    await ui.page.locator('.inspector [role=radio]').nth(1).click()
+    assert.deepEqual(await marked(), right, '打开预览以后')
+    // 换回原文，后面的都往前挪
+    was = await sha()
+    await ui.page.locator('.inspector [role=radio]').nth(0).click()
+    await ui.page.locator('.rows .row').first().click()
+    await ui.page.locator('.change-panel .option.original').click()
+    await changed(was)
+    await ui.page.waitForFunction(() => !document.querySelector('.pane[data-side="new"] .textLayer').textContent.includes('In year'))
+    await ui.page.keyboard.press('Escape')
+    await ui.page.locator('.inspector [role=radio]').nth(1).click()
+    assert.deepEqual(await marked(), right, '换了方案以后')
+    await ui.close()
+    ui = await reopen(ui)
+    await view(ui.page, 1)
+    if ((await ui.page.locator('.toolbar [aria-label="预览"]').getAttribute('aria-pressed')) !== 'true') await preview(ui.page)
+    await ui.page.waitForTimeout(1000)
+    await ui.page.locator('.inspector [role=radio]').nth(1).click()
+    assert.deepEqual(await marked(), right, '重新打开以后')
+    await ui.page.locator('.dock .primary').click()
+    await ready(ui.page, 3)
+    const asked = JSON.parse(readFileSync(join(ui.base, 'data/asked.jsonl'), 'utf8').trim().split('\n').at(-1))[0].text
+    const told = [...asked.matchAll(/<annotation id="\d+">([\s\S]*?)<\/annotation>/g)].map(([, t]) => [Number(t.match(/批注(\d)号/)[1]), t.match(/source position: sections\/(\S+), around line (\d+)/)?.slice(1).join(' ')])
+    assert.deepEqual(told.sort((a, b) => a[0] - b[0]).map((x) => x[1]), picks.map(([, , file, line]) => `${file} ${line}`))
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
 /** 在“修改后”改写处的文字上拖选并批注。 */
 async function drag({ page }, comment) {
   const box = await page.evaluate(() => {
@@ -161,6 +678,57 @@ async function drag({ page }, comment) {
   await page.keyboard.press('Enter')
   await page.locator('.composer').waitFor({ state: 'detached' })
 }
+
+test('对照：打开一处修改来回换方案，它在两侧都停在原处', { timeout: 90000 * slow }, async () => {
+  const ui = await launch()
+  const { page } = ui
+  const sha = () => page.locator('.pane[data-side="new"]').getAttribute('data-sha')
+  const changed = (was) => page.waitForFunction((was) => document.querySelector('.pane[data-side="new"]').dataset.sha !== was, was, { timeout: 60000 * slow })
+  /** 打开的那处的框，在两侧各有多高。 */
+  const frames = () => page.evaluate(() => ['old', 'new'].map((s) => { const p = document.querySelector(`.pane[data-side="${s}"]`); return Math.min(...[...p.querySelectorAll('.boxes path.open')].map((e) => e.getBoundingClientRect().top - p.getBoundingClientRect().top)) }))
+  try {
+    const long = Array.from({ length: 14 }, (_, i) => `In year ${i + 1} the airport added ${i + 3} routes and the city gained ${i + 5} thousand jobs.`).join(' ')
+    await ui.note('Airports are important', 'for cities.', `换成 ${long}`)
+    await page.locator('.dock .primary').click()
+    await ready(page, 2)
+    await view(page, 2)
+    let was = await sha()
+    await preview(page)
+    await changed(was)
+    for (const side of ['old', 'new']) {
+      await page.locator('.rows .row').first().click()
+      await page.waitForTimeout(500)
+      if (side === 'new') {
+        // 改在右侧点开它
+        await page.keyboard.press('Escape')
+        const [, y] = await page.evaluate(() => ['old', 'new'].map((s) => { const p = document.querySelector(`.pane[data-side="${s}"]`); return p.querySelector('.boxes path').getBoundingClientRect().top - p.getBoundingClientRect().top }))
+        const box = await page.locator('.pane[data-side="new"]').boundingBox()
+        await page.mouse.click(box.x + box.width / 2, box.y + y + 20)
+        await page.locator('.pane[data-side="new"] .change-panel').waitFor()
+        await page.waitForTimeout(300)
+      }
+      const box = await page.locator(`.pane[data-side="${side}"]`).boundingBox()
+      for (const key of ['0', '1', '0', '1']) {
+        // 滚过一点再换：不是照原样换回去
+        await page.mouse.move(box.x + 6, box.y + box.height / 2)
+        await page.mouse.wheel(0, 8)
+        await page.waitForTimeout(200)
+        const at = await frames()
+        assert.ok(Math.abs(at[0] - at[1]) < 2, `两侧的框顶：${at}`)
+        was = await sha()
+        await page.keyboard.press(key)
+        await changed(was)
+        await page.waitForTimeout(700)
+        const now = await frames()
+        assert.ok(now.every((y, i) => Math.abs(y - at[i]) < 2), `在${side === 'old' ? '左' : '右'}侧换成 ${key}，框从 ${at} 到了 ${now}`)
+      }
+      await page.keyboard.press('Escape')
+    }
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
 
 test('修改后：版面不动，标出删除、替换、只删几个字、格式与公式', { timeout: 90000 * slow }, async () => {
   const ui = await launch()

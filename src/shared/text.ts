@@ -117,6 +117,53 @@ export function align(needle: string[], hay: string[], from = 0, to = hay.length
   return { start: from + bestStart, end: from + bestEnd, ratio: bestGain / total }
 }
 
+/** 每个只出现一次的词串（连着 run 个词）从第几个词起；出现过几次的为 -1。 */
+export function once(words: string[], run = 6): Map<string, number> {
+  const m = new Map<string, number>()
+  for (let i = 0; i + run <= words.length; i++) {
+    const k = words.slice(i, i + run).join(' ')
+    m.set(k, m.has(k) ? -1 : i)
+  }
+  return m
+}
+
+/** 一份文字与其中只出现一次的词串。 */
+export interface Marked {
+  words: string[]
+  once: Map<string, number>
+}
+
+/** a 里从第 i 个词起的 needle 在 b 的哪里。一样的有好几处时，取旁边的文字也对得上的那处；找不到时为 null。 */
+export function counterpart(needle: string[], i: number, a: Marked, b: Marked): Match | null {
+  /** 前面（后面）最近的几处、两份都只出现一次的词串，说它在哪里。 */
+  const say = (step: 1 | -1) => {
+    const out: number[] = []
+    for (let j = i; j >= 0 && j < a.words.length && Math.abs(j - i) < 400 && out.length < 12; j += step) {
+      const run = a.words.slice(j, j + 6).join(' ')
+      const at = a.once.get(run) === j ? (b.once.get(run) ?? -1) : -1
+      if (at >= 0) out.push(at + i - j)
+    }
+    return out
+  }
+  // 带着编号的一串，加了一张表以后说的是另一张；多数说在哪里才算
+  const all = [...say(-1), ...say(1)]
+  const votes = (x: number) => all.filter((y) => Math.abs(y - x) < 60).length
+  const near = [...new Set(all)].sort((p, q) => votes(q) - votes(p))
+  const at = near.find((x) => needle.every((w, n) => b.words[x + n] === w))
+  if (at !== undefined) return { start: at, end: at + needle.length, ratio: 1 }
+  // 这里改过几个字，就在附近找；长的一段里可能隔着注释，没有找全就看远一点
+  const long = needle.length > 20
+  let best: Match | null = null
+  for (const room of long ? [8, 25, 60, 160] : [8, 25, 60]) {
+    for (const x of near) {
+      const hit = align(needle, b.words, Math.max(0, x - room), Math.min(b.words.length, x + needle.length + room))
+      if (hit && hit.ratio >= 0.7 && hit.ratio > (best?.ratio ?? 0) + 0.005) best = hit
+    }
+    if (best && (!long || best.ratio > 0.995)) break
+  }
+  return best
+}
+
 export type DiffPart = { kind: 'same' | 'add' | 'del'; text: string }
 
 const PIECE =

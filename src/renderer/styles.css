@@ -473,6 +473,8 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .popover { position: absolute; z-index: 5; }
 /* 动画加在玻璃自己身上：外层半透明时，里面的 backdrop-filter 看不到后面的页面，会到最后一帧才突然模糊 */
 .popover > * { animation: pop var(--medium) var(--spring); transform-origin: var(--from) 0; }
+/* 自己不占地方，页面不会因此多滚出一截 */
+.popover.above { height: 0; }
 .popover.above > * { transform: translateY(-100%); }
 .popover > [data-sizing] > * { width: var(--final); }
 @keyframes pop { from { opacity: 0; scale: 0.94; } }

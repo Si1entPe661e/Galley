@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { align, applyEdits, diff, joinAccents, locate, plainTex, restoreEscapes, words, settle } from '../src/shared/text'
+import { align, applyEdits, counterpart, diff, joinAccents, locate, once, plainTex, restoreEscapes, words, settle } from '../src/shared/text'
 import { spans } from '../src/shared/notes'
 
 const toks = (s: string) => words(s).map((w) => w.t)
@@ -23,6 +23,55 @@ test('align 在含公式碎片的正文里找到句子', () => {
   assert.equal(hay[m.start], 'the')
   assert.equal(hay[m.end - 1], 'columns')
   assert.ok(m.ratio > 0.95)
+})
+
+test('文中有好几处一样的词句：在另一份里找到的是同一处', () => {
+  const part = (i: number) => `In sample ${i} the estimate for region ${i * 7} is robust to weather. The result holds for group ${i + 40} as well.`
+  const table = 'Table 2 lists stations 11 12 13 14 15 16 and readings 21 22 23 24 25 26'
+  const old = [part(1), part(2), table, part(3), part(4), part(5)]
+  // 前面加了两段，表挪到最后，第四段改了几个字
+  const fresh = [part(8), part(9), part(1), part(2), part(3), part(4).replace('is robust to weather', 'stays quite robust to bad weather'), part(5), table]
+  const mark = (parts: string[]) => { const words = toks(parts.join(' ')); return { words, once: once(words) } }
+  const [a, b] = [old, fresh].map(mark)
+  /** 第 n 处 quote 从第几个词起。 */
+  const nth = (words: string[], quote: string[], n: number) => words.flatMap((_, i) => (quote.every((w, k) => words[i + k] === w) ? [i] : []))[n]
+  for (const text of ['robust', 'the result holds', 'the estimate for region']) for (const [i, j] of [[0, 2], [1, 3], [2, 4], [3, 5], [4, 6]]) {
+    const quote = toks(text)
+    const [from, to] = [nth(a.words, quote, i), nth(b.words, quote, j)]
+    assert.equal(counterpart(quote, from, a, b)?.start, to, `第 ${i + 1} 处 ${text}`)
+    assert.equal(counterpart(quote, to, b, a)?.start, from, `反过来：第 ${i + 1} 处 ${text}`)
+  }
+  // 前面紧挨着挪走的表，后面又改了一个字
+  const c = mark(fresh.map((p) => p.replace('sample 3 the', 'sample 3 our')))
+  assert.equal(counterpart(toks('in sample'), nth(a.words, toks('in sample'), 2), a, c)?.start, nth(c.words, toks('in sample'), 4))
+  assert.equal(counterpart(['robust'], nth(a.words, ['robust'], 0), a, mark(['nothing in common here at all, though robust'])), null)
+})
+
+test('前面多了一张表，编号都往后挪：表题找到的仍是原来那张', () => {
+  const titles = ['pre opening noise', 'house size', 'household income', 'distance to the runway']
+  const part = (name: string) => `The next table splits the sample by ${name} and keeps every home that was sold at least twice in the ${name} data`
+  const table = (n: number, name: string) => `Table ${n} Effect of the runway opening on log prices by ${name}`
+  const [old, fresh] = [0, 1].map((more) => {
+    const list = toks([...(more ? ['Table 1 Summary statistics of all homes'] : []), ...titles.flatMap((name, i) => [part(name), table(i + 1 + more, name)])].join(' '))
+    return { words: list, once: once(list) }
+  })
+  titles.forEach((name, i) => {
+    const [quote, there] = [toks(table(i + 1, name)), toks(table(i + 2, name))]
+    const at = (list: string[], of: string[]) => list.findIndex((_, k) => of.every((w, n) => list[k + n] === w))
+    assert.equal(counterpart(quote, at(old.words, quote), old, fresh)?.start, at(fresh.words, there), name)
+  })
+})
+
+test('选中的一大段在另一份里断到下一页，中间隔着脚注：从头到尾都找到', () => {
+  const part = (k: number, n: number) => Array.from({ length: n }, (_, i) => `w${k}x${i}`).join(' ')
+  const quote = toks(part(2, 90))
+  const mark = (text: string) => { const list = toks(text); return { words: list, once: once(list) } }
+  const old = mark([part(1, 200), quote.join(' '), part(3, 200)].join(' '))
+  for (const [cut, note] of [[45, 30], [70, 60], [20, 60]]) {
+    const fresh = mark([part(8, 90), part(1, 200), quote.slice(0, cut).join(' '), part(9, note), quote.slice(cut).join(' '), part(3, 200)].join(' '))
+    const hit = counterpart(quote, 200, old, fresh)!
+    assert.deepEqual([hit.start, hit.end], [290, 290 + 90 + note], `断在第 ${cut} 个词`)
+  }
 })
 
 test('align 对不相干内容给出低分', () => {

@@ -9,7 +9,7 @@ import { figureAt, figureOf, pictured, spread } from '../figure'
 import { GAP, starts } from '../flow'
 import { gradually, turn } from '../later'
 import { Before, SLOW, awake, leaving, onResize, settle, still, unsettle } from '../motion'
-import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, outline, pdfAt, rectsToRegions, regionsToRects } from '../pdf'
+import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, outline, pdfAt, rectsToRegions, regionsToRects, textOf } from '../pdf'
 import { PLAIN, holding, placed, placedAt } from '../locate'
 import { type Block, type Mark, addedIn, cramped, labelsOf, markAt, marked, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
@@ -19,7 +19,7 @@ import { ChangePanel } from './ChangePanel'
 import { Composer, moveNote } from './Composer'
 import { Peek, Swap } from './Shot'
 import { Stickies } from './Sticky'
-import { bind, drive, ease, halt, panes, place, restore, riding, scrolled, sync, zoomTo } from './panes'
+import { arrive, bind, drive, ease, gone, halt, panes, place, riding, scrolled, zoomTo } from './panes'
 
 const TOP = 74
 const SIDE = 28
@@ -36,16 +36,24 @@ function usePdf(docId: string, sha: string | null): PdfFile | null {
   return pdfAt(docId, sha) ?? file
 }
 
-/** 各处修改的位置。找到过的直接用，其余从眼前的页开始，在后台补齐。 */
-function useRegions(doc: Doc, v: Version, changes: Change[], file: PdfFile | null, side: Side, patched: boolean, here: () => number) {
+/** 换了一份更短的 PDF，原来的位置可能已经没有那一页。 */
+const onPaper = (file: PdfFile | null, rs: Region[] = []) => rs.filter((r) => !file || r.page <= file.sizes.length)
+
+/** 各处修改的位置，和其中在现在这份 PDF 里找到了的。找到过的直接用，其余从眼前的页开始，在后台补齐。 */
+function useRegions(doc: Doc, v: Version, changes: Change[], file: PdfFile | null, side: Side, patched: boolean, here: () => number): [Map<string, Region[]>, { current: Map<string, Region[]> }] {
   const key = `${file?.sha} ${v.id} ${side} ${patched} ${(side === 'new' ? v : versionOf(doc, v.parentId))?.synctex} ${changes.map((c) => `${c.id}:${side === 'new' ? c.chosen : ''}`).join()}`
   const [found, setFound] = useState<{ key: string; all: Map<string, Region[]> }>({ key: '', all: new Map() })
   const last = useRef(found.all)
+  // 自己记着：大家共用的那一份放不下时，会丢掉最早找到的
+  const sure = useRef(new Map<string, Region[]>())
   const ready = useMemo(() => {
     const out = new Map<string, Region[]>()
+    sure.current = new Map()
     for (const c of changes) {
+      const hit = file && placedAt(doc, v, c, file, side, patched)
+      if (hit) sure.current.set(c.id, hit)
       // 还没有找到的先留在原来的位置
-      const at = (file && placedAt(doc, v, c, file, side, patched)) ?? last.current.get(c.id)
+      const at = hit ?? onPaper(file, last.current.get(c.id))
       if (at) out.set(c.id, at)
     }
     return out
@@ -55,7 +63,7 @@ function useRegions(doc: Doc, v: Version, changes: Change[], file: PdfFile | nul
     const rest = changes.filter((c) => !placedAt(doc, v, c, file, side, patched))
     if (!rest.length) return
     let live = true
-    const out = new Map(ready)
+    const [out, own] = [new Map(ready), sure.current]
     void (async () => {
       const index = await file.index
       if (!live) return
@@ -69,43 +77,50 @@ function useRegions(doc: Doc, v: Version, changes: Change[], file: PdfFile | nul
         rest,
         far,
         () => live,
-        async (c) => out.set(c.id, await placed(doc, v, c, file, side, patched).catch(() => [])),
+        async (c) => {
+          const rs = await placed(doc, v, c, file, side, patched).catch(() => [])
+          for (const m of [out, own]) m.set(c.id, rs)
+        },
         () => setFound({ key, all: new Map(out) })
       )
     })()
     return () => void (live = false)
   }, [key])
-  return (last.current = found.key === key ? found.all : ready)
+  return [(last.current = found.key === key ? found.all : ready), sure]
 }
 
 /** 批注的位置随 PDF 变化时，按所选文字重新定位。 */
-function useNotes(list: { a: Annotation; rects: Rect[]; pdf: string | null; ids?: string[] }[], file: PdfFile | null, changed: Map<string, Region[]>) {
-  const [moved, setMoved] = useState<Map<string, Region[]>>(new Map())
+function useNotes(docId: string, list: { a: Annotation; rects: Rect[]; pdf: string | null; ids?: string[] }[], file: PdfFile | null, changed: Map<string, Region[]>) {
+  const [moved, setMoved] = useState<{ key: string; all: Map<string, Region[]> }>({ key: '', all: new Map() })
   const key = `${file?.sha} ${list.map((x) => x.a.id).join()}`
   useEffect(() => {
     if (!file) return
     let live = true
     const stale = list.filter((x) => x.pdf && x.pdf !== file.sha && (x.a.quote || x.a.kind === 'note'))
-    void file.index.then((index) => {
+    void file.index.then(async (index) => {
       const out = new Map<string, Region[]>()
       for (const { a } of stale) {
         if (a.kind === 'note' && a.rects.length) {
           out.set(a.id, rectsToRegions(followed(index, a).slice(0, 1)))
           continue
         }
-        const r = index.find(words(a.quote).map((w) => w.t), a.rects[0]?.page)
+        const quote = words(a.quote).map((w) => w.t)
+        const was = await textOf(docId, a.pdf!)
+        const r = was ? index.same(quote, was, rectsToRegions(a.rects)) : index.find(quote, a.rects[0]?.page)
         if (r) out.set(a.id, r)
       }
-      if (live) setMoved(out)
+      if (live) setMoved({ key, all: out })
     })
     return () => void (live = false)
   }, [key])
   return list.map(({ a, rects, pdf, ids }) => {
-    if (a.kind === 'note') return { a, regions: moved.get(a.id) ?? rectsToRegions(rects.slice(0, 1)) }
+    /** 位置是在现在这份 PDF 里的，不是换之前留下的。 */
+    const sure = !pdf || pdf === file?.sha || moved.key === key
+    const found = moved.all.get(a.id)
+    if (a.kind === 'note') return { a, sure, regions: onPaper(file, found ?? rectsToRegions(rects.slice(0, 1))) }
     // 所在的句子又换了方案时，跟到那处修改上
     const at = pdf && pdf !== file?.sha ? (ids ?? a.changeIds ?? []).flatMap((id) => changed.get(id) ?? []) : []
-    const found = moved.get(a.id)
-    return { a, regions: a.parentRects && at.length ? at : (found ?? (at.length ? at : rectsToRegions(rects))) }
+    return { a, sure, regions: onPaper(file, a.parentRects && at.length ? at : (found ?? (at.length ? at : rectsToRegions(rects)))) }
   })
 }
 
@@ -357,9 +372,10 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   /** 眼前的页。 */
   const page = useRef((): number => 1)
   const here = () => page.current()
-  const regions = useRegions(doc, v, changes, file, fresh || !compare ? 'new' : 'old', fresh && patched, here)
+  const shows: Side = fresh || !compare ? 'new' : 'old'
+  const [regions, sure] = useRegions(doc, v, changes, file, shows, fresh && patched, here)
   const marks = useMarks(fresh || (split && !after) ? NONE : changes, file, regions, here, !after)
-  const patches = useRegions(doc, shown, base.patches, file, 'old', true, here)
+  const [patches] = useRegions(doc, shown, base.patches, file, 'old', true, here)
 
   // 重新排好的那份在后台打开，切换到预览、指向图表时不用再等
   const next = compare && !fresh && !v.building ? v.pdf : null
@@ -382,6 +398,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   }, [next])
 
   const notes = useNotes(
+    doc.id,
     useMemo(
       () =>
         compare && !fresh
@@ -430,6 +447,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     return () => {
       panes.fit.delete(fit)
       off()
+      gone(side)
     }
   }, [])
 
@@ -449,13 +467,16 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   const left = (page: number) => (file ? (width - file.sizes[page - 1][0] * scale) / 2 : 0)
 
   const key = `${doc.id}/${v.id}`
+  /** 一处修改或批注的位置，在现在这份 PDF 里找到了才有。 */
+  const at = useRef((_: string): Region[] | undefined => undefined)
+  at.current = (id) => (changes.some((c) => c.id === id) ? sure.current.get(id) : notes.find((x) => x.a.id === id && x.sure)?.regions)
   const listed = useRef(notes)
   listed.current = notes
   const before = useRef<{ file: PdfFile; scale: number; width: number; toU: (px: number) => number } | null>(null)
   const seen = useRef({ top: 0, left: 0 })
   const scaled = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useLayoutEffect(() => {
-    if (!file) return
+    if (!file || !box.w) return
     const el = scroller.current!
     const from = starts(file.sizes)
     const page = (tops: number[], y: number) => Math.max(0, tops.findLastIndex((t) => t <= y))
@@ -471,7 +492,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       const h = file.sizes[i][1]
       return layout.tops[i] + (d < 0 ? d : Math.min(d, h) * scale + Math.max(0, d - h))
     }
-    panes.handles[side] = { el, file, toU, toPx, regions, look, has: (id) => !!(regions.get(id) ?? listed.current.find((x) => x.a.id === id)?.regions)?.length }
+    panes.handles[side] = { el, file, height: layout.height, toU, toPx, regions, look, at: (id) => at.current(id), has: (id) => !!(regions.get(id) ?? listed.current.find((x) => x.a.id === id)?.regions)?.length }
     // 缩放时手指或视线所在的内容不动
     const old = before.current
     if (old?.file === file && old.scale !== scale) {
@@ -525,20 +546,16 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     const first = get().shown !== doc.id
     if ((first || waited.current) && !still()) settle(scroller.current!.querySelector('.pages')!, first ? { opacity: 0, translate: '0px 16px' } : { opacity: 0 }, 420)
     if (first) set({ shown: doc.id })
-    if (compare && done.current === (reveal?.n ?? 0)) restore(side, key)
+    arrive(side, compare && done.current === (reveal?.n ?? 0) ? key : undefined)
   })
   useLayoutEffect(() => {
     if (file && box.w) look()
   }, [layout, box, side])
 
-  useEffect(() => {
-    if (split && linked) sync()
-  }, [split, linked])
-
   // 滚动到指定修改或批注
   useEffect(() => {
     if (!reveal || !file || done.current === reveal.n) return
-    const rs = reveal.kind === 'change' ? regions.get(reveal.id) : notes.find((x) => x.a.id === reveal.id)?.regions
+    const rs = at.current(reveal.id)
     if (!rs?.length) return
     done.current = reveal.n
     if (split && linked) {
@@ -550,7 +567,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     const el = scroller.current!
     const room = reveal.kind === 'change' && open?.side === side ? 380 : 80
     if (e.top < el.scrollTop + TOP || e.bottom + room > el.scrollTop + el.clientHeight || split) {
-      ease(side, e.top - TOP - 26)
+      ease(side, e.top - TOP - 26, e.top, reveal.id)
     }
   }, [reveal, regions, notes, file, layout])
 
@@ -595,7 +612,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
 
   const down = (e: PointerEvent) => {
     if (inPopover(e) || e.button) return
-    halt()
+    halt(side)
     press.current = { x: e.clientX, y: e.clientY }
     writing.current = !!get().draft
     saving.current = panes.commitDraft?.()
@@ -724,14 +741,15 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
 
   const wheel = useRef((_: WheelEvent) => {})
   wheel.current = (e) => {
+    if (!e.ctrlKey && split && linked && !(e.target as HTMLElement).closest('.popover')) {
+      e.preventDefault()
+      return drive(side, e.deltaX, e.deltaY)
+    }
     halt()
     if (e.ctrlKey) {
       e.preventDefault()
       const r = scroller.current!.getBoundingClientRect()
       zoomTo((zoom === 'fit' ? scale : (get().zoom as number)) * Math.exp(-e.deltaY * 0.01), { side, x: e.clientX - r.left, y: e.clientY - r.top })
-    } else if (split && linked && !(e.target as HTMLElement).closest('.popover')) {
-      e.preventDefault()
-      drive(side, e.deltaX, e.deltaY)
     }
   }
   useEffect(() => {
@@ -752,11 +770,15 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     const eye = eyes.current.y
     const e = rs.length ? extent(rs) : { left: 0, right: box.w, top: eye, bottom: eye }
     const height = e.bottom - e.top
-    const max = Math.max(300, box.h - TOP - 26 - foot - Math.min(height, box.h * 0.4) - 34)
+    // 滚到底时，修改的下面和上面各还有多高；论文末尾下面放不下的，方案开在上面
+    const end = Math.max(layout.height, box.h)
+    const [under, over] = [end - foot - e.bottom - 22, e.top - 12 - (end - box.h) - TOP + 20]
+    const last = !flip && under < 330 && over > under
+    const max = Math.max(300, Math.min(box.h - TOP - 26 - foot - Math.min(height, box.h * 0.4) - 34, last ? over : under))
     const min = scroller.current ? scroller.current.scrollLeft + 12 : 12
     const x = Math.max(min, Math.min((e.left + e.right) / 2 - w / 2, min + box.w - w - 24 - rail))
     // 下方放不下时移到选区上方
-    const above = flip > 0 && e.bottom + flip > scrollTop() + box.h - foot && e.top - flip > scrollTop() + TOP - 20
+    const above = last || (flip > 0 && e.bottom + flip > scrollTop() + box.h - foot && e.top - flip > scrollTop() + TOP - 20)
     return (
       <Popover key={flip ? id : 'change'} id={id} size={flip ? '' : `${opened?.candidates.length} ${opened?.rolling}`} at={x} width={w} from={(e.left + e.right) / 2 - x} above={above} top={e.top - 12} bottom={e.bottom + 12}>
         {node(max)}
@@ -970,8 +992,9 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
 function Popover({ id, size, at, width, from, above, top, bottom, children }: { id: string; size: string; at: number; width: number; from: number; above: boolean; top: number; bottom: number; children: ReactNode }) {
   const el = useRef<HTMLDivElement>(null)
   const box = useCallback((e: HTMLDivElement | null) => ((el.current = e), leaving(e)), [])
-  // 放在上面还是下面，打开时定下，滚动和打字时不再翻来翻去
-  const [up] = useState(above)
+  // 写批注的放在上面还是下面，打开时定下，滚动和打字时不再翻来翻去；方案的跟着所在的地方
+  const [first] = useState(above)
+  const up = size ? above : first
   const panel = () => el.current!.lastElementChild as HTMLElement
   const last = useRef(id)
   const play = (was: DOMRect) => {
@@ -981,7 +1004,7 @@ function Popover({ id, size, at, width, from, above, top, bottom, children }: { 
     unsettle(el.current!)
     p.getAnimations().forEach((a) => a.cancel())
     const now = p.getBoundingClientRect()
-    settle(el.current!, { translate: `${was.left - now.left}px ${was.top - now.top}px` })
+    settle(el.current!, { translate: `${was.left - now.left}px ${up ? was.bottom - now.bottom : was.top - now.top}px` })
     // 里面按最后的宽度排好，只有外框在变
     p.style.setProperty('--final', `${now.width}px`)
     p.dataset.sizing = ''

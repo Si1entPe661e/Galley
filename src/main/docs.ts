@@ -761,9 +761,11 @@ export class Docs extends EventEmitter {
       if (text !== undefined) return { file: c.file, line: text.slice(0, landed(base.changes, c)).split('\n').length }
     }
     const at = textRects(a)[0] ?? a.rects[0]
-    if (!base.pdf || !base.synctex || !at) return null
+    // 写好以后又换了方案的，位置在换之前的那份 PDF 里；那份已经不在了，就看现在这份
+    const own = Object.values(base.builds).find((b) => a.pdf && b.pdf === a.pdf && b.synctex) ?? base
+    if (!own.pdf || !own.synctex || !at) return null
     try {
-      return await pdfToSource(await this.sync(e, base), at, a.pageSize)
+      return await pdfToSource(await this.sync(e, { ...base, pdf: own.pdf, synctex: own.synctex }), at, a.pageSize)
     } catch {
       return null
     }

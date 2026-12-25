@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- In Side by Side, the line you're reading is at the same height on both sides. Before, the pages drifted apart where a table had grown or text had been added, and locking them again didn't help. Two places you line up yourself now stay level after you lock the pages, and so does an edit you go to. With the pages locked, turning Preview on or off, choosing another option and coming from Before or After keep your place
+- When the words you comment on occur several times in the paper, Galley finds the right ones in the other PDF, also after you choose another option or open the paper again. Before, the comment could end up on another sentence there, and that page and line went to Codex
+
 ## 0.6.4 - 2026-12-24
 
 - Movement in the app is smoother. When you show or hide a sidebar, go between Before, After and Side by Side, or zoom, the page moves from where it was to where it ends up. It used to jump there, sometimes with a flash of a very small page in between

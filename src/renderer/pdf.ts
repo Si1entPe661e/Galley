@@ -1,5 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { align, plainTex, words } from '../shared/text'
+import { type Marked, align, counterpart, once, plainTex, words } from '../shared/text'
 import type { Rect } from '../shared/types'
 import { pdfjsLib } from './pdfjs'
 import { TextLayerBuilder } from 'pdfjs-dist/web/pdf_viewer.mjs'
@@ -132,10 +132,11 @@ export class TextIndex {
     return new TextIndex(pages)
   }
 
-  /** 第 i 个词所在的页与纵向位置。 */
-  spot(i: number): { page: number; y: number } {
+  /** 第 i 个词所在的页、纵向位置与字号。 */
+  spot(i: number): { page: number; y: number; h: number } {
     const p = this.pages[this.page[i]]
-    return { page: this.page[i], y: p.items[p.item[this.from[i]]]?.y ?? 0 }
+    const { y = 0, h = 0 } = p.items[p.item[this.from[i]]] ?? {}
+    return { page: this.page[i], y, h }
   }
 
   get plain(): string {
@@ -146,6 +147,32 @@ export class TextIndex {
   find(needle: string[], near?: number, least = 0.5, toStop = false): Region[] | null {
     const hit = this.span(needle, near, least)
     return hit && this.regions(hit.start, hit.end, new Set(needle), toStop)
+  }
+
+  private marked: Marked | null = null
+  private get marks(): Marked {
+    return (this.marked ??= { words: this.words, once: once(this.words) })
+  }
+
+  /** 另一份 PDF 里 at 处的这段文字在这里的哪里：文中有好几处一样的，取旁边的文字也一样的那处。 */
+  same(needle: string[], other: TextIndex, at: Region[], least = 0.5): Region[] | null {
+    const i = other.start(at, needle[0])
+    const hit = i === undefined || !needle.length ? null : counterpart(needle, i, other.marks, this.marks)
+    return hit ? this.regions(hit.start, hit.end, new Set(needle), false) : this.find(needle, at[0]?.page, least)
+  }
+
+  /** 选中的文字从第几个词起：盖住一半以上的第一个，与引文开头一样的优先。 */
+  private start(at: Region[], word?: string): number | undefined {
+    const on = at.flatMap(({ page, lines }) => {
+      const cover = (w: Region['lines'][number]) => Math.max(0, ...lines.filter((l) => l.y0 <= (w.y0 + w.y1) / 2 && l.y1 >= (w.y0 + w.y1) / 2).map((l) => Math.min(l.x1, w.x1) - Math.max(l.x0, w.x0)))
+      const out: number[] = []
+      for (let i = this.first[page - 1] ?? 0; i < (this.first[page] ?? 0); i++) {
+        const own = this.strip(this.edge(i), this.edge(i, true)).flatMap((r) => r.lines)
+        if (own.length && own.reduce((n, w) => n + cover(w) - (w.x1 - w.x0) / 2, 0) > 0) out.push(i)
+      }
+      return out
+    })
+    return on.find((i) => this.words[i] === word) ?? on[0]
   }
 
   /** 与 needle 最相近的一段，返回词下标 [start, end)。 */
@@ -188,21 +215,14 @@ export class TextIndex {
     return out
   }
 
-  /** 每个只出现一次的词串在第几个词。 */
   private rare: Map<string, number> | null = null
 
   /** 由只出现一次的词串估计在哪一页，不必逐词比对全文。 */
   guess(needle: string[]): number | undefined {
-    if (!this.rare) {
-      this.rare = new Map()
-      for (let i = 0; i + RUN <= this.words.length; i++) {
-        const k = this.words.slice(i, i + RUN).join(' ')
-        this.rare.set(k, this.rare.has(k) ? -1 : i)
-      }
-    }
+    const rare = (this.rare ??= once(this.words, RUN))
     const votes = new Map<number, number>()
     for (let i = 0; i + RUN <= needle.length; i++) {
-      const at = this.rare.get(needle.slice(i, i + RUN).join(' ')) ?? -1
+      const at = rare.get(needle.slice(i, i + RUN).join(' ')) ?? -1
       if (at >= 0) votes.set(this.page[at], (votes.get(this.page[at]) ?? 0) + 1)
     }
     const [best] = [...votes].sort((a, b) => b[1] - a[1])
@@ -381,6 +401,42 @@ const opened = new Map<string, PdfFile>()
 /** 已经打开的，不用等。 */
 export const pdfAt = (docId: string, sha: string | null) => opened.get(`${docId}/${sha}`) ?? null
 
+/** 每页的宽高也一起读出来。 */
+async function load(docId: string, sha: string): Promise<Pick<PdfFile, 'doc' | 'sizes'>> {
+  const data = await window.api.readObject(docId, sha)
+  const doc = await pdfjsLib.getDocument({
+    data: new Uint8Array(data),
+    cMapUrl: 'cmaps/',
+    cMapPacked: true,
+    standardFontDataUrl: 'standard_fonts/',
+    wasmUrl: 'wasm/',
+    // 附带字体原名
+    fontExtraProperties: true
+  } as any).promise
+  const sizes = await Promise.all(
+    Array.from({ length: doc.numPages }, async (_, i): Promise<[number, number]> => {
+      const { width, height } = (await doc.getPage(i + 1)).getViewport({ scale: 1 })
+      return [width, height]
+    })
+  )
+  return { doc, sizes }
+}
+
+const read = new Map<string, Promise<TextIndex>>()
+
+/** 一份 PDF 的文字。没有打开的只读出文字，不把打开着的挤掉；读不到时为 null。 */
+export function textOf(docId: string, sha: string): Promise<TextIndex | null> {
+  const id = `${docId}/${sha}`
+  const p =
+    cache.get(id)?.then((f) => f.index) ??
+    read.get(id) ??
+    load(docId, sha).then(({ doc, sizes }) => TextIndex.build(doc, sizes).finally(() => void doc.loadingTask.destroy()))
+  read.delete(id)
+  read.set(id, p)
+  if (read.size > 10) read.delete(read.keys().next().value!)
+  return p.catch(() => (read.get(id) === p && read.delete(id), null))
+}
+
 export function openPdf(docId: string, sha: string): Promise<PdfFile> {
   const id = `${docId}/${sha}`
   let p = cache.get(id)
@@ -390,22 +446,7 @@ export function openPdf(docId: string, sha: string): Promise<PdfFile> {
     return p
   }
   p = (async () => {
-    const data = await window.api.readObject(docId, sha)
-    const doc = await pdfjsLib.getDocument({
-      data: new Uint8Array(data),
-      cMapUrl: 'cmaps/',
-      cMapPacked: true,
-      standardFontDataUrl: 'standard_fonts/',
-      wasmUrl: 'wasm/',
-      // 附带字体原名
-      fontExtraProperties: true
-    } as any).promise
-    const sizes = await Promise.all(
-      Array.from({ length: doc.numPages }, async (_, i): Promise<[number, number]> => {
-        const { width, height } = (await doc.getPage(i + 1)).getViewport({ scale: 1 })
-        return [width, height]
-      })
-    )
+    const { doc, sizes } = await load(docId, sha)
     const file: PdfFile = { sha, doc, sizes, face: TIMES, edges: [], index: null! }
     file.index = TextIndex.build(doc, sizes).then(async (index) => {
       file.edges = index.pages.map(({ items }) => {

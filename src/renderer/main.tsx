@@ -22,7 +22,7 @@ import { Tour } from './components/Tour'
 import { Toolbar, zoomBy } from './components/Toolbar'
 import { IconButton, Segmented } from './components/controls'
 import { VersionName } from './components/LineKey'
-import { leave, panes, zoomTo } from './components/panes'
+import { drive, leave, link, panes, zoomTo } from './components/panes'
 import { leaving } from './motion'
 import { openPdf } from './pdf'
 import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, renameNow, set, setTool, settled, showCompare, stepChange, stepVersion, submit, togglePreview, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
@@ -124,8 +124,8 @@ function run(name: CommandName | 'chat-open') {
 function Link() {
   const linked = useApp((s) => s.linked)
   return (
-    <div ref={leaving} className="link glass">
-      <IconButton icon={linked ? 'lock' : 'lock.open'} label={linked ? tr('Scroll Separately', '取消同步', '取消同步') : tr('Scroll Together', '同步滚动', '同步捲動')} size={0.78} onClick={() => set({ linked: !linked })} />
+    <div ref={leaving} className="link glass" onWheel={(e) => e.ctrlKey || drive(panes.leader, e.deltaX, e.deltaY)}>
+      <IconButton icon={linked ? 'lock' : 'lock.open'} label={linked ? tr('Scroll Separately', '取消同步', '取消同步') : tr('Scroll Together', '同步滚动', '同步捲動')} size={0.78} onClick={() => link(!linked)} />
     </div>
   )
 }

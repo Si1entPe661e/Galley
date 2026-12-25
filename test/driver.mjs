@@ -21,7 +21,7 @@ export const ready = (page, n, ms = 25000) =>
 export const row = (page, name) => page.locator('.tree li').filter({ has: page.locator('.name', { hasText: new RegExp(`^${name}$`) }) })
 
 /** 用同一份文件夹与数据再次启动；first 是等它出现就算打开了的东西。 */
-export const reopen = (ui, env, first) => start(ui.base, ui.root, { ZHUPI_CODEX: resolve('test/fake-codex.mjs'), ...env }, 'light', first)
+export const reopen = (ui, env, first, motion) => start(ui.base, ui.root, { ZHUPI_CODEX: resolve('test/fake-codex.mjs'), ...env }, 'light', first, motion)
 
 export async function launch({ fixture = 'paper', language = 'zh', env = {}, real = false, scheme = 'light', prepare, fresh = false, motion = false } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'zhupi-ui-'))

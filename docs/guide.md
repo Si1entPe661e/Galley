@@ -106,7 +106,7 @@ After usually keeps the old page and puts each edit in its place. That doesn't w
 
 The list on the right names a change in a table or figure by its number and caption, such as "Table 8 · Sample by opening cohort", and shows which cells changed. A change that came from a comment shows the comment first. Click a change to go to it.
 
-In Side by Side both pages scroll and zoom together. The lock at the bottom separates them.
+In Side by Side both pages scroll and zoom together, and the text you're reading stays level. Where one side has more, the other waits. The lock at the bottom separates them. To line up two places yourself, unlock, scroll one side until they're level, and lock again.
 
 ## Versions
 
