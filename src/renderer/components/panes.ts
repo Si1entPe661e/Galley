@@ -1,16 +1,20 @@
-import { EYE, Flow, type Knot, Pin, type View, flowOf, lined, meet, starts } from '../flow'
+import { EYE, Flow, type Knot, Pin, type View, flowOf, lineIn, lined, meet, starts } from '../flow'
 import { glide, spring, still } from '../motion'
 import type { PdfFile, Region } from '../pdf'
 import { type Side, drafting, get, set } from '../state'
 
-export interface PaneHandle {
-  el: HTMLElement
+/** 一份 PDF 按现在的大小排开。 */
+export interface Laid {
   file: PdfFile
   /** 整份排开有多高。 */
   height: number
   /** 滚动内容中的像素位置与 u 之间换算。 */
   toU(px: number): number
   toPx(u: number): number
+}
+
+export interface PaneHandle extends Laid {
+  el: HTMLElement
   has(id: string): boolean
   /** 各处修改在这一侧的位置。 */
   regions: Map<string, Region[]>
@@ -258,10 +262,14 @@ function follow(dy: number) {
 }
 
 /** 一处修改或批注在这一侧的顶端。 */
-function topOf(side: Side, id: string): number | undefined {
+export function topOf(side: Side, id?: string): number | undefined {
   const { at, file } = panes.handles[side] ?? {}
-  const rs = at?.(id)
-  if (!rs?.length || !file) return
+  return file && id ? headOf(file, at?.(id)) : undefined
+}
+
+/** 几块区域的顶端。 */
+export function headOf(file: PdfFile, rs?: Region[]): number | undefined {
+  if (!rs?.length) return
   const { page } = rs[0]
   const y = Math.min(...rs.filter((r) => r.page === page).flatMap((r) => r.lines.map((l) => l.y0)))
   return starts(file.sizes)[page - 1] + y * file.sizes[page - 1][1]
@@ -363,6 +371,35 @@ export function arrive(side: Side, key?: string) {
   void flowOf(from.side === 'old' ? from.file : h.file, from.side === 'old' ? h.file : from.file).then((f) => {
     if (panes.handles[side]?.el === h.el && Math.abs(h.el.scrollTop - at) < 1) go(f)
   })
+}
+
+/** 自己滚的一侧上次换 PDF：换之前是哪一份，换之前、之后视线处各是哪里。 */
+const turned: Partial<Record<Side, { sha: string; from: number; to: number }>> = {}
+
+/** 自己滚的一侧原来滚到 top，从 was 换成 now 以后滚到哪里：正在读的一行不动；打开着的修改看得到时，是它的顶端不动，mark 是它在两份里的 u。换过以后没有再滚动，换回来就是原处。对应关系还没有算好时没有。 */
+export function stay(side: Side, was: Laid, now: Laid, top: number, tall: number, mark: (number | undefined)[]): number | undefined {
+  const eye = tall * EYE
+  const [a, b] = mark
+  const low = a === undefined ? -1 : was.toPx(a) - top
+  if (b !== undefined && low >= 0 && low < tall) return now.toPx(b) - low
+  const u = was.toU(top + eye)
+  const back = turned[side]
+  if (back?.sha === now.file.sha && Math.abs(u - back.to) < 2) return now.toPx(back.from + u - back.to) - eye
+  const v = lineIn(was.file, now.file, u)
+  return v === undefined ? v : now.toPx(v) - eye
+}
+
+/** 换好了，照 stay 停下。 */
+export function turnOver(side: Side, was: Laid, at: { top: number; left: number }, mark: (number | undefined)[]) {
+  const h = panes.handles[side]!
+  const { el } = h
+  const top = stay(side, was, h, at.top, el.clientHeight, mark)
+  delete turned[side]
+  if (top === undefined) return
+  place(side, top, at.left)
+  turned[side] = { sha: was.file.sha, from: was.toU(at.top + eye(el)), to: seen(h) }
+  // 挪了位置的，原来的画面不留着淡出
+  if (Math.abs(el.scrollTop - at.top) >= 1) for (const c of el.querySelectorAll('.page-canvas > canvas')) c.getAnimations().forEach((a) => a.finish())
 }
 
 /** 一侧不在了，由剩下的一侧带头。 */

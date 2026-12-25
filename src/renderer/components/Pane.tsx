@@ -3,9 +3,9 @@ import { useShallow } from 'zustand/react/shallow'
 import { many, series, tr } from '../../shared/i18n'
 import { plainTex, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
-import { colour, useTone } from '../dark'
+import { type Tone, colour, useTone } from '../dark'
 import { figureAt, figureOf, pictured, spread } from '../figure'
-import { GAP, starts } from '../flow'
+import { GAP, flowOf, starts } from '../flow'
 import { gradually, turn } from '../later'
 import { Before, SLOW, awake, leaving, onResize, settle, still, unsettle } from '../motion'
 import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, outline, pdfAt, rectsToRegions, regionsToRects, textOf } from '../pdf'
@@ -18,7 +18,7 @@ import { ChangePanel } from './ChangePanel'
 import { Composer, moveNote } from './Composer'
 import { Peek, Swap } from './Shot'
 import { Stickies } from './Sticky'
-import { arrive, bind, drive, ease, gone, halt, panes, place, riding, scrolled, zoomTo } from './panes'
+import { type Laid, arrive, bind, drive, ease, gone, halt, headOf, panes, place, riding, scrolled, stay, topOf, turnOver, zoomTo } from './panes'
 
 const TOP = 74
 const SIDE = 28
@@ -33,6 +33,31 @@ function usePdf(docId: string, sha: string | null): PdfFile | null {
   }, [docId, sha])
   // 打开过的当场就有，换过去时不空一帧
   return pdfAt(docId, sha) ?? file
+}
+
+/** 各页按 scale 排开，顶端在 tops。 */
+function lay(sizes: [number, number][], scale: number): Omit<Laid, 'file'> & { tops: number[] } {
+  const from = starts(sizes)
+  const tops: number[] = []
+  let height = TOP
+  for (const [, h] of sizes) {
+    tops.push(height)
+    height += h * scale + GAP
+  }
+  const page = (tops: number[], y: number) => Math.max(0, tops.findLastIndex((t) => t <= y))
+  const toU = (px: number) => {
+    const i = page(tops, px)
+    const d = px - tops[i]
+    const h = sizes[i][1]
+    return from[i] + (d < 0 ? d : Math.min(d / scale, h) + Math.max(0, d - h * scale))
+  }
+  const toPx = (u: number) => {
+    const i = Math.min(page(from, u), sizes.length - 1)
+    const d = u - from[i]
+    const h = sizes[i][1]
+    return tops[i] + (d < 0 ? d : Math.min(d, h) * scale + Math.max(0, d - h))
+  }
+  return { tops, height: height + 40, toU, toPx }
 }
 
 /** 换了一份更短的 PDF，原来的位置可能已经没有那一页。 */
@@ -151,11 +176,29 @@ function reuse(id: string): HTMLCanvasElement | null {
   return copy
 }
 
+/** 一页画出来的样子，后面接上大小就是 drawn 里的名字。 */
+const print = (file: PdfFile, n: number, tone: Tone | null) => `${file.sha} ${n} ${tone?.key} ${window.devicePixelRatio} `
+
+/** 画一页；start 拿到正在画的，可以中途停下。 */
+async function paint(file: PdfFile, n: number, scale: number, tone: Tone | null, start?: (task: { cancel(): void }) => void): Promise<HTMLCanvasElement> {
+  const page = await file.doc.getPage(n)
+  const [w, h] = file.sizes[n - 1]
+  const ratio = Math.min(window.devicePixelRatio || 1, Math.sqrt(2.4e7 / (w * h * scale * scale)))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.floor(w * scale * ratio)
+  canvas.height = Math.floor(h * scale * ratio)
+  const task = page.render({ canvas, viewport: page.getViewport({ scale: scale * ratio }), recordImages: !!tone?.dark } as any)
+  start?.(task)
+  await task.promise
+  if (tone) colour(canvas, page.imageCoordinates, tone)
+  return canvas
+}
+
 const PageCanvas = memo(function PageCanvas({ file, n, scale }: { file: PdfFile; n: number; scale: number }) {
   const host = useRef<HTMLDivElement>(null)
   const layer = useRef<{ builder: any; file: PdfFile } | null>(null)
   const tone = useTone()
-  const page = `${file.sha} ${n} ${tone?.key} ${window.devicePixelRatio} `
+  const page = print(file, n, tone)
   const id = page + scale
   /** 换上一张：同一页只是大小变了就直接换，内容变了则在原处淡过去；白纸上刚画好的（fresh）淡入，画过的直接在。 */
   const show = (canvas: HTMLCanvasElement, fresh = false) => {
@@ -184,22 +227,16 @@ const PageCanvas = memo(function PageCanvas({ file, n, scale }: { file: PdfFile;
     const draw = async () => {
       // 视图还在移动时先用原来的，停下再画清楚
       if (redraw) await panes.moving
-      const page = await file.doc.getPage(n)
       if (!live) return
       if (shown.current !== id) {
-        const [w, h] = file.sizes[n - 1]
-        const ratio = Math.min(window.devicePixelRatio || 1, Math.sqrt(2.4e7 / (w * h * scale * scale)))
-        const canvas = document.createElement('canvas')
-        canvas.width = Math.floor(w * scale * ratio)
-        canvas.height = Math.floor(h * scale * ratio)
-        task = page.render({ canvas, viewport: page.getViewport({ scale: scale * ratio }), recordImages: !!tone?.dark } as any)
-        await task.promise
+        const canvas = await paint(file, n, scale, tone, (t) => ((task = t), live || t.cancel()))
         if (!live) return
-        if (tone) colour(canvas, page.imageCoordinates, tone)
         show(canvas, true)
         keep(id, canvas)
         shown.current = id
       }
+      const page = await file.doc.getPage(n)
+      if (!live) return
       const viewport = page.getViewport({ scale })
       if (layer.current?.file !== file) {
         layer.current?.builder.cancel()
@@ -342,11 +379,20 @@ function Added({ doc, v, c, file, regions, page, size: [w, h] }: { doc: Doc; v: 
 }
 
 export function Pane({ side, split }: { side: Side; split: boolean }) {
-  const { doc, comparison, whole, tool, zoom, draft, note: selected, open, hover, reveal, linked, preview } = useApp(
+  const { doc, comparison, whole, tool, zoom, draft, note: selected, open, hover, reveal, linked, preview: asked } = useApp(
     useShallow((s) => ({ doc: s.doc!, comparison: comparisonOf(s), whole: !!s.compare?.whole, tool: s.tool, zoom: s.zoom, draft: s.draft, note: s.draft ? s.draft.id : s.note, open: s.open, hover: s.hover, reveal: s.reveal, linked: s.linked, preview: s.preview }))
   )
   const current = versionOf(doc)!
   const compare = comparable(doc, current)
+  /** 哪一篇，哪一版对着哪一版。 */
+  const pair = `${doc.id} ${current.parentId} ${current.id}`
+  /** 不跟着另一侧滚。 */
+  const alone = !split || !linked
+  // 开关预览时，自己滚的一侧等新的几页画好再换（见下面）；其余的当场就换
+  const [held, hold] = useState({ pair, preview: asked })
+  const waits = side === 'new' && alone && held.pair === pair
+  if (!waits && (held.pair !== pair || held.preview !== asked)) hold({ pair, preview: asked })
+  const preview = waits ? held.preview : asked
   const comparing = !!comparison
   // 比较时，框的线型表示这处是哪个版本改的；几个版本都改过时，用这一侧版本自己的
   const lineOf = (c: Change) => {
@@ -366,8 +412,9 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   const patched = base.version !== shown
   const file = usePdf(doc.id, base.pdf)
   // 要看的那一版还没到，等得久时原来的先变淡
-  const late = useApp((s) => s.going?.kind === 'version') || (!!file && !!base.pdf && file.sha !== base.pdf)
+  const late = useApp((s) => s.going?.kind === 'version') || (!!file && !!base.pdf && file.sha !== base.pdf) || preview !== asked
   const changes = compare && (viewable(v) || v.status === 'conflict') ? v.changes : NONE
+  const tone = useTone()
   /** 眼前的页。 */
   const page = useRef((): number => 1)
   const here = () => page.current()
@@ -376,25 +423,25 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   const marks = useMarks(fresh || (split && !after) ? NONE : changes, file, regions, here, !after)
   const [patches] = useRegions(doc, shown, base.patches, file, 'old', true, here)
 
-  // 重新排好的那份在后台打开，切换到预览、指向图表时不用再等
-  const next = compare && !fresh && !v.building ? v.pdf : null
+  // 开关预览会换成的那份在后台打开，和现在这份的对应关系也先算好，切换、指向图表时不用再等
+  const next = !compare || laid || v.building ? null : clean ? basis(doc, versionOf(doc, v.parentId)!).pdf : v.pdf
   useEffect(() => {
-    if (!next || !changes.length) return
+    if (!next || !file || !changes.length) return
     let live = true
     const timer = setTimeout(async () => {
       const other = await openPdf(doc.id, next).catch(() => null)
-      if (other) await other.index
+      if (other) await (clean ? flowOf(other, file) : flowOf(file, other)).catch(() => {})
       for (const c of changes) {
         if (!other || !live) return
         await turn(false)
-        await placed(doc, v, c, other, 'new', false).catch(() => {})
+        await placed(doc, v, c, other, clean ? 'old' : 'new', false).catch(() => {})
       }
     }, 900)
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [next])
+  }, [next, file])
 
   const notes = useNotes(
     doc.id,
@@ -450,17 +497,11 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     }
   }, [])
 
-  const maxW = file ? Math.max(...file.sizes.map((s) => s[0])) : 612
-  const scale = zoom === 'fit' ? Math.min(1.7, Math.max(0.4, (box.w - SIDE * 2) / maxW)) : zoom
-  const layout = useMemo(() => {
-    let y = TOP
-    const tops = (file?.sizes ?? []).map(([, h]) => {
-      const t = y
-      y += h * scale + GAP
-      return t
-    })
-    return { tops, height: y + 40 }
-  }, [file, scale])
+  const widest = (file: PdfFile) => Math.max(...file.sizes.map((s) => s[0]))
+  const fitted = (w: number) => (zoom === 'fit' ? Math.min(1.7, Math.max(0.4, (box.w - SIDE * 2) / w)) : zoom)
+  const maxW = file ? widest(file) : 612
+  const scale = fitted(maxW)
+  const layout = useMemo(() => lay(file?.sizes ?? [], scale), [file, scale])
   page.current = () => Math.max(0, layout.tops.findLastIndex((t) => t <= scrollTop() + box.h * 0.4)) + 1
   const width = Math.max(box.w, maxW * scale + SIDE * 2)
   const left = (page: number) => (file ? (width - file.sizes[page - 1][0] * scale) / 2 : 0)
@@ -471,27 +512,16 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   at.current = (id) => (changes.some((c) => c.id === id) ? sure.current.get(id) : notes.find((x) => x.a.id === id && x.sure)?.regions)
   const listed = useRef(notes)
   listed.current = notes
-  const before = useRef<{ file: PdfFile; scale: number; width: number; toU: (px: number) => number } | null>(null)
+  const before = useRef<(Laid & { pair: string; scale: number; width: number }) | null>(null)
+  /** 开关预览以前打开着的一处修改，和它的顶端。 */
+  const mark = useRef<{ id: string; u?: number } | null>(null)
   const seen = useRef({ top: 0, left: 0 })
   const scaled = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useLayoutEffect(() => {
     if (!file || !box.w) return
     const el = scroller.current!
-    const from = starts(file.sizes)
-    const page = (tops: number[], y: number) => Math.max(0, tops.findLastIndex((t) => t <= y))
-    const toU = (px: number) => {
-      const i = page(layout.tops, px)
-      const d = px - layout.tops[i]
-      const h = file.sizes[i][1]
-      return from[i] + (d < 0 ? d : Math.min(d / scale, h) + Math.max(0, d - h * scale))
-    }
-    const toPx = (u: number) => {
-      const i = Math.min(page(from, u), file.sizes.length - 1)
-      const d = u - from[i]
-      const h = file.sizes[i][1]
-      return layout.tops[i] + (d < 0 ? d : Math.min(d, h) * scale + Math.max(0, d - h))
-    }
-    panes.handles[side] = { el, file, height: layout.height, toU, toPx, regions, look, at: (id) => at.current(id), has: (id) => !!(regions.get(id) ?? listed.current.find((x) => x.a.id === id)?.regions)?.length }
+    const { height, toU, toPx } = layout
+    panes.handles[side] = { el, file, height, toU, toPx, regions, look, at: (id) => at.current(id), has: (id) => !!(regions.get(id) ?? listed.current.find((x) => x.a.id === id)?.regions)?.length }
     // 缩放时手指或视线所在的内容不动
     const old = before.current
     if (old?.file === file && old.scale !== scale) {
@@ -504,10 +534,40 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       place(side, top > 0 || panes.focus ? toPx(old.toU(top + y)) - y : 0, ((left + x - old.width / 2) * scale) / old.scale + width / 2 - x)
       seen.current = { top: el.scrollTop, left: el.scrollLeft }
     }
-    before.current = { file, scale, width, toU }
+    before.current = { pair, file, scale, width, height, toU, toPx }
     if (split) bind()
+    // 自己滚的一侧换了 PDF，仍停在正在读的一行
+    if (old && old.file !== file && old.pair === pair && alone) turnOver(side, old, seen.current, [mark.current?.u, topOf(side, mark.current?.id)])
     return () => void delete panes.handles[side]
   }, [side, split, regions, layout, file, scale, width, box])
+  useLayoutEffect(() => {
+    if (preview === asked) mark.current = open && { id: open.change, u: topOf(side, open.change) }
+  })
+
+  // 要换成的那份先画好眼前的几页，位置与画面在同一帧里换；太久了就不等
+  useEffect(() => {
+    if (preview === asked) return
+    let live = true
+    const to = asked || laidOut(doc, current) ? proofed(current) : versionOf(doc, current.parentId)!
+    const ahead = async () => {
+      const { pdf } = basis(doc, to)
+      const other = pdf && (await openPdf(doc.id, pdf))
+      if (!file || !other || other === file) return
+      await (asked ? flowOf(file, other) : flowOf(other, file))
+      const c = changes.find((c) => c.id === mark.current?.id)
+      const rs = c && (await placed(doc, asked ? to : v, c, other, asked ? 'new' : 'old', false))
+      const scale = fitted(widest(other))
+      const { tops, ...now } = lay(other.sizes, scale)
+      const top = stay(side, { file, ...layout }, { file: other, ...now }, scrollTop(), box.h, [mark.current?.u, headOf(other, rs)]) ?? scrollTop()
+      const from = Math.max(0, Math.min(top, now.height - box.h))
+      await Promise.all(tops.map(async (y, i) => {
+        const id = print(other, i + 1, tone) + scale
+        if (y < from + box.h && y + other.sizes[i][1] * scale > from && !drawn.has(id)) keep(id, await paint(other, i + 1, scale, tone))
+      }))
+    }
+    void Promise.race([ahead().catch(() => {}), new Promise((r) => setTimeout(r, 800))]).then(() => live && hold({ pair, preview: asked }))
+    return () => void (live = false)
+  }, [asked, preview])
 
   const extent = (rs: Region[]) => {
     const page = rs[0].page

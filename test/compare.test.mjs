@@ -202,8 +202,16 @@ async function shifted(motion = false, two = false) {
     await preview(page)
     await page.waitForFunction((was) => document.querySelector('.pane[data-side="new"]').dataset.sha !== was, was, { timeout: 60000 * slow })
   }
+  /** 动画走完，眼前几页的文字也排出来了。 */
+  const rest = async () => {
+    await page.waitForTimeout(200)
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.effect.getTiming().iterations !== 1 || a.playState !== 'running') && [...document.querySelectorAll('.pane')].every((p) => {
+      const all = [...p.querySelectorAll('.page')].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 200 && r.top < 700 })
+      return all.length && all.every((e) => e.querySelector('.textLayer span'))
+    }))
+  }
   await ready(page, 2, 60000)
-  return { ui, page, tops, lines, off, wheel, frames, lock, flip }
+  return { ui, page, tops, lines, off, wheel, frames, lock, flip, rest }
 }
 
 test('对照：自己摆齐后再锁定，照摆好的来；错开后再锁定，或者不动再锁定，回到同一处；跳到修改时两侧的框一样高', { timeout: 120000 * slow }, async () => {
@@ -383,15 +391,7 @@ test('对照：分开时去一处修改，再锁定还是一样高；缩放、�
 })
 
 test('对照：切过来就是对齐的；开关预览时不动；连着滚时跟得上；滚到底停稳；换了 PDF 仍找得到修改与批注', { timeout: 180000 * slow }, async () => {
-  const { ui, page, tops, lines, wheel, frames, lock, flip } = await shifted(true)
-  /** 动画走完，眼前几页的文字也排出来了。 */
-  const rest = async () => {
-    await page.waitForTimeout(200)
-    await page.waitForFunction(() => document.getAnimations().every((a) => a.effect.getTiming().iterations !== 1 || a.playState !== 'running') && [...document.querySelectorAll('.pane')].every((p) => {
-      const all = [...p.querySelectorAll('.page')].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 200 && r.top < 700 })
-      return all.length && all.every((e) => e.querySelector('.textLayer span'))
-    }))
-  }
+  const { ui, page, tops, lines, wheel, frames, lock, flip, rest } = await shifted(true)
   /** 视线停在只有一侧才有的文字或空白里时，它的上面或下面是齐的；差不到半行的也算。 */
   const level = async (what) => {
     await rest()
@@ -555,6 +555,83 @@ test('对照：切过来就是对齐的；开关预览时不动；连着滚时�
     const beside = (await lines()).filter((l) => /\d/.test(l.t) && l.far < 400)
     assert.ok(beside.length && beside.some((l) => Math.abs(l.off) < 2), `旁边的文字相差 ${beside.map((l) => l.off)}`)
     await page.keyboard.press('Escape')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('只看修改后，或者对照时分开滚：开关预览，正在读的一行不动，打开着的修改也不动；再切回来就是原处，中间不闪', { timeout: 180000 * slow }, async () => {
+  const { ui, page, tops, wheel, lock, flip, rest } = await shifted(true)
+  /** 右侧看得到的各行有多高，离视线近的在前；连着后面几段一起认。 */
+  const seen = () => page.evaluate(() => {
+    const p = document.querySelector('.pane[data-side="new"]')
+    const all = [...p.querySelectorAll('.textLayer span')].filter((e) => e.textContent.trim())
+    const far = ([, y]) => Math.abs(y - p.clientHeight * 0.42)
+    return all.map((e, i) => [all.slice(i, i + 5).map((e) => e.textContent).join(''), e.getBoundingClientRect().top - p.getBoundingClientRect().top]).sort((a, b) => far(a) - far(b))
+  })
+  /** 开关预览，每一帧都看一次：眼前各页的画面和滚动位置要在同一帧里换。返回没有一起换的几帧。 */
+  const watched = async () => {
+    await page.evaluate(() => {
+      const p = document.querySelector('.pane[data-side="new"]')
+      const now = () => [...p.querySelectorAll('.page')].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight }).map((e) => [...e.querySelectorAll('.page-canvas > canvas')])
+      const [top, old] = [p.scrollTop, new Set(now().flat())]
+      window.torn = []
+      window.watching = true
+      const go = () => {
+        const all = now()
+        const moved = Math.abs(p.scrollTop - top) >= 1
+        if (!all.every((list) => list.length && list.every((c) => old.has(c) !== moved && getComputedStyle(c).opacity === '1'))) window.torn.push([p.scrollTop - top, all.map((list) => list.map((c) => `${old.has(c) ? '旧' : '新'} ${getComputedStyle(c).opacity}`))])
+        if (window.watching) requestAnimationFrame(go)
+      }
+      go()
+    })
+    await flip()
+    await rest()
+    return page.evaluate(() => ((window.watching = false), window.torn))
+  }
+  try {
+    const eye = await page.evaluate(() => document.querySelector('.pane').clientHeight * 0.42)
+    // 等新版排好
+    await view(page, 1)
+    for (let i = 0; i < 2; i++) await flip()
+    for (const [what, n] of [['只看修改后', 1], ['分开滚', 2]]) {
+      await view(page, n)
+      if (n === 2) await lock()
+      await page.evaluate(() => void (document.querySelector('.pane[data-side="new"]').scrollTop = 0))
+      for (const dy of [1500, 1100]) {
+        await wheel('new', dy)
+        await rest()
+        const before = await seen()
+        const at = await tops()
+        for (const to of ['打开', '关上', '再打开', '再关上']) {
+          const torn = await watched()
+          const after = new Map(await seen())
+          const [line, y] = before.find(([t]) => after.has(t)) ?? before[0]
+          assert.ok(Math.abs(y - eye) < 40 && Math.abs(after.get(line) - y) < 1, `${what}，${to}预览，“${line}”从 ${y} 到了 ${after.get(line)}`)
+          assert.deepEqual(torn, [], `${what}，${to}预览，位置与画面没有一起换`)
+          const then = await tops()
+          if (to.endsWith('关上')) assert.deepEqual(then, at, `${what}，${to}预览，没有回到原处`)
+          else assert.ok(Math.abs(then.at(-1) - at.at(-1)) > 100, `${what}，${to}预览，前面多出来的没有让开`)
+          if (n === 2) assert.equal(then[0], at[0], `${what}，${to}预览，左侧动了`)
+        }
+      }
+
+      // 打开一处修改，关上预览：它的框顶不动，而不是视线处的那一行
+      await flip()
+      await page.locator('.rows .row', { hasText: '批延长开放的分馆' }).click()
+      await rest()
+      const top = (id) => page.evaluate((id) => {
+        const p = document.querySelector('.pane[data-side="new"]')
+        const e = p.querySelector(id ? `.boxes path[data-change="${id}"]:not(.rest)` : '.boxes path.open')
+        return [e?.dataset.change, e?.getBoundingClientRect().top - p.getBoundingClientRect().top]
+      }, id)
+      const [id, was] = await top()
+      await flip()
+      await rest()
+      const [, now] = await top(id)
+      assert.ok(Math.abs(now - was) < 2, `${what}，打开着的修改从 ${was} 到了 ${now}`)
+    }
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()

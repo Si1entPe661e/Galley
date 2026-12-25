@@ -155,6 +155,13 @@ export class Flow {
     return near ? x + near[1 - k] - near[k] : x
   }
 
+  /** 第 k 侧的 x 处的那一行，在另一侧的哪里：照挨着它的一行算，没有挨着的按内容对。 */
+  line(x: number, k: Which): number {
+    const far = (q?: Knot) => (q ? Math.abs(q[k] - x) : Infinity)
+    const [near] = this.around(x, k).sort((p, q) => far(p) - far(q))
+    return near && far(near) < 20 ? x + near[1 - k] - near[k] : this.cross(x, k)
+  }
+
   /** 第 k 侧的 x 处在另一侧是不是 y：旁边有一行也这么说就是，都不这么说时照最近的一行算。 */
   beside(x: number, k: Which, y: number): number {
     const near = this.rows.filter((r) => Math.abs(r[k] - x) < 60).sort((p, q) => Math.abs(p[k] - x) - Math.abs(q[k] - x)).map((r) => x + r[1 - k] - r[k])
@@ -253,6 +260,8 @@ export function meet(views: [View, View], base: Flow, pin: Pin | null, k: Which,
 }
 
 const cache = new Map<string, Promise<Flow>>()
+/** 其中已经算好了的。 */
+const made = new WeakMap<Promise<Flow>, Flow>()
 
 export function flowOf(a: PdfFile, b: PdfFile): Promise<Flow> {
   if (a.sha === b.sha) return Promise.resolve(new Flow())
@@ -261,8 +270,14 @@ export function flowOf(a: PdfFile, b: PdfFile): Promise<Flow> {
   if (!p) {
     p = Promise.all([a.index, b.index]).then(([x, y]) => new Flow(pairs(x, y, a.sizes, b.sizes)))
     cache.set(id, p)
-    p.catch(() => cache.delete(id))
+    p.then((f) => made.set(p!, f), () => cache.delete(id))
     if (cache.size > 8) cache.delete(cache.keys().next().value!)
   }
   return p
+}
+
+/** a 里 u 处的一行，在 b 里的哪里；对应关系还没有算好时没有。 */
+export function lineIn(a: PdfFile, b: PdfFile, u: number): number | undefined {
+  const at = (a: PdfFile, b: PdfFile) => made.get(cache.get(`${a.sha} ${b.sha}`)!)
+  return at(a, b)?.line(u, 0) ?? at(b, a)?.line(u, 1)
 }

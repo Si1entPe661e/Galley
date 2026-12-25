@@ -124,6 +124,15 @@ test('只有一侧多出一截空白，或图旁边多出几页：停在哪里�
   }
 })
 
+test('只多出一行时，挨着它的两行也各在各的位置上，不按比例分摊', () => {
+  const [a0, b0] = [text('a', 20), text('b', 20)]
+  const { a, b, flow } = match([a0, b0], [a0, text('new', 1), b0])
+  for (const [id, by] of [['a 19', 6], ['b 0', -6], ['b 0', 6]] as const) {
+    const [u, v] = [a.at.get(id)! + by, b.at.get(id)! + by]
+    assert.deepEqual([flow.line(u, 0), flow.line(v, 1)].map(Math.round), [v, u].map(Math.round), `${id} ${by}`)
+  }
+})
+
 test('用户摆齐的一处一定照它的，离开那里以后仍按内容对齐', () => {
   // 表格变高以后，把两侧表格下面的注释摆齐，或摆得差几 pt
   const old = [text('a', 60), T, text('b', 80), text('c', 90)]

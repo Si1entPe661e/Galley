@@ -13,7 +13,8 @@
 - Papers and disks can be renamed or moved without losing versions kept outside the project, and a PDF can be renamed too
 - Edits that finish while Galley is quitting are kept. An option that can't be applied goes back to the one before. A chapter that can't be read for a moment is no longer taken for a deleted one
 - Content that Galley can't show closes that paper with a message. Before, the whole window went empty
-- In Side by Side, the line you're reading is at the same height on both sides. Before, the pages drifted apart where a table had grown or text had been added, and locking them again didn't help. Two places you line up yourself now stay level after you lock the pages, and so does an edit you go to. With the pages locked, turning Preview on or off, choosing another option and coming from Before or After keep your place
+- In Side by Side, the line you're reading is at the same height on both sides. Before, the pages drifted apart where a table had grown or text had been added, and locking them again didn't help. Two places you line up yourself now stay level after you lock the pages, and so does an edit you go to. With the pages locked, choosing another option and coming from Before or After keep your place
+- Turning Preview on or off keeps the line you're reading at the same height, in After and in Side by Side, with the pages locked or not. If you have an edit open, its top stays where it is. Before, the page stayed at the same distance from the start of the paper, so text added further up pushed your line away
 - When the words you comment on occur several times in the paper, Galley finds the right ones in the other PDF, also after you choose another option or open the paper again. Before, the comment could end up on another sentence there, and that page and line went to Codex
 
 ## 0.6.4 - 2026-12-24
