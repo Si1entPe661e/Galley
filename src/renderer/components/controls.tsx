@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { locale, tr } from '../../shared/i18n'
 import { Icon, type SymbolName } from '../icon'
 import { useMention } from './Mention'
@@ -102,6 +102,32 @@ export const Select = (p: { value: string; onChange: (v: string) => void; childr
     <Icon name="chevron.up.chevron.down" size={0.58} />
   </label>
 )
+
+/** 一行文字。离开、按回车或关掉面板时才算改好；清空了就还是原来的。 */
+export function TextField({ value, label, onChange }: { value: string; label: string; onChange: (s: string) => void }) {
+  const [text, setText] = useState(value)
+  const now = useRef({ text, value, onChange })
+  now.current = { text, value, onChange }
+  const done = () => {
+    const { text, value, onChange } = now.current
+    const clean = text.trim()
+    if (clean && clean !== value) onChange(clean)
+    return clean || value
+  }
+  useEffect(() => setText(value), [value])
+  useEffect(() => () => void done(), [])
+  return (
+    <input
+      value={text}
+      maxLength={60}
+      aria-label={label}
+      spellCheck={false}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => setText(done())}
+      onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.currentTarget.blur()}
+    />
+  )
+}
 
 /** 今天的显示几点，以前的显示几月几日。 */
 export function stamp(t: number) {

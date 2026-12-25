@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { launch, reopen, slow } from './driver.mjs'
@@ -25,6 +25,18 @@ test('第一次打开：检查 Codex 和 LaTeX，缺的给官网，装好后回�
     if (process.env.SHOTS) await page.waitForTimeout(1900), await ui.shot('start-missing')
     await page.locator('.start select').selectOption('zh')
     await row(page, 'Codex').getByText('未安装').waitFor()
+    // 用户名先用这台 Mac 上的，可以改；清空了还是原来的
+    const settings = () => JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8'))
+    const { me, name } = settings()
+    const input = row(page, '用户名').locator('input')
+    assert.ok(me && name)
+    assert.equal(await input.inputValue(), name)
+    await input.fill('小王')
+    await input.press('Enter')
+    await input.fill(' ')
+    await input.blur()
+    assert.equal(await input.inputValue(), '小王')
+    assert.deepEqual([settings().me, settings().name], [me, '小王'])
     await row(page, 'Codex').locator('button').click()
     await row(page, 'LaTeX').locator('button').click()
     assert.deepEqual(await ui.app.evaluate(() => globalThis.opened), ['https://developers.openai.com/codex/cli', 'https://www.tug.org/mactex/'])

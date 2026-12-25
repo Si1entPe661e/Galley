@@ -1,7 +1,6 @@
 import { Fragment, type PointerEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { many, series, tr } from '../../shared/i18n'
-import { openGroups } from '../../shared/notes'
 import { plainTex, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
 import { colour, useTone } from '../dark'
@@ -14,7 +13,7 @@ import { PLAIN, holding, placed, placedAt } from '../locate'
 import { type Block, type Mark, addedIn, cramped, labelsOf, markAt, marked, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
 import { followed, stickAt } from '../sticky'
-import { type Side, attempt, basis, comparable, comparisonOf, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, revealChange, set, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
+import { type Side, attempt, basis, comparable, comparisonOf, drafting, editing, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, revealChange, set, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
 import { ChangePanel } from './ChangePanel'
 import { Composer, moveNote } from './Composer'
 import { Peek, Swap } from './Shot'
@@ -594,12 +593,6 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
     return a ? { note: a } : null
   }
 
-  /** 一条批注现在所在的组。 */
-  const joined = (id: string) => {
-    const groups = openGroups(v).filter((g) => g.notes.includes(id)).map((g) => g.id)
-    return { groups, was: groups }
-  }
-
   const canAnnotate = v.status === 'ready' && !comparing
   const start = useRef<{ page: number; x: number; y: number } | null>(null)
   const [lasso, setLasso] = useState<Rect | null>(null)
@@ -608,14 +601,14 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   /** 按下时正在写批注：这一下只是写完，不再贴新的便签。 */
   const writing = useRef(false)
   /** 刚写完的那条还在保存；再点开同一条时要等它，免得拿到旧的文字。 */
-  const saving = useRef<Promise<void> | undefined>(undefined)
+  const saving = useRef<Promise<unknown> | undefined>(undefined)
 
   const down = (e: PointerEvent) => {
     if (inPopover(e) || e.button) return
     halt(side)
     press.current = { x: e.clientX, y: e.clientY }
     writing.current = !!get().draft
-    saving.current = panes.commitDraft?.()
+    saving.current = drafting.commit()
     if (tool === 'area' && canAnnotate) {
       start.current = locate(e)
       if (start.current) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
@@ -699,7 +692,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       note: a.id,
       tab: 'notes',
       draws: a.draws,
-      draft: { id: a.id, side, kind: a.kind, pen: a.pen ?? 'highlight', ink: a.ink ?? 'yellow', quote: a.quote, spot: a.spot, rects: regionsToRects(at.regions), comment: a.comment, ...joined(a.id) }
+      draft: { side, kind: a.kind, quote: a.quote, spot: a.spot, rects: regionsToRects(at.regions), ...editing(versionOf(get().doc)!, a) }
     })
   }
 
@@ -943,12 +936,12 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                       numbers={numbers}
                       tone={(a) => (leftOut(a) ? 'out' : a.id === selected && !grouping ? 'on' : a.submitted ? 'soft' : '')}
                       onOpen={(a) => {
-                        saving.current = panes.commitDraft?.()
+                        saving.current = drafting.commit()
                         void openNote(a)
                       }}
                       onMove={(a, at) => {
                         const to = canAnnotate && !grouping && !a.submitted && v.annotations.includes(a) ? locate(at) : null
-                        return to && Promise.resolve(panes.commitDraft?.()).then(() => moveNote(a, side, file, to))
+                        return to && drafting.commit().then(() => moveNote(a, side, file, to))
                       }}
                     />
                     {!clean &&

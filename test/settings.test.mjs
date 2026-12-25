@@ -118,6 +118,33 @@ test('删除版本先确认，能从最近删除恢复；菜单里写着快捷�
   }
 })
 
+test('用户名：标注记着是谁写的；改名以后，以前的跟着换', { timeout: 90000 * slow }, async () => {
+  const ui = await launch()
+  const { page } = ui
+  const dir = join(ui.root, '.galley')
+  const saved = () => JSON.parse(readFileSync(join(dir, readdirSync(dir).find((f) => f.endsWith('.json') && !f.startsWith('.'))), 'utf8'))
+  try {
+    await ui.note('Airports are important', 'for cities.', '简洁')
+    await until(() => saved().versions[0].annotations.length)
+    assert.equal(saved().versions[0].annotations[0].author, 'ann')
+    assert.deepEqual(saved().people, { ann: { name: 'Ann' } })
+
+    await press(ui, 'Cmd+,')
+    const input = page.locator('.field', { hasText: '用户名' }).locator('input')
+    assert.equal(await input.inputValue(), 'Ann')
+    if (process.env.SHOTS) await page.waitForTimeout(400), await ui.shot('settings-name')
+    // 没有离开输入框就关掉，也算改好了
+    await input.fill('Ann Lee')
+    await page.keyboard.press('Escape')
+    await page.locator('.sheet').waitFor({ state: 'detached' })
+    await until(() => saved().people.ann.name === 'Ann Lee')
+    assert.equal(settings(ui).name, 'Ann Lee')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
 test('配色：选了马上换，记住，默认的还原', { timeout: 90000 * slow }, async () => {
   let ui = await launch({ scheme: 'dark' })
   let { page } = ui

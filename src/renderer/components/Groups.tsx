@@ -5,7 +5,7 @@ import { commands } from '../../shared/shortcuts'
 import type { Annotation, Doc, Group, Version } from '../../shared/types'
 import { Icon } from '../icon'
 import { leaving, lively } from '../motion'
-import { type GroupDraft, type Tool, attempt, get, saveGroup, set, toggleGrouped } from '../state'
+import { type GroupDraft, type Tool, attempt, get, openGroup, saveGroup, set, toggleGrouped } from '../state'
 import { ICON, inkName } from './Tools'
 import { GrowText, IconButton } from './controls'
 
@@ -35,7 +35,7 @@ export function Groups({ doc, v, groups, numbers }: { doc: Doc; v: Version; grou
     <ul ref={lively} className="groups unroll" aria-label={tr('Groups', '分组', '群組')}>
       {groups.map((g) => (
         <li key={g.id} ref={leaving}>
-          <GroupBody group={g} list={v.annotations} numbers={numbers} onOpen={() => set({ group: { ...g, version: v.id }, draft: null })} />
+          <GroupBody group={g} list={v.annotations} numbers={numbers} onOpen={() => openGroup({ ...g, version: v.id, from: g })} />
           <IconButton className="remove" icon="xmark" label={tr('Ungroup', '取消分组', '取消群組')} size={0.56} onClick={() => void attempt(window.api.removeGroup(doc.id, v.id, g.id))} />
         </li>
       ))}

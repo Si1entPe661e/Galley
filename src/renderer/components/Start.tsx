@@ -4,7 +4,7 @@ import { LANGUAGES, type Language, tr } from '../../shared/i18n'
 import type { CodexState, Settings, Setup } from '../../shared/types'
 import { Icon } from '../icon'
 import { attempt, save, set, startTour, useApp, useFolder } from '../state'
-import { Row, Select, Spinner } from './controls'
+import { Row, Select, Spinner, TextField } from './controls'
 
 const CODEX = 'https://developers.openai.com/codex/cli'
 const MACTEX = 'https://www.tug.org/mactex/'
@@ -64,6 +64,16 @@ export const Languages = ({ settings }: { settings: Settings }) => (
   </Select>
 )
 
+/** 用户名，记在标注和修改里。 */
+export const Name = ({ settings }: { settings: Settings }) => {
+  const label = tr('Name', '用户名', '使用者名稱')
+  return (
+    <Row label={label}>
+      <TextField label={label} value={settings.name ?? ''} onChange={(name) => void save({ name })} />
+    </Row>
+  )
+}
+
 const Good = ({ children }: { children: ReactNode }) => (
   <span className="good">
     {children}
@@ -79,6 +89,7 @@ const Checks = () => {
   return (
     <div className="card">
       <Row label={tr('Language', '语言', '語言')}><Languages settings={settings} /></Row>
+      <Name settings={settings} />
       <Row label="Codex">
         <Connect codex={codex}><Good>{tr('Signed in', '已登录', '已登入')}</Good></Connect>
       </Row>

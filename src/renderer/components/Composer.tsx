@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { tr } from '../../shared/i18n'
 import { groupName, openGroups } from '../../shared/notes'
 import { quoted, textRects } from '../../shared/sticky'
@@ -7,7 +7,7 @@ import type { Annotation, Doc, NewAnnotation, Rect, Version } from '../../shared
 import { Icon } from '../icon'
 import { holding, locateChange, touching } from '../locate'
 import { type PdfFile, type Region, cropPng, openPdf, rectsToRegions, regionsToRects } from '../pdf'
-import { type Draft, type Side, attempt, basis, changed, comparable, comparisonOf, get, laidOut, removeNote, revealNote, set, startGroup, versionOf } from '../state'
+import { type Draft, type Side, attempt, basis, changed, comparable, comparisonOf, drafting, get, laidOut, removeNote, revealNote, set, startGroup, versionOf } from '../state'
 import { followed, sight, stickAt } from '../sticky'
 import { Look } from './Tools'
 import { GrowText, IconButton, Stepper } from './controls'
@@ -47,7 +47,8 @@ async function placing(doc: Doc, v: Version, draft: Pick<Draft, 'side' | 'kind' 
       pdf = target?.sha ?? pdf
     }
   }
-  const imageData = draft.kind === 'area' ? await cropPng(file, draft.rects[0]) : draft.kind === 'note' ? await sight(file, draft).catch(() => undefined) : undefined
+  // 截不成图，批注也照样留下
+  const imageData = await (draft.kind === 'area' ? cropPng(file, draft.rects[0]) : draft.kind === 'note' ? sight(file, draft) : Promise.resolve(undefined)).catch(() => undefined)
   // 合起来看一组时，另一侧不是这一版的上级，只记它自己的位置
   if (get().compare?.whole) {
     const own = holding(versionOf(get().saved, v.id)?.changes ?? [], draft.quote)
@@ -56,35 +57,58 @@ async function placing(doc: Doc, v: Version, draft: Pick<Draft, 'side' | 'kind' 
   return { rects, parentRects, changeIds: ids.length ? ids : undefined, pdf, pageSize: file.sizes[page - 1], imageData }
 }
 
+const late = new Promise<never>((_, reject) => (drafting.hurry = () => setTimeout(reject, 5000)))
+late.catch(() => {})
+
 /** 保存当前批注，返回它的 id。 */
-export async function saveDraft(draft: Draft, file: PdfFile): Promise<string | undefined> {
+export function saveDraft(draft: Draft, file: PdfFile): Promise<string | undefined> {
+  const work = put(draft, file).finally(() => drafting.saving.delete(work))
+  drafting.saving.add(work)
+  return work
+}
+
+async function put(draft: Draft, file: PdfFile): Promise<string | undefined> {
   const { doc, draws } = get()
   const v = versionOf(doc)
   if (!doc || !v) return
   set({ draft: null })
-  const groups = draft.groups.join() === (draft.id ? draft.was.join() : '') ? undefined : draft.groups
-  if (draft.id) {
-    await attempt(window.api.updateAnnotation(doc.id, v.id, draft.id, { comment: draft.comment.trim(), draws, pen: draft.kind === 'text' ? draft.pen : undefined, ink: draft.ink, submitted: false }, groups))
-    return draft.id
-  }
+  const { from } = draft
+  const comment = draft.comment.trim()
+  const pen = draft.kind === 'text' ? draft.pen : undefined
   const id = await attempt(
-    placing(doc, v, draft, file).then((at) =>
-      window.api.addAnnotation(doc.id, v.id, {
-        kind: draft.kind,
-        pen: draft.kind === 'text' ? draft.pen : undefined,
-        ink: draft.ink,
-        quote: draft.quote,
-        spot: draft.spot,
-        comment: draft.comment.trim(),
-        draws,
-        ...at
-      }, groups)
-    )
+    from
+      ? // 只写改过的几样，其余的可能在别处改了
+        window.api.updateAnnotation(doc.id, v.id, from.id, {
+          submitted: false,
+          ...(comment !== from.comment && { comment }),
+          ...(draws !== from.draws && { draws }),
+          ...(pen && pen !== (from.pen ?? 'highlight') && { pen }),
+          ...(draft.ink !== (from.ink ?? 'yellow') && { ink: draft.ink })
+        }, from, { was: draft.was, now: draft.groups })
+      : Promise.race([placing(doc, v, draft, file), late])
+          // 找不到另一侧的位置，也照样留下
+          .catch((): Placed => ({ rects: draft.rects, pdf: file.sha, pageSize: file.sizes[draft.rects[0].page - 1] }))
+          .then((at) => window.api.addAnnotation(doc.id, v.id, { kind: draft.kind, pen, ink: draft.ink, quote: draft.quote, spot: draft.spot, comment, draws, ...at }, draft.groups))
   )
   // 没有存下，写好的还在
-  if (!id) return void set({ draft })
-  set({ tab: 'notes' })
+  if (!id) get().doc?.id === doc.id && !get().draft && set({ draft, open: null })
+  // 存好以后转到批注列表；去看一处修改时，修改的列表还在
+  else if (!from && !get().open && get().doc?.id === doc.id && get().doc?.current === v.id) set({ tab: 'notes' })
   return id
+}
+
+/** 批注框在哪份 PDF 上；页面已经收起了，也还能存。 */
+let sheet: PdfFile | undefined
+
+drafting.commit = async () => {
+  const { draft } = get()
+  const file = draft && (panes.handles[draft.side]?.file ?? sheet)
+  // 删除线本身就是要求，不写批注也留下；特意选了组的也留下
+  if (file && changed(draft)) void saveDraft(draft, file)
+  else if (file) set({ draft: null })
+  // 刚才点了保存、还没有存完的也要等
+  const kept = (await Promise.all(drafting.saving)).every(Boolean)
+  return kept && !(draft && !file && changed(draft))
 }
 
 /** 把便签挪到页面上的另一点。 */
@@ -93,7 +117,7 @@ export async function moveNote(a: Annotation, side: Side, file: PdfFile, to: { p
   const v = versionOf(doc)
   if (!doc || !v) return
   const stuck = await stickAt(file, to)
-  await attempt(placing(doc, v, { side, kind: 'note', ...stuck }, file).then((at) => window.api.updateAnnotation(doc.id, v.id, a.id, { quote: stuck.quote, spot: stuck.spot, ...at })))
+  await attempt(placing(doc, v, { side, kind: 'note', ...stuck }, file).then((at) => window.api.updateAnnotation(doc.id, v.id, a.id, { quote: stuck.quote, spot: stuck.spot, ...at }, a)))
 }
 
 /** 撤销或重做一步批注。正在写的先存下，撤销退回的就是它；刚标上、还没写的，撤销就是去掉它。 */
@@ -101,7 +125,7 @@ export async function stepNotes(back: boolean) {
   const { doc, draft } = get()
   if (!doc || comparisonOf(get())) return
   if (draft && !changed(draft)) set({ draft: null })
-  else await panes.commitDraft?.()
+  else await drafting.commit()
   if (back && draft && !draft.id && !changed(draft)) return
   const step = await attempt(window.api.stepNotes(doc.id, doc.current, back))
   if (!step) return
@@ -112,6 +136,7 @@ export async function stepNotes(back: boolean) {
 const MODIFIERS = ['Meta', 'Shift', 'Control', 'Alt', 'CapsLock', 'Fn']
 
 export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
+  sheet = file
   const draws = get().draws
   const groups = openGroups(versionOf(get().doc)!)
   const toggle = (id: string) => {
@@ -123,14 +148,6 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
   const save = () => void saveDraft(latest.current, file)
   // 刚打开、还没动过字时，选中的是整条批注：删除键删掉它，撤销也不是撤销打字
   const [whole, setWhole] = useState(true)
-  useEffect(() => {
-    panes.commitDraft = async () => {
-      // 删除线本身就是要求，不写批注也留下；特意选了组的也留下
-      if (changed(latest.current)) await saveDraft(latest.current, file)
-      else set({ draft: null })
-    }
-    return () => void (panes.commitDraft = undefined)
-  }, [file])
   return (
     <section
       className={`composer glass ${whole ? 'whole' : ''} ${draft.id ? 'saved' : ''}`}

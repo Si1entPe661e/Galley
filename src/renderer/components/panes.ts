@@ -1,7 +1,7 @@
 import { EYE, Flow, type Knot, Pin, type View, flowOf, lined, meet, starts } from '../flow'
 import { glide, spring, still } from '../motion'
 import type { PdfFile, Region } from '../pdf'
-import { type Side, get, set } from '../state'
+import { type Side, drafting, get, set } from '../state'
 
 export interface PaneHandle {
   el: HTMLElement
@@ -35,14 +35,12 @@ export const panes: {
   moving?: Promise<unknown>
   /** 由程序设定的滚动位置，用来分辨滚动事件是不是用户触发的。 */
   placed: Partial<Record<Side, { top: number; left: number }>>
-  /** 保存正在写的批注。 */
-  commitDraft?: () => Promise<void>
   /** 给打开的那处修改再抽几个方案。 */
   reroll?: () => void
 } = { handles: {}, leader: 'old', placed: {}, zooms: 0, fit: new Set() }
 
-/** 正在写的批注先存下，再去别处。 */
-export const leave = (go: () => void) => void (panes.commitDraft?.() ?? Promise.resolve()).then(go)
+/** 正在写的批注先存下，再去别处；没有存下就留在这里。 */
+export const leave = (go: () => void) => void drafting.commit().then((kept) => kept && go())
 
 const SIDES: Side[] = ['old', 'new']
 export const across = (s: Side): Side => (s === 'old' ? 'new' : 'old')

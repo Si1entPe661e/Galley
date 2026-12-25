@@ -4,7 +4,7 @@ const METHODS = [
   'openFolderDialog', 'folderMenu', 'restore', 'checkSetup', 'openPrivacy', 'startTour', 'browse', 'openFile', 'showFile', 'fileMenu', 'openDoc', 'readObject', 'readSource', 'captions', 'setPlainText',
   'addAnnotation', 'updateAnnotation', 'removeAnnotation', 'saveGroup', 'removeGroup', 'stepNotes', 'submit', 'retry', 'stop', 'selectVersion',
   'renameVersion', 'versionMenu', 'deleteVersion', 'foldVersions', 'nameRound', 'roundMenu', 'restoreVersion', 'emptyTrash', 'exportMenu', 'exportPdf', 'writeBack', 'compare', 'mergeVersions', 'settleMerge', 'choose', 'preview', 'markSeen', 'reroll', 'sourceRects', 'setMain',
-  'listTex', 'setEngine', 'chatOpen', 'chatSend', 'chatStop', 'chatNew', 'chatMenu', 'chatAnswer', 'openLink', 'listSkills', 'setSkill', 'listFiles', 'getProgress', 'getCodex', 'signIn', 'cancelSignIn', 'signOut', 'getSettings', 'setSettings', 'setStore', 'getUsage', 'clearCache', 'readLogs', 'showLogs', 'clearLogs', 'getUpdate', 'checkUpdate', 'installUpdate'
+  'listTex', 'setEngine', 'chatOpen', 'chatSend', 'chatStop', 'chatNew', 'chatMenu', 'chatAnswer', 'openLink', 'listSkills', 'setSkill', 'listFiles', 'getProgress', 'getCodex', 'signIn', 'cancelSignIn', 'signOut', 'getSettings', 'setSettings', 'setStore', 'getUsage', 'clearCache', 'readLogs', 'showLogs', 'clearLogs', 'getUpdate', 'checkUpdate', 'installUpdate', 'finished'
 ]
 
 const api: Record<string, unknown> = {}
@@ -27,5 +27,7 @@ api.onChat = on('chat')
 api.onCommand = on('command')
 api.onUpdate = on('update')
 api.onDeleted = on('deleted')
+api.onNotice = on('notice')
+api.onFinish = on('finish')
 
 contextBridge.exposeInMainWorld('api', api)

@@ -4,7 +4,7 @@ import { lineage } from '../shared/merge'
 import { type Row, called, keyOf, rounds, rowsOf } from '../shared/tree'
 import { relaid } from '../shared/looks'
 import { groupName, inOrder, openGroups } from '../shared/notes'
-import { type Annotation, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Deletion, type Doc, type Folder, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Rect, type Settings, type Update, type Version } from '../shared/types'
+import { type Annotation, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Deletion, type Doc, type Folder, type Group, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Rect, type Settings, type Update, type Version } from '../shared/types'
 
 declare global {
   interface Window {
@@ -28,6 +28,8 @@ export interface Toast {
 
 export interface Draft {
   id: string | null
+  /** 打开时的样子；在别处又改过的，据此看出来。 */
+  from?: Annotation
   side: Side
   kind: Annotation['kind']
   pen: Pen
@@ -43,6 +45,8 @@ export interface Draft {
 
 export interface GroupDraft {
   id: string | null
+  /** 打开时的样子。 */
+  from?: Group
   name: string
   /** 组所在的版本。 */
   version: string
@@ -177,6 +181,12 @@ export function deleted({ docId, versionId, name, count }: Deletion) {
   })
 }
 
+/** 把正在写的批注存下，由批注框给出；没有存下时答 false。saving 是正在存的几条；hurry 是窗口要关了，还没有画好的图不再等。 */
+export const drafting = { commit: async () => true, saving: new Set<Promise<unknown>>(), hurry: () => {} }
+
+/** 换论文时还没提交的整体要求和写到一半的组，回来还在。 */
+const unsent = new Map<string, Pick<State, 'overall' | 'group'>>()
+
 export const attempt = async <T>(p: Promise<T>): Promise<T | undefined> => {
   try {
     return await p
@@ -205,11 +215,16 @@ export function setInk(ink: Ink) {
   remember({ ink })
 }
 
-/** 正在写的这条和存下的不一样；新的要写了字、是删除线，或特意选了组。 */
+/** 点开一条批注来改时，框里的内容。 */
+export function editing(v: Version, a: Annotation): Pick<Draft, 'id' | 'from' | 'pen' | 'ink' | 'comment' | 'groups' | 'was'> {
+  const groups = openGroups(v).filter((g) => g.notes.includes(a.id)).map((g) => g.id)
+  return { id: a.id, from: a, pen: a.pen ?? 'highlight', ink: a.ink ?? 'yellow', comment: a.comment, groups, was: groups }
+}
+
+/** 正在写的这条和打开时不一样；新的要写了字、是删除线，或特意选了组。 */
 export function changed(d: Draft): boolean {
-  const { doc, draws } = get()
-  const old = d.id ? versionOf(doc)?.annotations.find((a) => a.id === d.id) : undefined
-  const same = old ? old.comment === d.comment.trim() && old.draws === draws && (old.pen ?? 'highlight') === d.pen && (old.ink ?? 'yellow') === d.ink : !d.comment.trim() && d.pen !== 'strike'
+  const old = d.from
+  const same = old ? old.comment === d.comment.trim() && old.draws === get().draws && (old.pen ?? 'highlight') === d.pen && (old.ink ?? 'yellow') === d.ink : !d.comment.trim() && d.pen !== 'strike'
   return !same || d.groups.join() !== d.was.join()
 }
 
@@ -240,7 +255,9 @@ export const cycleTheme = () => save({ theme: NEXT_THEME[get().settings?.theme ?
 export function view(mode: Mode) {
   const { doc, mode: now, preview } = get()
   const v = versionOf(doc)
-  if (comparable(doc, v) && viewable(v)) set({ mode, preview: mode !== 'old' && mode !== now && preview, open: null, draft: null })
+  if (!comparable(doc, v) || !viewable(v)) return
+  void drafting.commit()
+  set({ mode, preview: mode !== 'old' && mode !== now && preview, open: null, draft: null })
 }
 
 export function togglePreview() {
@@ -248,6 +265,7 @@ export function togglePreview() {
   const v = versionOf(doc)
   if (!comparable(doc, v) || !viewable(v)) return
   const on = mode === 'old' || !preview
+  void drafting.commit()
   set({ preview: on, mode: mode === 'old' ? 'new' : mode, open: null, draft: null })
 }
 
@@ -384,11 +402,20 @@ export async function refresh() {
 export const openPdfEntry = (path: string) =>
   travel('pdf', path, async () => {
     const n = ++opening
-    const doc = await attempt(window.api.openDoc(path))
-    if (!doc || n !== opening) return
-    comparing++
-    set({ doc, saved: doc, compare: null, picked: [], unfolded: [], draft: null, open: null, reveal: null, overall: '', group: null, into: [], renaming: null, ...fresh(doc) })
+    const [doc, kept] = await Promise.all([attempt(window.api.openDoc(path)), drafting.commit()])
+    if (!doc || !kept || n !== opening) return
+    show(doc)
   })
+
+/** 换成另一篇论文；为空时关掉正在看的。 */
+export function show(doc: Doc | null) {
+  void drafting.commit()
+  const { saved, overall, group } = get()
+  if (saved) unsent.set(saved.id, { overall, group })
+  comparing++
+  set({ doc, saved: doc, compare: null, picked: [], unfolded: [], draft: null, open: null, reveal: null, overall: '', group: null, into: [], renaming: null, ...(doc && { ...fresh(doc), ...unsent.get(doc.id) }) })
+  if (doc) unsent.delete(doc.id)
+}
 
 export async function newChat() {
   await openChat()
@@ -450,16 +477,35 @@ export function receiveDoc(next: Doc) {
   const same = !compare?.whole || spanOf(next, compare.whole)?.join() === compare.ids.join()
   const c = !moved && same && compare?.ids.every(usable) ? compare : null
   if (compare && !c) comparing++
+  // 新版本自己来了，正在写的留在原来那一版
+  if (moved || (compare && !c)) void drafting.commit()
   set({
     saved: next,
     doc: overlay(next, c),
     compare: c,
     picked: moved ? [] : picked.filter(usable),
-    ...(moved || (compare && !c) ? { ...fresh(next), draft: null, open: keepOpen(saved, next) } : {})
+    ...(moved || (compare && !c) ? { ...fresh(next), draft: null, open: keepOpen(saved, next) } : renewed(next))
   })
   // 合并遇到冲突，拉下对话框询问
   const v = versionOf(next)
   if (v?.status === 'conflict' && versionOf(saved, v.id)?.status !== 'conflict') void openChat()
+}
+
+/** 打开着、还没有动过的批注或组，在别处改过了：跟着换；删掉了的收起来。 */
+function renewed(next: Doc): Partial<State> {
+  const { draft, group } = get()
+  const out: Partial<State> = {}
+  if (draft?.from && !changed(draft)) {
+    const v = versionOf(next)
+    const a = v?.annotations.find((x) => x.id === draft.id)
+    Object.assign(out, a ? { draft: { ...draft, ...editing(v!, a) }, draws: a.draws } : { draft: null })
+  }
+  if (group?.from && !regrouped(group)) {
+    const v = versionOf(next, group.version)
+    const g = v && openGroups(v).find((x) => x.id === group.id)
+    out.group = g ? { ...g, version: group.version, from: g } : null
+  }
+  return out
 }
 
 // 选择与比较版本
@@ -504,6 +550,7 @@ export async function startCompare() {
   const focus = compare && ids.indexOf(compare.focus) > 0 ? compare.focus : ids.at(-1)!
   const lines = Object.fromEntries(ids.flatMap((id) => (compare && id in compare.lines ? [[id, compare.lines[id]]] : [])))
   for (const id of ids) lines[id] ??= ids.findIndex((_, i) => !Object.values(lines).includes(i))
+  void drafting.commit()
   showCompare({ ids, focus, changes, lines }, { mode: compare ? get().mode : 'split', preview: false, tab: 'changes', inspector: true, open: null, draft: null, reveal: null })
 }
 
@@ -578,6 +625,7 @@ export async function goRound(key: string) {
   if (get().going?.kind === 'version' && get().going !== trip) return
   const now = get().saved
   if (now?.id !== saved.id || now.current !== ids[1]) return
+  void drafting.commit()
   showCompare({ ids, focus: ids[1], changes, lines: {}, whole: key }, { ...fresh(now), tab: 'changes', picked: [], open: null, draft: null, reveal: null })
 }
 
@@ -742,7 +790,12 @@ export function groupingOf(s: State): GroupDraft | null {
 /** 新建一组。 */
 export const startGroup = (notes: string[] = []) => {
   const { doc } = get()
-  if (doc) set({ group: { id: null, version: doc.current, name: '', notes, comment: '' }, draft: null, note: null, inspector: true, tab: 'notes' })
+  if (doc) openGroup({ id: null, version: doc.current, name: '', notes, comment: '' })
+}
+
+export function openGroup(group: GroupDraft) {
+  void drafting.commit()
+  set({ group, draft: null, note: null, inspector: true, tab: 'notes' })
 }
 
 /** 每条批注所在各组的名称。 */
@@ -761,21 +814,48 @@ export function toggleGrouped(ids: string[]) {
   set({ group: { ...group, notes: all ? group.notes.filter((id) => !ids.includes(id)) : [...new Set([...group.notes, ...ids])] } })
 }
 
-export async function saveGroup() {
-  const { doc, group } = get()
-  if (!doc || !group || !(group.name.trim() || group.comment.trim())) return
-  set({ group: null })
-  await attempt(window.api.saveGroup(doc.id, group.version, { id: group.id, name: group.name, notes: group.notes, comment: group.comment }))
+const named = (g: GroupDraft) => !!(g.name.trim() || g.comment.trim())
+/** 正在写的这一组和打开时不一样。 */
+const regrouped = ({ from, name, comment, notes }: GroupDraft) => !from || name.trim() !== from.name || comment.trim() !== from.comment || notes.join() !== from.notes.join()
+
+async function keepGroup(docId: string, g: GroupDraft | null) {
+  if (g && named(g) && regrouped(g)) await attempt(window.api.saveGroup(docId, g.version, { id: g.id, name: g.name, notes: g.notes, comment: g.comment }, g.from))
 }
 
+export async function saveGroup() {
+  const { doc, group } = get()
+  if (!doc || !group || !named(group)) return
+  set({ group: null })
+  await keepGroup(doc.id, group)
+}
+
+/** 写到一半的组都存下，换走了的论文里的也在内。 */
+export const saveGroups = () => Promise.all([saveGroup(), ...[...unsent].map(([id, { group }]) => keepGroup(id, group))])
+
+/** 正在提交的论文；存得慢时又点一次，不再交一份。 */
+const sending = new Set<string>()
+
 export async function submit() {
-  const { doc, overall, group } = get()
+  const { doc, draft, overall } = get()
   const v = versionOf(doc)
   // 没有批注时，整体要求针对全文
-  if (!doc || !v || (!pendingOf(v).length && !overall.trim())) return
-  // 写到一半的组一起提交
-  if (group?.version === v.id) await saveGroup()
-  set({ overall: '', group: null, draft: null, open: null })
+  if (!doc || !v || sending.has(doc.id) || !(pendingOf(v).length || overall.trim() || (draft && changed(draft)) || drafting.saving.size)) return
+  sending.add(doc.id)
+  await send(doc, v, overall).finally(() => sending.delete(doc.id))
+}
+
+async function send(doc: Doc, v: Version, overall: string) {
+  // 正在写的也一起提交
+  if (!(await drafting.commit())) return
+  // 存的时候又点了别的论文，提交的还是这一篇
+  const here = get().doc?.id === doc.id
+  // 写到一半的组一起提交；别的版本里的还留着
+  const { group } = here ? get() : unsent.get(doc.id)!
+  const own = group?.version === v.id
+  if (own) await keepGroup(doc.id, group)
+  const rest = { overall: '', group: own ? null : group }
+  if (here) set({ ...rest, draft: null, open: null })
+  else unsent.set(doc.id, rest)
   await attempt(window.api.submit(doc.id, v.id, overall))
 }
 
@@ -794,6 +874,7 @@ export function removeNote(id: string, next = false) {
 let revealSeq = 0
 export function revealChange(id: string, side?: Side) {
   const { mode, open, compare } = get()
+  void drafting.commit()
   if (versionOf(get().doc)?.status === 'conflict') {
     set({ open: null, draft: null, reveal: { kind: 'change', id, n: ++revealSeq } })
     return void openChat()

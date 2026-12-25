@@ -29,12 +29,33 @@ const STORED: [string, string, string][] = [
   ['Missing file $1', '缺少文件 $1', '缺少檔案 $1'],
   ['Compiling took more than $1 minutes and was stopped', '编译超过 $1 分钟，已停止', '編譯超過 $1 分鐘，已停止'],
   ['Compiling took more than $1 minute and was stopped', '编译超过 $1 分钟，已停止', '編譯超過 $1 分鐘，已停止'],
-  ['Not changed', '未修改', '未修改']
+  ['Not changed', '未修改', '未修改'],
+  ['There’s no text to edit', '没有可修改的正文', '沒有可修改的內文'],
+  ['Codex returned no usable edits', '没有得到可用的修改', '沒有得到可用的修改'],
+  ['Couldn’t read the reply from Codex', '返回内容无法解析', '無法解析傳回的內容'],
+  ['Codex not found', '未找到 Codex', '找不到 Codex'],
+  ['Codex couldn’t start', 'Codex 无法启动', 'Codex 無法啟動'],
+  ['Codex quit', 'Codex 已退出', 'Codex 已結束'],
+  ['Codex isn’t connected', 'Codex 未连接', 'Codex 未連線'],
+  ['Codex took too long to respond', 'Codex 响应超时', 'Codex 回應逾時'],
+  ['Sign in to Codex first', '尚未登录 Codex', '尚未登入 Codex'],
+  ['Request failed', '请求失败', '請求失敗'],
+  ['Couldn’t create the build folder', '无法建立编译目录', '無法建立編譯目錄'],
+  ['Part of this version is missing', '这个版本的内容不全', '這個版本的內容不完整'],
+  ['Part of this version is damaged', '这个版本的内容已损坏', '這個版本的內容已損毀'],
+  ['Couldn’t read “$1”', '无法读取“$1”', '無法讀取「$1」'],
+  ['Can’t typeset with $1', '无法用 $1 排版', '無法用 $1 排版']
 ]
 const KNOWN = STORED.map((say) => ({ say, res: say.map((s) => new RegExp(`^${s.replace('$1', /^(Version|版本)/.test(s) ? '(\\d+)' : '(.+)')}$`)) }))
 
 /** 没有改过名的版本，名字里的序号。 */
 export const numbered = (name: string) => Number(/^(?:Version|版本) (\d+)$/.exec(name)?.[1] ?? 0)
+
+/** 还没有另外起过名字：原稿，或者只有序号。 */
+export const unnamed = (name: string) => !!numbered(name) || STORED[0].includes(name)
+
+/** 没有做完就退出留下的说明。 */
+export const interrupted = (error = '') => STORED[2].includes(error)
 
 /** 版本名称、错误与答复按当前界面语言显示；用户和 Codex 写的文字原样返回。 */
 export function shown(text: string): string {

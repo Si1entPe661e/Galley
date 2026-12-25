@@ -1,5 +1,6 @@
 // 在后台启动应用并提供常用操作，供界面测试使用。窗口不会显示，也不会抢焦点。
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { _electron } from 'playwright-core'
@@ -23,6 +24,61 @@ export const row = (page, name) => page.locator('.tree li').filter({ has: page.l
 /** 用同一份文件夹与数据再次启动；first 是等它出现就算打开了的东西。 */
 export const reopen = (ui, env, first, motion) => start(ui.base, ui.root, { ZHUPI_CODEX: resolve('test/fake-codex.mjs'), ...env }, 'light', first, motion)
 
+/** 另一台 Mac 打开同一个文件夹，有自己的设置与缓存。 */
+export async function second(ui, me = 'ben', name = 'Ben') {
+  const data = join(ui.base, `data ${me}`)
+  mkdirSync(data, { recursive: true })
+  if (!existsSync(join(data, 'settings.json'))) writeFileSync(join(data, 'settings.json'), JSON.stringify({ me, name, model: null, effort: 'low', recents: [ui.root], lastPdf: {}, language: 'zh' }))
+  return reopen(ui, { ZHUPI_DATA: data, ZHUPI_CACHE: join(ui.base, `cache ${me}`) })
+}
+
+/** 对话框由脚本代答：按第几个按钮，空着是取消。 */
+export const answer = (app, button) =>
+  app.evaluate(({ dialog }, button) => {
+    dialog.showMessageBox = async (...args) => ({ response: button ?? args.at(-1).cancelId ?? 0 })
+    if (button === null) dialog.showOpenDialog = dialog.showSaveDialog = async () => ({ canceled: true, filePaths: [] })
+  }, button)
+
+/** 回到这个窗口。 */
+export const front = (ui) => ui.app.evaluate(({ BrowserWindow }) => void BrowserWindow.getAllWindows()[0].emit('focus'))
+
+/** 存下来的记录；pdf 是哪一篇的。 */
+export const saved = (ui, pdf = 'main') => {
+  const dir = join(ui.root, '.galley')
+  return JSON.parse(readFileSync(join(dir, readdirSync(dir).find((f) => f.startsWith(pdf) && f.endsWith('.json'))), 'utf8'))
+}
+export const comments = (ui, pdf) => saved(ui, pdf).versions.map((v) => v.annotations.map((a) => a.comment))
+/** 等到存下来的变成这样；see 是看记录里的什么。 */
+export async function kept(ui, want, pdf, see = () => comments(ui, pdf)) {
+  let now
+  for (let i = 0; i < 80 * slow; i++) {
+    try {
+      now = see()
+      if (JSON.stringify(now) === JSON.stringify(want)) return
+    } catch {}
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  assert.deepEqual(now, want)
+}
+
+/** 之后写进 .galley 的，每次都等 ms 毫秒；fail 是写不成时报的错，first 是只管头几次。空着就是好了。 */
+export const disk = (ui, how) =>
+  ui.app.evaluate((_, how) => {
+    const fs = process.getBuiltinModule('node:fs/promises')
+    if (!('ill' in globalThis)) {
+      const { open } = fs
+      fs.open = async (file, flags, ...rest) => {
+        const { ill } = globalThis
+        if (ill && /w/.test(flags) && String(file).includes('.galley') && !(ill.first-- <= 0)) {
+          if (ill.ms) await new Promise((r) => setTimeout(r, ill.ms))
+          if (ill.fail) throw Object.assign(new Error(ill.fail), { code: ill.fail })
+        }
+        return open(file, flags, ...rest)
+      }
+    }
+    globalThis.ill = how
+  }, how)
+
 export async function launch({ fixture = 'paper', language = 'zh', env = {}, real = false, scheme = 'light', prepare, fresh = false, motion = false } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'zhupi-ui-'))
   process.once('exit', () => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
@@ -32,7 +88,7 @@ export async function launch({ fixture = 'paper', language = 'zh', env = {}, rea
   const data = join(base, 'data')
   mkdirSync(data)
   // fresh：第一次打开，还没有设置
-  if (!fresh) writeFileSync(join(data, 'settings.json'), JSON.stringify({ model: null, effort: 'low', recents: [root], lastPdf: {}, ...(language && { language }) }))
+  if (!fresh) writeFileSync(join(data, 'settings.json'), JSON.stringify({ me: 'ann', name: 'Ann', model: null, effort: 'low', recents: [root], lastPdf: {}, ...(language && { language }) }))
   return start(base, root, { ...(real ? {} : { ZHUPI_CODEX: resolve('test/fake-codex.mjs') }), ...env }, scheme, fresh ? '.start' : undefined, motion)
 }
 
@@ -43,6 +99,8 @@ async function start(base, root, env, scheme, first = '.page canvas', motion = f
     args: packaged ? [] : [resolve('.')],
     env: { ...process.env, ZHUPI_BACKGROUND: '1', ZHUPI_DATA: join(base, 'data'), ZHUPI_CACHE: join(base, 'cache'), ZHUPI_SKILLS: join(base, 'skills'), ...env }
   })
+  // 没有代答的对话框一律算作取消，不会真的弹出来
+  await answer(app, null)
   const page = await app.firstWindow()
   page.setDefaultTimeout(15000 * slow)
   const errors = []

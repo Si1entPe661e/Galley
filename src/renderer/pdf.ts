@@ -643,7 +643,8 @@ export async function cropPng(file: PdfFile, r: Rect, pin?: { x: number; y: numb
   const canvas = document.createElement('canvas')
   canvas.width = Math.ceil(r.w * pw * scale)
   canvas.height = Math.ceil(r.h * ph * scale)
-  await page.render({ canvas, viewport } as any).promise
+  // 为屏幕画的要等下一帧，窗口藏起来时等不到
+  await page.render({ canvas, viewport, intent: 'print' } as any).promise
   if (pin) {
     const g = canvas.getContext('2d')!
     g.lineWidth = 3 * scale

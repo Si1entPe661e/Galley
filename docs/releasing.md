@@ -31,7 +31,7 @@ Why it was needed, and anything the diff doesn't show.
 
 The scope is optional: one lowercase word for the part of the app, such as `comments`, `versions`, `codex` or `tex`. The first line says what the commit does, like an instruction, in at most 100 characters and without a period.
 
-If older versions can't open the data the new one saves, put `!` before the colon and explain it in a `BREAKING CHANGE:` line at the end of the body.
+If older versions can't open the data the new one saves, put `!` before the colon and explain it in a `BREAKING CHANGE:` line at the end of the body. [The .galley format](format.md) says how to avoid that, and what to do when you can't.
 
 `pnpm install` turns on a Git hook that refuses other messages, and GitHub Actions checks them again on every push. Commits up to 0.6.2 are older than this rule and stay as they are.
 

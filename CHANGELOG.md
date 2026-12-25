@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Comments, edits and versions are saved with the name of whoever made them. It starts out as the name on your Mac account, and you can change it under Get Started or in Settings → General. The names aren't shown anywhere yet
+- From this version on, a paper saved by a newer Galley opens in an older one, and the older one keeps what it doesn't know. If it can't, it asks you to update and leaves the paper alone. Papers from 0.5.4 and later still open
+- Galley keeps earlier copies of a paper's versions in `.galley/backup`. If the current one can't be read, it goes back to the last good one and tells you. Before, the paper started over with no history
+- When a folder in iCloud Drive or Dropbox is used on two Macs, the comments, edits and versions from both end up in one history. Before, the last one to save won. If both changed the same thing, yours stays and the other copy is in the backup
+- If versions can't be saved, because the disk is full or was unplugged, Galley says so, saves them once it can, and asks before you quit
+- Update Source Files keeps files in Latin-1, GBK and other encodings byte for byte, apart from what the edits change. It leaves files alone that the paper doesn't use, and text that isn't in any version is recorded as one before it's overwritten. Before, accented letters could be damaged and changes made elsewhere lost
+- Compiling no longer overwrites a `.bbl` you edited by hand, or figures the paper draws itself
+- A comment you're still typing is kept when you submit, open another paper, close the window or quit, and when a new version comes in
+- Papers and disks can be renamed or moved without losing versions kept outside the project, and a PDF can be renamed too
+- Edits that finish while Galley is quitting are kept. An option that can't be applied goes back to the one before. A chapter that can't be read for a moment is no longer taken for a deleted one
+- Content that Galley can't show closes that paper with a message. Before, the whole window went empty
 - In Side by Side, the line you're reading is at the same height on both sides. Before, the pages drifted apart where a table had grown or text had been added, and locking them again didn't help. Two places you line up yourself now stay level after you lock the pages, and so does an edit you go to. With the pages locked, turning Preview on or off, choosing another option and coming from Before or After keep your place
 - When the words you comment on occur several times in the paper, Galley finds the right ones in the other PDF, also after you choose another option or open the paper again. Before, the comment could end up on another sentence there, and that page and line went to Codex
 

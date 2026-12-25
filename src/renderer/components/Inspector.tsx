@@ -6,7 +6,7 @@ import { quoted } from '../../shared/sticky'
 import { editedCells, tabular, tablesIn } from '../../shared/tables'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
-import { LAYOUT, attempt, comparable, comparisonOf, get, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, roundName, scopeOf, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
+import { LAYOUT, attempt, changed, comparable, comparisonOf, get, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, roundName, scopeOf, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
 import { type Title, useTitles } from '../captions'
 import { Icon } from '../icon'
 import { awake, leaving, still } from '../motion'
@@ -23,6 +23,7 @@ export function Inspector() {
   const v = versionOf(doc)!
   const compare = comparable(doc, v)
   const pending = pendingOf(v)
+  const writing = useApp((s) => !!s.draft && changed(s.draft))
   const grouping = useApp(groupingOf)
   const numbers = numbersOf(doc, v)
   const names = groupsOf(doc, v)
@@ -90,7 +91,7 @@ export function Inspector() {
           <GrowText mention value={overall} placeholder={tr('Overall instructions', '整体要求', '整體要求')} onChange={(s) => set({ overall: s })} />
           <div className="actions">
             <button className="pill" onClick={() => startGroup()}>{tr('Group', '分组', '群組')}</button>
-            <button className="primary" disabled={!pending.length && !overall.trim()} onClick={() => void submit()}>
+            <button className="primary" disabled={!pending.length && !overall.trim() && !writing} onClick={() => void submit()}>
               {pending.length ? tr(`Submit ${pending.length}`, `提交 ${pending.length} 条`, `提交 ${pending.length} 則`) : tr('Submit', '提交', '提交')}
               <Unit n={pending.length} />
             </button>

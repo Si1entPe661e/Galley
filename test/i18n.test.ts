@@ -21,6 +21,19 @@ test('默认英文；存下的名称与错误随界面语言显示', () => {
   assert.deepEqual([many(1, 'change'), many(3, 'change')], ['1 change', '3 changes'])
 })
 
+test('一轮没有做成时留下的说明，换了语言也跟着换', () => {
+  const say = ['codex', 'tex', 'store'].flatMap((f) => [...readFileSync(`src/main/${f}.ts`, 'utf8').matchAll(/(?:Error|down|super|\?\?|: \[)\s*\(?tr\((['`])(.+?)\1, \1(.+?)\1, \1(.+?)\1\)/g)].map((m) => m.slice(2, 5).map((s) => s.replace(/\$\{.*?\}/g, 'x'))))
+  // 不会存进版本里的几句
+  const never = /^(Invalid object|The versions are|Couldn’t (find|move|save))/
+  const kept = say.filter(([en]) => !never.test(en))
+  assert.ok(kept.length > 12, String(kept.length))
+  for (const [at, language] of (['en', 'zh', 'zh-Hant'] as const).entries()) {
+    setLanguage(language)
+    for (const all of kept) for (const s of all) assert.equal(shown(s), all[at])
+  }
+  setLanguage(undefined)
+})
+
 test('源代码里的中文都有对应的英文', () => {
   const files = readdirSync('src', { recursive: true }).map(String).filter((f) => /^(?!.*\/\._).*\.tsx?$/.test(f) && !f.endsWith('i18n.ts'))
   assert.ok(files.length > 30)

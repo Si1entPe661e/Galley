@@ -1,6 +1,7 @@
+import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, readdir } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { basename } from 'node:path'
 import type { Setup } from '../shared/types'
 import { run, which } from './env'
@@ -28,3 +29,7 @@ export async function checkFolder(path: string | undefined): Promise<Setup['fold
   }
   return { name, access: await access(path, constants.W_OK).then(() => 'write' as const, () => 'read' as const) }
 }
+
+/** 这台 Mac 上的全名，没有时用账户名；用户名起初就是它。 */
+export const fullName = (): Promise<string> =>
+  new Promise((resolve) => execFile('/usr/bin/id', ['-F'], { timeout: 3000 }, (err, out) => resolve((err ? '' : out.trim()) || userInfo().username)))

@@ -108,6 +108,10 @@ export class Chats extends EventEmitter {
     return [...this.sessions.values()].some((s) => s.chat.running)
   }
 
+  running(root: string) {
+    return !!this.sessions.get(root)?.chat.running
+  }
+
   private session(root: string): Session {
     let s = this.sessions.get(root)
     if (!s) {

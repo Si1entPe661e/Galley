@@ -1,0 +1,130 @@
+{
+  "Doc": {
+    "format": "number (optional)",
+    "needs": "number (optional)",
+    "id": "string",
+    "root": "string",
+    "pdfPath": "string",
+    "name": "string",
+    "main": "string | null",
+    "engine": "Engine",
+    "inputs": "string[] (optional)",
+    "pace": "number (optional)",
+    "versions": "Version[]",
+    "people": "Record<string, Person> (optional)",
+    "saves": "{ run: string; n: number; left?: true }[] (optional)",
+    "current": "string",
+    "synced": "string",
+    "wrote": "string (optional)",
+    "trash": "Trashed[] (optional)"
+  },
+  "Person": {
+    "name": "string"
+  },
+  "Version": {
+    "id": "string",
+    "author": "string (optional)",
+    "parentId": "string | null",
+    "merged": "string[] (optional)",
+    "starts": "boolean (optional)",
+    "round": "string (optional)",
+    "name": "string",
+    "createdAt": "number",
+    "origin": "'import' | 'edit'",
+    "status": "VersionStatus",
+    "error": "string (optional)",
+    "sources": "Record<string, string>",
+    "pdf": "string | null",
+    "synctex": "string | null",
+    "building": "boolean",
+    "buildError": "string (optional)",
+    "late": "boolean (optional)",
+    "proofs": "Proof[] (optional)",
+    "knownErrors": "string[]",
+    "builds": "Record<string, { pdf: string | null; synctex: string | null }>",
+    "annotations": "Annotation[]",
+    "groups": "Group[] (optional)",
+    "undo": "boolean (optional)",
+    "redo": "boolean (optional)",
+    "request": "Annotation[]",
+    "asked": "Group[] (optional)",
+    "overall": "string",
+    "changes": "Change[]",
+    "replies": "Reply[]"
+  },
+  "Annotation": {
+    "id": "string",
+    "author": "string (optional)",
+    "kind": "'text' | 'area' | 'note'",
+    "pen": "Pen (optional)",
+    "ink": "Ink (optional)",
+    "quote": "string",
+    "rects": "Rect[]",
+    "spot": "{ at: number; beside: boolean } (optional)",
+    "parentRects": "Rect[] (optional)",
+    "changeIds": "string[] (optional)",
+    "pdf": "string | null",
+    "pageSize": "[number, number]",
+    "image": "string (optional)",
+    "comment": "string",
+    "draws": "number",
+    "createdAt": "number",
+    "submitted": "boolean"
+  },
+  "Rect": {
+    "page": "number",
+    "x": "number",
+    "y": "number",
+    "w": "number",
+    "h": "number"
+  },
+  "Group": {
+    "id": "string",
+    "author": "string (optional)",
+    "name": "string",
+    "letter": "string",
+    "notes": "string[]",
+    "comment": "string"
+  },
+  "Change": {
+    "id": "string",
+    "author": "string (optional)",
+    "annotationIds": "string[]",
+    "file": "string",
+    "offset": "number",
+    "original": "string",
+    "candidates": "string[]",
+    "chosen": "number",
+    "seen": "boolean",
+    "rolling": "number",
+    "from": "string[][] (optional)",
+    "by": "string[] (optional)",
+    "note": "string (optional)",
+    "conflict": "Conflict (optional)"
+  },
+  "Conflict": {
+    "base": "string",
+    "question": "string (optional)",
+    "pick": "number (optional)"
+  },
+  "Reply": {
+    "annotationId": "string",
+    "text": "string"
+  },
+  "Proof": {
+    "pdf": "string",
+    "synctex": "string | null",
+    "ids": "string[]",
+    "only": "string[] (optional)"
+  },
+  "Trashed": {
+    "versions": "Version[]",
+    "at": "number",
+    "links": "Record<string, string[]>",
+    "synced": "string (optional)"
+  },
+  "VersionStatus": "'ready' | 'writing' | 'compiling' | 'conflict' | 'failed'",
+  "Pen": "'highlight' | 'underline' | 'strike'",
+  "Ink": "'yellow' | 'red' | 'green' | 'blue' | 'purple' | 'pink' | 'orange' | 'gray'",
+  "ENGINES": "['pdflatex', 'xelatex', 'lualatex'] as const"
+}

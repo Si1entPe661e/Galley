@@ -1,6 +1,6 @@
 import { BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, shell } from 'electron'
-import { existsSync, readFileSync } from 'node:fs'
-import { access, constants, cp, mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { access, constants, cp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
 import { locale, many, setLanguage, shown, tr } from '../shared/i18n'
 import { backdropOf } from '../shared/palettes'
@@ -9,13 +9,15 @@ import { joinable, keyOf, rounds } from '../shared/tree'
 import type { Change, Chat, FileKind, Folder, Settings, Setup } from '../shared/types'
 import { Chats } from './chat'
 import { Codex, message } from './codex'
+import { readSafely, replace } from './disk'
 import { Docs } from './docs'
 import { firstPdf, listFolder, rootFor } from './files'
 import { LOGS, OLD_STORES, moveIn } from './home'
 import { clearLog, flushLog, log, logFolder, readLog, startLog } from './log'
-import { checkFolder, checkTex } from './setup'
+import { Broken } from './record'
+import { checkFolder, checkTex, fullName } from './setup'
 import { listSkills } from './skills'
-import { Away, fillStores } from './store'
+import { Away, fillStores, uid, housed } from './store'
 import { clearCache, projectFiles } from './tex'
 import { Updater } from './update'
 import { usage } from './usage'
@@ -41,9 +43,23 @@ const send = (channel: string, data: unknown) => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data)
 }
 
+/** 窗口关掉前，等界面把正在写的存下；它没有反应就不等了，答应了还在存的多等一会儿。 */
+let finished = (_saved: boolean) => {}
+const wrapUp = () =>
+  new Promise<void>((done) => {
+    if (!win || win.webContents.isLoading() || win.webContents.isCrashed()) return done()
+    let late = setTimeout(done, 3000)
+    finished = (saved) => {
+      clearTimeout(late)
+      if (saved) done()
+      else late = setTimeout(done, 15000)
+    }
+    send('finish', null)
+  })
+
 /** 界面、菜单与 PDF 都随它变化。 */
 const paint = () => {
-  nativeTheme.themeSource = settings.theme ?? 'system'
+  nativeTheme.themeSource = settings.theme === 'dark' || settings.theme === 'light' ? settings.theme : 'system'
 }
 
 let saving = Promise.resolve()
@@ -51,8 +67,7 @@ async function saveSettings(patch: Partial<Settings>) {
   settings = { ...settings, ...patch }
   const write = async () => {
     await mkdir(app.getPath('userData'), { recursive: true })
-    await writeFile(`${settingsFile()}.tmp`, JSON.stringify(settings))
-    await rename(`${settingsFile()}.tmp`, settingsFile())
+    await replace(settingsFile(), JSON.stringify(settings))
   }
   await (saving = saving.then(write, write))
   return settings
@@ -111,6 +126,13 @@ async function pickFolder(): Promise<Folder | null> {
   return r.canceled ? null : openFolder(r.filePaths[0])
 }
 
+/** 菜单里点的，出了错在窗口里说。 */
+const told = (work: Promise<unknown>) =>
+  void work.catch((err) => {
+    log('app', 'menu', undefined, { error: message(err) })
+    send('notice', message(err))
+  })
+
 function popup<T>(build: (done: (v: T | null) => void) => Electron.MenuItemConstructorOptions[]): Promise<T | null> {
   return new Promise((resolve) => {
     let picked = false
@@ -165,15 +187,17 @@ async function deleteVersion(docId: string, versionId: string) {
 
 async function openDoc(pdf: string) {
   const root = await rootFor(pdf, settings.recents, docs.places)
-  const open = () => docs.open(root, relative(root, pdf))
+  const open = (fresh = false) => docs.open(root, relative(root, pdf), fresh)
   const doc = await open().catch(async (err) => {
-    // 以前存版本的移动硬盘不在时，可以先不要那些版本
-    if (!(err instanceof Away) || settings.store || !(await confirm(err.message, tr('Open Without Them', '不带版本打开', '不帶版本打開')))) throw err
+    // 版本坏了，或以前存版本的移动硬盘不在时，可以先不要那些版本
+    if (!(err instanceof Broken || (err instanceof Away && !settings.store)) || !(await confirm(err.message, tr('Open Without Them', '不带版本打开', '不帶版本打開')))) throw err
+    if (err instanceof Broken) return open(true)
     const { [root]: _, ...homes } = settings.homes ?? {}
-    await saveSettings({ homes })
+    const { [root]: __, ...left } = settings.left ?? {}
+    await saveSettings({ homes, left })
     return open()
   })
-  await saveSettings({ pdf, lastPdf: { ...settings.lastPdf, [root]: doc.pdfPath }, homes: { ...settings.homes, [root]: docs.home(doc.id) } })
+  await saveSettings({ pdf, lastPdf: { ...settings.lastPdf, [root]: doc.pdfPath }, ...housed(settings, root, docs.home(doc.id), docs.behind(doc.id)) })
   return doc
 }
 
@@ -194,15 +218,20 @@ async function setStore(where: 'project' | 'choose'): Promise<Settings> {
   }
   if (store === settings.store) return settings
   whenIdle()
-  const homes = { ...settings.homes }
+  const was = settings.store
+  const moved: [root: string, dir: string, behind: string[]][] = []
+  // 搬的时候又打开过别的项目，也要记着
+  const places = () => moved.reduce(({ homes, left }, m) => housed({ store, homes, left }, ...m), { homes: settings.homes, left: settings.left })
+  // 先记下新的地方：搬到一半断了电，下次打开时接着搬
+  await saveSettings({ store })
   try {
-    await docs.relocate({ ...docs.places, store }, (root, dir) => (homes[root] = dir))
+    await docs.relocate(docs.places, (...m) => moved.push(m))
   } catch (err) {
     // 已经搬过去的要记住在哪里
-    await saveSettings({ homes })
+    await saveSettings({ store: was, ...places() })
     throw err
   }
-  return saveSettings({ store, homes })
+  return saveSettings(places())
 }
 
 async function installUpdate() {
@@ -248,9 +277,9 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     ]),
   folderMenu: () =>
     popup<Folder>((done) => [
-      { label: tr('Open Folder…', '打开文件夹…', '打開檔案夾…'), accelerator: 'Cmd+O', click: () => void pickFolder().then(done) },
+      { label: tr('Open Folder…', '打开文件夹…', '打開檔案夾…'), accelerator: 'Cmd+O', click: () => told(pickFolder().then(done)) },
       { type: 'separator' },
-      ...settings.recents.filter((r) => existsSync(r)).map((r) => ({ label: basename(r), sublabel: r, click: () => void openFolder(r).then(done) }))
+      ...settings.recents.filter((r) => existsSync(r)).map((r) => ({ label: basename(r), sublabel: r, click: () => told(openFolder(r).then(done)) }))
     ]),
   openDoc,
   readObject: (id: string, sha: string) => docs.object(id, sha),
@@ -258,9 +287,9 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   captions: (id, v, spans) => docs.captions(id, v, spans),
   setPlainText: (id: string, t: string) => docs.setPlainText(id, t),
   addAnnotation: (id, v, a, g) => docs.addAnnotation(id, v, a, g),
-  updateAnnotation: (id, v, a, p, g) => docs.updateAnnotation(id, v, a, p, g),
+  updateAnnotation: (id, v, a, p, was, g) => docs.updateAnnotation(id, v, a, p, was, g),
   removeAnnotation: (id, v, a) => docs.removeAnnotation(id, v, a),
-  saveGroup: (id, v, g) => docs.saveGroup(id, v, g),
+  saveGroup: (id, v, g, was) => docs.saveGroup(id, v, g, was),
   removeGroup: (id, v, g) => docs.removeGroup(id, v, g),
   stepNotes: (id, v, back) => docs.stepNotes(id, v, back),
   submit: (id, v, o) => docs.submit(id, v, o),
@@ -274,15 +303,15 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     const inside = !v.merged?.length && rounds(doc.versions).some((r) => !r.at(-1)!.merged?.length && r.slice(1).includes(v))
     return popup<'rename'>((done) => [
       { ...item('rename'), label: tr('Rename', '重命名', '重新命名'), click: () => done('rename') },
-      { ...item('export'), enabled: !!v.pdf, click: () => void exportPdf(id, versionId) },
-      { ...item('source'), enabled: !!doc.main && v.status === 'ready', click: () => void writeBack(id, versionId) },
+      { ...item('export'), enabled: !!v.pdf, click: () => told(exportPdf(id, versionId)) },
+      { ...item('source'), enabled: !!doc.main && v.status === 'ready', click: () => told(writeBack(id, versionId)) },
       ...(inside
         ? [{ label: tr('Start a New Group Here', '从这里另起一组', '從這裡另起群組'), click: () => docs.split(id, versionId, true) }]
         : joinable(doc.versions, versionId)
           ? [{ label: v.merged?.length ? tr('Fold Merged Versions', '收起合并前的版本', '收起合併前的版本') : tr('Join the Group Above', '并入上一组', '併入上一個群組'), click: () => docs.split(id, versionId, false) }]
           : []),
       { type: 'separator' },
-      { ...item('delete'), label: tr('Delete', '删除', '刪除'), enabled: !!v.parentId, click: () => void deleteVersion(id, versionId) }
+      { ...item('delete'), label: tr('Delete', '删除', '刪除'), enabled: !!v.parentId, click: () => told(deleteVersion(id, versionId)) }
     ])
   },
   deleteVersion,
@@ -296,11 +325,11 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     const merged = round.at(-1)?.merged?.length ? shown(round.at(-1)!.name) : null
     return popup<'rename'>((done) => [
       { ...item('rename'), label: tr('Rename', '重命名', '重新命名'), click: () => done('rename') },
-      { ...item('export'), enabled: !!v?.pdf, click: () => void exportPdf(id, v!.id) },
-      { ...item('source'), enabled: !!doc.main && !!v, click: () => void writeBack(id, v!.id) },
+      { ...item('export'), enabled: !!v?.pdf, click: () => told(exportPdf(id, v!.id)) },
+      { ...item('source'), enabled: !!doc.main && !!v, click: () => told(writeBack(id, v!.id)) },
       { label: tr('Ungroup', '拆开', '取消群組'), click: () => docs.ungroup(id, key) },
       { type: 'separator' },
-      { ...item('delete'), label: merged ? tr(`Delete ${merged}`, `删除${merged}`, `刪除${merged}`) : tr('Delete', '删除', '刪除'), click: () => void deleteVersion(id, key) }
+      { ...item('delete'), label: merged ? tr(`Delete ${merged}`, `删除${merged}`, `刪除${merged}`) : tr('Delete', '删除', '刪除'), click: () => told(deleteVersion(id, key)) }
     ])
   },
   restoreVersion: (id: string, versionId: string) => docs.restore(id, versionId),
@@ -311,8 +340,8 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     const doc = docs.get(id)
     const v = doc.versions.find((x) => x.id === versionId)!
     await popup<null>(() => [
-      { ...item('export'), enabled: !!v.pdf, click: () => void exportPdf(id, versionId) },
-      { ...item('source'), enabled: !!doc.main && v.status === 'ready', click: () => void writeBack(id, versionId) },
+      { ...item('export'), enabled: !!v.pdf, click: () => told(exportPdf(id, versionId)) },
+      { ...item('source'), enabled: !!doc.main && v.status === 'ready', click: () => told(writeBack(id, versionId)) },
       { type: 'separator' },
       { ...item('reveal'), click: () => shell.showItemInFolder(join(doc.root, doc.pdfPath)) }
     ])
@@ -331,7 +360,12 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   listTex: (id) => docs.listTex(id),
   setEngine: (id, e) => docs.setEngine(id, e),
   chatOpen: () => (project() ? chats.open(project()!) : null),
-  chatSend: (text: string, context: string | null) => chats.send(project()!, text, context),
+  chatSend: async (text: string, context: string | null) => {
+    const root = project()!
+    // Codex 会直接改文件，先把用户自己写的收成一个版本；中途补一句时，文件里是它改到一半的
+    if (!chats.running(root)) await docs.pull()
+    return chats.send(root, text, context)
+  },
   chatStop: () => chats.stop(project()!),
   chatNew: () => chats.fresh(project()!),
   chatAnswer: (id, a) => chats.answer(project()!, id, a),
@@ -362,6 +396,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   getUpdate: () => updater.state,
   checkUpdate: () => updater.check(),
   installUpdate,
+  finished: (saved: boolean) => finished(saved),
   setStore,
   getUsage: () => usage(settings, docs.places),
   clearCache: () => (whenIdle(), clearCache()),
@@ -371,6 +406,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   getSettings: () => settings,
   setSettings: async (patch: Partial<Settings>) => {
     const next = await saveSettings(patch)
+    if ('name' in patch) docs.renamed()
     if ('theme' in patch) paint()
     if ('palette' in patch) win?.setBackgroundColor(backdrop())
     if ('language' in patch) {
@@ -403,7 +439,28 @@ function createWindow() {
   win.webContents.on('render-process-gone', (_e, d) => log('app', 'window', d, { error: `gone: ${d.reason}` }))
   const { palette, paper } = settings
   void win.loadFile(join(__dirname, 'index.html'), { query: { ...(palette && { palette }), ...(paper && { paper }) } })
-  win.on('closed', () => (win = null))
+  win.on('focus', () => void docs.check())
+  const own = win
+  let saving: Promise<void> | null = null
+  let saved = false
+  // 正在关的时候又点了程序坞图标，还要用
+  let wanted = false
+  const back = () => (wanted = !!saving)
+  app.on('activate', back)
+  own.on('close', (e) => {
+    if (saved || leaving()) return
+    e.preventDefault()
+    // 还在存的时候又点了一次，等的是同一次
+    if (!quitting) saving ??= wrapUp().then(() => {
+      saved = true
+      if (!own.isDestroyed()) own.close()
+    })
+  })
+  own.on('closed', () => {
+    app.off('activate', back)
+    win = null
+    if (wanted && !quitting) createWindow()
+  })
 }
 
 /** 菜单项的名称与快捷键。 */
@@ -510,18 +567,18 @@ app.on('second-instance', () => {
 })
 
 void app.whenReady().then(async () => {
-  try {
-    settings = { ...settings, ...JSON.parse(readFileSync(settingsFile(), 'utf8')) }
-  } catch {}
+  settings = { ...settings, ...(await readSafely(settingsFile())) }
   setLanguage(settings.language)
   await startLog(LOGS).catch(() => {})
   log('app', 'start', { version: app.getVersion(), macOS: process.getSystemVersion(), arch: process.arch })
+  if (!settings.me || !settings.name) await saveSettings({ me: settings.me ?? uid() + uid(), name: settings.name || (await fullName()) }).catch(() => {})
   if (OLD_STORES) await fillStores(OLD_STORES, join(app.getPath('userData'), 'stores'))
   paint()
   nativeTheme.on('updated', () => win?.setBackgroundColor(backdrop()))
   docs = new Docs(codex, app.getPath('userData'), () => settings)
   docs.on('doc', (d) => send('doc', d))
   docs.on('progress', (list) => send('progress', list))
+  docs.on('notice', (text) => send('notice', text))
   const notify = (title: string, body: string, click?: () => void) => {
     if (background || win?.isFocused() || !Notification.isSupported()) return
     const n = new Notification({ title, body })
@@ -562,6 +619,8 @@ void app.whenReady().then(async () => {
   createWindow()
   codex.start().catch(() => {})
   setInterval(() => void docs.expireAll(), 6 * 3600000)
+  // 磁盘满过、断开过的，恢复以后就存下
+  setInterval(() => void docs.flush(), 60000)
   if (process.env.ZHUPI_FEED || (app.isPackaged && !background)) updater.start()
   app.on('activate', () => BrowserWindow.getAllWindows().length || createWindow())
 })
@@ -573,12 +632,40 @@ process.on('uncaughtExceptionMonitor', (err) => {
 process.on('exit', flushLog)
 
 app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
-let quitting = false
+
+/** 退出前都写下来；写不成时问一声，腾出空间或接回硬盘就能再试。 */
+async function finish() {
+  const [left] = (await docs?.flush()) ?? []
+  await saving.catch(() => {})
+  if (!left || background) return
+  // 问的时候不算没有反应
+  quitting = Infinity
+  const r = await dialog.showMessageBox({
+    type: 'warning',
+    message: tr(`Couldn’t save “${left}”`, `无法保存“${left}”`, `無法儲存「${left}」`),
+    buttons: [tr('Try Again', '重试', '再試一次'), tr('Quit Anyway', '仍要退出', '仍要結束')],
+    defaultId: 0,
+    cancelId: 0
+  })
+  quitting = Date.now()
+  if (r.response === 0) await finish()
+}
+
+/** 从什么时候开始退出的。 */
+let quitting = 0
+let ready = false
+/** 可以走了：都存好了；或者等了很久，多半是硬盘没有反应，又按了一次。 */
+const leaving = () => ready || (!!quitting && Date.now() - quitting > 8000)
 app.on('before-quit', (e) => {
   codex.dispose()
-  if (quitting) return
+  if (leaving()) return
   e.preventDefault()
-  quitting = true
+  // 还在存的时候又按了一次，等的是同一次
+  if (quitting) return
+  quitting = Date.now()
   // 等这一次退出处理完再退出，否则窗口关了进程还在；下载好的新版在这时换上
-  void (docs?.flush() ?? Promise.resolve()).finally(() => setTimeout(() => (updater.swap(), app.quit())))
+  void wrapUp()
+    .then(finish)
+    .catch(() => {})
+    .finally(() => setTimeout(() => ((ready = true), updater.swap(), app.quit())))
 })

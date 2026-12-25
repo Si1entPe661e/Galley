@@ -70,6 +70,34 @@ test('新版 PDF 打不开时，批注照样留下', { timeout: 90000 * slow }, 
   }
 })
 
+test('记录里有画不出来的内容时，只关掉这篇论文；记录不能打开时说明原因，都不去动它', { timeout: 90000 * slow }, async () => {
+  let ui = await launch()
+  const dir = join(ui.root, '.galley')
+  const file = () => join(dir, readdirSync(dir).find((f) => f.endsWith('.json') && !f.startsWith('.')))
+  try {
+    await ui.note('Airports are important', 'for cities.', '简洁')
+    await ui.page.waitForTimeout(300)
+    await ui.close()
+    const good = readFileSync(file(), 'utf8')
+    const odd = JSON.parse(good)
+    odd.versions[0].annotations[0].rects = [null]
+    writeFileSync(file(), JSON.stringify(odd))
+    ui = await reopen(ui, {}, '.toast')
+    assert.equal(await ui.page.locator('.toast').innerText(), '无法显示“main”')
+    await ui.page.locator('.files li', { hasText: 'main.pdf' }).waitFor()
+    await ui.close()
+
+    const later = JSON.stringify({ ...JSON.parse(good), format: 99, needs: 99 })
+    writeFileSync(file(), later)
+    ui = await reopen(ui, {}, '.toast')
+    assert.equal(await ui.page.locator('.toast').innerText(), '请先更新 Galley，再打开“main”')
+    await ui.close()
+    assert.equal(readFileSync(file(), 'utf8'), later)
+  } finally {
+    await ui.close().catch(() => {})
+  }
+})
+
 test('系统要求退出时，窗口与进程一起结束', { timeout: 40000 * slow }, async () => {
   const ui = await launch()
   const child = ui.app.process()

@@ -303,10 +303,21 @@ export function locate(source: string, original: string, near?: number): { offse
   return pick([...source.matchAll(new RegExp(pattern, 'g'))].map((m) => ({ offset: m.index, text: m[0] })))
 }
 
-/** 模型在 JSON 里漏写一层反斜杠时，\textbf 会变成 Tab + extbf，这里还原。 */
-export function restoreEscapes(s: string): string {
+/** 去掉开头的 t 也不会是一个词的命令。ext 开头的有不少是词：extend、external、extra、extreme。 */
+const TABBED = /^(ext(?!en(d(?!ash)|[stu])|er|in[cg]|ort|ra(?!ngle)|rem|ri[cn]|ru)[a-z]*|abular[a-z]*|abcolsep|ableofcontents|anh|au|frac|binom|heta|herefore|hanks|hispagestyle|ilde|imes|iny|itle|oprule|riangle[a-z]*|ikz[a-z]*)$/
+
+/** 模型在 JSON 里漏写一层反斜杠时，\textbf 会变成 Tab + extbf，这里还原。源文件自己用 Tab 缩进或分列时，原来的 Tab 不动。 */
+export function restoreEscapes(s: string, original = ''): string {
+  const columns = /\S[^\S\n]*\t[a-zA-Z]/.test(original)
   return s
-    .replace(/\t(?=[a-zA-Z])/g, '\\t')
+    .replace(/\t([a-zA-Z]+)/g, (tab, word, at) => {
+      const before = s.slice(s.lastIndexOf('\n', at) + 1, at)
+      // 一行开头的是缩进；整段开头的，原文开头也有才是
+      const own = before.trim() ? columns : at > before.length || /^\s*\t/.test(original)
+      // 原文里就有的 Tab 和词，是照抄的
+      if (own && new RegExp(`\\t${word}(?![a-zA-Z])`).test(original)) return tab
+      return own && !TABBED.test(word) && !original.includes(`\\t${word}`) ? tab : `\\t${word}`
+    })
     .replace(/[\b](?=[a-zA-Z])/g, '\\b')
     .replace(/\f(?=[a-zA-Z])/g, '\\f')
     .replace(/\r(?=[a-zA-Z])/g, '\\r')

@@ -8,7 +8,7 @@ import { type SettingsPage, attempt, save, set, useApp } from '../state'
 import { Deleted } from './Deleted'
 import { Logs } from './Logs'
 import { Sheet } from './Sheet'
-import { Connect, Languages } from './Start'
+import { Connect, Languages, Name } from './Start'
 import { Storage } from './Storage'
 import { Row, Segmented, Select, Spinner } from './controls'
 
@@ -55,6 +55,7 @@ function General({ settings, update }: { settings: Prefs; update: Update | null 
       <Row label={tr('Language', '语言', '語言')}>
         <Languages settings={settings} />
       </Row>
+      <Name settings={settings} />
       {update && (
         <Row label={`Galley ${update.current}`}>
           {update.status === 'ready' || update.status === 'manual' ? (

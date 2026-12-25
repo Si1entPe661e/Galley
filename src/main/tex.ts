@@ -1,9 +1,10 @@
-import { existsSync } from 'node:fs'
-import { copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { type Stats, existsSync } from 'node:fs'
+import { chmod, constants, copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { many, tr } from '../shared/i18n'
-import type { Engine, Rect } from '../shared/types'
+import { ENGINES, type Engine, type Rect } from '../shared/types'
+import { encode, readTex } from './disk'
 import { handy, run, which } from './env'
 import { CACHE, OLD_CACHE } from './home'
 import { log } from './log'
@@ -11,6 +12,7 @@ import { log } from './log'
 const AUX =
   /\.(aux|log|out|toc|lof|lot|blg|bcf|fls|fdb_latexmk|synctex\.gz|synctex|nav|snm|vrb|run\.xml|xdv|dvi|idx|ilg|ind|thm|loe|acn|acr|alg|glg|glo|gls|ist)$/i
 const SKIP_DIR = /^(node_modules|__pycache__|venv|build|out|_minted.*)$/i
+const MINTED = /^_minted/i
 const LIMIT = 20000
 
 const posix = (p: string) => p.split('\\').join('/')
@@ -54,7 +56,7 @@ export async function findMain(root: string, pdfPath: string): Promise<string | 
   let best: string | null = null
   let bestScore = 0
   for (const m of mains) {
-    const files = await collect(root, m)
+    const files = await collect(root, m, undefined, true)
     const have = tokens(Object.values(files).join('\n'))
     let hit = 0
     for (const t of want) if (have.has(t)) hit++
@@ -84,24 +86,56 @@ export async function projectFiles(root: string): Promise<string[]> {
   return out.sort((a, b) => depth(a) - depth(b) || a.localeCompare(b, 'zh', { numeric: true }))
 }
 
+export const unread = (rel: string) => new Error(tr(`Couldn’t read “${rel}”`, `无法读取“${rel}”`, `無法讀取「${rel}」`))
+
+/** 读一个源文件，没有时为空。在那里却读不出来的要报错：当作没有的话，会以为它被删掉了。 */
+export async function readSource(root: string, rel: string): Promise<string | null> {
+  const file = join(root, rel)
+  try {
+    return await readTex(file)
+  } catch {
+    const there = await stat(file).then((s) => s.isFile(), (err) => /^(EACCES|EPERM|EIO|EBUSY|ETIMEDOUT)$/.test(err.code))
+    if (there) throw unread(rel)
+    return null
+  }
+}
+
+/** 只差大小写、其实是同一个文件的两个名字。 */
+export async function twin(root: string, names: string[], rel: string): Promise<boolean> {
+  const plain = (p: string) => p.normalize().toLowerCase()
+  const other = names.find((p) => plain(p) === plain(rel))
+  if (!other) return false
+  const [a, b] = await Promise.all([other, rel].map((p) => stat(join(root, p)).catch(() => null)))
+  return !!a && a.dev === b?.dev && a.ino === b.ino
+}
+
+/** 要经过的替身，指着的地方现在不在，多半是磁盘没有接上。 */
+export async function severed(root: string, rel: string): Promise<boolean> {
+  for (let p = rel; p !== '.' && basename(p) !== '..'; p = dirname(p)) {
+    const at = join(root, p)
+    if ((await lstat(at).catch(() => null))?.isSymbolicLink() && !(await stat(at).catch(() => null))) return true
+  }
+  return false
+}
+
 /**
  * 从主文件出发收集它实际用到的源文件。
  * inputs 是编译时读到的，路径由命令拼成的、放在文件夹之外的都靠它找到；还没编译过时先收下所有可能的。
+ * easy 时读不出来的跳过。
  */
-export async function collect(root: string, main: string, inputs?: string[]): Promise<Record<string, string>> {
+export async function collect(root: string, main: string, inputs?: string[], easy = false): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
   const read = new Set(inputs)
   const base = dirname(main) === '.' ? '' : dirname(main)
   let unresolved = false
-  const visit = async (rel: string): Promise<boolean> => {
+  const visit = async (rel: string, maybe = easy): Promise<boolean> => {
     if ((rel.startsWith('..') && !read.has(rel)) || isAbsolute(rel)) return false
-    if (rel in out) return true
-    let text: string
-    try {
-      text = await readFile(join(root, rel), 'utf8')
-    } catch {
-      return false
-    }
+    if (rel in out || (await twin(root, Object.keys(out), rel))) return true
+    const text = await readSource(root, rel).catch((err) => {
+      if (maybe) return null
+      throw err
+    })
+    if (text === null) return false
     out[rel] = text
     const code = strip(text)
     const here = dirname(rel) === '.' ? '' : dirname(rel)
@@ -114,7 +148,7 @@ export async function collect(root: string, main: string, inputs?: string[]): Pr
       }
       for (const dir of new Set([base, here]))
         for (const ext of extname(clean) && exts.includes(extname(clean)) ? [''] : exts)
-          if (await visit(posix(normalize(join(dir, clean + ext))))) return
+          if (await visit(posix(normalize(join(dir, clean + ext))), maybe)) return
     }
     for (const m of code.matchAll(/\\(?:input|include|subfile|subfileinclude|includestandalone)\*?\s*(?:\[[^\]]*\])?\{([^{}]+)\}/g))
       await tryAll(m[1], ['.tex', '.ltx', '.tikz', '.bbl', ''], true)
@@ -133,7 +167,7 @@ export async function collect(root: string, main: string, inputs?: string[]): Pr
   if (unresolved && !inputs) {
     const more: string[] = []
     await walk(join(root, base), (p) => /\.(tex|ltx|tikz)$/i.test(p) && more.push(p))
-    for (const p of more.slice(0, 300)) await visit(base ? `${base}/${p}` : p)
+    for (const p of more.slice(0, 300)) await visit(base ? `${base}/${p}` : p, true)
   }
   return out
 }
@@ -172,12 +206,13 @@ function mirrorOf(key: string, root: string, up: number, cache = CACHE): string 
   return join(cache, 'build', n ? `${key}.${n}` : key, ...s.slice(s.length - n))
 }
 
-const link = async (target: string, at: string) => {
+/** over 时连以前建的文件夹也换掉。 */
+const link = async (target: string, at: string, over = false) => {
   const st = await lstat(at).catch(() => null)
   if (st?.isSymbolicLink()) {
     if ((await readlink(at)) === target) return
     await rm(at)
-  } else if (st?.isFile()) await rm(at)
+  } else if (st?.isFile() || (st && over)) await rm(at, { recursive: true, force: true })
   else if (st) return
   await symlink(target, at).catch(() => {})
 }
@@ -208,20 +243,67 @@ async function surround(root: string, dir: string, up: number): Promise<void> {
   }
 }
 
-/** 确保是真实的目录；以前留下的链接会指回原文件夹，先拿掉。 */
-async function real(at: string): Promise<void> {
+/** 以前留下的链接会指回原文件夹，要写的地方先拿掉。 */
+async function unlink(at: string): Promise<void> {
   if ((await lstat(at).catch(() => null))?.isSymbolicLink()) await rm(at)
+}
+
+/** 确保是真实的目录。 */
+async function real(at: string): Promise<void> {
+  const st = await lstat(at).catch(() => null)
+  if (st && !st.isDirectory()) await rm(at)
   await mkdir(at, { recursive: true })
 }
 
-/** 在缓存目录建立镜像：图片等用链接指回原文件夹，源文件写成独立副本，编译产物不进入原文件夹。 */
+/** 编译自己会写的：文献，和插图换格式、画图时留下的。 */
+const MADE = /(\.(bbl|md5|dpth|auxlock)|-eps-converted-to\.pdf|-figure\d+\.\w+)$/i
+/** 旁边有同名的另一个文件时，编译也可能照着它重画，比如 plot.py 和 plot.pdf。 */
+const DRAWN = /\.(pdf|e?ps|png|jpe?g|svg|mps)$/i
+const stemOf = (name: string) => name.replace(/\.[^.]+$/, '')
+/** 编译只读不写的。 */
+const READ = /\.(pdf|e?ps|png|jpe?g|gif|tiff?|bmp|svg|webp|heic|jp2|mps|otf|ttf|ttc|pf[abm]|tfm|vf|afm|zip|t?gz|7z|rar|mp4|mov|mp3|wav|docx?|pptx?|xlsx?|dta|rds|rdata|parquet|feather|sav)$/i
+
+/** 在缓存目录建立镜像：图片等用链接指回原文件夹，源文件和编译会写的都是独立副本，编译产物不进入原文件夹。 */
 async function mirror(root: string, dir: string, main: string, sources: Record<string, string>): Promise<void> {
-  await mkdir(dir, { recursive: true })
+  // 写入前确认都在缓存里
+  const inside = async (at: string) => {
+    await mkdir(at, { recursive: true })
+    if (!(await realpath(at)).startsWith((await realpath(CACHE)) + sep)) throw new Error(tr('Couldn’t create the build folder', '无法建立编译目录', '無法建立編譯目錄'))
+  }
+  await inside(dir)
+  const cwd = dirname(main) === '.' ? '' : dirname(main)
   const out = join(dir, main).replace(/\.[^.]+$/, '.pdf')
   // 编译会写入这些目录，无论文件夹多大都不能用链接代替
   const own = new Set<string>()
   for (const p of [main, ...Object.keys(sources)]) for (let d = dirname(p); d !== '.'; d = dirname(d)) own.add(d)
+  // 每份副本是照着哪一份做的。编译改写过的留着用，原来的变了才换
+  const notes = join(dir, '.copies')
+  // 0.6.4 及以前建的没有记，分不清哪些是用户删掉了的
+  if (!existsSync(notes)) {
+    await rm(dir, { recursive: true, force: true })
+    await inside(dir)
+  }
+  const before: Record<string, string> = await readFile(notes, 'utf8').then(JSON.parse).catch(() => ({}))
+  const copies: Record<string, string> = {}
+  // 文献库删掉了，做出来的 .bbl 也不再算数
+  for (const p of Object.keys(before)) if (/\.bib$/i.test(p) && !(p in sources) && !existsSync(join(root, p))) for (const b of Object.keys(before)) if (/\.bbl$/i.test(b)) delete before[b]
+  const copy = async (p: string, { size, mtimeMs, atimeMs, mode }: Stats) => {
+    const at = join(dir, p)
+    copies[p] = `${size} ${mtimeMs}`
+    if (before[p] === copies[p] && (await lstat(at).catch(() => null))?.isFile()) return
+    await rm(at, { force: true, recursive: true })
+    try {
+      await copyFile(join(root, p), at, constants.COPYFILE_FICLONE)
+      await chmod(at, (mode & 0o777) | 0o600)
+      // 时间也照原来的：编译靠它看哪个要重做
+      await utimes(at, atimeMs / 1000, mtimeMs / 1000)
+    } catch {
+      delete copies[p]
+    }
+  }
   let count = 0
+  /** 平常不看的文件夹，论文里写着的也要看。 */
+  const named = (name: string) => Object.entries(sources).some(([p, text]) => !p.endsWith('.bib') && text.includes(`${name}/`))
   const go = async (rel: string, depth: number): Promise<void> => {
     let items
     try {
@@ -229,28 +311,43 @@ async function mirror(root: string, dir: string, main: string, sources: Record<s
     } catch {
       return
     }
-    await real(join(dir, rel))
+    const here = join(dir, rel)
+    await real(here)
+    // 指着的文件已经不在，留着的链接会让编译又写一个回去
+    const names = new Set(items.map((x) => x.name))
+    for (const x of await readdir(here, { withFileTypes: true })) if (x.isSymbolicLink() && !names.has(x.name)) await rm(join(here, x.name))
+    // 论文自己也能写文件，和源文件放在一起的都可能是；这么大的不会是
+    const writes = rel === cwd || own.has(rel) || MINTED.test(basename(rel))
+    const twins = new Map<string, number>()
+    for (const x of items) twins.set(stemOf(x.name), (twins.get(stemOf(x.name)) ?? 0) + 1)
+    const drawn = (name: string) => DRAWN.test(name) && twins.get(stemOf(name))! > 1
+    const written = (name: string, size: number) => MADE.test(name) || (drawn(name) && size < 1e8) || (writes && !READ.test(name) && size < 1e6)
     for (const it of items) {
       const p = rel ? `${rel}/${it.name}` : it.name
       if (it.name.startsWith('.') && !/^\.?latexmkrc$/.test(it.name) && !own.has(p)) continue
       const target = join(root, p)
       const at = join(dir, p)
-      if (own.has(p) || (it.isDirectory() && depth < 8 && !SKIP_DIR.test(it.name) && count < 6000)) {
+      if (own.has(p) || (it.isDirectory() && depth < 8 && (!SKIP_DIR.test(it.name) || (writes && MINTED.test(it.name)) || named(it.name)) && count < 6000)) {
         await go(p, depth + 1)
         continue
       }
-      if (p in sources || AUX.test(it.name) || at === out) continue
+      if (p in sources) continue
+      if (AUX.test(it.name) || at === out) {
+        await unlink(at)
+        continue
+      }
       count++
-      await link(target, at)
+      // 链接会写到用户的文件上
+      const st = !it.isDirectory() && written(it.name, 0) ? await stat(target).catch(() => null) : null
+      if (st?.isFile() && written(it.name, st.size)) await copy(p, st)
+      else await link(target, at, true)
     }
   }
   await go('', 0)
-  // 写入前确认都在缓存里
-  const home = (await realpath(CACHE)) + sep
-  for (const d of ['', ...own]) {
-    await mkdir(join(dir, d), { recursive: true })
-    if (!(await realpath(join(dir, d))).startsWith(home)) throw new Error(tr('Couldn’t create the build folder', '无法建立编译目录', '無法建立編譯目錄'))
-  }
+  for (const d of own) await inside(join(dir, d))
+  // 用户删掉了的
+  for (const p of Object.keys(before)) if (!(p in copies) && !(p in sources) && !(await lstat(join(root, p)).catch(() => null))) await rm(join(dir, p), { force: true }).catch(() => {})
+  await writeFile(notes, JSON.stringify({ ...copies, ...Object.fromEntries(Object.keys(sources).map((p) => [p, ''])) }))
   await fill(dir, sources)
 }
 
@@ -258,11 +355,12 @@ async function mirror(root: string, dir: string, main: string, sources: Record<s
 async function fill(dir: string, sources: Record<string, string>): Promise<void> {
   for (const [p, text] of Object.entries(sources)) {
     const f = join(dir, p)
+    const data = encode(text)
     const st = await lstat(f).catch(() => null)
     if (st?.isSymbolicLink()) await rm(f)
-    else if (st && (await readFile(f, 'utf8')) === text) continue
+    else if (st && (await readFile(f)).equals(data)) continue
     await mkdir(dirname(f), { recursive: true })
-    await writeFile(f, text)
+    await writeFile(f, data)
   }
 }
 
@@ -344,6 +442,10 @@ export async function leftovers(key: string, root: string, main: string, up: num
 const write = (cwd: string, files: Record<string, string>) =>
   Promise.all(Object.entries(files).map(async ([name, text]) => (await mkdir(dirname(join(cwd, name)), { recursive: true }), writeFile(join(cwd, name), text, 'latin1'))))
 
+/** 较新的 latexmk 可以只保证排一遍版，图和参考文献照旧变了才重做；论文自己的规则画的图才不会每次都盖掉。 */
+let gentle: Promise<boolean> | undefined
+const spares = (latexmk: string) => (gentle ??= run(latexmk, ['-help'], CACHE).then(({ out }) => /^\s*-gt\s/m.test(out)))
+
 async function build(
   key: string,
   root: string,
@@ -370,6 +472,7 @@ async function build(
   if (once) await write(cwd, aux)
   // 日志不折行，文件名才完整
   const env = { max_print_line: '1000' }
+  if (!ENGINES.includes(engine)) return { ...none, errors: [tr(`Can’t typeset with ${engine}`, `无法用 ${engine} 排版`, `無法用 ${engine} 排版`)] }
   const latexmk = await which('latexmk')
   const flags = ['-interaction=nonstopmode', '-file-line-error', '-synctex=1', '-recorder']
   const since = Date.now()
@@ -383,8 +486,8 @@ async function build(
   }
   if (latexmk) {
     const mode = engine === 'xelatex' ? '-xelatex' : engine === 'lualatex' ? '-lualatex' : '-pdf'
-    // 论文自己的 latexmkrc 可能把产物放到别处
-    await step(latexmk, [mode, '-f', '-g', '-outdir=.', '-auxdir=.', ...(once ? ['-bibtex-', '-e', '$max_repeat=1'] : []), ...flags, file])
+    // 论文自己的 latexmkrc 可能把产物放到别处，或者换个名字；不写名字就是默认的
+    await step(latexmk, [mode, '-f', (await spares(latexmk)) ? '-gt' : '-g', '-outdir=.', '-auxdir=.', '-e', '$jobname=""', ...(once ? ['-bibtex-', '-e', '$max_repeat=1'] : []), ...flags, file])
   } else {
     const tex = await which(engine)
     if (!tex) return { ...none, errors: [tr('TeX not found', '未找到 TeX', '找不到 TeX')] }
@@ -402,7 +505,7 @@ async function build(
   if (signal?.aborted || late) {
     // 停在半途的编号文件可能不完整，下次编译会读到
     if (!once) {
-      await rm(join(cwd, stem + '.aux'), { force: true })
+      for (const x of ['.aux', '.fdb_latexmk']) await rm(join(cwd, stem + x), { force: true })
       await write(cwd, aux)
     }
     if (signal?.aborted) return { ...none, took }

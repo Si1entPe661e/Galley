@@ -112,12 +112,8 @@ function UpdateButton() {
 
 /** 点击依次切换：自动、深色、浅色。 */
 function Theme() {
-  const theme = useApp((s) => s.settings?.theme) ?? 'auto'
-  const [icon, name] = {
-    auto: ['circle.lefthalf.filled', tr('Auto', '自动', '自動')],
-    dark: ['moon', tr('Dark', '深色', '深色')],
-    light: ['sun.max', tr('Light', '浅色', '淺色')]
-  }[theme] as [SymbolName, string]
+  const theme = useApp((s) => s.settings?.theme)
+  const [icon, name]: [SymbolName, string] = theme === 'dark' ? ['moon', tr('Dark', '深色', '深色')] : theme === 'light' ? ['sun.max', tr('Light', '浅色', '淺色')] : ['circle.lefthalf.filled', tr('Auto', '自动', '自動')]
   return <IconButton icon={icon} label={tr(`Appearance: ${name}`, `外观：${name}`, `外觀：${name}`)} size={0.86} onClick={() => void cycleTheme()} />
 }
 
@@ -254,7 +250,7 @@ function Tree({ doc }: { doc: Doc }) {
                   onDoubleClick={() => set({ renaming: roundKey(key) })}
                   onContextMenu={(e) => {
                     e.preventDefault()
-                    void attempt(window.api.roundMenu(doc.id, key)).then((x) => x === 'rename' && set({ renaming: roundKey(key) }))
+                    leave(() => void attempt(window.api.roundMenu(doc.id, key)).then((x) => x === 'rename' && set({ renaming: roundKey(key) })))
                   }}
                 >
                   <span className="name">{name}</span>
@@ -284,7 +280,7 @@ function Tree({ doc }: { doc: Doc }) {
                 onDoubleClick={() => set({ renaming: v.id })}
                 onContextMenu={(e) => {
                   e.preventDefault()
-                  void attempt(window.api.versionMenu(doc.id, v.id)).then((r) => r === 'rename' && set({ renaming: v.id }))
+                  leave(() => void attempt(window.api.versionMenu(doc.id, v.id)).then((r) => r === 'rename' && set({ renaming: v.id })))
                 }}
               >
                 <span className="name">{shown(v.name)}</span>

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { firstPdf, listFolder, rootFor } from '../src/main/files'
-import { Store } from '../src/main/store'
+import { Store, sha256 } from '../src/main/store'
 
 const dir = mkdtempSync(join(tmpdir(), 'zhupi-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
@@ -40,7 +40,7 @@ test('同一个 PDF 从哪一级打开都归到同一个项目', async () => {
   assert.equal(await rootFor(join(dir, 'q/deep/er/x.pdf'), [], data), join(dir, 'q/deep/er'))
 
   const store = await Store.open(join(dir, 'p'), data)
-  await store.save({ id: 'x', pdfPath: 'Code/out/main.pdf' } as any)
+  await store.save({ id: 'x', pdfPath: 'Code/out/main.pdf', versions: [{ id: 'v' }] } as any)
   assert.equal(await rootFor(pdf, [], data), join(dir, 'p'), '已有版本记录')
   assert.equal(await rootFor(pdf, [join(dir, 'p/Code')], data), join(dir, 'p'), '版本记录优先')
 })
@@ -48,7 +48,7 @@ test('同一个 PDF 从哪一级打开都归到同一个项目', async () => {
 test('旧的 .zhupi：打开时改名为 .galley，批注与版本都在', async () => {
   const data = { userData: join(dir, 'data') }
   const root = join(dir, 'old')
-  const doc = (id: string, pdfPath: string) => ({ id, pdfPath }) as any
+  const doc = (id: string, pdfPath: string) => ({ id, pdfPath, versions: [{ id: 'v' }] }) as any
   const at = (name: string) => join(root, name)
   put('old/main.pdf', 'old/fig.pdf')
 
@@ -85,6 +85,27 @@ test('旧的 .zhupi：打开时改名为 .galley，批注与版本都在', async
   assert.deepEqual(readdirSync(both.dir).filter((n) => !/^(objects|\.gitignore|[^.].*\.json)$/.test(n)), [])
 })
 
+test('旧的 .zhupi 里有一份读不出来时，其余的照样补过来，下次再补这一份', async () => {
+  const root = mkdtempSync(join(dir, 'one-'))
+  const old = join(root, '.zhupi')
+  mkdirSync(join(old, 'objects'), { recursive: true })
+  mkdirSync(join(root, '.galley/objects'), { recursive: true })
+  const [good, bad] = ['good', 'bad'].map((x) => sha256(x))
+  writeFileSync(join(old, 'objects', good), 'good')
+  writeFileSync(join(old, 'objects', bad), 'bad')
+  writeFileSync(join(old, 'main-abcdef.json'), JSON.stringify({ versions: [{ id: 'v', pdf: bad }] }))
+  chmodSync(join(old, 'objects', bad), 0)
+  const open = () => Store.open(root, { userData: join(root, 'data') })
+  await open()
+  const now = join(root, '.galley')
+  assert.deepEqual([good, bad].map((x) => existsSync(join(now, 'objects', x))), [true, false])
+  assert.ok(existsSync(join(now, 'main-abcdef.json')), '不会另起一份新的')
+  chmodSync(join(old, 'objects', bad), 0o644)
+  await open()
+  assert.equal(readFileSync(join(now, 'objects', bad), 'utf8'), 'bad')
+  assert.deepEqual(readdirSync(join(now, 'objects')).length, 2)
+})
+
 test('旧的 .zhupi 改不了名时照旧使用', async () => {
   const root = join(dir, 'locked')
   mkdirSync(join(root, '.zhupi/objects'), { recursive: true })
@@ -92,7 +113,7 @@ test('旧的 .zhupi 改不了名时照旧使用', async () => {
   try {
     const store = await Store.open(root, { userData: join(dir, 'data') })
     assert.equal(store.dir, join(root, '.zhupi'))
-    await store.save({ id: 'x', pdfPath: 'main.pdf' } as any)
+    await store.save({ id: 'x', pdfPath: 'main.pdf', versions: [{ id: 'v' }] } as any)
     assert.equal((await store.load('main.pdf'))?.id, 'x')
   } finally {
     chmodSync(root, 0o755)

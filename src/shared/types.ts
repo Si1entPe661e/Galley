@@ -13,8 +13,15 @@ export interface Rect {
 export type Pen = 'highlight' | 'underline' | 'strike'
 export type Ink = 'yellow' | 'red' | 'green' | 'blue' | 'purple' | 'pink' | 'orange' | 'gray'
 
+/** 用 Galley 的人，按编号记在 Doc.people 里。改了名，以前做的也跟着换。 */
+export interface Person {
+  name: string
+}
+
 export interface Annotation {
   id: string
+  /** 谁写的，是 people 里的编号；0.6.4 及以前的没有。Change、Group 和 Version 里的也是。 */
+  author?: string
   /** 选中的文字、框出的一块，或贴在一点上的便签。 */
   kind: 'text' | 'area' | 'note'
   /** 未设置时为黄色高亮。 */
@@ -42,6 +49,8 @@ export interface Annotation {
 
 export interface Change {
   id: string
+  /** 谁让改的；在别处改好收进来的，是当时开着 Galley 的人。 */
+  author?: string
   annotationIds: string[]
   file: string
   /** 在上级源码中的起始位置。 */
@@ -87,6 +96,7 @@ export type VersionStatus = 'ready' | 'writing' | 'compiling' | 'conflict' | 'fa
 /** 几条批注合在一起，可以有一条共同的批注。先建好、还没有批注的也算。 */
 export interface Group {
   id: string
+  author?: string
   /** 没有起名时用字母称呼。 */
   name: string
   letter: string
@@ -97,6 +107,7 @@ export interface Group {
 
 export interface Version {
   id: string
+  author?: string
   parentId: string | null
   /** 合并进来的其他版本；changes 相对 parentId 而言。 */
   merged?: string[]
@@ -163,7 +174,11 @@ export interface Progress {
   total: number
 }
 
+/** 一篇论文的记录，整个存成一个文件。改动这里和其中用到的类型之前，先看 docs/format.md。 */
 export interface Doc {
+  /** 写下它的格式，和至少认得哪一版格式才能打开；0.6.4 及以前的没有。 */
+  format?: number
+  needs?: number
   id: string
   root: string
   /** 相对 root 的 PDF 路径。 */
@@ -176,6 +191,10 @@ export interface Doc {
   /** 编译一次全文大约多少毫秒。 */
   pace?: number
   versions: Version[]
+  /** 编号 → 做过标注或修改的人。 */
+  people?: Record<string, Person>
+  /** 每次运行的 Galley 存过几次，最近存的在最后；据此看出一份记录有没有见过另一份。 */
+  saves?: { run: string; n: number; left?: true }[]
   current: string
   /** 与文件夹内容一致的版本。 */
   synced: string
@@ -207,7 +226,8 @@ export interface Deletion {
   count: number
 }
 
-export type Engine = 'pdflatex' | 'xelatex' | 'lualatex'
+export const ENGINES = ['pdflatex', 'xelatex', 'lualatex'] as const
+export type Engine = (typeof ENGINES)[number]
 
 export type FileKind = 'folder' | 'pdf' | 'image' | 'table' | 'code' | 'text' | 'archive' | 'file'
 
@@ -292,6 +312,9 @@ export interface Setup {
 }
 
 export interface Settings {
+  /** 这台电脑上的人：me 是编号，第一次打开时定下，以后不变；name 是随时可以改的用户名。 */
+  me?: string
+  name?: string
   /** 界面语言，未设置时为英文。 */
   language?: Language
   /** 外观，未设置时跟随系统。 */
@@ -304,6 +327,8 @@ export interface Settings {
   store?: string
   /** 项目文件夹 → 它的版本上次存在哪里。 */
   homes?: Record<string, string>
+  /** 项目文件夹 → 还有哪几处没能搬过来。 */
+  left?: Record<string, string[]>
   model: string | null
   effort: string
   recents: string[]
@@ -372,8 +397,14 @@ export interface Layout {
   chat?: [number, number]
 }
 
-export interface NewAnnotation extends Omit<Annotation, 'id' | 'createdAt' | 'submitted' | 'image'> {
+export interface NewAnnotation extends Omit<Annotation, 'id' | 'author' | 'createdAt' | 'submitted' | 'image'> {
   imageData?: Uint8Array
+}
+
+/** 一条批注所在的组：打开时的，和现在的。 */
+export interface Moved {
+  was: string[]
+  now: string[]
 }
 
 export interface Api {
@@ -397,10 +428,11 @@ export interface Api {
   setPlainText(docId: string, text: string): Promise<void>
   /** groups 是它正好属于的几组，不给时不变。 */
   addAnnotation(docId: string, versionId: string, a: NewAnnotation, groups?: string[]): Promise<string>
-  updateAnnotation(docId: string, versionId: string, id: string, patch: Partial<Annotation> & Pick<NewAnnotation, 'imageData'>, groups?: string[]): Promise<void>
+  /** was 是打开时的样子：之后在别处删掉了，或者两边都改了字的，另存一条。返回存在哪一条里。 */
+  updateAnnotation(docId: string, versionId: string, id: string, patch: Partial<Annotation> & Pick<NewAnnotation, 'imageData'>, was?: Annotation, groups?: Moved): Promise<string>
   removeAnnotation(docId: string, versionId: string, id: string): Promise<void>
-  /** id 为空时新建一组。 */
-  saveGroup(docId: string, versionId: string, group: Omit<Group, 'id' | 'letter'> & { id: string | null }): Promise<void>
+  /** id 为空时新建一组；was 是打开时的样子，只动改过的。 */
+  saveGroup(docId: string, versionId: string, group: Omit<Group, 'id' | 'letter'> & { id: string | null }, was?: Group): Promise<void>
   removeGroup(docId: string, versionId: string, id: string): Promise<void>
   /** 撤销或重做一步批注与分组，note 是因此出现或改变的那条；没有可退的时为空。 */
   stepNotes(docId: string, versionId: string, back: boolean): Promise<{ note?: string } | null>
@@ -469,6 +501,11 @@ export interface Api {
   installUpdate(): Promise<void>
   onUpdate(fn: (u: Update) => void): () => void
   onDeleted(fn: (d: Deletion) => void): () => void
+  /** 存不下来、换回了备份一类要告诉用户的事。 */
+  onNotice(fn: (text: string) => void): () => void
+  /** 窗口要关了，把正在写的存下；先答 finished(false)，存好了再答 finished(true)。 */
+  onFinish(fn: () => void): () => void
+  finished(saved: boolean): Promise<void>
   onDoc(fn: (doc: Doc) => void): () => void
   getProgress(): Promise<Progress[]>
   onProgress(fn: (list: Progress[]) => void): () => void

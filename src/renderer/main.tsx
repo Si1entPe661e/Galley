@@ -1,6 +1,6 @@
 import 'katex/dist/katex.min.css'
 import './styles.css'
-import { useEffect, useLayoutEffect } from 'react'
+import { Component, type ReactNode, useEffect, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useShallow } from 'zustand/react/shallow'
 import { locale, setLanguage, tr } from '../shared/i18n'
@@ -25,7 +25,7 @@ import { VersionName } from './components/LineKey'
 import { drive, leave, link, panes, zoomTo } from './components/panes'
 import { leaving } from './motion'
 import { openPdf } from './pdf'
-import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, renameNow, set, setTool, settled, showCompare, stepChange, stepVersion, submit, togglePreview, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
+import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, drafting, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, renameNow, saveGroups, set, setTool, settled, show, showCompare, stepChange, stepVersion, submit, toast, togglePreview, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
 
 /** 光标在哪个输入框里。 */
 const field = () => document.activeElement?.closest<HTMLElement>('input, textarea, select') ?? null
@@ -72,7 +72,7 @@ function run(name: CommandName | 'chat-open') {
     case 'rename':
       return doc && v ? renameNow() : undefined
     case 'delete':
-      return void (doc && v && attempt(window.api.deleteVersion(doc.id, whole ?? doc.current)))
+      return doc && v ? leave(() => void attempt(window.api.deleteVersion(doc.id, whole ?? doc.current))) : undefined
     case 'old':
     case 'new':
     case 'split':
@@ -108,7 +108,7 @@ function run(name: CommandName | 'chat-open') {
     case 'redo':
       return step(name)
     case 'submit':
-      return leave(submit)
+      return void submit()
     case 'changeBack':
     case 'changeNext':
       return leave(() => stepChange(name === 'changeNext' ? 1 : -1))
@@ -118,6 +118,15 @@ function run(name: CommandName | 'chat-open') {
     case 'versionNext':
       return leave(() => stepVersion(name === 'versionNext' ? 1 : -1))
   }
+}
+
+/** 窗口要关了：正在写的都存下。 */
+async function finish() {
+  void window.api.finished(false)
+  ;(document.activeElement as HTMLElement | null)?.blur()
+  drafting.hurry()
+  await Promise.allSettled([drafting.commit(), saveGroups()])
+  await window.api.finished(true)
 }
 
 /** 对照时两侧是否一起滚动。 */
@@ -156,6 +165,23 @@ function dress(palette?: string, paper?: string) {
 const at = new URLSearchParams(location.search)
 dress(at.get('palette') ?? undefined, at.get('paper') ?? undefined)
 
+/** 论文画不出来时关掉它，边栏和菜单还在。 */
+class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError = () => ({ failed: true })
+  componentDidCatch() {
+    const { doc } = get()
+    // 不是论文的缘故，再画也一样
+    if (!doc) return
+    show(null)
+    toast(tr(`Couldn’t show “${doc.name}”`, `无法显示“${doc.name}”`, `無法顯示「${doc.name}」`))
+    this.setState({ failed: false })
+  }
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
+
 function App() {
   const s = useApp(
     useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, going: x.going?.kind === 'pdf' ? x.going.to : null, shown: x.shown, zoom: x.zoom, comparing: !!comparisonOf(x), step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
@@ -166,7 +192,7 @@ function App() {
   // 窗口菜单和调度中心里显示正在看的文件
   useEffect(() => void (document.title = s.doc?.pdfPath.split('/').at(-1) ?? s.folder?.name ?? 'Galley'), [s.doc?.pdfPath, s.folder?.name])
   useEffect(() => {
-    const off = [window.api.onDoc(receiveDoc), window.api.onProgress((progress) => set({ progress })), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update })), window.api.onDeleted(deleted)]
+    const off = [window.api.onDoc(receiveDoc), window.api.onProgress((progress) => set({ progress })), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update })), window.api.onDeleted(deleted), window.api.onNotice((text) => toast(text)), window.api.onFinish(() => void finish())]
     void (async () => {
       const [codex, settings, update, progress] = await Promise.all([window.api.getCodex(), window.api.getSettings(), window.api.getUpdate(), window.api.getProgress()])
       set({ codex, settings, update, progress })
@@ -203,41 +229,43 @@ function App() {
   const away = !!s.going && s.going !== (s.doc && `${s.doc.root}/${s.doc.pdfPath}`)
   const bare = away || (!!s.doc && !!v && s.shown !== s.doc.id && !!basis(s.doc, v).pdf)
   return (
-    <div className={`app ${s.folder && s.sidebar ? 'with-sidebar' : ''} ${s.doc && s.inspector ? 'with-inspector' : ''} ${s.step ? `tour-${s.step}` : ''}`} style={{ '--sidebar': `${s.layout?.sidebar ?? LAYOUT.sidebar}px`, '--inspector': `${s.layout?.inspector ?? LAYOUT.inspector}px` } as any}>
-      <main>
-        {bare && <i ref={leaving} className="blank" style={s.zoom === 'fit' ? undefined : { width: 612 * s.zoom }} />}
-        {s.doc && v ? (
-          <div ref={leaving} className={`panes ${mode} ${away ? 'away' : ''}`} key={s.doc.id}>
-            {mode === 'split' && <i className="seam" />}
-            {mode !== 'new' && <Pane key="old" side="old" split={mode === 'split'} />}
-            {mode !== 'old' && <Pane key="new" side="new" split={mode === 'split'} />}
-            {mode === 'split' && <Link />}
-            {mode === 'split' && <Focus />}
+    <Guard>
+      <div className={`app ${s.folder && s.sidebar ? 'with-sidebar' : ''} ${s.doc && s.inspector ? 'with-inspector' : ''} ${s.step ? `tour-${s.step}` : ''}`} style={{ '--sidebar': `${s.layout?.sidebar ?? LAYOUT.sidebar}px`, '--inspector': `${s.layout?.inspector ?? LAYOUT.inspector}px` } as any}>
+        <main>
+          {bare && <i ref={leaving} className="blank" style={s.zoom === 'fit' ? undefined : { width: 612 * s.zoom }} />}
+          {s.doc && v ? (
+            <div ref={leaving} className={`panes ${mode} ${away ? 'away' : ''}`} key={s.doc.id}>
+              {mode === 'split' && <i className="seam" />}
+              {mode !== 'new' && <Pane key="old" side="old" split={mode === 'split'} />}
+              {mode !== 'old' && <Pane key="new" side="new" split={mode === 'split'} />}
+              {mode === 'split' && <Link />}
+              {mode === 'split' && <Focus />}
+            </div>
+          ) : (
+            s.booted && !s.folder && (
+              <div className="welcome"><Start /></div>
+            )
+          )}
+          {s.folder && <ChatWindow />}
+          <Toolbar />
+          {s.doc && v && !s.comparing && <Tools />}
+          <Tour />
+        </main>
+        <Sidebar />
+        {s.doc && <Inspector />}
+        <Stage />
+        {s.sheet === 'settings' && <Settings />}
+        {s.sheet === 'skills' && <Skills />}
+        {s.sheet === 'shortcuts' && <Shortcuts />}
+        {s.sheet === 'start' && <Sheet title={tr('Get Started', '快速上手', '快速入門')} className="starting"><Start /></Sheet>}
+        {s.toast && (
+          <div key={s.toast.text} ref={leaving} className="toast glass" role="status" onClick={() => set({ toast: null })}>
+            {s.toast.text}
+            {s.toast.action && <button onClick={s.toast.action.run}>{s.toast.action.label}</button>}
           </div>
-        ) : (
-          s.booted && !s.folder && (
-            <div className="welcome"><Start /></div>
-          )
         )}
-        {s.folder && <ChatWindow />}
-        <Toolbar />
-        {s.doc && v && !s.comparing && <Tools />}
-        <Tour />
-      </main>
-      <Sidebar />
-      {s.doc && <Inspector />}
-      <Stage />
-      {s.sheet === 'settings' && <Settings />}
-      {s.sheet === 'skills' && <Skills />}
-      {s.sheet === 'shortcuts' && <Shortcuts />}
-      {s.sheet === 'start' && <Sheet title={tr('Get Started', '快速上手', '快速入門')} className="starting"><Start /></Sheet>}
-      {s.toast && (
-        <div key={s.toast.text} ref={leaving} className="toast glass" role="status" onClick={() => set({ toast: null })}>
-          {s.toast.text}
-          {s.toast.action && <button onClick={s.toast.action.run}>{s.toast.action.label}</button>}
-        </div>
-      )}
-    </div>
+      </div>
+    </Guard>
   )
 }
 

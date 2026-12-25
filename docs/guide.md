@@ -14,6 +14,8 @@
 
 The first screen shows whether Codex and LaTeX are ready. If one is missing, a button opens its official download page. Install it, come back to Galley, and the row updates without a restart. If you had a folder open before and macOS no longer lets Galley read it, there's a button for that as well.
 
+The name on that screen is saved with every comment and edit you make. It starts out as the one on your Mac account. You can change it at any time, there or in Settings → General, and what you've already done changes with it.
+
 "Try the Sample Paper" opens a two-page paper with a mistake in it. A hint at the bottom tells you what to do next: mark the sentence, say what's wrong, submit, look at the edit. It's a real edit, so it needs Codex and counts toward your usage. You can close the hint at any point, or quit and pick up where you left off.
 
 To see the screen again, choose Help → Get Started. The sample paper starts over if you closed the hint last time.
@@ -112,6 +114,8 @@ In Side by Side both pages scroll and zoom together, and the text you're reading
 
 Right-click a version to rename it, export its PDF, update your source files with it, or delete it.
 
+Update Source Files writes the version's TeX into your folder. If something there would be overwritten that isn't in any version, Galley records it as a version first. Files keep their encoding, and the ones the paper doesn't use are left alone.
+
 Under each version's name is what you asked for, in your own words. A merge says which versions it brought together. On the line beside the names, a dot is one version and a capsule is a group.
 
 Every submission makes a version, so versions that belong together share one row, which looks like a small stack of cards and says which versions are in it, such as "Versions 2–6". There are two kinds: a few small edits in a row, and a merge together with the versions that went into it. Click the row to see everything the group changed: Before is the paper as it was before the first version, After is the result of the last one. You can comment there as on any version. The arrow at the end of the row opens the group, and each version in it can be viewed by itself. Grouping only changes how the list looks. The versions stay separate.
@@ -138,9 +142,15 @@ The "Galley prompt" in Settings is sent along with every chat as developer instr
 
 ## Where things are stored
 
-Versions are in `.galley/` inside the paper's folder, so they're still there after you switch to another project, and they come along if you move the folder. Up to version 0.5.9 the folder was called `.zhupi/`, and Galley renames it when you open the paper. Compiling happens in `~/Library/Caches/Galley/`, so no `.aux` or `.log` files end up next to your paper. Figures and tables that the TeX reaches through `../` are found as well. Tables found that way can be edited too, and Update Source Files writes them back to where they are. If a script generates them, running it again replaces your changes.
+Versions are in `.galley/` inside the paper's folder, so they're still there after you switch to another project, and they come along if you move the folder. Up to version 0.5.9 the folder was called `.zhupi/`, and Galley renames it when you open the paper. Compiling happens in `~/Library/Caches/Galley/`, so no `.aux` or `.log` files end up next to your paper, and a `.bbl` you edited by hand stays the way it is. Figures and tables that the TeX reaches through `../` are found as well. Tables found that way can be edited too, and Update Source Files writes them back to where they are. If a script generates them, running it again replaces your changes.
 
-To keep versions somewhere else, such as an external disk, choose a folder in Settings → Storage. Each project gets its own subfolder there. The paper you have open moves right away, and the others move the next time you open them. Galley finds a project in that folder by its path, so if you rename or move a paper, switch back to `.galley` first. If the disk isn't connected, the paper won't open until it is.
+Galley keeps earlier copies in `.galley/backup`. If a paper's versions can't be read, it goes back to the last copy that can and tells you which one. If they can't be saved, because the disk is full for example, it tells you too, and asks before you quit.
+
+You don't have to update Galley on all your Macs at once. A new version opens the papers of the old ones, back to 0.5.4, and an older one keeps what a newer one added. If it can't, it asks you to update and leaves the paper alone.
+
+If your folder is in iCloud Drive or Dropbox and you work on the paper on two Macs, or someone else does, the comments, edits and versions from both sides end up in one history. Where both changed the same thing, you keep yours, and Galley tells you that the other copy is in `.galley/backup`. Both Macs need a version after 0.6.4 for that.
+
+To keep versions somewhere else, such as an external disk, choose a folder in Settings → Storage. Each project gets its own subfolder there. The paper you have open moves right away, and the others move the next time you open them. If you rename or move a paper's folder, Galley finds its versions there again by the PDF, as long as that hasn't changed in between. If the disk isn't connected, the paper won't open until it is. A `.galley` that other people work in too stays in the project, once they have a version after 0.6.4.
 
 Settings → Storage also shows how much space each project takes. Clearing the build cache is safe, but the next compile takes longer.
 
@@ -163,6 +173,8 @@ pnpm run package    # release/Galley-<version>.dmg
 - `src/main`: versions, TeX and SyncTeX, the Codex app-server client, chat, updates
 - `src/shared`: getting prose out of TeX, diffs, aligning versions by sentence, the interface text in English, Simplified and Traditional Chinese
 - `src/renderer`: the interface. `locate.ts` finds edits on the page, `marks.ts` typesets them into the old layout, and `flow.ts` matches positions between two PDFs
+
+What's in `.galley`, and how older and newer versions of Galley get along, is in [The .galley format](format.md). Read it before you change anything that gets saved.
 
 The pictures in the README are taken from the app. After a visible change, build it and run `node scripts/demo/make.mjs` to take them again. No window opens. It needs ffmpeg, webp, ImageMagick, TeX and Chrome.
 

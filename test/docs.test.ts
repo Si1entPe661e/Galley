@@ -1,0 +1,372 @@
+// 论文的各种操作遇到意外时，做过的不丢。Codex 与编译都是假的。
+import assert from 'node:assert/strict'
+import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import type { Docs } from '../src/main/docs'
+import { emptyVersion } from '../src/main/record'
+import { type Store, sha256, uid } from '../src/main/store'
+import { compile, sourceToPdf } from '../src/main/tex'
+import type { Change, Doc, Rect, Version } from '../src/shared/types'
+import { TEX, fake, note, paper, until } from './paper'
+
+const storeOf = (docs: Docs, id: string): Store => (docs as any).entry(id).store
+const change = (more: Partial<Change> = {}): Change => ({ id: uid(), annotationIds: [], file: 'main.tex', offset: TEX.indexOf('slowly'), original: 'slowly', candidates: ['fast', 'steadily', 'well'], chosen: 0, seen: false, rolling: 0, ...more })
+/** 直接添一个版本。 */
+const grow = (docs: Docs, doc: Doc, parentId: string, more: Partial<Version> = {}): Version => {
+  const v: Version = { ...emptyVersion(), id: uid(), name: `Version ${doc.versions.length + 1}`, parentId, createdAt: Date.now() + doc.versions.length, sources: { ...doc.versions.find((x) => x.id === parentId)!.sources }, ...more }
+  doc.versions.push(v)
+  ;(docs as any).commit((docs as any).entry(doc.id))
+  return v
+}
+test('Codex 改好以后没能编译：改好的都留着，合并的也一样', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const [first] = doc.versions
+  const broken = async () => {
+    throw new Error('disk full')
+  }
+  fake(docs, () => ({ edits: [{ file: 'main.tex', original: 'slowly', annotations: [1], candidates: ['fast', 'well'] }], replies: [] }), broken)
+  await docs.addAnnotation(doc.id, first.id, note('faster'))
+  await docs.submit(doc.id, first.id, '')
+  const v = doc.versions[1]
+  await until(() => v.status === 'ready')
+  assert.deepEqual([v.changes.length, v.buildError, v.pdf], [1, 'disk full', null])
+  assert.equal(await docs.source(doc.id, v.id, 'main.tex'), TEX.replace('slowly', 'fast'))
+
+  // 只有被合并的版本才有的文件也在
+  const store = storeOf(docs, doc.id)
+  const other = grow(docs, doc, first.id, { sources: { 'main.tex': await store.put(TEX.replace('trade', 'growth')), 'more.tex': await store.put('More.') } })
+  fake(docs, () => ({ passages: [{ difference: 1, use: 'B', text: '' }, { difference: 2, use: 'A', text: '' }], open: [], edits: [] }), broken)
+  await docs.merge(doc.id, [v.id, other.id], '')
+  const both = doc.versions.at(-1)!
+  await until(() => both.status === 'ready' || both.status === 'failed')
+  assert.deepEqual([both.status, both.error, both.buildError], ['ready', undefined, 'disk full'])
+  assert.equal(await docs.source(doc.id, both.id, 'main.tex'), TEX.replace('slowly', 'fast').replace('trade', 'growth'))
+  assert.equal(await docs.source(doc.id, both.id, 'more.tex'), 'More.')
+  await docs.flush()
+})
+
+test('批注所在的 PDF 已经换掉或不在了，仍告诉 Codex 在哪一行', { timeout: 60000 }, async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const { id, versions: [v] } = await open()
+  const e = (docs as any).entry(id)
+  /** 排好的 PDF，和其中一行的位置。 */
+  const typeset = async (text: string) => {
+    const r = await compile(id, p.root, 'main.tex', 'pdflatex', { 'main.tex': text })
+    const made = { pdf: await e.store.put(r.pdf!), synctex: await e.store.put(r.synctex!) }
+    const line = text.slice(0, text.indexOf('It grows')).split('\n').length
+    return { made, at: await sourceToPdf(await (docs as any).sync(e, { ...v, ...made }), 'main.tex', line, line, [612, 792]) }
+  }
+  const now = await typeset(TEX)
+  // 换方案以前，这一句靠下得多
+  const was = await typeset(TEX.replace('We study', '\\vspace*{12cm}\n\nWe study'))
+  assert.ok(was.at[0].y > now.at[0].y + 0.2)
+  Object.assign(v, { builds: { '1': was.made, '0': now.made } }, now.made)
+  let said = ''
+  fake(docs, (text) => ((said ||= text), { edits: [{ file: 'main.tex', original: 'slowly', annotations: [1], candidates: ['fast'] }], replies: [] }))
+  const told = async (rects: Rect[], pdf: string) => {
+    said = ''
+    await docs.addAnnotation(id, v.id, { ...note('shorter'), quote: 'It grows slowly', rects, pdf })
+    const { length } = docs.get(id).versions
+    await docs.submit(id, v.id, '')
+    await until(() => docs.get(id).versions[length]?.status === 'ready')
+    return said.match(/source position: (.+)/)?.[1]
+  }
+  assert.deepEqual([await told(now.at, now.made.pdf), await told(was.at, was.made.pdf), await told(now.at, '0'.repeat(64))], ['main.tex, around line 5', 'main.tex, around line 7', 'main.tex, around line 5'])
+  await docs.flush()
+})
+
+test('接连换两次方案：以后来的为准', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  delete (docs as any).rebuild
+  fake(docs, () => null)
+  const c = change()
+  const v = grow(docs, doc, doc.versions[0].id, { changes: [c] })
+  const store = storeOf(docs, doc.id)
+  const { putAll } = store
+  let slow = true
+  store.putAll = async (files) => {
+    if (slow) {
+      slow = false
+      await new Promise((r) => setTimeout(r, 60))
+    }
+    return putAll.call(store, files)
+  }
+  await Promise.all([docs.choose(doc.id, v.id, c.id, 1), docs.choose(doc.id, v.id, c.id, 2)])
+  assert.equal(v.changes[0].chosen, 2)
+  assert.equal(await docs.source(doc.id, v.id, 'main.tex'), TEX.replace('slowly', 'well'))
+  assert.deepEqual(Object.keys(v.builds), ['2'])
+  await docs.flush()
+})
+
+test('换不上去的方案，退回原来选的；为它另起的版本也收回', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  delete (docs as any).rebuild
+  fake(docs, () => null)
+  const [a, b] = [change(), change({ offset: TEX.indexOf('trade'), original: 'trade', candidates: ['growth', 'prices'] })]
+  const v = grow(docs, doc, doc.versions[0].id, { changes: [a, b] })
+  await docs.choose(doc.id, v.id, b.id, 1)
+  const made = { ...v.sources }
+  const lost = storeOf(docs, doc.id).objectPath(doc.versions[0].sources['main.tex'])
+  rmSync(lost)
+  const picks = await Promise.allSettled([docs.choose(doc.id, v.id, a.id, 1), docs.choose(doc.id, v.id, a.id, 2), docs.choose(doc.id, v.id, b.id, -1)])
+  assert.ok(picks.some((r) => r.status === 'rejected'))
+  assert.deepEqual([v.changes.map((c) => c.chosen), v.sources], [[0, 1], made])
+  // 与文件夹一致的版本，换方案时另起一个
+  doc.synced = v.id
+  await assert.rejects(docs.choose(doc.id, v.id, a.id, 1), /missing/)
+  assert.deepEqual([doc.versions.length, doc.current, v.changes[0].chosen], [2, v.id, 0])
+  writeFileSync(lost, TEX)
+  await docs.choose(doc.id, v.id, a.id, 1)
+  assert.deepEqual([doc.versions.length, doc.versions[2].changes.map((c) => c.chosen)], [3, [1, 1]])
+  await docs.flush()
+})
+
+test('存着的 PDF 文件不见了：看到时重排，记录里还记着它', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const store = storeOf(docs, doc.id)
+  const pdf = await store.put('%PDF made %%EOF')
+  const v = grow(docs, doc, doc.versions[0].id, { changes: [change()], pdf, builds: { 0: { pdf, synctex: null } } })
+  const again: string[] = []
+  delete (docs as any).recompile
+  Object.assign(docs, { rebuild: async (_: unknown, v: Version) => void again.push(v.id) })
+  docs.select(doc.id, v.id)
+  assert.deepEqual(again, [])
+  rmSync(store.objectPath(pdf))
+  docs.select(doc.id, doc.versions[0].id)
+  docs.select(doc.id, v.id)
+  assert.deepEqual(again, [v.id])
+  await docs.flush()
+  assert.equal(p.saved().versions[1].pdf, pdf)
+})
+
+test('已经做完的版本点了停止，还在；找不到上级的删不了，也不会删掉一半', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const v = grow(docs, doc, doc.versions[0].id)
+  docs.stop(doc.id, v.id)
+  assert.equal(doc.versions.length, 2)
+  v.parentId = 'gone'
+  const was = JSON.stringify(doc)
+  assert.throws(() => docs.remove(doc.id, v.id))
+  assert.equal(JSON.stringify(doc), was)
+  await docs.flush()
+})
+
+test('改写后又提交过一次的批注，那一版删掉以后又等着提交', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const [first] = doc.versions
+  fake(docs, () => ({ edits: [{ file: 'main.tex', original: 'slowly', annotations: [1], candidates: ['fast'] }], replies: [] }))
+  const state = () => first.annotations.map((a) => [a.comment, a.submitted])
+  const a = await docs.addAnnotation(doc.id, first.id, note('faster'))
+  await docs.submit(doc.id, first.id, '')
+  await docs.updateAnnotation(doc.id, first.id, a, { comment: 'much faster', submitted: false })
+  await docs.submit(doc.id, first.id, '')
+  await until(() => doc.versions.slice(1).every((v) => v.status === 'ready'))
+  assert.deepEqual([state(), doc.versions.length], [[['much faster', true]], 3])
+  docs.remove(doc.id, doc.versions[2].id)
+  assert.deepEqual(state(), [['much faster', false]])
+  docs.restore(doc.id, doc.trash![0].versions[0].id)
+  assert.deepEqual(state(), [['much faster', true]])
+  await docs.flush()
+})
+
+test('时钟慢的 Mac 做的版本，放回来以后仍排在上级后面', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const [first] = doc.versions
+  const a = grow(docs, doc, first.id, { createdAt: first.createdAt + 5000 })
+  const b = grow(docs, doc, a.id, { createdAt: first.createdAt - 9000 })
+  const c = grow(docs, doc, first.id, { createdAt: first.createdAt + 7000 })
+  docs.remove(doc.id, b.id)
+  docs.remove(doc.id, a.id)
+  docs.restore(doc.id, b.id)
+  assert.deepEqual(doc.versions.map((v) => v.id), [first.id, a.id, b.id, c.id])
+  await docs.flush()
+})
+
+test('主文件改了名以后更新源文件：别的文件里的改动先收成一个版本', async () => {
+  const files = { 'main.tex': TEX.replace('It grows', '\\input{more}\nIt grows'), 'more.tex': 'More.\n' }
+  const p = paper(files)
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const store = storeOf(docs, doc.id)
+  const v = grow(docs, doc, doc.versions[0].id, { sources: { ...doc.versions[0].sources, 'more.tex': await store.put('Changed here.\n') } })
+  renameSync(join(p.root, 'main.tex'), join(p.root, 'paper.tex'))
+  writeFileSync(join(p.root, 'more.tex'), 'Changed in the editor.\n')
+  await docs.writeBack(doc.id, v.id)
+  assert.equal(readFileSync(join(p.root, 'more.tex'), 'utf8'), 'Changed here.\n')
+  assert.equal(readFileSync(join(p.root, 'main.tex'), 'utf8'), files['main.tex'])
+  const kept = p.saved().versions.find((x) => x.sources['more.tex'] === sha256('Changed in the editor.\n'))!
+  assert.equal(await store.text(kept.sources['more.tex']), 'Changed in the editor.\n')
+})
+
+test('记录存不下来时，不动用户的源文件', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const store = storeOf(docs, doc.id)
+  const v = grow(docs, doc, doc.versions[0].id, { sources: { 'main.tex': await store.put(TEX.replace('slowly', 'fast')) } })
+  await docs.flush()
+  chmodSync(p.dir, 0o500)
+  await assert.rejects(docs.writeBack(doc.id, v.id), /Couldn’t save “main”/)
+  chmodSync(p.dir, 0o755)
+  assert.equal(readFileSync(join(p.root, 'main.tex'), 'utf8'), TEX)
+  await docs.writeBack(doc.id, v.id)
+  await docs.flush()
+  assert.equal(readFileSync(join(p.root, 'main.tex'), 'utf8'), TEX.replace('slowly', 'fast'))
+  assert.equal(p.saved().synced, v.id)
+})
+
+test('上一版的内容不全时，在别处的改动照样收进来，只是列不出改了哪里', async () => {
+  const p = paper()
+  const one = p.mac('ann', 'Ann')
+  const doc = await one.open()
+  await one.docs.flush()
+  rmSync(storeOf(one.docs, doc.id).objectPath(sha256(TEX)))
+  writeFileSync(join(p.root, 'main.tex'), TEX.replace('slowly', 'fast'))
+  const now = await p.mac('ann', 'Ann').open()
+  assert.equal(now.versions.length, 2)
+  assert.deepEqual([now.versions[1].sources['main.tex'], now.versions[1].changes], [sha256(TEX.replace('slowly', 'fast')), []])
+})
+
+test('收进来时 PDF 只写了一半：写完以后换成完整的；批注过的不换', async () => {
+  for (const noted of [false, true]) {
+    const p = paper()
+    writeFileSync(join(p.root, 'main.pdf'), '%PDF-1.5 half')
+    const one = p.mac('ann', 'Ann')
+    const doc = await one.open()
+    if (noted) await one.docs.addAnnotation(doc.id, doc.versions[0].id, note('here'))
+    await one.docs.flush()
+    const whole = '%PDF-1.5 half and the rest %%EOF'
+    writeFileSync(join(p.root, 'main.pdf'), whole)
+    const now = await p.mac('ann', 'Ann').open()
+    assert.equal(now.versions[0].pdf, sha256(noted ? '%PDF-1.5 half' : whole))
+  }
+})
+
+test('收进新版本时 PDF 正写到一半：先不收，写完以后再换上', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  writeFileSync(join(p.root, 'main.tex'), TEX.replace('slowly', 'fast'))
+  writeFileSync(join(p.root, 'main.pdf'), '%PDF-1.5 second, half')
+  await docs.pull()
+  assert.deepEqual([doc.versions.length, doc.versions[1].pdf], [2, null])
+  writeFileSync(join(p.root, 'main.pdf'), '%PDF-1.5 second %%EOF')
+  await docs.pull()
+  assert.deepEqual([doc.versions.length, doc.versions[1].pdf], [2, sha256('%PDF-1.5 second %%EOF')])
+  await docs.flush()
+})
+
+test('正在改的时候文件夹里又改了：也收成一个版本，正在看的不变', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  let answer: ((reply: unknown) => void) | undefined
+  fake(docs, () => new Promise((done) => (answer = done)))
+  await docs.submit(doc.id, doc.versions[0].id, 'Shorter.')
+  const [, v] = doc.versions
+  await until(() => answer)
+  writeFileSync(join(p.root, 'main.tex'), TEX.replace('slowly', 'in spring'))
+  await docs.pull('asked in the chat')
+  assert.deepEqual([doc.versions.length, doc.versions[2].overall, doc.current, doc.synced], [3, 'asked in the chat', v.id, doc.versions[2].id])
+  answer!({ edits: [{ file: 'main.tex', original: 'slowly', annotations: [], candidates: ['fast'] }], replies: [] })
+  await until(() => v.status === 'ready')
+  assert.equal(await docs.source(doc.id, v.id, 'main.tex'), TEX.replace('slowly', 'fast'))
+  await docs.flush()
+})
+
+test('换成别的 Mac 存的以后，正在看的版本不变；那边放回来的，这边到期也不清掉', async () => {
+  const p = paper()
+  const [a, b] = [p.mac('ann', 'Ann'), p.mac('bob', 'Bob')]
+  const doc = await a.open()
+  const store = storeOf(a.docs, doc.id)
+  const v = grow(a.docs, doc, doc.versions[0].id, { sources: { 'main.tex': await store.put('only here') } })
+  grow(a.docs, doc, doc.versions[0].id)
+  a.docs.remove(doc.id, v.id)
+  doc.trash![0].at = Date.now() - 40 * 86400000
+  a.docs.select(doc.id, doc.versions[0].id)
+  await a.docs.flush()
+  // Bob 的那份还没有到期
+  const text = JSON.parse(readFileSync(p.file(), 'utf8'))
+  text.trash[0].at = Date.now()
+  writeFileSync(p.file(), JSON.stringify(text))
+  await b.open()
+  b.docs.restore(doc.id, v.id)
+  await b.docs.flush()
+  await a.docs.expireAll()
+  await a.docs.flush()
+  const now = a.docs.get(doc.id)
+  assert.deepEqual([now.versions.length, now.trash?.length ?? 0, now.current], [3, 0, doc.versions[0].id])
+  assert.equal(await store.text(v.sources['main.tex']), 'only here')
+})
+
+test('有别的论文的记录还留在 iCloud 里，就不删内容', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const store = storeOf(docs, doc.id)
+  const [a, b] = await Promise.all(['one', 'two'].map(async (x) => grow(docs, doc, doc.versions[0].id, { sources: { 'main.tex': await store.put(x) } })))
+  writeFileSync(join(p.dir, '.other-123456.json.icloud'), '')
+  docs.remove(doc.id, a.id)
+  await docs.emptyTrash(doc.id)
+  assert.ok(existsSync(store.objectPath(sha256('one'))))
+  rmSync(join(p.dir, '.other-123456.json.icloud'))
+  docs.remove(doc.id, b.id)
+  await docs.emptyTrash(doc.id)
+  assert.ok(!existsSync(store.objectPath(sha256('two'))))
+})
+
+test('存到一半断了电：写好还没有换上的那份比备份新，就用它', async () => {
+  const p = paper()
+  const one = p.mac('ann', 'Ann')
+  const doc = await one.open()
+  await one.docs.flush()
+  one.docs.rename(doc.id, doc.versions[0].id, 'first')
+  await one.docs.flush()
+  const text = readFileSync(p.file(), 'utf8')
+  writeFileSync(`${p.file()}.0a1b2c3d.tmp`, text.replace('"first"', '"second"'))
+  writeFileSync(p.file(), '')
+  const two = p.mac('ann', 'Ann')
+  assert.equal((await two.open()).versions[0].name, 'second')
+  assert.match(two.notices[0], /^Restored the versions of “main” from /)
+})
+
+test('文件名换了一种写法还是同一篇；主文件不在了的不认', async () => {
+  const at = (form: string) => 'résumé.pdf'.normalize(form)
+  const p = paper({ 'main.tex': TEX, [at('NFC')]: '%PDF-1.5 other %%EOF' })
+  const one = p.mac('ann', 'Ann')
+  const doc = await one.docs.open(p.root, at('NFC'))
+  await one.docs.addAnnotation(doc.id, doc.versions[0].id, note('kept'))
+  await one.docs.flush()
+  // 换了一块不改写法的磁盘
+  const two = p.mac('ann', 'Ann')
+  const now = await two.docs.open(p.root, at('NFD'))
+  assert.deepEqual([now.versions[0].annotations.length, now.pdfPath], [1, at('NFD')])
+  await two.docs.flush()
+  assert.equal(readdirSync(p.dir).filter((f) => f.endsWith('.json')).length, 1)
+
+  // 从别的论文复制来的文件夹：PDF 一样，主文件不是这一个
+  const q = paper()
+  const first = q.mac('ann', 'Ann')
+  await first.open()
+  await first.docs.flush()
+  renameSync(join(q.root, 'main.pdf'), join(q.root, 'final.pdf'))
+  renameSync(join(q.root, 'main.tex'), join(q.root, 'final.tex'))
+  const id = q.saved().id
+  assert.notEqual((await q.mac('ann', 'Ann').docs.open(q.root, 'final.pdf')).id, id)
+})

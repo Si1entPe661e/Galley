@@ -111,6 +111,27 @@ test('applyEdits 与 restoreEscapes', () => {
   assert.equal(restoreEscapes('a \textbf{b} \beta \frac12'), 'a \\textbf{b} \\beta \\frac12')
 })
 
+test('restoreEscapes：源文件自己的 Tab 不动，漏写的反斜杠照样补上', () => {
+  // 用 Tab 缩进
+  assert.equal(restoreEscapes('We study it.\n\tThen we stop.', 'We study.\n\tThen we go.'), 'We study it.\n\tThen we stop.')
+  assert.equal(restoreEscapes('\tThen \textbf{we} stop.', '\tThen we go.'), '\tThen \\textbf{we} stop.')
+  assert.equal(restoreEscapes('\n\t\textit{we} stop.', '\n\tThen we go.'), '\n\t\\textit{we} stop.')
+  // 原文开头没有 Tab，开头的就是命令
+  assert.equal(restoreEscapes('\textbf{We} stop.', 'We go.'), '\\textbf{We} stop.')
+  assert.equal(restoreEscapes('\there is', 'We go.'), '\\there is')
+  // 用 Tab 分列
+  assert.equal(restoreEscapes('a &\tb &\tnew \\\\', 'a &\tb &\told \\\\'), 'a &\tb &\tnew \\\\')
+  assert.equal(restoreEscapes('a & \tau & \times', 'a & b'), 'a & \\tau & \\times')
+  // 原文里本来就有的命令
+  assert.equal(restoreEscapes('x\ty \thing', 'x\ty \\thing'), 'x\ty \\thing')
+  // 几行都缩进的不是分列
+  assert.equal(restoreEscapes('\tLet $f$ be a map.\n\tThen $X \to Y$ holds.', '\tLet $f$ be a map.\n\tThen $X$ holds.'), '\tLet $f$ be a map.\n\tThen $X \\to Y$ holds.')
+  // 缩进后面的词和命令长得像
+  for (const word of ['extensive', 'extends', 'external', 'extra', 'extremely', 'extinct']) assert.equal(restoreEscapes(`\tWe run\n\t${word} tests.`, '\tWe run\n\tmany tests.'), `\tWe run\n\t${word} tests.`)
+  for (const word of ['extbf', 'extendash', 'extrightarrow', 'extrangle', 'extnormal']) assert.equal(restoreEscapes(`\tWe run\n\t${word} tests.`, '\tWe run\n\tmany tests.'), `\tWe run\n\\t${word} tests.`)
+  assert.equal(restoreEscapes('\tone\n\tau two', '\tone\n\tau'), '\tone\n\tau two')
+})
+
 test('settle：小改动逐词标出，整句改写不逐字穿插', () => {
   const show = (a: string, b: string) => settle(diff(a, b)).map((p) => ({ same: '', del: '-', add: '+' })[p.kind] + p.text.trim())
   assert.deepEqual(show('样本缩减主要发生在两个环节。', '样本缩减集中发生在两个环节。'), ['样本缩减', '-主要', '+集中', '发生在两个环节。'])

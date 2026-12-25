@@ -196,7 +196,7 @@ export function editPrompt(
   if (annotations.length) parts.push(
     annotations
       .map((a, i) => {
-        const lines = [`<annotation id="${i + 1}">`, `added: ${added.indexOf(a) + 1}`, `page: ${(a.rects[0] ?? a.parentRects?.[0])?.page ?? '?'}`, `mark: ${a.ink ?? 'yellow'} ${a.kind === 'area' ? 'box' : a.kind === 'note' ? 'sticky note' : MARK[a.pen ?? 'highlight']}`]
+        const lines = [`<annotation id="${i + 1}">`, `added: ${added.indexOf(a) + 1}`, `page: ${(a.rects[0] ?? a.parentRects?.[0])?.page ?? '?'}`, `mark: ${a.ink ?? 'yellow'} ${a.kind === 'area' ? 'box' : a.kind === 'note' ? 'sticky note' : (MARK[a.pen ?? 'highlight'] ?? 'highlight')}`]
         const h = hints[i]
         if (h) lines.push(`source position: ${h.file}, around line ${h.line}`)
         if (a.image) lines.push(`region: attached image ${++image}${a.kind === 'note' ? ', with the place of the note circled in red' : ''}`)
