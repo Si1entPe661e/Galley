@@ -6,8 +6,7 @@ import { test } from 'node:test'
 import type { Docs } from '../src/main/docs'
 import { emptyVersion } from '../src/main/record'
 import { type Store, sha256, uid } from '../src/main/store'
-import { compile, sourceToPdf } from '../src/main/tex'
-import type { Change, Doc, Rect, Version } from '../src/shared/types'
+import type { Change, Doc, Version } from '../src/shared/types'
 import { TEX, fake, note, paper, until } from './paper'
 
 const storeOf = (docs: Docs, id: string): Store => (docs as any).entry(id).store
@@ -45,37 +44,6 @@ test('Codex 改好以后没能编译：改好的都留着，合并的也一样',
   assert.deepEqual([both.status, both.error, both.buildError], ['ready', undefined, 'disk full'])
   assert.equal(await docs.source(doc.id, both.id, 'main.tex'), TEX.replace('slowly', 'fast').replace('trade', 'growth'))
   assert.equal(await docs.source(doc.id, both.id, 'more.tex'), 'More.')
-  await docs.flush()
-})
-
-test('批注所在的 PDF 已经换掉或不在了，仍告诉 Codex 在哪一行', { timeout: 60000 }, async () => {
-  const p = paper()
-  const { docs, open } = p.mac('ann', 'Ann')
-  const { id, versions: [v] } = await open()
-  const e = (docs as any).entry(id)
-  /** 排好的 PDF，和其中一行的位置。 */
-  const typeset = async (text: string) => {
-    const r = await compile(id, p.root, 'main.tex', 'pdflatex', { 'main.tex': text })
-    const made = { pdf: await e.store.put(r.pdf!), synctex: await e.store.put(r.synctex!) }
-    const line = text.slice(0, text.indexOf('It grows')).split('\n').length
-    return { made, at: await sourceToPdf(await (docs as any).sync(e, { ...v, ...made }), 'main.tex', line, line, [612, 792]) }
-  }
-  const now = await typeset(TEX)
-  // 换方案以前，这一句靠下得多
-  const was = await typeset(TEX.replace('We study', '\\vspace*{12cm}\n\nWe study'))
-  assert.ok(was.at[0].y > now.at[0].y + 0.2)
-  Object.assign(v, { builds: { '1': was.made, '0': now.made } }, now.made)
-  let said = ''
-  fake(docs, (text) => ((said ||= text), { edits: [{ file: 'main.tex', original: 'slowly', annotations: [1], candidates: ['fast'] }], replies: [] }))
-  const told = async (rects: Rect[], pdf: string) => {
-    said = ''
-    await docs.addAnnotation(id, v.id, { ...note('shorter'), quote: 'It grows slowly', rects, pdf })
-    const { length } = docs.get(id).versions
-    await docs.submit(id, v.id, '')
-    await until(() => docs.get(id).versions[length]?.status === 'ready')
-    return said.match(/source position: (.+)/)?.[1]
-  }
-  assert.deepEqual([await told(now.at, now.made.pdf), await told(was.at, was.made.pdf), await told(now.at, '0'.repeat(64))], ['main.tex, around line 5', 'main.tex, around line 7', 'main.tex, around line 5'])
   await docs.flush()
 })
 

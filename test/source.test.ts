@@ -6,9 +6,9 @@ import { after, test } from 'node:test'
 import { decode, encode } from '../src/main/disk'
 import type { Docs } from '../src/main/docs'
 import { CACHE } from '../src/main/home'
-import { collect, compile } from '../src/main/tex'
-import type { Doc } from '../src/shared/types'
-import { TEX, fake, paper, until } from './paper'
+import { collect, compile, sourceToPdf } from '../src/main/tex'
+import type { Doc, Rect } from '../src/shared/types'
+import { TEX, fake, note, paper, until } from './paper'
 
 const latin = (s: string) => Buffer.from(s, 'latin1')
 /** “贸易增长。It grows slowly.”，GBK 编码。 */
@@ -415,4 +415,35 @@ test('更新源文件：替身、权限和标签照旧；上了锁的不动，�
   assert.equal(readFileSync(real, 'utf8'), TEX.replace('slowly', 'fast'))
   assert.deepEqual(halves(), [])
   execFileSync('/bin/chmod', ['-N', real])
+})
+
+test('批注所在的 PDF 已经换掉或不在了，仍告诉 Codex 在哪一行', { timeout: 60000 }, async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const { id, versions: [v] } = await open()
+  const e = (docs as any).entry(id)
+  /** 排好的 PDF，和其中一行的位置。 */
+  const typeset = async (text: string) => {
+    const r = await compile(id, p.root, 'main.tex', 'pdflatex', { 'main.tex': text })
+    const made = { pdf: await e.store.put(r.pdf!), synctex: await e.store.put(r.synctex!) }
+    const line = text.slice(0, text.indexOf('It grows')).split('\n').length
+    return { made, at: await sourceToPdf(await (docs as any).sync(e, { ...v, ...made }), 'main.tex', line, line, [612, 792]) }
+  }
+  const now = await typeset(TEX)
+  // 换方案以前，这一句靠下得多
+  const was = await typeset(TEX.replace('We study', '\\vspace*{12cm}\n\nWe study'))
+  assert.ok(was.at[0].y > now.at[0].y + 0.2)
+  Object.assign(v, { builds: { '1': was.made, '0': now.made } }, now.made)
+  let said = ''
+  fake(docs, (text) => ((said ||= text), { edits: [{ file: 'main.tex', original: 'slowly', annotations: [1], candidates: ['fast'] }], replies: [] }))
+  const told = async (rects: Rect[], pdf: string) => {
+    said = ''
+    await docs.addAnnotation(id, v.id, { ...note('shorter'), quote: 'It grows slowly', rects, pdf })
+    const { length } = docs.get(id).versions
+    await docs.submit(id, v.id, '')
+    await until(() => docs.get(id).versions[length]?.status === 'ready')
+    return said.match(/source position: (.+)/)?.[1]
+  }
+  assert.deepEqual([await told(now.at, now.made.pdf), await told(was.at, was.made.pdf), await told(now.at, '0'.repeat(64))], ['main.tex, around line 5', 'main.tex, around line 7', 'main.tex, around line 5'])
+  await docs.flush()
 })
