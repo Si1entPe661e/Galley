@@ -7,7 +7,7 @@ import type { Doc, VersionStatus } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
 import { awake, leaving, still } from '../motion'
 import { openPdf } from '../pdf'
-import { LAYOUT, attempt, basis, comparable, comparisonOf, cycleTheme, endCompare, foldPicked, get, gistOf, goRow, isHere, lineageOf, mergePicked, nameOf, pick, roundGist, roundKey, roundName, rowKey, set, startCompare, toggleRound, useApp, useFolder, versionOf } from '../state'
+import { LAYOUT, attempt, basis, comparable, comparisonOf, cycleTheme, endCompare, foldPicked, get, gistOf, goRow, isHere, lineageOf, mergePicked, nameOf, pick, roundGist, roundKey, roundName, rowNow, set, settled, startCompare, toggleRound, useApp, useFolder, versionOf } from '../state'
 import { Files } from './Files'
 import { Grip } from './Grip'
 import { GrowText, IconButton, Spinner, stamp } from './controls'
@@ -144,7 +144,7 @@ const LANE = 16
 const NARROW = 9
 
 function Tree({ doc }: { doc: Doc }) {
-  const { going, picked, editing, unfolded, whole, width } = useApp(useShallow((s) => ({ going: s.going?.kind === 'version' ? s.going.to : null, picked: s.picked, editing: s.renaming, unfolded: s.unfolded, whole: s.compare?.whole ?? null, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
+  const { going, picked, editing, unfolded, whole, width } = useApp(useShallow((s) => ({ going: s.going, picked: s.picked, editing: s.renaming, unfolded: s.unfolded, whole: s.compare?.whole ?? null, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
   const rows = useMemo(() => rowsOf(doc.versions, doc.current, new Set(unfolded), whole), [doc.versions, doc.current, unfolded, whole])
   const { lane, lanes, edges } = useMemo(() => graph(doc.versions, rows), [doc.versions, rows])
   const trail = useMemo(() => lineageOf(doc, doc.current), [doc.versions, doc.current])
@@ -200,8 +200,7 @@ function Tree({ doc }: { doc: Doc }) {
     if (r?.kind === 'round') bring(at, at + r.ids.length, true)
   }
   const packed = rows.some((r) => r.kind === 'round')
-  /** 点了就先选中，不等内容到。 */
-  const chosen = (r: Row) => (going ? rowKey(r) === going : isHere(r, doc.current, whole))
+  const now = rows[rowNow(rows, going, doc.current, whole)]
   /** 指着一行时先在后台打开它的 PDF，点下去就有。 */
   const soon = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const warm = (id: string | undefined) => {
@@ -224,7 +223,7 @@ function Tree({ doc }: { doc: Doc }) {
           if (r.kind === 'round' && r.open) return null
           const ids = r.kind === 'round' ? r.ids : [r.v.id]
           const v = versionOf(doc, ids.at(-1))!
-          const here = chosen(r)
+          const here = r === now
           const look = { className: `node ${ids.some((id) => trail.has(id)) ? 'trail' : ''} ${here ? 'current' : ''} ${v.status}` }
           // 一个版本是圆点，收起来的一组是胶囊
           return r.kind === 'round' ? <rect key={r.key} {...look} style={{ x: x(i) - 4.5, y: y(i) - 9 } as any} width={9} height={18} rx={4.5} /> : <circle key={v.id} {...look} style={{ cx: x(i), cy: y(i), r: here ? 5.5 : 4.5 }} />
@@ -248,10 +247,10 @@ function Tree({ doc }: { doc: Doc }) {
               <li key={`round ${key}`} style={place} className={`round ${!open && usable && picked.includes(usable) ? 'on' : ''}`}>
                 <button
                   style={{ paddingLeft: indent }}
-                  aria-current={chosen(r)}
+                  aria-current={r === now}
                   onPointerEnter={() => warm(ids[0])}
                   onPointerLeave={() => clearTimeout(soon.current)}
-                  onClick={(e) => (e.metaKey || e.shiftKey ? usable && pick(usable, e.shiftKey) : leave(() => void goRow(r)))}
+                  onClick={(e) => (e.metaKey || e.shiftKey ? usable && settled(() => pick(usable, e.shiftKey)) : leave(() => void goRow(r)))}
                   onDoubleClick={() => set({ renaming: roundKey(key) })}
                   onContextMenu={(e) => {
                     e.preventDefault()
@@ -262,8 +261,8 @@ function Tree({ doc }: { doc: Doc }) {
                   {!open && state !== 'ready' && <State status={state} />}
                   <span className="gist">{roundGist(doc, key)}</span>
                 </button>
-                {!open && usable && <Tick name={name} on={picked.includes(usable)} onClick={() => pick(usable)} />}
-                <button className="toggle" aria-expanded={open} aria-label={open ? tr('Collapse', '收起', '收起') : tr(`Show ${ids.length} versions`, `展开 ${ids.length} 个版本`, `展開 ${ids.length} 個版本`)} onClick={() => leave(toggle)}>
+                {!open && usable && <Tick name={name} on={picked.includes(usable)} onClick={() => settled(() => pick(usable))} />}
+                <button className="toggle" aria-expanded={open} aria-label={open ? tr('Collapse', '收起', '收起') : tr(`Show ${ids.length} versions`, `展开 ${ids.length} 个版本`, `展開 ${ids.length} 個版本`)} onClick={() => leave(() => settled(toggle))}>
                   <Icon name="chevron.right" size={0.62} />
                 </button>
               </li>
@@ -277,11 +276,11 @@ function Tree({ doc }: { doc: Doc }) {
             ) : (
               <button
                 style={{ paddingLeft: r.within ? indent - EDGE : indent }}
-                aria-current={chosen(r)}
+                aria-current={r === now}
                 onPointerEnter={() => warm(v.id)}
                 onPointerLeave={() => clearTimeout(soon.current)}
                 className={v.status === 'conflict' ? 'asking' : ''}
-                onClick={(e) => (e.metaKey || e.shiftKey ? pick(v.id, e.shiftKey) : leave(() => void goRow(r)))}
+                onClick={(e) => (e.metaKey || e.shiftKey ? settled(() => pick(v.id, e.shiftKey)) : leave(() => void goRow(r)))}
                 onDoubleClick={() => set({ renaming: v.id })}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -294,7 +293,7 @@ function Tree({ doc }: { doc: Doc }) {
               </button>
             )}
             {v.status === 'ready' && doc.versions.length > 1 && editing !== v.id && (
-              <Tick name={shown(v.name)} on={picked.includes(v.id)} onClick={() => pick(v.id)} />
+              <Tick name={shown(v.name)} on={picked.includes(v.id)} onClick={() => settled(() => pick(v.id))} />
             )}
           </li>
         })}

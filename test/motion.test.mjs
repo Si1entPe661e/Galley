@@ -122,3 +122,63 @@ test('打开另一篇：点下去就有反应，没读完时放一张白纸，�
     await ui.close()
   }
 })
+
+test('换版本还没换完：命令作用在高亮的那一版上，连按接着数，来回点停在最后点的', { timeout: 90000 * slow }, async () => {
+  const ui = await launch()
+  const { page, app } = ui
+  const press = (keys) =>
+    app.evaluate(({ Menu }, keys) => {
+      const all = (items) => items.flatMap((i) => (i.submenu ? all(i.submenu.items) : [i]))
+      all(Menu.getApplicationMenu().items).find((i) => i.accelerator === keys).click()
+    }, keys)
+  const here = (name) => page.waitForFunction((n) => document.querySelector('.tree [aria-current=true] .name')?.textContent === n, name)
+  /** 换版本的那一步停住，go 以后才继续。 */
+  const hold = () =>
+    app.evaluate(({ ipcMain }) => {
+      const all = ipcMain._invokeHandlers
+      const real = (globalThis.real ??= all.get('selectVersion'))
+      const gate = new Promise((go) => (globalThis.go = go))
+      all.set('selectVersion', async (...a) => (await gate, real(...a)))
+    })
+  const go = () => app.evaluate(() => globalThis.go())
+  const mode = () => page.locator('.toolbar .center [role=radio]').count()
+  try {
+    await ui.note('Airports are important', 'for cities.', '改')
+    await page.locator('.dock .primary').click()
+    await ready(page, 2)
+    await here('版本 2')
+
+    // 上一版，马上改名：改的是原稿
+    await hold()
+    await press('Alt+Cmd+Up')
+    await here('原稿')
+    await press('Alt+Cmd+Return')
+    await page.waitForTimeout(200)
+    assert.equal(await page.locator('.tree input').count(), 0)
+    await go()
+    await page.locator('.tree input').waitFor()
+    assert.equal(await page.locator('.tree input').inputValue(), '原稿')
+    await page.keyboard.press('Escape')
+    await here('原稿')
+    assert.equal(await mode(), 0)
+
+    // 没换完就往下再往上：回到原稿，之后也不会跳到版本 2
+    await hold()
+    await press('Alt+Cmd+Down')
+    await here('版本 2')
+    await press('Alt+Cmd+Up')
+    await here('原稿')
+    await go()
+    await page.waitForTimeout(400)
+    await here('原稿')
+    assert.equal(await mode(), 0)
+
+    // 换完以后照常
+    await press('Alt+Cmd+Down')
+    await page.waitForFunction(() => document.querySelectorAll('.toolbar .center [role=radio]').length === 3)
+    await here('版本 2')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})

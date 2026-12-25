@@ -25,13 +25,7 @@ import { VersionName } from './components/LineKey'
 import { leave, panes, zoomTo } from './components/panes'
 import { leaving } from './motion'
 import { openPdf } from './pdf'
-import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, renameNow, set, setTool, showCompare, stepChange, stepVersion, submit, togglePreview, tourStep, useApp, useFolder, versionOf, viewable } from './state'
-
-function view(mode: 'old' | 'new' | 'split') {
-  const { doc, mode: now, preview } = get()
-  const v = versionOf(doc)
-  if (comparable(doc, v) && viewable(v)) set({ mode, preview: mode !== 'old' && mode !== now && preview, open: null, draft: null })
-}
+import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, renameNow, set, setTool, settled, showCompare, stepChange, stepVersion, submit, togglePreview, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
 
 /** 光标在哪个输入框里。 */
 const field = () => document.activeElement?.closest<HTMLElement>('input, textarea, select') ?? null
@@ -50,7 +44,11 @@ function onKey(e: KeyboardEvent) {
   else if (e.key === 'Backspace' || e.key === 'Delete') removeNote(note, true)
 }
 
-function commands(name: CommandName | 'chat-open') {
+/** 这些命令作用在列表里高亮的那一版上。 */
+const ON_VERSION: (CommandName | 'chat-open')[] = ['source', 'export', 'reveal', 'rename', 'delete', 'old', 'new', 'split', 'preview', 'undo', 'redo', 'submit', 'changeBack', 'changeNext', 'reroll']
+const commands = (name: CommandName | 'chat-open') => (ON_VERSION.includes(name) ? settled(() => run(name)) : run(name))
+
+function run(name: CommandName | 'chat-open') {
   const { doc, folder, sheet } = get()
   const whole = get().compare?.whole
   const v = versionOf(doc)

@@ -1,7 +1,7 @@
 import { useShallow } from 'zustand/react/shallow'
 import { tr } from '../../shared/i18n'
 import { VersionName } from './LineKey'
-import { attempt, closeChat, comparable, comparisonOf, endCompare, get, nameOf, openChat, partway, proofed, set, showCompare, togglePreview, useApp, versionOf, viewable } from '../state'
+import { attempt, closeChat, comparable, comparisonOf, endCompare, get, nameOf, openChat, partway, proofed, set, settled, showCompare, togglePreview, useApp, versionOf, view, viewable } from '../state'
 import { IconButton, Segmented, Spinner } from './controls'
 import { Icon } from '../icon'
 import { leaving } from '../motion'
@@ -50,7 +50,7 @@ export function Toolbar() {
                 { value: 'new', label: tr('After', '修改后', '修改後'), disabled: !viewable(v) },
                 { value: 'split', label: tr('Side by Side', '对照', '對照'), disabled: !viewable(v) }
               ]}
-              onChange={(m) => set({ mode: m, preview: m !== 'old' && m !== mode && preview, open: null, draft: null })}
+              onChange={(m) => settled(() => view(m))}
             />}
             <button
               className={`icon-button ${preview ? 'active' : ''}`}
@@ -58,7 +58,7 @@ export function Toolbar() {
               title={tr('Preview', '预览', '預覽')}
               aria-pressed={preview}
               disabled={!viewable(v) || (partway(v) && !!doc.main && !proofed(v).pdf)}
-              onClick={togglePreview}
+              onClick={() => settled(togglePreview)}
             >
               {v.building ? <Spinner size={13} /> : <Icon name="eye" size={0.84} />}
             </button>
@@ -74,7 +74,7 @@ export function Toolbar() {
               <IconButton icon="plus" label={tr('Zoom In', '放大', '放大')} size={0.78} onClick={() => zoomBy(1.15)} disabled={zoom !== 'fit' && zoom >= 4} />
             </div>
             <div className="group glass">
-              <IconButton icon="square.and.arrow.up" label={tr('Export', '导出', '輸出')} onClick={() => void attempt(window.api.exportMenu(doc.id, v.id))} />
+              <IconButton icon="square.and.arrow.up" label={tr('Export', '导出', '輸出')} onClick={() => settled(() => void attempt(window.api.exportMenu(doc.id, get().doc!.current)))} />
               {!inspector && <IconButton icon="sidebar.right" label={tr('Show Inspector', '显示检查器', '顯示檢閱器')} onClick={() => set({ inspector: true })} />}
             </div>
           </>

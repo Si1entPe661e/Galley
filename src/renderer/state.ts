@@ -237,6 +237,12 @@ export async function save(patch: Partial<Settings>) {
 export const cycleTheme = () => save({ theme: NEXT_THEME[get().settings?.theme ?? 'auto'] })
 
 /** 切换预览；只看修改前时转到修改后。 */
+export function view(mode: Mode) {
+  const { doc, mode: now, preview } = get()
+  const v = versionOf(doc)
+  if (comparable(doc, v) && viewable(v)) set({ mode, preview: mode !== 'old' && mode !== now && preview, open: null, draft: null })
+}
+
 export function togglePreview() {
   const { doc, mode, preview } = get()
   const v = versionOf(doc)
@@ -328,6 +334,30 @@ async function travel(kind: NonNullable<State['going']>['kind'], to: string, wor
   } finally {
     if (n === trips) set({ going: null })
   }
+}
+
+/** 作用在当前版本上的事：正在换论文或换版本时，等换好了再做，不然会做在原来那一版上。 */
+export function settled(run: () => void) {
+  const there = ({ going }: State) => !going || going.kind === 'folder'
+  if (there(get())) return run()
+  const off = useApp.subscribe((s) => {
+    if (!there(s)) return
+    off()
+    // 让界面先换过去
+    setTimeout(run)
+  })
+}
+
+let moving: { id: string; done: Promise<unknown> } | null = null
+
+/** 把当前版本换成这一个。上一次还没换完时，按它要去的版本算，来回点最后停在后点的那个。 */
+async function moveTo(docId: string, id: string) {
+  if ((moving?.id ?? get().saved?.current) !== id) {
+    const now = { id, done: attempt(window.api.selectVersion(docId, id)) }
+    moving = now
+    await now.done
+    if (moving === now) moving = null
+  } else await moving?.done
 }
 
 export async function useFolder(p: Promise<Folder | null>) {
@@ -542,7 +572,10 @@ export async function goRound(key: string) {
   const changes = await attempt(window.api.compare(saved.id, ids))
   if (!changes || n !== comparing) return
   if (!changes.length) return toast(tr('These edits cancel out', '这几次改动互相抵消了', '這幾次改動互相抵消了'))
-  if (get().saved?.current !== ids[1]) await attempt(window.api.selectVersion(saved.id, ids[1]))
+  const trip = get().going
+  await moveTo(saved.id, ids[1])
+  // 等的时候又点了别的一行
+  if (get().going?.kind === 'version' && get().going !== trip) return
   const now = get().saved
   if (now?.id !== saved.id || now.current !== ids[1]) return
   showCompare({ ids, focus: ids[1], changes, lines: {}, whole: key }, { ...fresh(now), tab: 'changes', picked: [], open: null, draft: null, reveal: null })
@@ -599,7 +632,7 @@ export async function goVersion(id: string) {
   set({ picked: [] })
   const { saved } = get()
   if (!saved) return
-  if (saved.current !== id) await attempt(window.api.selectVersion(saved.id, id))
+  await moveTo(saved.id, id)
   if (versionOf(saved, id)?.status === 'conflict') void openChat()
 }
 
@@ -616,7 +649,13 @@ export async function foldPicked() {
 export const isHere = (r: Row, current: string, whole?: string | null) => (r.kind === 'version' ? !whole && r.v.id === current : whole === r.key || (!r.open && r.ids.includes(current)))
 
 /** going 里怎么称呼这一行。 */
-export const rowKey = (r: Row) => (r.kind === 'version' ? r.v.id : roundKey(r.key))
+const rowKey = (r: Row) => (r.kind === 'version' ? r.v.id : roundKey(r.key))
+
+/** 列表里高亮的是哪一行：点了就算，不等内容到。 */
+export function rowNow(rows: Row[], going: State['going'], current: string, whole?: string | null): number {
+  const next = going?.kind === 'version' ? rows.findIndex((r) => rowKey(r) === going.to) : -1
+  return next < 0 ? rows.findIndex((r) => isHere(r, current, whole)) : next
+}
 
 /** 看这一行：一个版本，或合起来看一组；收起来的一组，最后一版还在改或失败了的，去看那一版。 */
 export function goRow(r: Row) {
@@ -629,10 +668,10 @@ export function goRow(r: Row) {
 
 /** 按列表的顺序看上一行或下一行。 */
 export function stepVersion(d: 1 | -1) {
-  const { saved, compare } = get()
+  const { saved, compare, going } = get()
   if (!saved) return
   const rows = rowsNow(get())
-  const next = rows[rows.findIndex((r) => isHere(r, saved.current, compare?.whole)) + d]
+  const next = rows[rowNow(rows, going, saved.current, compare?.whole) + d]
   if (next) void goRow(next)
 }
 
