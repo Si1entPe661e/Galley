@@ -157,9 +157,9 @@ Galley keeps earlier copies in `.galley/backup`. If a paper's versions can't be 
 
 You don't have to update Galley on all your Macs at once. A new version opens the papers of the old ones, back to 0.5.4, and an older one keeps what a newer one added. If it can't, it asks you to update and leaves the paper alone.
 
-If your folder is in iCloud Drive or Dropbox and you work on the paper on two Macs, or someone else does, the comments, edits and versions from both sides end up in one history. Where both changed the same thing, you keep yours, and Galley tells you that the other copy is in `.galley/backup`. Both Macs need a version after 0.6.4 for that.
+If your folder is in iCloud Drive or Dropbox and you work on the paper on two Macs, or someone else does, the comments, edits and versions from both sides end up in one history. Where both changed the same thing, you keep yours, and Galley tells you that the other copy is in `.galley/backup`. Both Macs need 0.7.0 or later for that.
 
-To keep versions somewhere else, such as an external disk, choose a folder in Settings → Storage. Each project gets its own subfolder there. The paper you have open moves right away, and the others move the next time you open them. If you rename or move a paper's folder, Galley finds its versions there again by the PDF, as long as that hasn't changed in between. If the disk isn't connected, the paper won't open until it is. A `.galley` that other people work in too stays in the project, once they have a version after 0.6.4.
+To keep versions somewhere else, such as an external disk, choose a folder in Settings → Storage. Each project gets its own subfolder there. The paper you have open moves right away, and the others move the next time you open them. If you rename or move a paper's folder, Galley finds its versions there again by the PDF, as long as that hasn't changed in between. If the disk isn't connected, the paper won't open until it is. A `.galley` that other people work in too stays in the project, once they have 0.7.0 or later.
 
 Settings → Storage also shows how much space each project takes. Clearing the build cache is safe, but the next compile takes longer.
 

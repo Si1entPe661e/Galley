@@ -36,7 +36,7 @@ A record starts with two numbers.
 | Format | Releases | What came in |
 | --- | --- | --- |
 | 1 | 0.5.4 to 0.6.4 | 0.5.8: `pen`, `ink`. 0.5.9: `groups`, `asked`. 0.5.12: `inputs`, `pace`, `late`, `proofs`. 0.6.0: `trash`. 0.6.2: `wrote`, `starts`, `round`, `spot`, `undo`, `redo`, and `note` as a `kind` |
-| 2 | After 0.6.4 | `format`, `needs`, `people`, `author`, `saves`, and `inputs` on the versions and `builds` where `\includeonly` leaves chapters out |
+| 2 | 0.7.0 | `format`, `needs`, `people`, `author`, `saves`, and `inputs` on the versions and `builds` where `\includeonly` leaves chapters out |
 
 Records in format 1 have neither number, and the releases that write them don't check for one.
 

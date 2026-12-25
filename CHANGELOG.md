@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- Comments, edits and versions are saved with the name of whoever made them. It starts out as the name on your Mac account, and you can change it under Get Started or in Settings → General. Once a second person has worked on a paper, a small circle with the first letter of their name shows who did what, on the page and in the lists. Point at it to read the whole name
+- Comments, edits and versions are saved with the name of whoever made them. Yours starts out as the name on your Mac account, and you can change it under Get Started or in Settings → General. Once a second person has worked on a paper, a small circle with the first letter of their name shows who did what, on the page and in the lists. Point at it to read the whole name
 - From this version on, a paper saved by a newer Galley opens in an older one, and the older one keeps what it doesn't know. If it can't, it asks you to update and leaves the paper alone. Papers from 0.5.4 and later still open
 - Galley keeps earlier copies of a paper's versions in `.galley/backup`. If the current one can't be read, it goes back to the last good one and tells you. Before, the paper started over with no history
-- When a folder in iCloud Drive or Dropbox is used on two Macs, the comments, edits and versions from both end up in one history. Before, the last one to save won. If both changed the same thing, yours stays and the other copy is in the backup
+- When a folder in iCloud Drive or Dropbox is used on two Macs, the comments, edits and versions from both end up in one history. Before, the last one to save won. If both changed the same thing, yours stays and the other copy is in the backup. Both Macs need this version
 - If versions can't be saved, because the disk is full or was unplugged, Galley says so, saves them once it can, and asks before you quit
 - Update Source Files keeps files in Latin-1, GBK and other encodings byte for byte, apart from what the edits change. It leaves files alone that the paper doesn't use, and text that isn't in any version is recorded as one before it's overwritten. Before, accented letters could be damaged and changes made elsewhere lost
 - Compiling no longer overwrites a `.bbl` you edited by hand, or figures the paper draws itself
