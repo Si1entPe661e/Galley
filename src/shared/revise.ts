@@ -184,9 +184,11 @@ export function revise(passages: Passage[], rewrites: Rewrite[], labels?: Map<st
     const now = r.raw ? { text: next.replace(/\s+/g, ' ').trim(), formulas: [] } : spoken(next, labels)
     let n = 0
     const parts = hit.flatMap((p, i) => {
-      // 条目开头的圆点和编号留着
-      const from = p.hang ? /^\S+\s+/.exec(whole[i])?.[0].length ?? 0 : 0
-      const [s, e] = [Math.max(from, span[0] - n), Math.min(whole[i].length, span[1] - n)]
+      // 条目开头的圆点、标题的编号不在 TeX 里，留着；纯文字稿的修改里可能写着
+      const mark = p.hang ? /^\S+\s+/ : p.kind === 'heading' ? /^(?:[\dA-Z]+(?:\.\d+)*[.)]?|[IVX]+\.)\s+(?=\S)/ : null
+      const from = mark?.exec(whole[i])?.[0].length ?? 0
+      const own = r.raw && from && now.text.startsWith(whole[i].slice(0, from))
+      const [s, e] = [own && span[0] - n <= from ? 0 : Math.max(from, span[0] - n), Math.min(whole[i].length, span[1] - n)]
       n += whole[i].length + 1
       return s < e ? [{ p, s, e, from, text: whole[i].slice(s, e) }] : []
     })

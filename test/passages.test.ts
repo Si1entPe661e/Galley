@@ -136,6 +136,12 @@ test('修改跨着几段：各归各的一段，条目的圆点留着', () => {
   const was = items.map((t) => `\\item ${t}.`).join('\n')
   const now = revise(ps, [{ ids: ['c1'], was, now: was.replace('the data', 'the figures').replace('each run', 'every run'), raw: false, at: ps.slice(1).flatMap((p) => p.sentences.flatMap((s) => s.at)) }])
   assert.deepEqual(now.slice(1).map((p) => p.sentences.map((s) => s.text)), [[`• ${items[0]}.`], ['• We release the code and the figures to everybody.'], ['• We report the cost of every run.']])
+  // 一处修改连着下面的标题：编号留着
+  const [, head] = revise(cut([line(LONG, 100, 100), line('the opening.', 100, 112), line('2.1 A theoretical result', 100, 140, 14, 'CMBX12'), line(LONG, 100, 170), line('the end.', 100, 182)]), [{ ids: ['c1'], was: `${LONG} the opening.\n\n\\subsection{A theoretical result}`, now: `${LONG} the closing.\n\n\\subsection{A formal result}`, raw: false, at: [{ page: 1, x0: 0.1, x1: 0.9, y0: 0.1, y1: 0.19, lines: [{ x0: 0.16, x1: 0.8, y0: 0.115, y1: 0.128 }, { x0: 0.16, x1: 0.5, y0: 0.16, y1: 0.18 }] } as never] }])
+  assert.deepEqual(head.sentences.map((s) => s.text), ['2.1 A formal result'])
+  // 纯文字稿里圆点也写在修改里，不重复
+  const [, own] = revise(ps, [{ ids: ['c1'], was: `• ${items[0]}.`, now: '• We split the state twice.', raw: true, at: ps[1].sentences.flatMap((s) => s.at) }])
+  assert.deepEqual(own.sentences.map((s) => s.text), ['• We split the state twice.'])
 })
 
 test('列挨得近的小表格：表头和各行都不译，图注照译', () => {
