@@ -182,7 +182,7 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
         else set({ draft: null })
       }}
     >
-      {meaning && <p className="meaning" lang={tagOf(native!)} dir={RTL.test(native!) ? 'rtl' : undefined}>{meaning}</p>}
+      {meaning && <p className="meaning" role="status" lang={tagOf(native!)} dir={RTL.test(native!) ? 'rtl' : undefined}>{meaning}</p>}
       <GrowText
         autoFocus
         mention

@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { NATIVES } from '../shared/i18n'
 import { partial } from '../shared/partial'
@@ -6,10 +6,6 @@ import { SLOT } from '../shared/passages'
 import type { Passaged, Translated } from '../shared/types'
 import type { Codex } from './codex'
 import { TRANSLATE, TRANSLATE_SCHEMA, TRANSLATE_TEXT, TRANSLATE_TEXT_SCHEMA, translatePrompt, translateTextPrompt } from './prompt'
-
-/** 一次最多译多少个字符，同时译几份。 */
-const SIZE = 2400
-const HANDS = 4
 
 const slots = (s: string) => [...new Set(s.match(SLOT))].sort().join()
 const named = (language: string) => NATIVES[language]?.[1] ?? language
@@ -24,8 +20,6 @@ interface Job {
 export class Translator {
   private known = new Map<string, Promise<Map<string, string>>>()
   private texts = new Map<string, string>()
-  private busy = 0
-  private waiting: (() => void)[] = []
 
   constructor(private codex: Codex, private dir: string, private choose: () => { model: string | null; effort: string | null }, private send: (t: Translated) => void) {}
 
@@ -48,16 +42,11 @@ export class Translator {
     return p
   }
 
-  private async turn<T>(run: () => Promise<T>): Promise<T> {
-    if (this.busy >= HANDS) await new Promise<void>((r) => this.waiting.push(r))
-    else this.busy++
-    try {
-      return await run()
-    } finally {
-      const next = this.waiting.shift()
-      if (next) next()
-      else this.busy--
-    }
+  /** 存下的译文都清掉，再看时重新译。 */
+  async clear(): Promise<void> {
+    this.known.clear()
+    this.texts.clear()
+    await rm(this.dir, { recursive: true, force: true })
   }
 
   async translate(language: string, passages: Passaged[]): Promise<void> {
@@ -70,56 +59,60 @@ export class Translator {
       if (ask.length) jobs.push({ ...p, ask })
     }
     if (ready.size) this.send({ language, pairs: [...ready] })
-    const batches: Job[][] = []
-    let size = Infinity
-    for (const job of jobs) {
-      const n = job.ask.reduce((k, i) => k + job.sentences[i].length, 0)
-      if (size + n > SIZE) batches.push([]), (size = 0)
-      batches.at(-1)!.push(job)
-      size += n
-    }
-    await Promise.all(batches.map((b) => this.turn(() => this.batch(language, b, known))))
+    if (jobs.length) await this.batch(language, jobs, known)
   }
 
-  private async batch(language: string, jobs: Job[], known: Map<string, string>, again = false): Promise<void> {
+  /** first 是上一次译了、公式却对不上的；给出时是第二次。 */
+  private async batch(language: string, jobs: Job[], known: Map<string, string>, first?: Map<string, string>): Promise<void> {
     const wanted = jobs.flatMap((j) => j.ask.map((i) => j.sentences[i]))
     const done = new Set<number>()
-    const wrong = new Map<number, string>()
+    const wrong = new Map<string, string>()
+    const give = (pairs: [string, string][]) => {
+      for (const [source, text] of pairs) known.set(source, text)
+      if (pairs.length) this.send({ language, pairs })
+    }
     const take = async (list: unknown, whole: boolean) => {
       if (!Array.isArray(list)) return
       const pairs: [string, string][] = []
+      const kept: [string, string][] = []
       // 最后一条可能还没有写完
       for (const x of whole ? list : list.slice(0, -1)) {
         const [i, text] = [x?.number - 1, typeof x?.text === 'string' ? x.text.trim() : '']
         if (!wanted[i] || !text || done.has(i)) continue
-        // 公式少了或多出来的，再译一次
-        if (slots(text) !== slots(wanted[i]) && !again) {
-          wrong.set(i, text)
+        // 公式少了或多出来的，再译一次；还是不对就先看着，不记在磁盘上
+        const right = slots(text) === slots(wanted[i])
+        if (!right && !first) {
+          wrong.set(wanted[i], text)
           continue
         }
         done.add(i)
-        known.set(wanted[i], text)
         pairs.push([wanted[i], text])
+        if (right) kept.push([wanted[i], text])
       }
-      if (!pairs.length) return
-      this.send({ language, pairs })
-      await mkdir(this.dir, { recursive: true })
-      await appendFile(this.file(language), pairs.map((p) => `${JSON.stringify(p)}\n`).join(''))
+      give(pairs)
+      if (!kept.length) return
+      // 记不下来也照样看，下次再译
+      await mkdir(this.dir, { recursive: true }).then(() => appendFile(this.file(language), kept.map((p) => `${JSON.stringify(p)}\n`).join(''))).catch(() => {})
     }
+    // 刚启动时还不知道有哪些模型，等连上再选
+    await this.codex.start()
     const { model, effort } = this.choose()
     const thread = await this.codex.thread(model, TRANSLATE(named(language)))
-    const reply = await this.codex.ask<{ sentences: unknown }>(thread, { text: translatePrompt(named(language), jobs), images: [] }, TRANSLATE_SCHEMA, effort, undefined, ({ text }) => void take(partial(text)?.sentences, false).catch(() => {}))
+    const reply = await this.codex.ask<{ sentences: unknown }>(thread, { text: translatePrompt(named(language), jobs), images: [] }, TRANSLATE_SCHEMA, effort, undefined, ({ text }) => void take(partial(text)?.sentences, false))
     await take(reply.sentences, true)
-    if (done.size === wanted.length || again) return
+    if (first) give(wanted.flatMap((s, i): [string, string][] => (!done.has(i) && first.has(s) ? [[s, first.get(s)!]] : [])))
+    if (done.size === wanted.length || first) return
     let at = 0
     const rest = jobs.map((j) => ({ ...j, ask: j.ask.filter(() => !done.has(at++)) })).filter((j) => j.ask.length)
-    await this.batch(language, rest, known, true)
+    await this.batch(language, rest, known, wrong)
   }
 
   async text(language: string, text: string, around: string): Promise<string> {
     const key = [language, text, around].join('\n')
     const hit = this.texts.get(key) ?? (await this.load(language)).get(text)
     if (hit) return hit
+    // 刚启动时还不知道有哪些模型，等连上再选
+    await this.codex.start()
     const { model, effort } = this.choose()
     const thread = await this.codex.thread(model, TRANSLATE_TEXT(named(language)))
     const reply = await this.codex.ask<{ text: string }>(thread, { text: translateTextPrompt(named(language), text, around), images: [] }, TRANSLATE_TEXT_SCHEMA, effort)

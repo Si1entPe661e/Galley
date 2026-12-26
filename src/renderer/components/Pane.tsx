@@ -213,20 +213,30 @@ async function paint(file: PdfFile, n: number, scale: number, tone: Tone | null,
   return canvas
 }
 
+/** 正在等的几页，几块译文要同一页时只画一次。 */
+const waited = new Map<string, Promise<HTMLCanvasElement>>()
+
 /** 画好的一页，没有画的等它画好；译文里的公式从上面取。 */
-async function printed(file: PdfFile, n: number, scale: number, tone: Tone | null): Promise<HTMLCanvasElement> {
+function printed(file: PdfFile, n: number, scale: number, tone: Tone | null): Promise<HTMLCanvasElement> {
   const id = print(file, n, tone) + scale
   const hit = drawn.get(id)
-  if (hit) return hit
-  const own = await Promise.race([new Promise<HTMLCanvasElement>((r) => eager.set(id, [...(eager.get(id) ?? []), r])), new Promise<null>((r) => setTimeout(r, 1500, null))])
-  if (own) return own
-  const canvas = await paint(file, n, scale, tone)
-  keep(id, canvas)
-  return canvas
+  if (hit) return Promise.resolve(hit)
+  let p = waited.get(id)
+  if (!p) {
+    p = (async () => {
+      const own = await Promise.race([new Promise<HTMLCanvasElement>((r) => eager.set(id, [...(eager.get(id) ?? []), r])), new Promise<null>((r) => setTimeout(r, 1500, null))])
+      if (own) return own
+      const canvas = await paint(file, n, scale, tone)
+      keep(id, canvas)
+      return canvas
+    })().finally(() => waited.delete(id))
+    waited.set(id, p)
+  }
+  return p
 }
 
 /** 从段落下面分开的一页。 */
-function stretch(canvas: HTMLCanvasElement, bent: Bent, [w]: [number, number]): HTMLCanvasElement {
+function stretch(canvas: HTMLCanvasElement, bent: Bent, [w]: [number, number], dark: boolean): HTMLCanvasElement {
   const k = canvas.width / w
   const out = document.createElement('canvas')
   out.width = canvas.width
@@ -234,7 +244,20 @@ function stretch(canvas: HTMLCanvasElement, bent: Bent, [w]: [number, number]): 
   const ctx = out.getContext('2d')!
   for (const s of bent.slabs) {
     const [x, y, x1, y1] = [s.x0 * canvas.width, s.y0 * k, s.x1 * canvas.width, s.y1 * k].map(Math.round)
-    if (x1 > x && y1 > y) ctx.drawImage(canvas, x, y, x1 - x, y1 - y, x, y + Math.round(s.dy * k), x1 - x, y1 - y)
+    if (x1 <= x || y1 <= y) continue
+    const to = y + Math.round(s.dy * k)
+    ctx.drawImage(canvas, x, y, x1 - x, y1 - y, x, to, x1 - x, y1 - y)
+    // 让出来的地方接着上面的一行画：边框和底色不断开
+    const next = bent.slabs.find((o) => o.x0 === s.x0 && o.x1 === s.x1 && o.y0 === s.y1)
+    if (!next || next.dy <= s.dy) continue
+    // 上下几行里都有的才接：字和横线不会被拖长
+    const [reach, deep] = [Math.round(5 * k), Math.round((next.dy - s.dy) * k) + 1]
+    for (let r = -reach; r <= 0; r += Math.max(1, Math.round(k / 2))) {
+      const at = Math.min(canvas.height - 1, Math.max(0, y1 + r))
+      ctx.globalCompositeOperation = r > -reach ? (dark ? 'darken' : 'lighten') : 'source-over'
+      ctx.drawImage(canvas, x, at, x1 - x, 1, x, to + y1 - y, x1 - x, deep)
+    }
+    ctx.globalCompositeOperation = 'source-over'
   }
   return out
 }
@@ -260,6 +283,7 @@ function arrange(div: HTMLElement, h: number, bent: Bent | undefined, hidden: Re
 
 const PageCanvas = memo(function PageCanvas({ file, n, scale, bent, hidden }: { file: PdfFile; n: number; scale: number; bent?: Bent; hidden: Region['lines'] }) {
   const host = useRef<HTMLDivElement>(null)
+  const tone = useTone()
   /** 没有分开的那一张。 */
   const flat = useRef<HTMLCanvasElement | null>(null)
   const now = useRef({ bent, hidden })
@@ -267,12 +291,11 @@ const PageCanvas = memo(function PageCanvas({ file, n, scale, bent, hidden }: { 
   /** 放到页面上的样子。 */
   const faced = (canvas: HTMLCanvasElement) => {
     const { bent } = now.current
-    if (bent) return stretch(canvas, bent, file.sizes[n - 1])
+    if (bent) return stretch(canvas, bent, file.sizes[n - 1], !!tone?.dark)
     return canvas.isConnected && !host.current!.contains(canvas) ? twin(canvas) : canvas
   }
   const settleLayer = () => layer.current && arrange(layer.current.builder.div, file.sizes[n - 1][1], now.current.bent, now.current.hidden)
   const layer = useRef<{ builder: any; file: PdfFile } | null>(null)
-  const tone = useTone()
   const page = print(file, n, tone)
   const id = page + scale
   /** 换上一张：同一页只是大小变了就直接换，内容变了则在原处淡过去；白纸上刚画好的（fresh）淡入，画过的直接在。 */
@@ -611,8 +634,11 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
     const top = after ? (stacked ?? changes.map((c) => ({ at: c, look: c, over: false }))) : []
     // 又改过一次的地方，只译最后的样子
     const under = patched ? layers.filter((c) => !top.some((x) => x.over && inside(c, x.at))) : []
-    return [...rewritten(under.map((c) => ({ at: c, look: c, over: false })), patches), ...rewritten(top, regions)]
+    // 下面几层是以前的修改，文字换成改过的，不标出来
+    return [...rewritten(under.map((c) => ({ at: c, look: c, over: false })), patches).map((r) => ({ ...r, ids: [] })), ...rewritten(top, regions)]
   }, [form, patched, layers, patches, after, stacked, changes, regions])
+  /** 译文里改过的句子用什么颜色。 */
+  const tints = useMemo(() => (after && !clean ? Object.fromEntries(changes.map((c) => [`--c-${c.id}`, tintOf(c)])) : {}), [after, clean, changes])
   const reset = form === 'below' && after ? changes.filter((c) => marks.get(c.id)?.blocks.length).map((c) => c.id).join() : ''
   const solid = useMemo(() => reset.split(',').flatMap((id) => regions.get(id) ?? []), [reset, regions])
   const told = useTelling(file, form, native, rewrites, solid, near)
@@ -854,6 +880,7 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
     saving.current = drafting.commit()
     // 从译文选起的只选译文，从原文选起的只选原文
     if (told) scroller.current!.dataset.from = (e.target as HTMLElement).closest('.told') ? 'told' : 'page'
+    else delete scroller.current!.dataset.from
     if (tool === 'area' && canAnnotate) {
       start.current = locate(e)
       if (start.current) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
@@ -1168,7 +1195,7 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
                           </div>
                         )
                       })}
-                    {told && native && <div ref={awake} className="tolds"><ToldText told={told} page={n} scale={scale} size={size} language={native} paint={formulas} /></div>}
+                    {told && native && <div ref={awake} className="tolds" style={tints}><ToldText told={told} page={n} scale={scale} size={size} language={native} paint={formulas} /></div>}
                     <svg className="notes" viewBox={`0 0 ${size[0]} ${size[1]}`}>
                       {noted.map(({ a, regions: rs }) => a.kind !== 'note' && (
                         <Highlight key={a.id} regions={rs} page={n} size={size} on={a.id === selected && !grouping} out={leftOut(a)} soft={a.submitted || changes.length > 0} area={a.kind === 'area'} {...(draft?.id === a.id ? draft : { pen: a.pen, ink: a.ink })} />

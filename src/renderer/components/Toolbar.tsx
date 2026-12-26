@@ -1,3 +1,4 @@
+import { retry } from '../translation'
 import { useShallow } from 'zustand/react/shallow'
 import { tr } from '../../shared/i18n'
 import { VersionName } from './LineKey'
@@ -96,7 +97,7 @@ function Reader() {
       title={tr('Translate', '翻译', '翻譯')}
       aria-haspopup="menu"
       aria-pressed={!!reading}
-      onClick={() => void window.api.readingMenu(reading).then((form) => form && leave(() => read(form === 'off' ? null : form)))}
+      onClick={() => void window.api.readingMenu(reading).then((form) => form && (retry(), leave(() => read(form === 'off' ? null : form))))}
     >
       <Icon name="translate" size={0.84} />
     </button>

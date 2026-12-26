@@ -3,7 +3,7 @@ import { type Bent, type Gap, bend, moved, shifted } from '../shared/warp'
 import type { Reading } from '../shared/types'
 import { render } from './components/TexText'
 import { type Block, html, metricsOf } from './marks'
-import type { PdfFile, Region } from './pdf'
+import type { Drawn, PdfFile, Region } from './pdf'
 
 // 译文排在哪里：每段下面让出来的地方，或盖在原文上。长度单位为 pt，都按原来的页面算。
 
@@ -31,6 +31,8 @@ export interface Sheet {
   face: string
   /** 盖住原文的哪里。 */
   cover: Region['lines'][number] | null
+  /** 盖着有底色的地方时，底色从原来页面上的这一点取。 */
+  ground?: [x: number, y: number]
   passage: Passage
 }
 
@@ -64,6 +66,33 @@ const OPEN = '[(\\[{（［｛「『“‘《〈]*'
 const CLOSE = '[)\\]}）］｝」』”’》〉，。、；：！？,.;:!?%％]*'
 const WORD = new RegExp(`${OPEN}⟦\\d+⟧${CLOSE}|\\s+|\\p{Script=Han}|[\\p{Script=Hiragana}\\p{Script=Katakana}ー]|[^\\s\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}⟦]+|⟦`, 'gu')
 
+const SIGN = '⟦\\d+⟧|\\p{Script=Latin}{1,3}(?!\\p{L})|[\\d=<>≤≥≠≈∼∈∉⊂⊆∪∩∀∃∞+−±×·*/|()\\[\\]{},.:;′^_%-]'
+const SUM = new RegExp(`(?:${SIGN})(?:\\s*(?:${SIGN}))*`, 'gu')
+const opened = (s: string) => (s.match(/[([{]/g)?.length ?? 0) - (s.match(/[)\]}]/g)?.length ?? 0)
+
+/** 一句分成一个个词。从右往左写的文字里，公式连同挨着的等号、数字是一整块，自己从左往右。 */
+export function wordsOf(text: string, language: string): { w: string; ltr?: boolean }[] {
+  const plain = (s: string) => (s.match(WORD) ?? []).map((w) => ({ w }))
+  if (!RTL.test(language)) return plain(text)
+  const out: { w: string; ltr?: boolean }[] = []
+  let at = 0
+  for (const m of text.matchAll(SUM)) {
+    let [a, b] = [m.index, m.index + m[0].length]
+    // 首尾的标点和不成对的括号是句子的
+    for (let was = -1; was !== b - a; ) {
+      was = b - a
+      const t = text.slice(a, b)
+      if (/^[\s,.:;]/.test(t) || (/^[([{]/.test(t) && opened(t) > 0)) a++
+      else if (/[\s,.:;]$/.test(t) || (/[)\]}]$/.test(t) && opened(t) < 0)) b--
+    }
+    const sum = text.slice(a, b)
+    if (!sum.includes('⟦') || /^⟦\d+⟧$/.test(sum)) continue
+    out.push(...plain(text.slice(at, a)), { w: sum, ltr: true })
+    at = b
+  }
+  return [...out, ...plain(text.slice(at))]
+}
+
 const escape = (s: string) => s.replace(/[&<>"]/g, (m) => `&#${m.charCodeAt(0)};`)
 
 /** 公式原样画出来，和译文一起放大缩小。 */
@@ -84,10 +113,11 @@ function tokens(p: Passage, texts: string[], language: string, sizes: [number, n
     return [`<span data-s="0" style="display:inline-block;text-indent:0;min-width:${(hang / p.size).toFixed(3)}em">${escape(marker[1])}</span>`, ...rest]
   }
   return p.sentences.flatMap((s, i) => {
-    const by = s.by?.length ? ` class="add" data-change="${escape(s.by[0])}"` : ''
-    const own = (texts[i].match(WORD) ?? []).map((w) => {
+    const by = s.by?.length ? ` data-change="${escape(s.by[0])}"` : ''
+    const own = wordsOf(texts[i], language).map(({ w, ltr }) => {
       const body = escape(w).replace(SLOT, (_, n) => formula(s, i, n - 1, p, sizes))
-      return `<span data-s="${i}"${by}${/⟦/.test(w) ? ' style="white-space:nowrap"' : ''}>${body}</span>`
+      const style = `${/⟦/.test(w) ? 'white-space:nowrap;' : ''}${s.by?.length ? `--tint:var(--c-${s.by[0]})` : ''}`
+      return `<span data-s="${i}"${by}${ltr ? ' dir="ltr"' : ''}${style && ` style="${style}"`}>${body}</span>`
     })
     return i && !WIDE.test(language) ? ['<span> </span>', ...own] : own
   })
@@ -125,7 +155,10 @@ function room(p: Passage, part: Part, pw: number): [number, number] {
   }
   const xs = part.lines.slice(1).map((l) => l.x0)
   const left = xs.length ? Math.min(...xs, part.lines[0].x0) : Math.max(0, part.lines[0].x0 - (part === p.parts[0] && !p.hang ? p.indent / pw : 0))
-  const right = part.lines.length > 1 ? Math.max(...part.lines.map((l) => l.x1)) : Math.max(part.right, part.lines[0].x1)
+  // 中文行末的标点会伸出去一点，不算
+  const ends = part.lines.slice(0, -1).map((l) => l.x1).sort((a, b) => a - b)
+  const [most, usual] = [Math.max(...part.lines.map((l) => l.x1)), ends[ends.length >> 1]]
+  const right = part.lines.length < 2 ? Math.max(part.right, most) : ends.length > 1 && (most - usual) * pw < 1.2 * p.size ? usual : most
   return [left * pw, right * pw]
 }
 
@@ -196,7 +229,7 @@ interface Frame {
   cover: Region['lines'][number]
 }
 
-/** 盖在原文上的几块：先用原来的字号，长了就缩小一点，再长就把下面推开。 */
+/** 盖在原文上的几块。 */
 function instead(p: Passage, id: number, texts: string[], language: string, { sizes, face }: PdfFile): Over {
   const key = `${language} ${face} ${texts.join('\n')}`
   const hit = overs.get(p)
@@ -218,7 +251,7 @@ function instead(p: Passage, id: number, texts: string[], language: string, { si
       cover: { x0: Math.min(...x) - 0.6 / pw, x1: Math.max(...x) + 0.6 / pw, y0: first.y0 - (0.1 * p.size) / ph, y1: last.y1 + (0.06 * p.size) / ph }
     }
   })
-  const indent = pad ? -pad / p.size : TIGHT.test(language) && p.indent > 1 ? 2 : p.indent / p.size
+  const indent = pad ? -pad / p.size : TIGHT.test(language) && p.indent > 1 ? (/^zh/.test(language) ? 2 : 1) : p.indent / p.size
 
   /** 依次排进各块；放不下返回还差多高。 */
   const pour = (ratio: number, leading: number, force: boolean): { sheets: Sheet[]; spots: Region[][]; over: number } => {
@@ -276,24 +309,19 @@ function instead(p: Passage, id: number, texts: string[], language: string, { si
     return { sheets, spots, over }
   }
 
-  const height = frames.reduce((n, f) => n + f.height, 0)
+  // 同一篇里字号都一样，行距稍松稍紧；还放不下的，把下面推开
+  const tight = TIGHT.test(language)
+  const ratio = longer(p, language) > 1 ? 0.95 : 1
+  const most = Math.max(pitch, p.size * ratio * (tight ? 1.42 : 1.2))
+  const least = Math.min(pitch, p.size * ratio * (tight ? 1.3 : 1.16))
   let out: ReturnType<typeof pour> | null = null
-  const loose = p.size * (TIGHT.test(language) ? 1.5 : 1.2)
-  // 译文短的，行距放开一点，读着舒服
-  for (const leading of [Math.max(pitch, loose), pitch]) {
-    const r = pour(1, leading, false)
-    if (!r.over) {
-      out = r
-      break
-    }
-  }
-  for (let r = 0.97; !out && r > 0.85; r -= 0.03) {
-    const t = pour(r, Math.min(pitch, p.size * r * (TIGHT.test(language) ? 1.3 : 1.16)), false)
+  for (let i = 0; !out && i < 5; i++) {
+    const t = pour(ratio, most + ((least - most) * i) / 4, false)
     if (!t.over) out = t
   }
-  out ??= pour(0.94, p.size * 0.94 * (TIGHT.test(language) ? 1.42 : 1.2), true)
+  out ??= pour(ratio, Math.min(most, Math.max(least, p.size * ratio * (tight ? 1.42 : 1.24))), true)
   el.textContent = ''
-  const made: Over = { key, sheets: out.sheets, spots: out.spots, more: out.over && height ? out.over + 0.2 * p.size : 0 }
+  const made: Over = { key, sheets: out.sheets, spots: out.spots, more: out.over ? out.over + 0.2 * p.size : 0 }
   overs.set(p, made)
   return made
 }
@@ -303,35 +331,61 @@ const cross = (a: Region['lines'][number], b: Region['lines'][number]) =>
 
 const meets = (rs: Region[], at: Region[]) => rs.some((r) => at.some((q) => q.page === r.page && r.lines.some((l) => q.lines.some((k) => cross(l, k)))))
 
+interface Item {
+  x: number
+  y: number
+  w: number
+  h: number
+  str: string
+}
+
 /** 双栏页面上通栏的几截，连同它们上下不属于哪一栏的东西。 */
-function wholes(passages: Passage[], page: number, height: number): [number, number][] {
+function wholes(passages: Passage[], page: number, height: number, items: Item[]): [number, number][] {
   const parts = passages.flatMap((p) => p.parts).filter((q) => q.page === page)
   const own = parts.filter((q) => q.column).flatMap((q) => q.lines)
   if (!own.length) return [[0, height]]
-  return parts
-    .filter((q) => !q.column)
-    .map((q): [number, number] => {
-      const [a, b] = [q.lines[0].y0, q.lines.at(-1)!.y1]
-      return [Math.max(0, ...own.filter((l) => l.y1 <= a + 0.004).map((l) => l.y1)) * height, Math.min(1, ...own.filter((l) => l.y0 >= b - 0.004).map((l) => l.y0)) * height]
-    })
+  // 页码、页脚横在两栏中间，不属于哪一栏
+  const middle = items.filter((it) => it.str.trim() && it.x < 0.499 && it.x + it.w > 0.501 && !own.some((l) => l.y0 < it.y + it.h && l.y1 > it.y)).map((it): [number, number] => [it.y, it.y + it.h])
+  return [...parts.filter((q) => !q.column).map((q): [number, number] => [q.lines[0].y0, q.lines.at(-1)!.y1]), ...middle].map(([a, b]): [number, number] => [
+    // 栏里最后一行的切口在它下面一点
+    Math.min(a * height, Math.max(0, ...own.filter((l) => l.y1 <= a + 0.004).map((l) => l.y1 * height + 1.3))),
+    Math.min(1, ...own.filter((l) => l.y0 >= b - 0.004).map((l) => l.y0)) * height
+  ])
 }
 
 /** 把译文排到页面上。texts 给出一段各句的译文，没有译好时为空；solid 是不能从中间分开的地方，failed 时不再为没有译文的占地方。 */
-export function layOut(file: PdfFile, passages: Passage[], form: Exclude<Reading, 'beside'>, language: string, texts: (p: Passage) => string[] | null, solid: Region[], failed: boolean, items: { x: number; y: number; w: number; h: number; str: string }[][]): Told {
+export function layOut(file: PdfFile, passages: Passage[], form: Exclude<Reading, 'beside'>, language: string, texts: (p: Passage) => string[] | null, solid: Region[], failed: boolean, items: Item[][], drawn: Drawn[][]): Told {
   const sheets: Sheet[] = []
   const gaps: (Gap & { page: number })[] = []
   const put: { p: Passage; o: Over }[] = []
-  /** 盖住伸到行外的标点和帽子，碰到上下别的文字为止。 */
+  const meetsX = (it: { x: number; w: number }, x0: number, x1: number) => it.x < x1 && it.x + it.w > x0
+  /** 紧挨在一段下面的横线，例如图注下面表格的顶线，可能伸进最后一行的字框里；离基线太近的是下划线。 */
+  const ruled = (p: Passage, part: Part) => {
+    const at = part.lines.at(-1)!.y0 + (1.04 * p.size) / file.sizes[part.page - 1][1]
+    return Math.min(1, ...drawn[part.page - 1].filter((d) => d.kind === 'rule' && d.y > at && meetsX(d, part.left, part.right)).map((d) => d.y))
+  }
+  /** 盖住伸到行外的标点和帽子，碰到上下别的文字和横线为止。 */
   const roomy = (c: Region['lines'][number], p: Passage, page: number): Region['lines'][number] => {
-    const far = (0.42 * p.size) / file.sizes[page - 1][1]
+    const ph = file.sizes[page - 1][1]
+    const far = (0.42 * p.size) / ph
     let [y0, y1] = [c.y0 - far, c.y1 + far * 0.6]
     for (const it of items[page - 1]) {
-      if (!it.str.trim() || it.x > c.x1 || it.x + it.w < c.x0) continue
+      if (!it.str.trim() || !meetsX(it, c.x0, c.x1)) continue
       const [a, b] = [it.y + 0.05 * it.h, it.y + it.h]
       if (b < c.y0 + far) y0 = Math.max(y0, Math.min(b, c.y0))
-      else if (a > c.y1 - far * 0.6) y1 = Math.min(y1, Math.max(a, c.y1))
+      else if (a > c.y1 - far * 0.6) y1 = Math.min(y1, Math.max(a, c.y1 - (0.06 * p.size) / ph))
+    }
+    const part = p.parts.find((q) => q.page === page && q.lines[0].y0 >= c.y0 - far && q.lines[0].x0 >= c.x0 - 0.01)
+    if (part) {
+      y1 = Math.min(y1, ruled(p, part) - 0.2 / ph)
+      for (const d of drawn[page - 1]) if (d.kind === 'rule' && d.y + d.h < part.lines[0].y0 + (0.2 * p.size) / ph && meetsX(d, c.x0, c.x1)) y0 = Math.max(y0, d.y + d.h + 0.2 / ph)
     }
     return { ...c, y0, y1 }
+  }
+  /** 盖在有底色的一块上时，从哪里取那个颜色。 */
+  const ground = ({ x0, y0, x1, y1 }: Region['lines'][number], page: number): [number, number] | undefined => {
+    const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2]
+    return drawn[page - 1].some((d) => d.kind === 'fill' && meetsX(d, x, x) && d.y < y && d.y + d.h > y) ? [x0, y0] : undefined
   }
   passages.forEach((p, id) => {
     const own = p.sentences.length ? texts(p) : null
@@ -346,7 +400,10 @@ export function layOut(file: PdfFile, passages: Passage[], form: Exclude<Reading
     } else if (own) {
       const o = instead(p, id, own, language, file)
       // 排好的留着下次用，不改它
-      sheets.push(...o.sheets.map((s) => ({ ...s, cover: roomy(s.cover!, p, s.page) })))
+      sheets.push(...o.sheets.map((s) => {
+        const cover = roomy(s.cover!, p, s.page)
+        return { ...s, cover, ground: ground(cover, s.page) }
+      }))
       put.push({ p, o })
       need = o.more
     }
@@ -355,10 +412,20 @@ export function layOut(file: PdfFile, passages: Passage[], form: Exclude<Reading
     let end = part.lines.at(-1)!.y1
     for (const r of solid) if (r.page === part.page && r.lines[0].y0 < end - 0.002 && r.lines.at(-1)!.y1 > end + 0.002 && r.lines.some((l) => l.x0 < part.right && l.x1 > part.left)) end = r.lines.at(-1)!.y1
     const [left, right] = part.column === 0 ? [0, 1] : part.column === 1 ? [0, 0.5] : [0.5, 1]
-    const next = Math.min(1, ...items[part.page - 1].filter((it) => it.str.trim() && it.y > end - 0.2 * it.h && it.x < right && it.x + it.w > left).map((it) => it.y))
+    // 最后一行里的分式、上下限伸到下面去的，也算这一行
+    const tall = p.sentences.flatMap((s) => s.formulas).filter((f): f is Formula => 'page' in f && f.page === part.page && f.y0 < end && f.y1 > end)
+    const lower = items[part.page - 1].filter((it) => {
+      const [x, y] = [it.x + it.w / 2, it.y + it.h / 2]
+      return it.str.trim() && it.y > end - 0.2 * it.h && meetsX(it, left, right) && !tall.some((f) => x >= f.x0 && x <= f.x1 && y >= f.y0 && y <= f.y1)
+    }).map((it) => it.y)
+    if (tall.length) end = Math.max(end, Math.min(Math.max(...tall.map((f) => f.y1)), ...lower))
+    const rule = ruled(p, part)
+    // 横线留在下面那一半，不从它中间切开
+    if (rule < end) end = rule - 0.3 / ph
+    const next = Math.min(1, rule - 0.3 / ph, ...lower)
     gaps.push({ id, page: part.page, column: part.column, end: end * ph, next: Math.max(next, end) * ph, need })
   })
-  const bent = gaps.length ? file.sizes.map(([, h], i) => bend(h, gaps.filter((g) => g.page === i + 1), wholes(passages, i + 1, h))) : null
+  const bent = gaps.length ? file.sizes.map(([, h], i) => bend(h, gaps.filter((g) => g.page === i + 1), wholes(passages, i + 1, h, items[i]))) : null
   const sizes = bent ? file.sizes.map(([w], i): [number, number] => [w, bent[i].height]) : file.sizes
   const line = (page: number, l: Region['lines'][number]) => (bent ? shifted(bent[page - 1], l, file.sizes[page - 1][1]) : l)
   const shift = (r: Region): Region => (bent ? { page: r.page, lines: r.lines.map((l) => line(r.page, l)) } : r)
@@ -367,8 +434,8 @@ export function layOut(file: PdfFile, passages: Passage[], form: Exclude<Reading
     if (!b) continue
     if (form === 'below') s.top = b.tops.get(s.id)! + NEAR * s.passage.size
     else {
-      const [pw, ph] = file.sizes[s.page - 1]
-      s.top += moved(b, s.left / pw + 0.001, s.passage.parts.find((q) => q.page === s.page)!.lines[0].y1 * ph - 2)
+      const [pw] = file.sizes[s.page - 1]
+      s.top += moved(b, s.left / pw + 0.001, s.top + s.leading / 2)
       s.cover = line(s.page, s.cover!)
     }
   }

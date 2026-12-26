@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { bytes, tr } from '../../shared/i18n'
 import type { Settings, Usage } from '../../shared/types'
 import { attempt, set } from '../state'
+import { forget } from '../translation'
 import { IconButton, Row, Select, Spinner } from './controls'
 
 const nameOf = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path
 
-/** 版本存在哪里、各占多少，以及可以清掉的编译缓存。 */
+/** 版本存在哪里、各占多少，以及可以清掉的译文和编译缓存。 */
 export function Storage({ settings }: { settings: Settings }) {
   const [usage, setUsage] = useState<Usage | null>(null)
   const [busy, setBusy] = useState(false)
@@ -46,6 +47,12 @@ export function Storage({ settings }: { settings: Settings }) {
       )}
       {usage && (
         <div className="card">
+          {usage.translations > 0 && (
+            <Row label={tr('Translations', '译文', '譯文')}>
+              <span className="value">{bytes(usage.translations)}</span>
+              <button className="pill" disabled={busy} onClick={() => void act(() => attempt(window.api.clearTranslations()).then(forget))}>{tr('Clear', '清除', '清除')}</button>
+            </Row>
+          )}
           <Row label={tr('Build cache', '编译缓存', '編譯快取')}>
             <span className="value">{bytes(usage.cache)}</span>
             <button className="pill" disabled={busy || !usage.cache} onClick={() => void act(() => attempt(window.api.clearCache()))}>{tr('Clear', '清除', '清除')}</button>

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { test } from 'node:test'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
@@ -247,8 +247,66 @@ test('选中翻译：批注框里、只是选着时都能看译文', { timeout: 
     assert.equal(asked(ui).length, n)
     await page.locator('.lookup').click()
     assert.ok(HAN.test(await page.locator('.looked').innerText()))
+    // 一个词的译文就在那个词旁边
+    const [sel, box] = await page.evaluate(() => [getSelection().getRangeAt(0), document.querySelector('.looked')].map((e) => e.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right })))
+    assert.ok(box.right > sel.left && box.left < sel.right)
     await page.keyboard.press('Escape')
     await page.locator('.looked').waitFor({ state: 'detached' })
+    // 页面变了样子，按钮不留在老地方
+    for (const change of ['放大', '边栏']) {
+      await ui.select('Our estimate', 'average exposure', '', false)
+      await page.locator('.lookup').waitFor()
+      assert.equal(await command(ui, change), true, change)
+      await page.locator('.lookup').waitFor({ state: 'detached' })
+    }
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('在译文上按过以后换回原文，照样能选中文字', { timeout: 60000 * slow }, async () => {
+  const ui = await launch({ native: 'zh' })
+  const { page } = ui
+  try {
+    await button(page).waitFor()
+    await pick(ui, ONLY)
+    await settled(page)
+    await page.locator('.told.instead').nth(3).click()
+    assert.equal(await page.locator('.pane').getAttribute('data-from'), 'told')
+    await page.keyboard.press('Escape')
+    await pick(ui, NONE)
+    await page.waitForFunction(() => !document.querySelector('.told:not(.bench)'))
+    await page.locator('.tools button').first().click()
+    await ui.select('The main challenge', 'randomly assigned', '', false)
+    assert.match(await page.evaluate(() => getSelection().toString()), /^The main challenge/)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('只有 PDF 的论文：以前那版改过的句子在译文里不算这一版的修改', { timeout: 90000 * slow }, async () => {
+  const ui = await launch({ native: 'zh', prepare: (root) => ['main.tex', 'refs.bib', 'sections', 'figures'].forEach((f) => rmSync(join(root, f), { recursive: true })) })
+  const { page } = ui
+  try {
+    await button(page).waitFor()
+    await ui.note('The main challenge', 'randomly assigned', 'Be more direct')
+    await page.locator('.dock .primary').click()
+    await ready(page, 2)
+    await page.locator('.toolbar [role=radio]').nth(1).click()
+    await ui.note('The rest of the paper', 'as follows', 'Shorter')
+    await page.locator('.dock .primary').click()
+    await ready(page, 3)
+    const { versions } = saved(ui)
+    await page.locator('.toolbar [role=radio]').nth(1).click()
+    await pick(ui, ONLY)
+    await settled(page)
+    await page.waitForFunction(() => document.querySelector('.told [data-change]'))
+    const marked = await page.locator('.told [data-change]').evaluateAll((all) => [...new Set(all.map((e) => e.dataset.change))])
+    assert.deepEqual(marked, versions[2].changes.map((c) => c.id))
+    // 换上的是以前改过的文字
+    assert.ok(asked(ui).some((t) => t.includes(versions[1].changes[0].candidates[0].slice(0, 40))))
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()

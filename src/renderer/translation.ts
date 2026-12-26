@@ -1,11 +1,11 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { tr } from '../shared/i18n'
 import { familiar } from '../shared/language'
-import { type Area, type Passage, type Sentence, passagesOf, spelled, wordy, written } from '../shared/passages'
+import { type Area, type Passage, SLOT, type Sentence, passagesOf, spelled, wordy, written } from '../shared/passages'
 import { covers } from '../shared/revise'
 import type { Passaged } from '../shared/types'
 import { turn } from './later'
-import { type PdfFile, type TextIndex, portion, textOf } from './pdf'
+import { type Drawn, type PdfFile, type TextIndex, drawnOn, portion, textOf } from './pdf'
 import { set, toast } from './state'
 
 // 译文按句记着：同一句话在哪一版、哪一侧都是同一个译文。只要眼前几页的，滚到了再要后面的。
@@ -46,47 +46,99 @@ export const listen = () =>
 /** 一句的译文；还没有时为空。只有公式和数字的照原样。 */
 export const told = (language: string, s: Sentence) => (wordy(s) ? known.get(language)?.get(s.text) : s.text)
 
+/** 存下的都清掉了，眼前的重新译。 */
+export function forget() {
+  known.clear()
+  bump()
+}
+
 /** 译不下去了，还没有重试。 */
 export const stuck = () => failed
+/** 说明收起以后，翻到别处时再试。 */
+let stale = false
 
 /** 再试一次。 */
 export function retry() {
   if (!failed) return
-  failed = false
+  failed = stale = false
   bump()
+  fill()
 }
 
-/** 要这几段的译文；有了的、正在译的不再要。 */
-export function want(language: string, passages: Passage[]) {
-  if (failed) return
-  const id = (s: Sentence) => `${language}\n${s.text}`
-  const jobs: Passaged[] = []
-  const mine: Sentence[] = []
-  for (const { sentences } of passages) {
-    const ask = sentences.flatMap((s, i) => {
-      if (told(language, s) !== undefined || asked.has(id(s))) return []
-      asked.add(id(s))
-      mine.push(s)
-      return [i]
-    })
-    if (ask.length) jobs.push({ sentences: sentences.map((s) => s.text), ask, terms: sentences.map((s) => s.formulas.map(written)) })
+const native = new WeakMap<Passage, { language: string; is: boolean }>()
+/** 已经是用母语写的一段，例如中文论文里的英文摘要。 */
+const own = (p: Passage, language: string) => {
+  let hit = native.get(p)
+  if (hit?.language !== language) native.set(p, (hit = { language, is: familiar(p.sentences.map((s) => s.text.replace(SLOT, ' ')).join(' '), language) }))
+  return hit.is
+}
+
+/** 一次最多译多少个字符，同时译几份。 */
+const [SIZE, HANDS] = [2400, 4]
+/** 各侧眼前要译的；翻过去的、关了翻译的不在里面，也就不再译。 */
+const wanted = new Map<object, { language: string; passages: Passage[] }>()
+let running = 0
+
+/** who 这一侧现在要这几段的译文，换掉它上次要的；不要了时 passages 为空。 */
+export function want(who: object, language: string, passages: Passage[]) {
+  if (passages.length) wanted.set(who, { language, passages })
+  else wanted.delete(who)
+  if (stale) retry()
+  else fill()
+}
+
+const fill = () => {
+  while (!failed && running < HANDS && next());
+}
+
+/** 从眼前要译的里取一份去译；有了的、正在译的不再要。 */
+function next(): boolean {
+  for (const { language, passages } of wanted.values()) {
+    const id = (s: Sentence) => `${language}\n${s.text}`
+    const jobs: Passaged[] = []
+    const mine: Sentence[] = []
+    let size = 0
+    for (const p of passages) {
+      const { sentences } = p
+      const ask = own(p, language) ? [] : sentences.flatMap((s, i) => (told(language, s) === undefined && !asked.has(id(s)) ? [i] : []))
+      const n = ask.reduce((k, i) => k + sentences[i].text.length, 0)
+      if (!ask.length) continue
+      if (size && size + n > SIZE) break
+      size += n
+      for (const i of ask) (mine.push(sentences[i]), asked.add(id(sentences[i])))
+      jobs.push({ sentences: sentences.map((s) => s.text), ask, terms: sentences.map((s) => s.formulas.map(written)) })
+    }
+    if (!jobs.length) continue
+    running++
+    void window.api
+      .translate(language, jobs)
+      .then(
+        // 没有译出来的照原样，不反复去要
+        () => mine.forEach((s) => told(language, s) === undefined && pageOf(language).set(s.text, s.text)),
+        (err: Error) => {
+          // 已经不看译文了，不用说
+          if (failed || !wanted.size) return
+          failed = true
+          setTimeout(() => (stale = failed), 8000)
+          toast(err.message, { label: tr('Try Again', '重试', '重試'), run: retry })
+        }
+      )
+      .finally(() => {
+        running--
+        for (const s of mine) asked.delete(id(s))
+        bump()
+        fill()
+      })
+    return true
   }
-  if (!jobs.length) return
-  void window.api
-    .translate(language, jobs)
-    .then(
-      // 没有译出来的照原样，不反复去要
-      () => mine.forEach((s) => told(language, s) === undefined && pageOf(language).set(s.text, s.text)),
-      (err: Error) => {
-        if (failed) return
-        failed = true
-        toast(err.message, { label: tr('Try Again', '重试', '重試'), run: retry })
-      }
-    )
-    .finally(() => {
-      mine.forEach((s) => asked.delete(id(s)))
-      bump()
-    })
+  return false
+}
+
+/** 一段各句的译文；还没有译好时为空，不用译的照原样。 */
+export function tellings(language: string, p: Passage): string[] | null {
+  if (own(p, language)) return p.sentences.map((s) => s.text)
+  const out = p.sentences.map((s) => told(language, s))
+  return out.every((t) => t !== undefined) ? (out as string[]) : null
 }
 
 const cut = new WeakMap<PdfFile, Promise<Passage[]>>()
@@ -94,6 +146,8 @@ interface Parsed {
   passages: Passage[]
   /** 各页上的文字。 */
   items: TextIndex['pages'][number]['items'][]
+  /** 各页上画的横线和底色。 */
+  drawn: Drawn[][]
 }
 const made = new WeakMap<PdfFile, Parsed>()
 
@@ -107,16 +161,16 @@ export function passagesFor(file: PdfFile): Promise<Passage[]> {
     p = (async () => {
       const { pages } = await file.index
       const names = new Map<string, string>()
+      const drawn: Drawn[][] = []
       for (const [i, { items }] of pages.entries()) {
-        const fresh = [...new Set(items.map((it) => it.font ?? ''))].filter((f) => f && !names.has(f))
-        if (!fresh.length) continue
         const page = await file.doc.getPage(i + 1)
-        await page.getOperatorList()
+        drawn.push(await drawnOn(page))
+        const fresh = [...new Set(items.map((it) => it.font ?? ''))].filter((f) => f && !names.has(f))
         for (const f of fresh) names.set(f, page.commonObjs.has(f) ? String(page.commonObjs.get(f)?.name ?? '') : '')
         await turn(true)
       }
       const all = passagesOf(pages, file.sizes, (f) => names.get(f ?? '') ?? '', portion)
-      made.set(file, { passages: all, items: pages.map((p) => p.items) })
+      made.set(file, { passages: all, items: pages.map((p) => p.items), drawn })
       return all
     })()
     cut.set(file, p)

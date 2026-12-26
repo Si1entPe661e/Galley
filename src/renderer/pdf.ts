@@ -1,4 +1,4 @@
-import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import { type Marked, align, counterpart, once, plainTex, words } from '../shared/text'
 import type { Rect } from '../shared/types'
 import { pdfjsLib } from './pdfjs'
@@ -657,4 +657,44 @@ export async function cropPng(file: PdfFile, r: Rect, pin?: { x: number; y: numb
   }
   const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png'))
   return new Uint8Array(await blob!.arrayBuffer())
+}
+
+/** 页面上画的东西：横线，和有底色的一块。 */
+export interface Drawn {
+  x: number
+  y: number
+  w: number
+  h: number
+  kind: 'rule' | 'fill'
+}
+
+/** 一页上的横线和底色：盖译文、分开页面时让开它们。 */
+export async function drawnOn(page: PDFPageProxy): Promise<Drawn[]> {
+  const { width, height, transform } = page.getViewport({ scale: 1 })
+  const { fnArray, argsArray } = await page.getOperatorList()
+  const { OPS, Util } = pdfjsLib
+  const fills = [OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]
+  const out: Drawn[] = []
+  const kept: [number[], number][] = []
+  let [m, line]: [number[], number] = [transform, 1]
+  fnArray.forEach((f, i) => {
+    const a = argsArray[i]
+    if (f === OPS.save) kept.push([m, line])
+    else if (f === OPS.restore) [m, line] = kept.pop() ?? [transform, 1]
+    else if (f === OPS.transform) m = Util.transform(m, a)
+    else if (f === OPS.setLineWidth) line = a[0]
+    else if (f === OPS.constructPath && a[2]) {
+      const [x0, y0, x1, y1] = a[2]
+      const at = (x: number, y: number) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]
+      const [[px, py], [qx, qy]] = [at(x0, y0), at(x1, y1)]
+      const [w, h] = [Math.abs(qx - px), Math.abs(qy - py)]
+      const filled = fills.includes(a[0])
+      if (!filled && a[0] === OPS.endPath) return
+      // 描出来的线有自己的粗细
+      const half = filled ? 0 : Math.max(0.2, (line * Math.hypot(m[2], m[3])) / 2)
+      if (w > 12 && h + 2 * half < 2.5) out.push({ kind: 'rule', x: Math.min(px, qx) / width, y: (Math.min(py, qy) - half) / height, w: w / width, h: (h + 2 * half) / height })
+      else if (filled && w > 12 && h > 8) out.push({ kind: 'fill', x: Math.min(px, qx) / width, y: Math.min(py, qy) / height, w: w / width, h: h / height })
+    }
+  })
+  return out
 }

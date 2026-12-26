@@ -65,6 +65,7 @@ test('分句：缩写、小数、编号后面的点不断开', () => {
   const at = (s: string) => sentencesIn(s).map(([a, b]) => s.slice(a, b))
   assert.deepEqual(at('See Fig. 2 and Smith et al. (2019). It is 0.05, e.g. small. Done.'), ['See Fig. 2 and Smith et al. (2019).', 'It is 0.05, e.g. small.', 'Done.'])
   assert.deepEqual(at('Fig. 1. Throughput of three methods. Higher is better.'), ['Fig. 1. Throughput of three methods.', 'Higher is better.'])
+  assert.deepEqual(at('Am 3. Oktober war es laut, vgl. Abb. 1. Heute nicht.'), ['Am 3. Oktober war es laut, vgl. Abb. 1.', 'Heute nicht.'])
   assert.deepEqual(at('我们研究噪声。结果很小！'), ['我们研究噪声。', '结果很小！'])
 })
 
@@ -79,6 +80,64 @@ test('修改并进段落：只换那一句，其余的原样，公式跟着走',
   assert.deepEqual(revise([p], [{ ids: ['c1'], was, now: '', raw: false, at: p.sentences[1].at }])[0].sentences.map((s) => s.text), [p.sentences[0].text])
   assert.equal(revise([p], [])[0], p)
   assert.deepEqual(spoken("Na\\\"ive ``work'' costs 5\\% --- see~\\ref{x}.", new Map([['\\ref{x}', '3']])).text, 'Naïve “work” costs 5% — see 3.')
+})
+
+test('引点：连到右边的点后面不论写着什么，都不译，也不卡住', () => {
+  const from = performance.now()
+  const texts = said(cut([line(LONG, 100, 100), line('the opening.', 100, 112), line(`Number of homes ${'. '.repeat(60)}1,234.5`, 100, 160, 5)])).flat()
+  assert.ok(performance.now() - from < 1000)
+  assert.ok(!texts.some((t) => t.startsWith('Number')))
+})
+
+test('行内的分式：分母写在分子后面，仍是同一行', () => {
+  const [p, more] = cut([
+    line(LONG, 100, 100),
+    ...row(100, 112, ['the ratio ']), ...row(152, 112, ['a + b', 'CMMI7', 7, 4]), ...row(152, 112, ['2', 'CMR7', 7, -4]), ...row(172, 112, ['is small for all of the many homes that we have in the sample']),
+    line('of this paper.', 100, 124)
+  ])
+  assert.equal(more, undefined)
+  assert.equal(p.sentences.length, 1)
+  assert.match(p.sentences[0].text, /the ratio ⟦1⟧ is small for all/)
+  const [f] = p.sentences[0].formulas
+  assert.ok('text' in f && f.text.includes('2') && f.y1 * H > 116)
+})
+
+test('行号与页眉：审稿用的行号不算正文，页眉不译', () => {
+  const page = (from: number, head: string) => [line(head, 100, 120), ...Array.from({ length: 12 }, (_, i) => [line(String(from + i), 60, 160 + 12 * i, 6), line(i % 6 === 5 ? 'the opening of the runway.' : LONG, 100, 160 + 12 * i)]).flat()]
+  const all = said(cut(page(1, 'Cost of Noise'), page(13, 'Cost of Noise'), page(25, 'Cost of Noise')))
+  assert.equal(all.length, 6)
+  assert.ok(all.flat().every((t) => t === 'text' || (t.startsWith('We study') && t.endsWith('runway.') && !/\d/.test(t))))
+})
+
+test('修改跨着几段：各归各的一段，条目的圆点留着', () => {
+  const items = ['We split the state and we show how it can be trained', 'We release the code and the data to everybody', 'We report the cost of each run']
+  const ps = cut([line(LONG, 100, 100), line('the opening.', 100, 112), ...items.map((t, i) => line(`• ${t}.`, 110, 136 + 24 * i))])
+  const was = items.map((t) => `\\item ${t}.`).join('\n')
+  const now = revise(ps, [{ ids: ['c1'], was, now: was.replace('the data', 'the figures').replace('each run', 'every run'), raw: false, at: ps.slice(1).flatMap((p) => p.sentences.flatMap((s) => s.at)) }])
+  assert.deepEqual(now.slice(1).map((p) => p.sentences.map((s) => s.text)), [[`• ${items[0]}.`], ['• We release the code and the figures to everybody.'], ['• We report the cost of every run.']])
+})
+
+test('列挨得近的小表格：表头和各行都不译，图注照译', () => {
+  const cells = (y: number, ...at: [string, number][]) => at.map(([t, x]) => line(t, x, y))
+  const texts = said(cut([
+    line(LONG, 100, 100), line('the opening.', 100, 112),
+    line('Table 1. Homes by distance to the runway.', 180, 150),
+    // 表头两列之间只有一个多字宽
+    ...cells(170, ['Distance in miles', 180], ['Number of homes', 276], ['Mean price', 362]),
+    ...cells(182, ['Under one', 180], ['1,204', 276], ['310', 362]), ...cells(194, ['One to three', 180], ['3,410', 276], ['295', 362]), ...cells(206, ['Over three', 180], ['9,875', 276], ['288', 362]),
+    line(LONG, 100, 250), line('the opening.', 100, 262)
+  ])).map((t) => t.slice(1).join(' '))
+  assert.ok(texts.some((t) => t.startsWith('Table 1.')))
+  assert.ok(!texts.some((t) => /Distance in|Mean price|Under one/.test(t)), texts.join(' | '))
+  assert.equal(texts.filter((t) => t.startsWith('We study')).length, 2)
+})
+
+test('双栏页上通栏的标题：以两栏的外沿为边界，认得出居中', () => {
+  const half = 'We study how airport noise affects prices of homes'
+  const column = (x: number) => Array.from({ length: 8 }, (_, i) => line(i === 7 ? 'the opening.' : half, x, 200 + 12 * i))
+  const [title] = cut([line('Airport Noise and Home Prices', 184, 80, 16), ...column(40), ...column(310)])
+  assert.equal(title.kind, 'heading')
+  assert.equal(title.centered, true)
 })
 
 test('让出空位：下面的往下移，两边的坐标能来回换算', () => {
@@ -106,4 +165,6 @@ test('认得出是什么语言写的；看不出来就不当是母语', () => {
   assert.equal(languageOf('0.05 12'), null)
   assert.deepEqual([familiar(english, 'en'), familiar(english, 'zh-Hant'), familiar('', 'en')], [true, false, false])
   assert.deepEqual([unfamiliar('noise', 'zh'), unfamiliar('噪声', 'zh'), unfamiliar('42', 'zh'), unfamiliar('bruit', 'en')], [true, false, false, true])
+  // 公式多的论文
+  assert.equal(languageOf(`${'We bound the loss of the model and the sum is finite for all steps. '}${'x i y j θ α β f g n k T '.repeat(12)}`.repeat(8)), 'en')
 })

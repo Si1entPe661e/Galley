@@ -419,6 +419,8 @@ export interface Update {
 export interface Usage {
   projects: { root: string; dir: string; size: number }[]
   cache: number
+  /** 存下的译文。 */
+  translations: number
   logs: number
 }
 
@@ -546,6 +548,7 @@ export interface Api {
   onTranslated(fn: (t: Translated) => void): () => void
   getUsage(): Promise<Usage>
   clearCache(): Promise<void>
+  clearTranslations(): Promise<void>
   readLogs(): Promise<LogEntry[]>
   showLogs(): Promise<void>
   clearLogs(): Promise<void>

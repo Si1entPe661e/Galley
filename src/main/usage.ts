@@ -13,7 +13,7 @@ export async function sizeOf(dir: string): Promise<number> {
 }
 
 /** 打开过的项目各占多少，大的在前。 */
-export async function usage(settings: Settings, places: Places): Promise<Usage> {
+export async function usage(settings: Settings, places: Places, translations: string): Promise<Usage> {
   const roots = new Set([...Object.keys(settings.homes ?? {}), ...Object.keys(settings.lastPdf)])
   const projects = await Promise.all(
     [...roots].map(async (root) => {
@@ -22,5 +22,5 @@ export async function usage(settings: Settings, places: Places): Promise<Usage> 
     })
   )
   const spare = await Promise.all(SPARE.map((name) => sizeOf(join(CACHE, name))))
-  return { projects: projects.flat().sort((a, b) => b.size - a.size), cache: spare.reduce((a, b) => a + b, 0), logs: await sizeOf(LOGS) }
+  return { projects: projects.flat().sort((a, b) => b.size - a.size), cache: spare.reduce((a, b) => a + b, 0), translations: await sizeOf(translations), logs: await sizeOf(LOGS) }
 }

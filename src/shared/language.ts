@@ -29,7 +29,8 @@ export function languageOf(text: string): string | null {
   if (share(/\p{Script=Arabic}/gu) > 0.4) return /[پچژگ]/.test(text) ? 'fa' : 'ar'
   if (share(/\p{Script=Devanagari}/gu) > 0.4) return 'hi'
   if (share(/\p{Script=Thai}/gu) > 0.4) return 'th'
-  const words = text.toLowerCase().match(/\p{L}+/gu) ?? []
+  // 单个字母多半是公式里的
+  const words = text.toLowerCase().match(/\p{L}{2,}/gu) ?? []
   const [best] = Object.entries(COMMON)
     .map(([code, list]) => {
       const set = new Set(list.split(' '))
@@ -50,6 +51,12 @@ export function unfamiliar(text: string, native: string): boolean {
   if (letters < 2) return false
   const own = SCRIPT[native.split('-')[0]]
   return own ? count(text, own) / letters < 0.4 : !familiar(text, native)
+}
+
+/** 写的是不是母语用的那种文字；用拉丁字母的几种分不出来。 */
+export const sameScript = (text: string, native: string) => {
+  const own = SCRIPT[native.split('-')[0]] ?? /\p{Script=Latin}/gu
+  return count(text, own) / Math.max(1, count(text, /\p{L}/gu)) >= 0.4
 }
 
 /** 这篇是用母语写的，不用翻译。 */

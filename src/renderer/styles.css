@@ -199,6 +199,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
   .toolbar .chat-button { padding: 0 12px; }
   .toolbar .segmented button { padding: 0 9px; }
   .toolbar .line-key + .name { display: none; }
+  .toolbar .group:has(.translate) .line-key { width: 14px; }
 }
 
 /* 边栏 */
@@ -472,8 +473,8 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .patch { position: absolute; z-index: 2; transform-origin: 0 0; color: var(--ink); font-family: var(--face, 'Times New Roman'), 'Times New Roman', 'Songti SC', serif; text-align: justify; hyphens: auto; text-rendering: geometricPrecision; white-space: normal; -webkit-user-select: text; user-select: text; cursor: text; }
 .patch.bench { left: 0; top: 0; visibility: hidden; pointer-events: none; }
 .patch.clipped { overflow: hidden; mask: linear-gradient(#000 70%, transparent); }
-.patch .add { color: color-mix(in oklab, var(--tint) 78%, var(--ink)); }
-@media (prefers-color-scheme: dark) { .patch .add { color: color-mix(in oklab, var(--tint) 62%, var(--ink)); } }
+:is(.patch .add, .told [data-change]) { color: color-mix(in oklab, var(--tint) 78%, var(--ink)); }
+@media (prefers-color-scheme: dark) { :is(.patch .add, .told [data-change]) { color: color-mix(in oklab, var(--tint) 62%, var(--ink)); } }
 .patch .del { color: color-mix(in srgb, var(--ink) 48%, var(--paper)); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--ink) 55%, var(--paper)); text-decoration-thickness: 0.055em; }
 .patch .del + .add { margin-left: 0.16em; }
 .patch b { font-weight: inherit; }
@@ -484,12 +485,12 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .pane.pointing .patch { cursor: pointer; }
 /* 译文 */
 .tolds { display: contents; }
-.patch.told { box-sizing: border-box; }
+.patch.told { box-sizing: border-box; text-autospace: normal; }
 .told:lang(zh-CN) { font-family: 'Told SC', var(--face, 'Times New Roman'), 'Times New Roman', 'Songti SC', serif; }
 .told:lang(zh-TW) { font-family: 'Told TC', var(--face, 'Times New Roman'), 'Times New Roman', 'Songti TC', serif; }
 .told:lang(ja) { font-family: var(--face, 'Times New Roman'), 'Times New Roman', 'Hiragino Mincho ProN', serif; }
 .told:lang(ko) { font-family: var(--face, 'Times New Roman'), 'Times New Roman', 'AppleMyungjo', serif; word-break: keep-all; }
-.told[data-kind='heading'], .told[data-bold] { font-weight: 700; }
+.told[data-bold] { font-weight: 700; }
 .told[data-kind='heading'] { text-align: start; hyphens: manual; }
 .told[data-centered] { text-align: center; }
 .told.under { opacity: 0.82; }
@@ -506,8 +507,14 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 @font-face { font-family: 'Told TC'; src: local('STSongti-TC-Regular'); unicode-range: U+2014, U+2018-2019, U+201C-201D, U+2026; }
 .meaning, .looked { font-size: var(--read); line-height: 1.6; user-select: text; overflow-wrap: anywhere; }
 .meaning { margin: 0 5px 10px 0; padding-bottom: 10px; border-bottom: 0.5px solid var(--line); max-height: 30vh; overflow: auto; }
+/* 框在选中文字的下面时往下长，按钮留在原处 */
+.popover:not(.above) .composer { display: flex; flex-direction: column; }
+.popover:not(.above) .meaning { order: 1; margin: 10px 5px 0 0; padding: 10px 0 2px; border: 0; border-top: 0.5px solid var(--line); }
 .looked { position: fixed; z-index: 25; padding: 11px 15px; border-radius: 18px; background: var(--float); max-height: 46vh; overflow: auto; cursor: text; animation: appear 0.14s; }
 .lookup { position: fixed; z-index: 25; width: 34px; height: 34px; border-radius: 50%; background: var(--float); display: grid; place-items: center; animation: appear 0.14s; }
+.lookup:hover { background: color-mix(in oklab, var(--float), var(--ink) 7%); }
+.lookup:active { transform: scale(0.94); }
+.lookup:disabled { opacity: 1; }
 .crop { position: absolute; display: grid; place-items: center; pointer-events: none; }
 .crop:not(:empty) { background: var(--paper); }
 .piece { position: relative; width: fit-content; }
@@ -531,7 +538,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 @keyframes unfold { from { opacity: 0; height: 0; padding-block: 0; margin-block: 0; } }
 /* 离开：比出现快，原地淡去 */
 .leaving, .leaving * { pointer-events: none !important; }
-.leaving:is(.toast, .tour, .peek, .history, .group, .link, .tree li, .mention, .blank, .panes), .popover.leaving > *, .scrim.leaving > .sheet { animation: leave 0.16s ease-out forwards; }
+.leaving:is(.toast, .lookup, .looked, .tour, .peek, .history, .group, .link, .tree li, .mention, .blank, .panes), .popover.leaving > *, .scrim.leaving > .sheet { animation: leave 0.16s ease-out forwards; }
 .toolbar .group.leaving { position: absolute; }
 .scrim.leaving::before { animation: leave 0.2s ease-out forwards; }
 :is(.dock.picked, .unroll, .rows li, .groups li, .request).leaving { overflow: clip; animation: leave-fold 0.3s var(--spring) forwards; }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -14,7 +14,7 @@ type Reply = (text: string, partial: (t: { text: string }) => void) => unknown
 function make(reply: Reply, at = dir) {
   const asked: string[] = []
   const sent: Translated[] = []
-  const codex = { thread: async () => 't', ask: async (_: string, { text }: { text: string }, _s: unknown, _e: unknown, _x: unknown, on: (t: { text: string }) => void) => (asked.push(text), reply(text, on)) } as unknown as Codex
+  const codex = { start: async () => {}, thread: async () => 't', ask: async (_: string, { text }: { text: string }, _s: unknown, _e: unknown, _x: unknown, on: (t: { text: string }) => void) => (asked.push(text), reply(text, on)) } as unknown as Codex
   return { asked, sent, translator: new Translator(codex, at, () => ({ model: null, effort: null }), (t) => sent.push(t)) }
 }
 /** 逐句译成“译：…”。 */
@@ -49,22 +49,49 @@ test('边译边给；公式对不上的再问一次', async () => {
   assert.match(a.asked[1], /-: First\.\n1: Let ⟦1⟧ be zero\./)
 })
 
-test('长的分成几份，同时最多译四份；出错时说出来，以后还能再译', async () => {
-  let [now, most, fail] = [0, 0, true]
-  const a = make(async (text) => {
-    most = Math.max(most, ++now)
-    await new Promise((r) => setTimeout(r, 5))
-    now--
-    if (fail) throw new Error('额度已用完')
-    return every(text)
+test('出错时说出来，译好的留着，再试只问剩下的', async () => {
+  let fail = true
+  const a = make((text, on) => {
+    if (!fail) return every(text)
+    on({ text: '{"sentences":[{"number":1,"text":"第一句。"},{"number":2,"te' })
+    throw new Error('额度已用完')
   }, join(dir, 'c'))
-  const long = Array.from({ length: 12 }, (_, i) => passage([`${i} ${'word '.repeat(400)}end.`]))
-  await assert.rejects(a.translator.translate('zh', long), /额度已用完/)
+  const both = [passage(['First.', 'Second.'])]
+  await assert.rejects(a.translator.translate('zh', both), /额度已用完/)
   fail = false
-  await new Promise((r) => setTimeout(r, 60))
-  await a.translator.translate('zh', long)
-  assert.equal(most, 4)
-  assert.equal(Object.keys(told(a.sent)).length, 12)
+  await a.translator.translate('zh', both)
+  assert.match(a.asked[1], /-: First\.\n1: Second\./)
+  assert.deepEqual(told(a.sent), { 'First.': '第一句。', 'Second.': '译：Second.' })
+})
+
+test('公式两次都对不上：先给出来看，不存；下次启动再译', async () => {
+  const at = join(dir, 'e')
+  const a = make(() => ({ sentences: [{ number: 1, text: '设为零。' }] }), at)
+  const one = [{ sentences: ['Let ⟦1⟧ be zero.'], ask: [0], terms: [['x']] }]
+  await a.translator.translate('zh', one)
+  assert.equal(a.asked.length, 2)
+  assert.deepEqual(told(a.sent), { 'Let ⟦1⟧ be zero.': '设为零。' })
+  assert.equal(existsSync(join(at, 'zh.jsonl')), false)
+  const b = make(() => ({ sentences: [{ number: 1, text: '设 ⟦1⟧ 为零。' }] }), at)
+  await b.translator.translate('zh', one)
+  assert.deepEqual(told(b.sent), { 'Let ⟦1⟧ be zero.': '设 ⟦1⟧ 为零。' })
+  assert.equal(existsSync(join(at, 'zh.jsonl')), true)
+})
+
+test('存不下来也照样看；清除以后重新译', async () => {
+  const taken = join(dir, 'file')
+  writeFileSync(taken, '')
+  const a = make(every, taken)
+  await a.translator.translate('zh', [passage(['One.'])])
+  assert.deepEqual(told(a.sent), { 'One.': '译：One.' })
+  const at = join(dir, 'f')
+  const b = make(every, at)
+  await b.translator.translate('zh', [passage(['One.'])])
+  assert.equal(existsSync(at), true)
+  await b.translator.clear()
+  assert.equal(existsSync(at), false)
+  await b.translator.translate('zh', [passage(['One.'])])
+  assert.equal(b.asked.length, 2)
 })
 
 test('选中的几个字连同前后的文字一起问；同一处不问第二次', async () => {

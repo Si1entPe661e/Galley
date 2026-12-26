@@ -102,6 +102,8 @@ async function restore(): Promise<Folder | null> {
   return { ...(await browse(dir)), open: settings.pdf }
 }
 
+const translations = () => join(app.getPath('userData'), 'translations')
+
 const trash = TRASH ? into(TRASH) : (path: string) => shell.trashItem(path)
 
 /** 示例论文放在应用数据里，不占用户的文件夹。 */
@@ -427,8 +429,9 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     }),
   translate: (language: string, passages: Passaged[]) => translator.translate(language, passages),
   translateText: (language: string, text: string, around: string) => translator.text(language, text, around),
-  getUsage: () => usage(settings, docs.places),
+  getUsage: () => usage(settings, docs.places, translations()),
   clearCache: () => (whenIdle(), clearCache()),
+  clearTranslations: () => translator.clear(),
   readLogs: () => readLog(),
   showLogs: async () => void (await shell.openPath(await logFolder())),
   clearLogs: () => clearLog(),
@@ -604,7 +607,7 @@ void app.whenReady().then(async () => {
   paint()
   nativeTheme.on('updated', () => win?.setBackgroundColor(backdrop()))
   docs = new Docs(codex, app.getPath('userData'), () => settings, trash)
-  translator = new Translator(codex, join(app.getPath('userData'), 'translations'), () => ({ model: settings.model, effort: docs.effort(settings.model, 'low') }), (t) => send('translated', t))
+  translator = new Translator(codex, translations(), () => ({ model: settings.model, effort: docs.effort(settings.model, 'low') }), (t) => send('translated', t))
   docs.on('doc', (d) => send('doc', d))
   docs.on('progress', (list) => send('progress', list))
   docs.on('notice', (text) => send('notice', text))

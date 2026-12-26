@@ -82,12 +82,14 @@ export interface Passage {
 
 const MATH = /^(CM(MI|SY|EX|BSY|MIB)|MS[AB]M|EU[FSR]|RSFS|rsfs|LMMath|STIX\w*Math|\w*Math(?!e)|MT(MI|SY|EX|2)|TX(MI|SY|EX)|PX(MI|SY|EX)|tx(mi|sy|ex)|px(mi|sy|ex)|ntxmi|NewTXMI|NewTXBMI|zpl|stmary|wasy|esint|bbm|dsrom|Symbol|LasySym|LCIRCLE)/i
 const BOLD = /(CMBX|SFBX|bold|black|heavy|semibold|demi|Medi\b|LMRoman\d+-Bold|STHeiti|SimHei|FandolHei|-B\b)/i
+/** 等宽字体，多半是代码。 */
+const MONO = /(CMTT|SFTT|typewriter|courier|mono|consolas|menlo|inconsolata|zi4|cursor|[tp]xtt)/i
 const HAN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
 /** 标点也按中文排，前后不加空格。 */
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u
 const ACCENT = /^\s*[`´ˆ˜¯˘˙¨˚ˇ→]\s*$/
 /** 数字、运算符和括号；句子里的逗号、句号不算。 */
-const SIGNS = /(\s*(\d+([.,]\d+)*|[()[\]{}=+\-−–<>≤≥|/*'′!·×±%∗]))+\s*/
+const SIGNS = /(\s*(\d+(?!\d)([.,]\d+(?!\d))*|[()[\]{}=+\-−–<>≤≥|/*'′!·×±%∗]))+\s*/
 const ONLY_SIGNS = new RegExp(`^(${SIGNS.source})?$`)
 const LEADING_SIGNS = new RegExp(`^${SIGNS.source}`)
 const OPERATOR = /[=<>≤≥+\-−×·±∈∉⊂⊆≈≃∼~≠≡→/([{|]\s*$/
@@ -97,7 +99,10 @@ const LABEL = '^(figure|fig\\.?|table|tab\\.?|algorithm|listing|scheme|exhibit|\
 /** 图注以编号开头；后面跟着动词的是正文。 */
 const CAPTION = new RegExp(`${LABEL}\\s*([.:|\\uff1a\\uff0e]|$)`, 'i')
 const LABELLED = new RegExp(`${LABEL}([.:]?\\s|$)`, 'i')
-const REFERENCES = /^[\d.\s]*(references?|bibliography|works cited|literature cited|\u53c2\u8003\u6587\u732e|\u53c3\u8003\u6587\u737b)\s*$/i
+const REFERENCES = /^[\d.\s]*(references?( and notes)?|bibliography|(works|literature) cited|literatur(verzeichnis)?|références( bibliographiques)?|bibliographie|referencias( bibliográficas)?|bibliograf[ií]a|referências( bibliográficas)?|riferimenti( bibliografici)?|referenties|literatuur|literatura|kaynaklar|kaynakça|daftar pustaka|tài liệu tham khảo|(список )?литератур[аы]|(список )?літератур[аи]|参考文献|參考文獻|참고\s?문헌)\s*$/i
+/** 摘要的标题。 */
+const ABSTRACT = /^(abstract|summary|zusammenfassung|kurzfassung|résumé|resumen|resumo|riassunto|sommario|samenvatting|streszczenie|özet|abstrak|tóm tắt|аннотация|анотація|реферат|摘\s*要|要\s*旨|概\s*要|초\s*록|요\s*약)(?!\p{L})/iu
+const SECTION = /^(\d+(\.\d+)*\.?|[IVX]+\.)\s+\p{L}/u
 const NUMBERED = /^(\d+(\.\d+)*\.?|[A-Z](\.\d+)*\.?|[IVX]+\.|\(?[a-z]\)|appendix(\s+[A-Z])?|\u7b2c[\p{Script=Han}\d]+[\u7ae0\u8282\u7bc0])(\s+|$)/iu
 const MARKER = /^([•▪◦‣∙·–—]|\(?(\d{1,2}|[a-z]|[ivx]{1,4})[.)])(\s|$)/
 const LETTERS = /\p{L}/gu
@@ -129,17 +134,35 @@ interface Line {
   math: number
   /** 词之间特别宽的空。 */
   gaps: number
+  /** 比词距大的空：LaTeX 默认的列距只有一个多字宽。 */
+  steps: number
+  /** 全是等宽字体。 */
+  mono: boolean
+  /** 没有小写字母。 */
+  caps: boolean
   column: 0 | 1 | 2
   /** 不译的。 */
   skip?: boolean
 }
 
 const letters = (s: string) => s.match(LETTERS)?.length ?? 0
+/** 比旁边的字小，又不在一条基线上：上标、下标。 */
+const small = (b: Bit, l: { size: number; base: number }) => b.size < 0.82 * l.size && Math.abs(b.base - l.base) > 0.08 * l.size
+/** 段首占两三行高的大写字母。 */
+const dropped = (b: Bit, size: number) => b.size > 1.5 * size && /^\p{L}$/u.test(b.str.trim())
+/** 分母和下标伸到一行字下面多少。 */
+const deepOf = (l: Line) => Math.max(0, ...l.bits.filter((b) => b.size < 1.4 * l.size).map((b) => b.base + 0.25 * b.size - l.base - 0.25 * l.size))
+/** 开头是脚注的编号。 */
+const noted = (l: Line) => small(l.bits[0], l) && l.bits[0].base < l.base && /^(\d{1,3}|\p{Ll}|[*∗†‡§¶‖]+)$/u.test(l.bits[0].str.trim())
 
 /** 一页上的各行，按 PDF 里的先后。 */
 function linesOf(items: Glyphs[], page: number, [w, h]: [number, number], font: (id?: string) => string): Line[] {
   const rows: Bit[][] = []
   let [base, size, end] = [0, 0, 0]
+  /** 行末这串公式从哪里起。 */
+  let run = Infinity
+  /** 到现在只有基线在顶上的符号，还不知道这一行的基线。 */
+  let hung = false
   for (const it of items) {
     if (!it.str.trim()) continue
     const name = font(it.font).replace(/^[A-Z]{6}\+/, '')
@@ -154,16 +177,23 @@ function linesOf(items: Glyphs[], page: number, [w, h]: [number, number], font: 
       continue
     }
     const tall = Math.max(own, size)
-    // 根号和大括号的基线在顶上，挨着写的都算同一行
-    const beside = bit.math && Math.abs(bit.px - end) < 0.5 * tall
-    if (last && bit.px > end - tall && Math.abs(bit.base - 0.3 * own - (base - 0.3 * size)) < (beside ? 1.1 : 0.55) * tall) {
+    const part = bit.math || own < 0.82 * size || ONLY_SIGNS.test(it.str)
+    // 分母写在分子后面，回到分数的开头
+    const back = part && bit.px > run - 0.3 * tall
+    const beside = back || (bit.math && Math.abs(bit.px - end) < 0.5 * tall)
+    const down = bit.base - 0.3 * own - (base - 0.3 * size)
+    // 根号、求和号和大括号的基线在顶上
+    const top = bit.math && (/^[√∑∏∫]/.test(it.str) || /EX|Extension/i.test(name))
+    const near = beside || (hung && bit.px - end < 0.5 * tall) ? 1.1 : 0.55
+    if (last && (bit.px > end - tall || back) && down > -(top && bit.px > end - tall ? 2.2 : near) * tall && down < (hung && near > 1 ? 2 : near) * tall) {
       last.push(bit)
       end = Math.max(end, bit.px + bit.pw)
+      run = part ? Math.min(run, bit.px) : Infinity
       // 行的字号和基线以最大的字为准，上下标不算
-      if (own > size * 1.02) [base, size] = [bit.base, own]
+      if (own > size * 1.02 || (hung && !top && own > 0.9 * size)) [base, size, hung] = [bit.base, own, false]
     } else {
       rows.push([bit])
-      ;[base, size, end] = [bit.base, own, bit.px + bit.pw]
+      ;[base, size, end, run, hung] = [bit.base, own, bit.px + bit.pw, bit.math ? bit.px : Infinity, top]
     }
   }
   return rows.map((bits) => lineOf(bits, page, font))
@@ -175,25 +205,31 @@ function lineOf(bits: Bit[], page: number, font: (id?: string) => string): Line 
     const key = `${b.size.toFixed(1)} ${b.base.toFixed(1)}`
     count.set(key, (count.get(key) ?? 0) + (b.math ? 0.2 : 1) * b.str.trim().length)
   }
-  const [size, base] = [...count].sort((a, b) => b[1] - a[1])[0][0].split(' ').map(Number)
-  const heavy = bits.reduce((n, b) => n + (BOLD.test(font(b.font)) ? 1 : -1) * letters(b.str), 0)
+  let [size, base] = [...count].sort((a, b) => b[1] - a[1])[0][0].split(' ').map(Number)
+  // 小型大写字母的字号，以大写的为准
+  const caps = !bits.some((b) => !b.math && /\p{Ll}/u.test(b.str))
+  if (caps) size = Math.max(size, ...bits.filter((b) => !b.math && b.size < 1.4 * size && Math.abs(b.base - base) < 0.1 * size && letters(b.str)).map((b) => Number(b.size.toFixed(1))))
+  const most = (re: RegExp) => bits.reduce((n, b) => n + (re.test(font(b.font)) ? 1 : -1) * letters(b.str), 0)
   let text = ''
-  let gaps = 0
+  let [gaps, steps] = [0, 0]
   bits.forEach((b, i) => {
     const p = bits[i - 1]
     const gap = p ? b.px - p.px - p.pw : 0
     if (p && gap > 1.6 * size) gaps++
-    if (p && gap > 0.12 * size && !(WIDE.test(text.at(-1)!) && WIDE.test(b.str[0]))) text += ' '
+    if (p && gap > 0.9 * size) steps++
+    if (p && gap > 0.12 * size && !dropped(p, size) && !(WIDE.test(text.at(-1)!) && WIDE.test(b.str[0]))) text += ' '
     text += b.str
   })
   const words = bits.filter((b) => !b.math).flatMap((b) => b.str.match(/\p{L}[\p{L}\p{M}’'-]+/gu) ?? []).filter((s) => !FUNCTIONS.test(s))
   const own = words.reduce((n, s) => n + s.length, 0) + (bits.map((b) => (b.math ? '' : b.str)).join('').match(/(?<!\p{L})\p{Script=Han}(?!\p{L})/gu)?.length ?? 0)
   const han = text.match(/\p{Script=Han}/gu)?.length ?? 0
   return {
-    bits, page, base, size, gaps, column: 0,
+    bits, page, base, size, gaps, steps, column: 0,
     x0: Math.min(...bits.map((b) => b.px)),
     x1: Math.max(...bits.map((b) => b.px + b.pw)),
-    bold: heavy > 0,
+    bold: most(BOLD) > 0,
+    mono: bits.every((b) => MONO.test(font(b.font)) || !letters(b.str)) && most(MONO) > 0,
+    caps: caps && letters(text) > 3,
     text: text.replace(/\s+/g, ' ').trim(),
     words: words.filter((s) => !HAN.test(s)).length + han / 2,
     prose: own / Math.max(1, text.replace(/\s/g, '').length),
@@ -223,25 +259,62 @@ function edges(lines: Line[]): [number, number] {
 
 const NUMBER = /^[–—\-\s]*(\d{1,4}|[ivxlc]{1,6})([\s/|]+(of\s+)?\d{1,4})?[–—\-\s]*$/i
 
+/** 审稿用的行号：在一条竖线上，隔一样多，旁边没有别的字。各页都在同一处，没有几行的页也算。 */
+function numbering(pages: { items: Glyphs[] }[]): Set<string> {
+  const out = new Set<string>()
+  for (const { items } of pages) {
+    const lists = new Map<string, Glyphs[]>()
+    for (const it of items) if (/^\d{1,4}$/.test(it.str.trim())) for (const k of rulers(it)) lists.set(k, [...(lists.get(k) ?? []), it])
+    for (const [k, list] of lists) {
+      if (list.length < 5) continue
+      const [x0, x1] = [Math.min(...list.map((it) => it.x)), Math.max(...list.map((it) => it.x + it.w))]
+      const own = new Set(list)
+      if (items.filter((it) => it.str.trim() && !own.has(it) && it.x < x1 && it.x + it.w > x0).length > 2) continue
+      // 目录里各节的编号也这样排，但别的页上那里是正文
+      if (pages.reduce((n, p) => n + p.items.filter((it) => it.x < x1 && it.x + it.w > x0 && letters(it.str)).length, 0) > 3 * pages.length) continue
+      const sorted = [...list].sort((a, b) => a.y - b.y).map((it) => Number(it.str))
+      const step = sorted[1] - sorted[0]
+      if (step > 0 && sorted.filter((n, i) => i && n - sorted[i - 1] === step).length >= 0.8 * (sorted.length - 1)) out.add(k)
+    }
+  }
+  return out
+}
+/** 左对齐或右对齐在哪条竖线上，字有多大。 */
+const rulers = (it: Glyphs) => [`l ${Math.round(it.x * 200)} ${it.h.toFixed(3)}`, `r ${Math.round((it.x + it.w) * 200)} ${it.h.toFixed(3)}`]
+
 /** 页眉、页脚和页码：反复出现在同一高度的，或者孤零零的页码。 */
 function furniture(pages: Line[][], sizes: [number, number][]) {
+  const pitch = mode(pages.flatMap((lines) => lines.flatMap((l, i): [number, number][] => {
+    const d = i ? l.base - lines[i - 1].base : 0
+    return d > l.size && d < 3 * l.size && l.words > 3 ? [[d, 1]] : []
+  })), 0.5) ?? 12
   const seen = new Map<string, number>()
-  const ends = pages.map((lines, i) => {
-    const sorted = [...lines].sort((a, b) => a.base - b.base)
-    const h = sizes[i][1]
-    return [...new Set([...sorted.slice(0, 2).filter((l) => l.base < 0.12 * h), ...sorted.slice(-2).filter((l) => l.base > 0.88 * h)])]
-  })
   const key = (l: Line) => `${l.text.replace(/\d+/g, '#').toLowerCase()} ${Math.round(l.base / 6)}`
-  for (const l of ends.flat()) seen.set(key(l), (seen.get(key(l)) ?? 0) + 1)
-  ends.forEach((lines, i) => {
-    for (const l of lines) {
-      const others = pages[i].filter((o) => o !== l && !o.skip)
-      const apart = Math.min(Infinity, ...others.map((o) => Math.abs(o.base - l.base)))
-      // 各节换着写的页眉：带着页码，又离正文远
-      const running = l.gaps > 0 && /(^\d{1,4}\s|\s\d{1,4}$)/.test(l.text) && apart > 1.7 * l.size && l.base < 0.12 * sizes[i][1]
-      if (NUMBER.test(l.text) || (seen.get(key(l)) ?? 0) > 2 || running) l.skip = true
-    }
+  /** 最上和最下的一行，和正文隔开的。 */
+  const ends = pages.map((lines, i) => {
+    const h = sizes[i][1]
+    const sorted = [...lines].sort((a, b) => a.base - b.base)
+    return [sorted, [...sorted].reverse()].map((list, foot) => {
+      const row = list.filter((l) => Math.abs(l.base - list[0].base) < 0.3 * list[0].size)
+      const next = list[row.length]
+      const [near, far] = foot ? [0.88, 0.8] : [0.12, 0.2]
+      const past = (at: number) => (foot ? row[0]?.base > at * h : row[0]?.base < at * h)
+      const apart = next ? Math.abs(next.base - row[0].base) : Infinity
+      return { row, foot, apart, on: past(near) || (past(far) && apart > 1.25 * Math.max(pitch, row[0].size)) }
+    })
   })
+  for (const { row, on } of ends.flat()) if (on) for (const l of row) seen.set(key(l), (seen.get(key(l)) ?? 0) + 1)
+  /** 每页都在这个高度，又不是标题。 */
+  const tops = ends.slice(1).map(([top]) => top).filter((t) => t.on && t.apart > 1.25 * Math.max(pitch, t.row[0].size) && t.row.every((l) => !l.bold && !LABELLED.test(l.text)))
+  const at = mode(tops.map((t) => [t.row[0].base, 1]), 2)
+  const steady = pages.length > 3 && tops.filter((t) => Math.abs(t.row[0].base - at!) < 2).length > 0.7 * (pages.length - 1)
+  for (const { row, foot, apart, on } of ends.flat()) {
+    if (!on) continue
+    const text = row.map((l) => l.text).join(' ')
+    // 各节换着写的页眉：带着页码，又离正文远
+    const running = !foot && (row.length > 1 || row[0].gaps > 0) && /(^\d{1,4}\s|\s\d{1,4}$)/.test(text) && apart > 1.25 * Math.max(pitch, row[0].size)
+    for (const l of row) if (NUMBER.test(l.text) || seen.get(key(l))! > (apart > 1.25 * pitch ? 1 : 2) || running || (!foot && steady && Math.abs(l.base - at!) < 2)) l.skip = true
+  }
 }
 
 /** 分栏，并排出阅读的先后：通栏的文字把一页分成几截，每一截先左后右。 */
@@ -284,9 +357,29 @@ function tables(lines: Line[]) {
     let j = i
     for (let k = i + 1; k < lines.length && k - j < 4 && lines[k].column === lines[i].column; k++) if (cells[k]) j = k
     const n = cells.slice(i, j + 1).filter(Boolean).length
-    if (n > 1) for (let k = i; k <= j; k++) if (cells[k] || lines[k].words < 9) lines[k].skip = true
+    if (n > 1) {
+      // 表头和首尾几行的列可能挨得近
+      const row = (k: number, by: number) => {
+        const [l, o] = [lines[k], lines[by]]
+        return !!l?.steps && l.column === o.column && Math.abs(l.base - o.base) < 2 * o.size && l.words < 9 && !NUMBERED.test(l.text) && !LABELLED.test(l.text)
+      }
+      let from = i
+      while (row(from - 1, from)) from--
+      while (row(j + 1, j)) j++
+      for (let k = from; k <= j; k++) if (cells[k] || lines[k].words < 9) lines[k].skip = true
+    }
     i = j
   }
+}
+
+/** 算法只译标题：下面几行有行号或关键字的，到隔开一段为止都不译。 */
+function algorithms(lines: Line[], pitchOf: (size: number) => number) {
+  lines.forEach((l, i) => {
+    if (!/^algorithm\s+[\dA-Z.]+/i.test(l.text)) return
+    const own: Line[] = []
+    for (let k = i + 1, last = l; k < lines.length && lines[k].column === l.column && lines[k].base - last.base < 1.35 * Math.max(pitchOf(last.size), 1.25 * last.size); last = lines[k++]) own.push(lines[k])
+    if (own.slice(0, 4).some((o) => /^(\d+\s*:|(require|ensure|input|output|data|result)\b\s*:?)/i.test(o.text))) for (const o of own) o.skip = true
+  })
 }
 
 function blocksOf(lines: Line[], pitchOf: (size: number) => number): Block[] {
@@ -295,9 +388,14 @@ function blocksOf(lines: Line[], pitchOf: (size: number) => number): Block[] {
   let hidden = false
   const sides = new Map<number, [number, number]>()
   for (const c of new Set(lines.map((l) => l.column))) sides.set(c, edges(lines.filter((l) => l.column === c)))
+  // 双栏页上通栏的只有标题几行，边界以两栏的外沿为准
+  const [across, one, two] = [sides.get(0), sides.get(1), sides.get(2)]
+  if (across && one && two) sides.set(0, [Math.min(across[0], one[0]), Math.max(across[1], two[1])])
   for (const l of lines) {
     const [left, right] = sides.get(l.column)!
-    if (l.skip || displayed(l, left)) {
+    // 顶着左边、接着上一行写的，不是单独成行的公式
+    const goes = !!last && last.column === l.column && !hidden && l.x0 < left + l.size && (right - l.x1 > 3 * l.size || l.bits.some((b) => !b.math && letters(b.str) > 1)) && !STOP.test(last.text) && joins(out.at(-1)!, last, l, pitchOf(l.size))
+    if (l.skip || (displayed(l, left) && !goes)) {
       l.skip = true
       hidden = true
       continue
@@ -313,28 +411,46 @@ function blocksOf(lines: Line[], pitchOf: (size: number) => number): Block[] {
 
 /** l 接着写在 b 后面。 */
 function joins(b: Block, last: Line, l: Line, pitch: number): boolean {
-  const down = l.base - last.base
   const em = l.size
-  if (down <= 0 || down > 1.35 * Math.max(pitch, em * 1.15) || Math.abs(l.size - last.size) > 0.06 * em) return false
+  // 高的公式把两行撑开了多少
+  const deep = deepOf(last)
+  const high = Math.max(0, ...l.bits.filter((b) => b.size < 1.4 * em).map((b) => l.base - 0.75 * em - b.base + 0.75 * b.size))
+  const down = l.base - last.base
+  // 小型大写字母有的行有大写，有的行没有
+  const caps = l.caps && last.caps
+  if (down <= 0 || down - deep - high > 1.35 * Math.max(pitch, em * 1.15) || Math.abs(l.size - last.size) > (caps ? 0.3 : 0.06) * em) return false
   if (l.bold !== last.bold && letters(l.text) > 3 && letters(last.text) > 3) return false
   const middle = (o: Line) => (o.x0 + o.x1) / 2
   const centered = Math.abs(middle(l) - middle(last)) < 0.4 * em && Math.abs(l.x0 - last.x0) > 0.6 * em
   if (LABELLED.test(l.text) && (STOP.test(last.text) || last.x1 < b.right - 3 * em)) return false
+  const ended = STOP.test(last.text)
+  const short = last.x1 < b.right - Math.max(2.5 * em, 0.08 * (b.right - b.left))
+  if (MARKER.test(l.text) && (ended || short)) return false
+  // 下一条脚注
+  if (noted(l) && noted(b.lines[0])) return false
   if (centered && (last.x0 > b.left + em || l.x0 > last.x0 + 2 * em)) return true
   // 居中的小标题下面接着正文
   if (b.lines.length === 1 && last.x0 > b.left + 3.6 * em && l.x0 < last.x0 - 2 * em) return false
-  const ended = STOP.test(last.text)
-  const short = last.x1 < b.right - Math.max(2.5 * em, 0.08 * (b.right - b.left))
-  if (ended && short) return false
-  if (MARKER.test(l.text) && (ended || short)) return false
+  // 图注比正文窄，一句写完了，同一处接着写的还是它
+  const legend = LABELLED.test(b.lines[0].text) && l.x0 > b.left + em && Math.abs(l.x0 - last.x0) < 0.3 * em
+  if (ended && short && !legend) return false
+  // 小标题后面还放得下一个词，却另起了一行
+  const word = l.bits[0].pw * Math.min(1, (l.bits[0].str.search(/\s|$/) + 1) / l.bits[0].str.length)
+  if (short && b.lines.length === 1 && SECTION.test(last.text) && l.x1 > last.x1 + word + em) return false
   const own = b.lines.length > 1 ? Math.min(...b.lines.slice(1).map((o) => o.x0)) : b.lines[0].x0
-  // 条目的后几行往里缩
-  const hanging = MARKER.test(b.lines[0].text) && b.lines.length === 1
+  // 条目和脚注的后几行往里缩，大写字母旁边的也是
+  const cap = dropped(b.lines[0].bits[0], b.lines[0].size)
+  const hanging = b.lines.length === 1 && (cap || MARKER.test(b.lines[0].text) || noted(b.lines[0]))
   if (l.x0 > own + 0.8 * em && !hanging) return false
-  return !(b.lines.length > 1 && l.x0 < own - 0.8 * em)
+  return !(b.lines.length > 1 && l.x0 < own - 0.8 * em && !(cap && l.x0 > b.lines[0].x0 - em))
 }
 
-const ABBREVIATION = /(?:^|[\s(\[“"'])(?:e\.g|i\.e|cf|vs|etc|al|Figs?|Eqs?|Eqns?|Secs?|Sect|Tabs?|Refs?|Ch|Chap|Nos?|Vol|pp?|Dr|Mrs?|Ms|Prof|St|Jr|Sr|Inc|Ltd|Co|approx|resp|Thm|Prop|Def|Lem|Cor|App|Assoc|Dept|Univ|ca|viz|[A-Z]|[A-Z]\.[A-Z])$/
+const ABBREVIATION = /(?:^|[\s(\[“"'’„«])(?:e\.g|i\.e|cf|vs|etc|al|Figs?|Eqs?|Eqns?|Secs?|Sect|Tabs?|Refs?|Ch|Chap|Nos?|Vol|pp?|Dr|Mrs?|Ms|Prof|St|Jr|Sr|Inc|Ltd|Co|approx|resp|Thm|Prop|Def|Lem|Cor|App|Assoc|Dept|Univ|ca|viz|bzw|vgl|ggf|sog|evtl|insb|Abb|Nr|Kap|Bd|Hrsg|z|MM|Sra|Dra?|рис|табл|гл|стр|см|им|др|т|\p{Lu}|\p{Lu}\.\p{Lu})$/u
+/** 后面跟着数字的，也不是句号。 */
+const POINTER = /(?:^|[\s(\[])(?:figs?|eqs?|eqns?|secs?|sect|tabs?|refs?|ch|chap|vol|nos?|art|abb|kap|núm|pág|cap|éd|рис|табл|гл|стр|№)$/iu
+/** 德文的序数。 */
+const ORDINAL = /(?<!\d)\d{1,2}$/
+const AFTER_ORDINAL = /^\s+(?:Jänner|Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|Jahrhundert|Jh)/
 
 /** 各句的起止。 */
 export function sentencesIn(text: string): [start: number, end: number][] {
@@ -342,7 +458,10 @@ export function sentencesIn(text: string): [start: number, end: number][] {
   let from = 0
   for (const m of text.matchAll(/[.!?…]["'”’)\]]*(?=\s+[\p{Lu}\p{Lo}\d“"'(\[‘\uE000¿¡•])|[。！？]["”’」』）)]*/gu)) {
     const end = m.index + m[0].length
-    if (m[0][0] === '.' && ABBREVIATION.test(text.slice(from, m.index))) continue
+    if (m[0] === '.') {
+      const [before, after] = [text.slice(Math.max(from, m.index - 24), m.index), text.slice(end, end + 14)]
+      if (ABBREVIATION.test(before) || (/^\s+\d/.test(after) && POINTER.test(before)) || (ORDINAL.test(before) && AFTER_ORDINAL.test(after))) continue
+    }
     // 编号后面的点不是句号
     if (m[0][0] === '.' && !out.length && (/^\s*[\w.]{1,5}$/.test(text.slice(from, m.index)) || LABELLED.test(text.slice(from, m.index)) && text.slice(from, m.index).trim().length < 14)) continue
     out.push([from, end])
@@ -370,11 +489,10 @@ const evenly: Portion = (g, n) => Math.min(1, n / g.str.length)
 /** 括号还没有合上。 */
 const unclosed = (s: string) => (s.match(/[([{]/g)?.length ?? 0) > (s.match(/[)\]}]/g)?.length ?? 0)
 
-/** 一行里的文字与公式；above 和 under 是上下两行的边缘。 */
-function atoms(l: Line, line: number, [w, h]: [number, number], portion: Portion, above: number, under: number): Atom[] {
-  const small = (b: Bit) => b.size < 0.82 * l.size && Math.abs(b.base - l.base) > 0.08 * l.size
+/** 一行里的文字与公式；above 和 under 是上下两行。 */
+function atoms(l: Line, line: number, [w, h]: [number, number], portion: Portion, above?: Line, under?: Line): Atom[] {
   /** 根号和大的运算符，字形从基线往下挂。 */
-  const hung = (b: Bit) => !small(b) && l.base - b.base > 0.3 * l.size
+  const hung = (b: Bit) => !small(b, l) && l.base - b.base > 0.3 * l.size
   const split = (b: Bit, n: number): [Bit, Bit] => {
     const pw = b.pw * portion({ str: b.str, em: b.pw / b.size }, n)
     return [{ ...b, str: b.str.slice(0, n), pw }, { ...b, str: b.str.slice(n), px: b.px + pw, pw: b.pw - pw }]
@@ -383,11 +501,11 @@ function atoms(l: Line, line: number, [w, h]: [number, number], portion: Portion
   const bits = l.bits.flatMap((b, i) => {
     const before = l.bits[i - 1]
     // 隔着空格的括号另算：后面多半是文献或公式的编号
-    const n = before && (before.math || small(before)) && !b.math && !small(b) ? (LEADING_SIGNS.exec(b.str)?.[0].replace(/(?<=\S)\s+[([].*/, '').trimEnd().length ?? 0) : 0
+    const n = before && (before.math || small(before, l)) && !b.math && !small(b, l) ? (LEADING_SIGNS.exec(b.str)?.[0].replace(/(?<=\S)\s+[([].*/, '').trimEnd().length ?? 0) : 0
     const all = n && n < b.str.length ? split(b, n) : [b]
     // 带着指数的数字，和指数算在一起
     const [own, next] = [all.at(-1)!, l.bits[i + 1]]
-    const m = !b.math && !small(b) && next && small(next) && next.px - b.px - b.pw < 0.1 * l.size ? own.str.search(/(?<![\p{L}\d.,])\d([\d.,]*\d)?$/u) : -1
+    const m = !b.math && !small(b, l) && next && small(next, l) && next.px - b.px - b.pw < 0.1 * l.size ? own.str.search(/(?<![\p{L}\d.,])\d([\d.,]*\d)?$/u) : -1
     if (m === 0) all[all.length - 1] = { ...own, math: true }
     else if (m > 0) {
       const [a, z] = split(own, m)
@@ -397,13 +515,13 @@ function atoms(l: Line, line: number, [w, h]: [number, number], portion: Portion
   })
   const seed = bits.map((b, i) => {
     const next = bits[i + 1]
-    if (b.math || small(b)) return true
+    if (b.math || small(b, l)) return true
     return ACCENT.test(b.str) && !!next?.math && next.px < b.px + b.pw
   })
   const out: Atom[] = []
   const space = (i: number) => {
     const [p, b] = [bits[i - 1], bits[i]]
-    return p && b.px - p.px - p.pw > 0.12 * l.size && !/\s$/.test(p.str) && !/^\s/.test(b.str) && !(WIDE.test(p.str.at(-1)!) && WIDE.test(b.str[0]))
+    return p && b.px - p.px - p.pw > 0.12 * l.size && !dropped(p, l.size) && !(seed[i - 1] && /^[.,)\]]/.test(b.str)) && !/\s$/.test(p.str) && !/^\s/.test(b.str) && !(WIDE.test(p.str.at(-1)!) && WIDE.test(b.str[0]))
   }
   const read = (i: number, j: number) => bits.slice(i, j + 1).map((r) => r.str).join('').replace(/\s+/g, ' ').trim()
   for (let i = 0; i < bits.length; i++) {
@@ -416,7 +534,13 @@ function atoms(l: Line, line: number, [w, h]: [number, number], portion: Portion
     // 两块公式之间的数字、括号和运算符算在一起；括号没有合上或以运算符结束时，后面的也归它
     let j = i
     for (let k = i + 1; k < bits.length; k++) {
-      if (seed[k]) j = k
+      // {0, 1}、[0, 1] 里的逗号和后一半
+      const rest = !seed[k] && j === k - 1 && unclosed(read(i, j)) ? (/^[\s\d.,;…]+$|^[\s\d.,;…]*[)\]}]/.exec(bits[k].str)?.[0].length ?? 0) : 0
+      if (rest && rest < bits[k].str.length) {
+        bits.splice(k, 1, ...split(bits[k], rest))
+        seed.splice(k + 1, 0, false)
+      }
+      if (seed[k] || rest) j = k
       else if (unclosed(read(i, j)) && j === k - 1 && FUNCTIONS.test(bits[k].str.trim())) j = k
       else if (!ONLY_SIGNS.test(bits[k].str)) break
       else if (j === k - 1 && (OPERATOR.test(read(i, j)) || unclosed(read(i, j)))) j = k
@@ -433,8 +557,10 @@ function atoms(l: Line, line: number, [w, h]: [number, number], portion: Portion
     const x0 = Math.min(...run.map((r) => r.px))
     const x1 = Math.max(...run.map((r) => r.px + r.pw))
     // 不伸到上下两行里去
-    const top = Math.min(l.base - 0.78 * l.size, Math.max(above, Math.min(...run.map((r) => r.base - (hung(r) ? 0.1 : 0.8) * r.size))))
-    const bottom = Math.max(l.base + 0.24 * l.size, Math.min(under, Math.max(...run.map((r) => r.base + (hung(r) ? 1.05 : 0.27) * r.size))))
+    const over = above?.bits.filter((b) => b.px < x1 && b.px + b.pw > x0).map((b) => b.base + 0.25 * b.size) ?? []
+    const below = under?.bits.filter((b) => b.px < x1 && b.px + b.pw > x0).map((b) => b.base - 0.75 * b.size) ?? []
+    const top = Math.min(l.base - 0.78 * l.size, Math.max(...over, Math.min(...run.map((r) => r.base - (hung(r) ? 0.1 : 0.8) * r.size))))
+    const bottom = Math.max(l.base + 0.24 * l.size, Math.min(...below, Math.max(...run.map((r) => r.base + (hung(r) ? 1.05 : 0.27) * r.size))))
     out.push({ text: '\uE000', line, x0, x1, formula: { page: l.page + 1, x0: (x0 - 0.2) / w, x1: (x1 + (/^[.,;:]/.test(bits[j + 1]?.str ?? '') ? 0 : 0.4)) / w, y0: top / h, y1: bottom / h, base: l.base / h, text } })
     i = j
   }
@@ -466,7 +592,7 @@ function sentencesOf(lines: Line[], sizes: [number, number][], portion: Portion)
   const all: Atom[] = []
   lines.forEach((l, i) => {
     const [p, n] = [lines[i - 1], lines[i + 1]].map((o) => (o?.page === l.page && o.column === l.column ? o : undefined))
-    const own = atoms(l, i, sizes[l.page], portion, p ? p.base + 0.25 * p.size : -Infinity, n ? n.base - 0.75 * n.size : Infinity)
+    const own = atoms(l, i, sizes[l.page], portion, p, n)
     const last = all.at(-1)
     if (last && own.length) {
       if (/\p{L}[-\u00ad\u2010]$/u.test(last.text) && /^\p{Ll}/u.test(own[0].text)) last.text = last.text.slice(0, -1)
@@ -508,12 +634,15 @@ function sentencesOf(lines: Line[], sizes: [number, number][], portion: Portion)
 
 /** font 给出一种字体在 PDF 里的名字；portion 是一段文字的前 n 个字占多宽。 */
 export function passagesOf(pages: { items: Glyphs[] }[], sizes: [number, number][], font: (id?: string) => string = () => '', portion: Portion = evenly): Passage[] {
-  const raw = pages.map((p, i) => linesOf(p.items, i, sizes[i], font))
+  const numbers = numbering(pages)
+  const raw = pages.map((p, i) => linesOf(numbers.size ? p.items.filter((it) => !(/^\d{1,4}$/.test(it.str.trim()) && rulers(it).some((k) => numbers.has(k)))) : p.items, i, sizes[i], font))
   furniture(raw, sizes)
   const lines = raw.map((ls, i) => ordered(ls.filter((l) => !l.skip), sizes[i][0]))
   const all = lines.flat()
   if (!all.length) return []
-  const body = mode(all.map((l) => [l.size, letters(l.text)]), 0.5) ?? 10
+  // 参考文献可能比正文还长
+  const until = all.findLastIndex((l) => REFERENCES.test(l.text))
+  const body = mode((until > 0 ? all.slice(0, until) : all).map((l) => [l.size, letters(l.text)]), 0.5) ?? 10
   const steps = new Map<number, number | undefined>()
   /** 这个字号常见的行距。 */
   const pitchOf = (size: number) => {
@@ -528,8 +657,10 @@ export function passagesOf(pages: { items: Glyphs[] }[], sizes: [number, number]
   }
 
   const blocks = lines.flatMap((ls) => {
-    for (const l of ls) if (/(\s*\.\s*){5,}\s*\w{1,5}$/.test(l.text)) l.skip = true
+    // 目录和名词表里连到右边的点
+    for (const l of ls) if (/(\s*\.){6}/.test(l.text)) l.skip = true
     tables(ls)
+    algorithms(ls, pitchOf)
     return blocksOf(ls, pitchOf)
   })
 
@@ -537,13 +668,32 @@ export function passagesOf(pages: { items: Glyphs[] }[], sizes: [number, number]
   const first = blocks.filter((b) => b.lines[0].page === 0)
   const largest = Math.max(0, ...first.map((b) => b.lines[0].size))
   const title = first.findIndex((b) => b.lines[0].size === largest)
-  const abstract = largest > 1.15 * body ? first.findIndex((b, i) => i > title && (/^(abstract|summary|\u6458\s*\u8981|introduction)\b/i.test(b.lines[0].text) || /^\u6458\s*\u8981/.test(b.lines[0].text) || /^(\d+(\.\d+)*\.?|[IVX]+\.)\s/.test(b.lines[0].text) || b.lines.reduce((n, l) => n + l.words, 0) > 22)) : -1
+  const from = (is: (b: Block) => boolean) => first.findIndex((b, i) => i > title && is(b))
+  const named = from((b) => ABSTRACT.test(b.lines[0].text))
+  // 单位前面的编号是上标，日期开头的数字不加粗也不大
+  const opens = ({ lines: [l] }: Block) => /^([\dIVX.]+\s+)?introduction\b/i.test(l.text) || (SECTION.test(l.text) && !noted(l) && (l.bold || l.size > 1.07 * body))
+  const abstract = largest > 1.15 * body ? (named > 0 ? named : from((b) => opens(b) || b.lines.reduce((n, l) => n + l.words, 0) > 22)) : -1
   const authors = new Set(abstract > 0 ? first.filter((b, i) => !LABELLED.test(b.lines[0].text) && ((i > title && i < abstract) || (i > abstract && b.lines[0].base < first[abstract].lines[0].base - 1 && b.lines[0].base > first[title].lines[0].base))) : [])
+
+  // 图里的字：图注上面零零星星的几块，和正文一样大也不译
+  const labels = new Set<Block>()
+  blocks.forEach((c, n) => {
+    if (!/^(fig|图|圖)/i.test(c.lines[0].text) || !LABELLED.test(c.lines[0].text)) return
+    for (let k = n - 1; k >= 0; k--) {
+      const b = blocks[k]
+      const [l] = b.lines
+      if (l.page !== c.lines[0].page || (l.column !== c.lines[0].column && c.lines[0].column) || l.bold || l.size > 1.07 * body || b.lines.length > 3) break
+      if (b.lines.some((o) => o.words > 5 || STOP.test(o.text))) break
+      labels.add(b)
+    }
+  })
 
   const out: Passage[] = []
   let listed = false
   /** 正文最近的一段，可能在下一栏接着写。 */
   let open: { passage: Passage; lines: Line[]; right: number } | null = null
+  /** 中间隔着图表。 */
+  let floated = false
   for (const [n, b] of blocks.entries()) {
     const [head] = b.lines
     const tail = b.lines.at(-1)!
@@ -560,10 +710,10 @@ export function passagesOf(pages: { items: Glyphs[] }[], sizes: [number, number]
     const short = b.lines.length === 1 && words < 14 && !STOP.test(text) && head.x1 < b.right - 3 * size
     const numbered = short && NUMBERED.test(text) && (centered || /^(\d+(\.\d+)*\.?|[A-Z]\.|[IVX]+\.)\s+\p{Lu}/u.test(text)) && !b.after
     const heading = (b.lines.length < 4 && words < 30 && (large || head.bold) && !(tail.text.endsWith('.') && !NUMBERED.test(head.text))) || numbered || (short && REFERENCES.test(text))
-    if (heading && letters(text)) listed = REFERENCES.test(text)
+    if (heading && letters(text) && (size > 0.95 * body || head.bold)) listed = REFERENCES.test(text)
     if (listed && !(heading && REFERENCES.test(text))) continue
-    if (authors.has(b)) continue
-    const caption = CAPTION.test(head.text) || (LABELLED.test(head.text) && (centered || size < 0.95 * body))
+    if (authors.has(b) || labels.has(b) || b.lines.every((l) => l.mono)) continue
+    const caption = CAPTION.test(head.text) || (LABELLED.test(head.text) && (centered || size < 0.95 * body || (/^algo/i.test(text) && !STOP.test(text) && !!blocks[n + 1]?.after)))
     const note = size < 0.95 * body && tail.base > 0.6 * sizes[head.page][1]
     // 图里零星的字
     if (!heading && !caption && (words < 1 || (words < 8 && size < 0.95 * body && !(note && flush(head, b.left, b.right))) || (words < 3 && !(Math.abs(size - body) < 0.3 && flush(head, b.left, b.right))))) continue
@@ -573,11 +723,11 @@ export function passagesOf(pages: { items: Glyphs[] }[], sizes: [number, number]
     const [w, h] = sizes[head.page]
     const part: Part = {
       page: head.page + 1, column: head.column, left: b.left / w, right: Math.max(b.right, ...b.lines.map((l) => l.x1)) / w,
-      lines: b.lines.map((l) => ({ x0: l.x0 / w, x1: l.x1 / w, y0: (l.base - 0.76 * l.size) / h, y1: (l.base + 0.24 * l.size) / h }))
+      lines: b.lines.map((l) => ({ x0: l.x0 / w, x1: l.x1 / w, y0: (l.base - 0.76 * l.size) / h, y1: (l.base + 0.24 * l.size + deepOf(l)) / h }))
     }
     const plain = kind === 'text' && Math.abs(size - body) < 0.3
     // 换了一栏或一页，上一段还没有写完
-    if (open && plain && !b.after && (head.page !== open.lines.at(-1)!.page || head.column !== open.lines.at(-1)!.column)) {
+    if (open && plain && (!b.after || (floated && /^\p{Ll}/u.test(text) && open.lines.at(-1)!.x1 > open.right - 2.5 * size)) && (head.page !== open.lines.at(-1)!.page || head.column !== open.lines.at(-1)!.column)) {
       const last = open.lines.at(-1)!
       const full = last.x1 > open.right - 2.5 * size
       if (!STOP.test(last.text) || (full && /^\p{Ll}/u.test(text))) {
@@ -599,10 +749,19 @@ export function passagesOf(pages: { items: Glyphs[] }[], sizes: [number, number]
     }
     if (!passage.sentences.length) continue
     out.push(passage)
-    if (plain) open = { passage, lines: [...b.lines], right: b.right }
+    if (kind === 'caption') floated = true
+    if (plain) (open = { passage, lines: [...b.lines], right: b.right }), (floated = false)
     // 标题之后不会再接着上一段；后面还跟着公式的，也到此为止
     else if (kind === 'heading') open = null
     if (blocks[n + 1]?.after && blocks[n + 1].lines[0].page === head.page) open = null
+  }
+  // 只有一行的条目看不准缩进多少，跟着同一列里折了行的
+  const text = (p: Passage) => p.parts[0].lines[0].x0 * sizes[p.parts[0].page - 1][0] + p.hang
+  const items = out.filter((p) => p.hang)
+  for (const p of items) {
+    if (p.parts[0].lines.length > 1) continue
+    const like = items.find((q) => q.parts[0].lines.length > 1 && q.parts[0].page === p.parts[0].page && Math.abs(text(q) - text(p)) < 0.9 * p.size)
+    if (like) p.hang += text(like) - text(p)
   }
   return out
 }

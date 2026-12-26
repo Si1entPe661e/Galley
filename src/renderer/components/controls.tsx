@@ -105,9 +105,9 @@ export const Row = ({ label, title, children }: { label: string; title?: string;
   </div>
 )
 
-export const Select = (p: { value: string; onChange: (v: string) => void; children: ReactNode }) => (
+export const Select = (p: { label?: string; value: string; onChange: (v: string) => void; children: ReactNode }) => (
   <label className="select">
-    <select value={p.value} onChange={(e) => p.onChange(e.target.value)}>{p.children}</select>
+    <select aria-label={p.label} value={p.value} onChange={(e) => p.onChange(e.target.value)}>{p.children}</select>
     <Icon name="chevron.up.chevron.down" size={0.58} />
   </label>
 )

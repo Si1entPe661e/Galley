@@ -234,7 +234,8 @@ function App() {
   const twin = s.reading === 'beside'
   const split = mode === 'split' || twin
   const telling = s.reading === 'beside' ? 'only' : s.reading
-  useEffect(retry, [s.reading])
+  const signedIn = useApp((x) => x.codex?.status === 'ready')
+  useEffect(retry, [s.reading, signedIn])
   useForeign(s.doc?.id, s.doc && v && basis(s.doc, v).pdf, s.native)
   // 要换成另一篇：原来的页面当时就淡出，新的在后台读；读得久时先放一张空白的纸
   const away = !!s.going && s.going !== (s.doc && `${s.doc.root}/${s.doc.pdfPath}`)

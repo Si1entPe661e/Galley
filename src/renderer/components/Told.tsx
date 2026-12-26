@@ -9,7 +9,7 @@ import { labelsOf } from '../marks'
 import { still } from '../motion'
 import type { PdfFile, Region } from '../pdf'
 import { RTL, type Sheet, type Told, formulaAt, layOut, tagOf } from '../told'
-import { passagesAt, passagesFor, stuck, told, useTold, want } from '../translation'
+import { passagesAt, passagesFor, stuck, tellings, useTold, want } from '../translation'
 
 export type Form = 'below' | 'only'
 
@@ -40,11 +40,7 @@ const keyOf = (list: Rewrite[]) => list.map((r) => `${r.ids} ${r.now} ${r.at.map
 export function tell(file: PdfFile, form: Form, language: string, passages: Passage[], solid: Region[] = []): Told | null {
   const parsed = passagesAt(file)
   if (!parsed) return null
-  const texts = (p: Passage) => {
-    const all = p.sentences.map((s) => told(language, s))
-    return all.includes(undefined) ? null : (all as string[])
-  }
-  return layOut(file, passages, form, language, texts, solid, stuck(), parsed.items)
+  return layOut(file, passages, form, language, (p) => tellings(language, p), solid, stuck(), parsed.items, parsed.drawn)
 }
 
 /** form 为空时什么也不做。near 是眼前的几页，从 0 起；solid 是不能从中间分开的地方。 */
@@ -71,12 +67,14 @@ export function useTelling(file: PdfFile | null, form: Form | null, language: st
   }, [passages, file, form, language, count, form === 'below' && solid])
   // 停下来再要，飞快翻过的几页不要
   const first = useRef(true)
+  const me = useRef({}).current
   useEffect(() => {
-    if (!passages || !language) return
-    const timer = setTimeout(() => want(language, passages.filter((p) => p.parts.some((q) => q.page > near[0] && q.page <= near[1] + 1))), first.current ? 0 : 260)
+    if (!passages || !language) return want(me, '', [])
+    const timer = setTimeout(() => want(me, language, passages.filter((p) => p.parts.some((q) => q.page > near[0] && q.page <= near[1] + 1))), first.current ? 0 : 260)
     first.current = false
     return () => clearTimeout(timer)
   }, [passages, language, near[0], near[1], count])
+  useEffect(() => () => want(me, '', []), [])
   return out
 }
 
@@ -85,42 +83,77 @@ export function ToldText({ told, page, scale, size, language, paint }: { told: T
   return told.sheets.filter((s) => s.page === page).map((s, i) => <One key={`${s.id} ${i}`} s={s} scale={scale} w={size[0]} h={size[1]} language={language} paint={paint} />)
 }
 
+/** 只留下笔画，纸面透明：下面有高亮或底色时，公式不带着一块白底。 */
+function lift(c: HTMLCanvasElement, dark: boolean) {
+  const g = c.getContext('2d')!
+  const image = g.getImageData(0, 0, c.width, c.height)
+  const { data } = image
+  // 四角里最浅（深色时最深）的是底色
+  const corners = [0, c.width - 1, (c.height - 1) * c.width, c.height * c.width - 1].map((i) => [...data.subarray(i * 4, i * 4 + 3)])
+  const sum = (p: number[]) => p[0] + p[1] + p[2]
+  const paper = corners.reduce((p, q) => (sum(q) > sum(p) !== dark ? q : p))
+  for (let i = 0; i < data.length; i += 4) {
+    let a = 0
+    for (let k = 0; k < 3; k++) {
+      const d = data[i + k] - paper[k]
+      a = Math.max(a, d < 0 ? -d / paper[k] : d && d / (255 - paper[k]))
+    }
+    for (let k = 0; k < 3; k++) data[i + k] = a ? paper[k] + (data[i + k] - paper[k]) / a : paper[k]
+    data[i + 3] = a * 255
+  }
+  g.putImageData(image, 0, 0)
+}
+
 const One = memo(
   function One({ s, scale, w, h, language, paint }: { s: Sheet; scale: number; w: number; h: number; language: string; paint: (page: number) => Promise<HTMLCanvasElement> }) {
     const el = useRef<HTMLDivElement>(null)
+    const cover = useRef<HTMLSpanElement>(null)
     const tone = useTone()
     const waited = useRef(s.html === null)
+    const taken = useRef(false)
     // 等到了的淡入，本来就有的直接在
     useLayoutEffect(() => {
-      if (s.html !== null && waited.current && !still()) el.current?.animate([{ opacity: 0 }, { opacity: 1 }], 260)
+      if (s.html !== null && waited.current && !still()) el.current?.animate([{ opacity: 0 }, {}], 260)
       waited.current = s.html === null
     }, [s.html === null])
     useEffect(() => {
       const list = [...(el.current?.querySelectorAll<HTMLCanvasElement>('canvas[data-f]') ?? [])]
-      if (!list.length) return
+      if (!list.length && !s.ground) return
       let live = true
       const pages = new Map<number, HTMLCanvasElement[]>()
+      if (s.ground) pages.set(s.page, [])
       for (const c of list) {
         const f = formulaAt(s.passage, c.dataset.f!)
         if (f) pages.set(f.page, [...(pages.get(f.page) ?? []), c])
       }
-      for (const [n, own] of pages)
-        void paint(n).then((from) => {
-          if (!live) return
-          for (const c of own) {
-            const f = formulaAt(s.passage, c.dataset.f!)!
-            const [x, y] = [Math.round(f.x0 * from.width), Math.round(f.y0 * from.height)]
-            c.width = Math.max(1, Math.round(f.x1 * from.width) - x)
-            c.height = Math.max(1, Math.round(f.y1 * from.height) - y)
-            c.getContext('2d')!.drawImage(from, x, y, c.width, c.height, 0, 0, c.width, c.height)
-          }
-        }, () => {})
-      return () => void (live = false)
-    }, [s.html, scale, tone])
+      const take = (from: HTMLCanvasElement, n: number, own: HTMLCanvasElement[]) => {
+        for (const c of own) {
+          const f = formulaAt(s.passage, c.dataset.f!)!
+          const [x, y] = [Math.round(f.x0 * from.width), Math.round(f.y0 * from.height)]
+          c.width = Math.max(1, Math.round(f.x1 * from.width) - x)
+          c.height = Math.max(1, Math.round(f.y1 * from.height) - y)
+          c.getContext('2d')!.drawImage(from, x, y, c.width, c.height, 0, 0, c.width, c.height)
+          lift(c, !!tone?.dark)
+        }
+        if (s.ground && n === s.page) {
+          const [r, g, b] = from.getContext('2d')!.getImageData(Math.round(s.ground[0] * from.width), Math.round(s.ground[1] * from.height), 1, 1).data
+          cover.current!.style.background = `rgb(${r} ${g} ${b})`
+        }
+      }
+      // 还在缩放时先用原来的，停下再取
+      const timer = setTimeout(() => {
+        for (const [n, own] of pages) void paint(n).then((from) => live && take(from, n, own), () => {})
+      }, taken.current ? 120 : 0)
+      taken.current = true
+      return () => {
+        live = false
+        clearTimeout(timer)
+      }
+    }, [s.html, scale, tone, s.ground?.join()])
     const rows = Math.max(1, Math.round(s.height / s.leading))
     return (
       <>
-        {s.cover && <span className="patch-cover told-cover" style={{ left: `${s.cover.x0 * 100}%`, top: `${s.cover.y0 * 100}%`, width: `${(s.cover.x1 - s.cover.x0) * 100}%`, height: `${(s.cover.y1 - s.cover.y0) * 100}%` }} />}
+        {s.cover && <span ref={cover} className="patch-cover told-cover" style={{ left: `${s.cover.x0 * 100}%`, top: `${s.cover.y0 * 100}%`, width: `${(s.cover.x1 - s.cover.x0) * 100}%`, height: `${(s.cover.y1 - s.cover.y0) * 100}%` }} />}
         <div
           ref={el}
           className={`patch told ${s.cover ? 'instead' : 'under'} ${s.html === null ? 'waiting' : ''}`}
@@ -136,5 +169,5 @@ const One = memo(
       </>
     )
   },
-  (a, b) => a.scale === b.scale && a.w === b.w && a.h === b.h && a.language === b.language && a.paint === b.paint && a.s.html === b.s.html && a.s.top === b.s.top && a.s.left === b.s.left && a.s.width === b.s.width && a.s.height === b.s.height && a.s.font === b.s.font && a.s.leading === b.s.leading && a.s.passage === b.s.passage && a.s.cover?.y0 === b.s.cover?.y0 && a.s.cover?.y1 === b.s.cover?.y1
+  (a, b) => a.scale === b.scale && a.w === b.w && a.h === b.h && a.language === b.language && a.paint === b.paint && a.s.html === b.s.html && a.s.top === b.s.top && a.s.left === b.s.left && a.s.width === b.s.width && a.s.height === b.s.height && a.s.font === b.s.font && a.s.leading === b.s.leading && a.s.passage === b.s.passage && a.s.cover?.y0 === b.s.cover?.y0 && a.s.cover?.y1 === b.s.cover?.y1 && a.s.ground?.join() === b.s.ground?.join()
 )

@@ -6,7 +6,7 @@ export const LANGUAGES: Record<Language, string> = { en: 'English', zh: '简体�
 export const NATIVES: Record<string, [own: string, english: string]> = {
   en: ['English', 'English'],
   zh: ['简体中文', 'Simplified Chinese'],
-  'zh-Hant': ['繁體中文', 'Traditional Chinese, as written in Taiwan'],
+  'zh-Hant': ['繁體中文', 'Traditional Chinese (Taiwan)'],
   ja: ['日本語', 'Japanese'],
   ko: ['한국어', 'Korean'],
   de: ['Deutsch', 'German'],

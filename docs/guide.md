@@ -17,7 +17,7 @@ The first screen shows whether Codex and LaTeX are ready. If one is missing, a b
 
 The name on that screen is saved with every comment and edit you make. It starts out as the one on your Mac account. You can change it at any time, there or in Settings → General, and what you've already done changes with it.
 
-If you'd rather read papers in your own language, choose it under Native language on the same screen. [Reading in your language](#reading-in-your-language) has the details. Leave it at Not set and you won't see anything about translation.
+If you'd rather read papers in your own language, choose it under Native language on the same screen. [Reading in your language](#reading-in-your-language) has the details.
 
 "Try the Sample Paper" opens a two-page paper with a mistake in it. A hint at the bottom tells you what to do next: mark the sentence, say what's wrong, submit, look at the edit. It's a real edit, so it needs Codex and counts toward your usage. You can close the hint at any point, or quit and pick up where you left off.
 
@@ -116,7 +116,7 @@ In Side by Side both pages scroll and zoom together, and the text you're reading
 
 ## Reading in your language
 
-The translation is there to help you read and revise. It never becomes part of the paper: your source files, the versions, the PDFs you export and the edits you ask Codex for are the same with or without it.
+The translation is there to help you read and revise. The paper itself, its versions and the PDFs you export stay in the original language.
 
 Choose your native language under Get Started or in Settings → General. Whenever a paper is in another language, a Translate button appears at the top, with three ways to read it:
 
@@ -134,7 +134,7 @@ You can comment on either text. Select something in the translation, and the com
 
 To translate only a few words, select them and click the translate button in the comment box. With the Select Text tool there's no comment box, so the button appears next to the selection. That works in Chat too.
 
-Codex does the translating, so it counts toward your usage. It translates the pages you're looking at and the ones around them, and keeps the result on your Mac. A sentence is only translated once, also when it's still there in the next version.
+Codex does the translating, so it counts toward your usage. It translates the pages you're looking at and the ones around them, and keeps the result on your Mac. Each sentence is translated once, even if it appears again in the next version.
 
 ## Versions
 
@@ -204,7 +204,9 @@ If your folder is in iCloud Drive or Dropbox and you work on the paper on two Ma
 
 To keep versions somewhere else, such as an external disk, choose a folder in Settings → Storage. Each project gets its own subfolder there. The paper you have open moves right away, and the others move the next time you open them. If you rename or move a paper's folder, Galley finds its versions there again by the PDF, as long as that hasn't changed in between. If the disk isn't connected, the paper won't open until it is. A `.galley` that other people work in too stays in the project, once they have 0.7.0 or later.
 
-Settings → Storage also shows how much space each project takes. Clearing the build cache is safe, but the next compile takes longer.
+Translations are in `~/Library/Application Support/Galley/translations`, one file per language.
+
+Settings → Storage also shows how much space each project takes, and the translations. Clearing the build cache is safe, but the next compile takes longer. Clear the translations and Galley translates again the next time you read.
 
 Logs are in `~/Library/Logs/Galley/`: what Galley sent to Codex and got back, every TeX run with its output, and what you did in the app. They contain text from your papers, so look through them before you send them to anyone. Sign-in details and your answers to Codex's questions are left out. Logs older than 14 days are deleted, and so are the oldest ones once they add up to 60 MB. Settings → Logs shows the latest entries.
 

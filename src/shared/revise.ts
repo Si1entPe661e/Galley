@@ -19,18 +19,24 @@ export interface Rewrite {
 
 const ACCENTS: Record<string, string> = { '"': '\u0308', "'": '\u0301', '`': '\u0300', '^': '\u0302', '~': '\u0303', '=': '\u0304', '.': '\u0307' }
 
+const LETTERS: Record<string, string> = { ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', aa: 'å', AA: 'Å', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', i: 'ı', j: 'ȷ' }
+
 /** TeX 源码印出来的文字，公式另外给出；labels 是交叉引用与引文印成了什么。 */
 export function spoken(tex: string, labels?: Map<string, string>): { text: string; formulas: Tex[] } {
   const formulas: Tex[] = []
   const text = tex
     .replaceAll(HOLE, '')
+    .replace(/\\(?:textcolor|colorbox)\*?(?:\[[^\]]*\])?\s*\{[^{}]*\}|\\color\*?(?:\[[^\]]*\])?\s*\{[^{}]*\}/g, '')
+    .replace(/\\\\\*?(?:\[[^\]]*\])?/g, ' ').replace(/\\-/g, '')
+    .replace(/\\(ss|ae|AE|oe|OE|aa|AA|o|O|l|L|i|j)(?![a-zA-Z])(?:\{\}|\s+)?/g, (_, c) => LETTERS[c])
+    .replace(/\\url\s*\{([^{}]*)\}/g, '$1')
     .replace(/(^|[^\\])%[^\n]*/g, '$1')
     .replace(/\\label\s*\{[^{}]*\}/g, '')
     .replace(/\\footnote\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g, '')
     .replace(/\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\begin\{(equation|align|gather|multline|eqnarray|displaymath)\*?\}[\s\S]*?\\end\{\1\*?\}/g, ' ')
     .replace(/(?<!\\)\$((?:\\.|[^$\\])+)\$|\\\(([\s\S]*?)\\\)/g, (_, a, b) => (formulas.push({ tex: (a ?? b).trim() }), HOLE))
     .replace(/\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, (m) => labels?.get(m) ?? '')
-    .replace(/\\(?:begin|end|vspace|hspace|input|include|includegraphics|bibliography|url)\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, ' ')
+    .replace(/\\(?:begin|end|vspace|hspace|input|include|includegraphics|bibliography)\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, ' ')
     .replace(/\\(["'`^~=.])\s*\{?\\?([a-zA-Z])\}?/g, (_, a, c) => (c + ACCENTS[a]).normalize('NFC'))
     .replace(/\\([%&$#_])/g, (_, c) => c)
     .replace(/\\l?dots\b/g, '…')
@@ -38,6 +44,24 @@ export function spoken(tex: string, labels?: Map<string, string>): { text: strin
     .replace(/``/g, '“').replace(/''/g, '”').replace(/---/g, '—').replace(/--/g, '–')
     .replace(/[{}]/g, '').replace(/~/g, ' ').replace(/\s+/g, ' ')
   return { text: text.trim(), formulas }
+}
+
+/** 印出来各成一段的地方：空行、条目、单独成行的公式。 */
+const BREAK = /\n[ \t]*\n|\\item\b(?:\[[^\]]*\])?|\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\begin\{(?:equation|align|gather|multline|eqnarray|displaymath)\*?\}[\s\S]*?\\end\{(?:equation|align|gather|multline|eqnarray|displaymath)\*?\}|\\(?:begin|end)\{[a-z]+\*?\}/
+
+/** 改过的文字分到它压着的各段：和哪一段最像就归哪一段，先后不变。 */
+function shares(now: { text: string; formulas: Tex[] }[], old: string[]): { text: string; formulas: Tex[] }[] {
+  const out = old.map(() => ({ text: '', formulas: [] as Tex[] }))
+  const own = old.map((t) => new Set(words(t).map((w) => w.t)))
+  let at = 0
+  now.forEach((q, j) => {
+    const all = words(q.text).map((w) => w.t)
+    const like = own.map((set, i) => (i < at || !all.length ? 0 : all.filter((t) => set.has(t)).length / Math.max(all.length, Math.min(set.size, 3 * all.length))))
+    const best = like.indexOf(Math.max(...like))
+    at = like[best] > 0.3 ? best : Math.max(at, now.length === old.length ? j : 0)
+    out[at] = { text: `${out[at].text} ${q.text}`.trim(), formulas: [...out[at].formulas, ...q.formulas] }
+  })
+  return out
 }
 
 /** a 压着 b 里的文字。 */
@@ -140,13 +164,18 @@ export function revise(passages: Passage[], rewrites: Rewrite[], labels?: Map<st
     }
     const now = r.raw ? { text: r.now.replace(/\s+/g, ' ').trim(), formulas: [] } : spoken(r.now, labels)
     let n = 0
-    let put = false
-    hit.forEach((p, i) => {
-      const [s, e] = [Math.max(0, span[0] - n), Math.min(whole[i].length, span[1] - n)]
+    const parts = hit.flatMap((p, i) => {
+      // 条目开头的圆点和编号留着
+      const from = p.hang ? /^\S+\s+/.exec(whole[i])?.[0].length ?? 0 : 0
+      const [s, e] = [Math.max(from, span[0] - n), Math.min(whole[i].length, span[1] - n)]
       n += whole[i].length + 1
-      if (s >= e) return
-      patches.set(p, [...(patches.get(p) ?? []), { s, e, ids: r.ids, ...(put ? { text: '', formulas: [] } : now) }])
-      put = true
+      return s < e ? [{ p, s, e, from, text: whole[i].slice(s, e) }] : []
+    })
+    const own = parts.length > 1 && !r.raw ? shares(r.now.split(BREAK).map((t) => spoken(t, labels)).filter((q) => q.text), parts.map((q) => q.text)) : [now]
+    parts.forEach(({ p, s, e, from }, i) => {
+      const q = own[i] ?? { text: '', formulas: [] }
+      // 整条删掉的，圆点也不留
+      patches.set(p, [...(patches.get(p) ?? []), { s: q.text || s > from ? s : 0, e, ids: r.ids, ...q }])
     })
   }
   return patches.size ? passages.map((p) => (patches.has(p) ? splice(p, texts.get(p)!, patches.get(p)!) : p)) : passages

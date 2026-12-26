@@ -74,8 +74,6 @@ None of this touches your own files. They change when you press <kbd>⌘S</kbd>,
 
 Set your native language and Galley translates papers written in another one: below each paragraph, in place of the text, or on a second page beside it. Equations and figures stay put, and so do your comments and the edits. Mark up the translation and Codex still fixes the original.
 
-Don't need it? Don't set it, and it isn't there.
-
 ## Easy on the eyes at 2 a.m.
 
 <p align="center">
