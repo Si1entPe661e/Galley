@@ -1,0 +1,153 @@
+import { type Area, type Formula, type Passage, SLOT, type Sentence, type Tex, sentencesIn, slot } from './passages'
+import { align, plainTex, words } from './text'
+
+// “修改后”沿用旧稿的版面，译文却要译改过的文字：把每处修改并进它所在的段落，再重新分句。
+
+/** 公式在一段连着的文字里占的位置。 */
+const HOLE = '\uE000'
+
+export interface Rewrite {
+  /** 是哪几处修改。 */
+  ids: string[]
+  was: string
+  now: string
+  /** 不是 TeX。 */
+  raw: boolean
+  /** 原文在页面上的位置。 */
+  at: Area[]
+}
+
+const ACCENTS: Record<string, string> = { '"': '\u0308', "'": '\u0301', '`': '\u0300', '^': '\u0302', '~': '\u0303', '=': '\u0304', '.': '\u0307' }
+
+/** TeX 源码印出来的文字，公式另外给出；labels 是交叉引用与引文印成了什么。 */
+export function spoken(tex: string, labels?: Map<string, string>): { text: string; formulas: Tex[] } {
+  const formulas: Tex[] = []
+  const text = tex
+    .replaceAll(HOLE, '')
+    .replace(/(^|[^\\])%[^\n]*/g, '$1')
+    .replace(/\\label\s*\{[^{}]*\}/g, '')
+    .replace(/\\footnote\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g, '')
+    .replace(/\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\begin\{(equation|align|gather|multline|eqnarray|displaymath)\*?\}[\s\S]*?\\end\{\1\*?\}/g, ' ')
+    .replace(/(?<!\\)\$((?:\\.|[^$\\])+)\$|\\\(([\s\S]*?)\\\)/g, (_, a, b) => (formulas.push({ tex: (a ?? b).trim() }), HOLE))
+    .replace(/\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, (m) => labels?.get(m) ?? '')
+    .replace(/\\(?:begin|end|vspace|hspace|input|include|includegraphics|bibliography|url)\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, ' ')
+    .replace(/\\(["'`^~=.])\s*\{?\\?([a-zA-Z])\}?/g, (_, a, c) => (c + ACCENTS[a]).normalize('NFC'))
+    .replace(/\\([%&$#_])/g, (_, c) => c)
+    .replace(/\\l?dots\b/g, '…')
+    .replace(/\\(?:[a-zA-Z]+\*?(?:\[[^\]]*\])?|[^a-zA-Z])/g, (m) => (/[a-zA-Z]/.test(m) ? '' : ' '))
+    .replace(/``/g, '“').replace(/''/g, '”').replace(/---/g, '—').replace(/--/g, '–')
+    .replace(/[{}]/g, '').replace(/~/g, ' ').replace(/\s+/g, ' ')
+  return { text: text.trim(), formulas }
+}
+
+/** a 压着 b 里的文字。 */
+const over = (a: Area[], b: Area[]) =>
+  a.some((r) => b.some((q) => q.page === r.page && r.lines.some((l) => q.lines.some((k) => Math.min(l.y1, k.y1) - Math.max(l.y0, k.y0) > 0.4 * Math.min(l.y1 - l.y0, k.y1 - k.y0) && Math.min(l.x1, k.x1) - Math.max(l.x0, k.x0) > 0.002))))
+
+export const covers = (s: Sentence, at: Area[]) => over(at, s.at)
+
+interface Patch {
+  s: number
+  e: number
+  text: string
+  formulas: Tex[]
+  ids: string[]
+}
+
+/** 一段连着的文字，和各句在里面的起止。 */
+function joined(p: Passage) {
+  const formulas: (Formula | Tex)[] = []
+  let text = ''
+  const from: [number, number][] = []
+  for (const s of p.sentences) {
+    if (text) text += ' '
+    const start = text.length
+    text += s.text.replace(SLOT, (_, n) => (formulas.push(s.formulas[n - 1]), HOLE))
+    from.push([start, text.length])
+  }
+  return { text, formulas, from }
+}
+
+/** 原文在这段文字里的起止。 */
+function spanOf(text: string, { was, raw }: Rewrite): [number, number] | null {
+  const own = words(raw ? was : plainTex(was))
+  const there = words(text)
+  const hit = align(own.map((w) => w.t), there.map((w) => w.t))
+  if (!hit || hit.ratio < 0.4 || hit.end <= hit.start) return null
+  let [s, e] = [there[hit.start].s, there[hit.end - 1].e]
+  const [lead, tail] = [was.slice(0, own[0].s), was.slice(own.at(-1)!.e)]
+  if (/\$|\\\(/.test(lead)) s = text.slice(0, s).match(/\uE000[^\p{L}\p{N}\uE000]*$/u)?.index ?? s
+  s -= /[“"'‘(（《「[]*$/.exec(text.slice(0, s))![0].length
+  if (/\$|\\\)/.test(tail)) e += /^[^\p{L}\p{N}\uE000]*\uE000/u.exec(text.slice(e))?.[0].length ?? 0
+  // 句尾的引文印出来是另外的字
+  if (/\\[a-zA-Z]*(cite|ref)/.test(tail)) e += /^[^.!?。！？]{0,160}(?=[.!?。！？])/.exec(text.slice(e))?.[0].length ?? 0
+  if (/[.,;:!?。，；：！？]/.test(tail)) e += /^\s*["'”’)\]）」』]*[.,;:!?。，；：！？]*["'”’)\]）」』]*/.exec(text.slice(e))![0].length
+  return [s, e]
+}
+
+function splice(p: Passage, { text, formulas, from }: ReturnType<typeof joined>, patches: Patch[]): Passage {
+  /** 新的一段由哪几截拼成：原来的文字，或换上的。 */
+  const runs: { text: string; formulas: (Formula | Tex)[]; s: number; e: number; ids?: string[] }[] = []
+  const holes = (s: number, e: number) => {
+    const before = text.slice(0, s).split(HOLE).length - 1
+    return formulas.slice(before, before + text.slice(s, e).split(HOLE).length - 1)
+  }
+  let at = 0
+  for (const q of [...patches].sort((a, b) => a.s - b.s)) {
+    if (q.s < at) continue
+    runs.push({ text: text.slice(at, q.s), formulas: holes(at, q.s), s: at, e: q.s }, { text: q.text, formulas: q.formulas, s: q.s, e: q.e, ids: q.ids })
+    at = q.e
+  }
+  runs.push({ text: text.slice(at), formulas: holes(at, text.length), s: at, e: text.length })
+  const now = runs.map((r) => r.text).join('')
+  const all = runs.flatMap((r) => r.formulas)
+  const sentences = sentencesIn(now).map(([s, e]): Sentence => {
+    const own: Sentence['formulas'] = []
+    let k = now.slice(0, s).split(HOLE).length - 1
+    const body = now.slice(s, e).replace(/\uE000/g, () => slot(own.push(all[k++])))
+    const by: string[] = []
+    const old = new Set<number>()
+    let n = 0
+    for (const r of runs) {
+      const [a, b] = [Math.max(s, n), Math.min(e, n + r.text.length)]
+      if (a < b) {
+        const [x, y] = r.ids ? [r.s, r.e] : [r.s + a - n, r.s + b - n]
+        if (r.ids) by.push(...r.ids)
+        from.forEach(([p, q], i) => p < y && q > x && old.add(i))
+      }
+      n += r.text.length
+    }
+    return { text: body.replace(/\s+/g, ' ').trim(), formulas: own, at: [...old].flatMap((i) => p.sentences[i].at), ...(by.length && { by }) }
+  })
+  return { ...p, sentences: sentences.filter((s) => s.text) }
+}
+
+/** 换上改过的文字；没有改动的段落还是原来那一个。labels 见 spoken。 */
+export function revise(passages: Passage[], rewrites: Rewrite[], labels?: Map<string, string>): Passage[] {
+  const patches = new Map<Passage, Patch[]>()
+  const texts = new Map<Passage, ReturnType<typeof joined>>()
+  for (const r of rewrites) {
+    const hit = passages.filter((p) => p.sentences.some((s) => covers(s, r.at)))
+    if (!hit.length) continue
+    for (const p of hit) if (!texts.has(p)) texts.set(p, joined(p))
+    const whole = hit.map((p) => texts.get(p)!.text)
+    let span = spanOf(whole.join('\n'), r)
+    if (!span) {
+      // 对不上文字时，换掉它压着的几句
+      const [first, last] = [hit[0], hit.at(-1)!]
+      const at = (p: Passage, end: boolean) => texts.get(p)!.from[end ? p.sentences.findLastIndex((s) => covers(s, r.at)) : p.sentences.findIndex((s) => covers(s, r.at))]
+      span = [at(first, false)[0], whole.slice(0, -1).reduce((n, t) => n + t.length + 1, 0) + at(last, true)[1]]
+    }
+    const now = r.raw ? { text: r.now.replace(/\s+/g, ' ').trim(), formulas: [] } : spoken(r.now, labels)
+    let n = 0
+    let put = false
+    hit.forEach((p, i) => {
+      const [s, e] = [Math.max(0, span[0] - n), Math.min(whole[i].length, span[1] - n)]
+      n += whole[i].length + 1
+      if (s >= e) return
+      patches.set(p, [...(patches.get(p) ?? []), { s, e, ids: r.ids, ...(put ? { text: '', formulas: [] } : now) }])
+      put = true
+    })
+  }
+  return patches.size ? passages.map((p) => (patches.has(p) ? splice(p, texts.get(p)!, patches.get(p)!) : p)) : passages
+}

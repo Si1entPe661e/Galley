@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { LANGUAGES, type Language, tr } from '../../shared/i18n'
+import { LANGUAGES, type Language, NATIVES, tr } from '../../shared/i18n'
 import type { CodexState, Settings, Setup } from '../../shared/types'
 import { Icon } from '../icon'
 import { attempt, save, set, startTour, useApp, useFolder } from '../state'
@@ -64,6 +64,16 @@ export const Languages = ({ settings }: { settings: Settings }) => (
   </Select>
 )
 
+/** 母语：论文是别的语言写的，就可以看译文。 */
+export const Native = ({ settings }: { settings: Settings }) => (
+  <Row label={tr('Native language', '母语', '母語')}>
+    <Select value={settings.native ?? ''} onChange={(l) => void save({ native: l || undefined })}>
+      <option value="">{tr('Not set', '未设置', '未設定')}</option>
+      {Object.entries(NATIVES).map(([l, [name]]) => <option key={l} value={l} lang={l}>{name}</option>)}
+    </Select>
+  </Row>
+)
+
 /** 用户名，记在标注和修改里。 */
 export const Name = ({ settings }: { settings: Settings }) => {
   const label = tr('Name', '用户名', '使用者名稱')
@@ -89,6 +99,7 @@ const Checks = () => {
   return (
     <div className="card">
       <Row label={tr('Language', '语言', '語言')}><Languages settings={settings} /></Row>
+      <Native settings={settings} />
       <Name settings={settings} />
       <Row label="Codex">
         <Connect codex={codex}><Good>{tr('Signed in', '已登录', '已登入')}</Good></Connect>

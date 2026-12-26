@@ -1,6 +1,7 @@
 import { type Line, type Stuck, follow, linesOf, stick } from '../shared/sticky'
 import { words } from '../shared/text'
 import type { Rect } from '../shared/types'
+import type { Bent } from '../shared/warp'
 import { INK, type PdfFile, type TextIndex, cropPng, type inkOf } from './pdf'
 
 const known = new WeakMap<TextIndex, Map<number, Line[]>>()
@@ -38,6 +39,19 @@ export async function sight(file: PdfFile, { quote, spot, rects: [own, line] }: 
   if (prose && away < 16) return
   const y = Math.max(0, Math.min(0.6, own.y + own.h / 2 - 0.2))
   return cropPng(file, { page: own.page, x: 0, y, w: 1, h: 0.4 }, { x: own.x + own.w / 2, y: own.y + own.h / 2 })
+}
+
+/** 给译文分开以后的一页；译文占的地方都算有墨。 */
+export function apart(ink: Awaited<ReturnType<typeof inkOf>>, bent: Bent, h: number): Awaited<ReturnType<typeof inkOf>> {
+  const k = ink.height / h
+  const { width } = ink
+  const height = Math.ceil(bent.height * k)
+  const dark = new Uint8Array(width * height).fill(1)
+  for (const s of bent.slabs) {
+    const [x0, x1, y0, y1, dy] = [s.x0 * width, s.x1 * width, s.y0 * k, s.y1 * k, s.dy * k].map(Math.round)
+    for (let y = y0; y < Math.min(y1, ink.height); y++) if (y + dy < height) dark.set(ink.dark.subarray(y * width + x0, y * width + x1), (y + dy) * width + x0)
+  }
+  return { width, height, dark }
 }
 
 const ruler = document.createElement('canvas').getContext('2d')!

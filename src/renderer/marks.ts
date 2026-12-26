@@ -202,7 +202,7 @@ let bench: HTMLElement | null = null
 
 const escape = (s: string) => s.replace(/[&<>]/g, (m) => `&#${m.charCodeAt(0)};`)
 
-function html(node: ReturnType<typeof render>[number]): string {
+export function html(node: ReturnType<typeof render>[number]): string {
   if (typeof node === 'string') return escape(node.trim() ? node : ' ')
   const { className = '', children = '', dangerouslySetInnerHTML: inner } = node!.props as { className?: string; children?: string; dangerouslySetInnerHTML?: { __html: string } }
   return `<b class="${className}">${inner ? inner.__html : escape(children)}</b>`
@@ -234,7 +234,7 @@ interface Frame {
 
 /** 字体的上、下伸部与字号之比。 */
 const metrics = new Map<string, { up: number; down: number }>()
-function metricsOf(face: string) {
+export function metricsOf(face: string) {
   let m = metrics.get(face)
   if (!m) {
     const ctx = document.createElement('canvas').getContext('2d')!

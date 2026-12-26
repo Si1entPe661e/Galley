@@ -2,10 +2,11 @@ import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { tr } from '../../shared/i18n'
 import type { Annotation, Rect } from '../../shared/types'
 import { Icon } from '../icon'
+import { type Bent } from '../../shared/warp'
 import { type PdfFile, inkOf } from '../pdf'
 import type { Face } from '../../shared/people'
 import type { Draft } from '../state'
-import { type Card, card } from '../sticky'
+import { type Card, apart, card } from '../sticky'
 import { Who } from './Who'
 
 type Ink = Awaited<ReturnType<typeof inkOf>>
@@ -22,6 +23,9 @@ interface Props {
   draft: Draft | null
   file: PdfFile
   page: number
+  /** 页面现在的大小，和给译文分开的地方。 */
+  size: [number, number]
+  bent?: Bent
   scale: number
   /** 页面右边被工具挡住的宽度（屏幕像素）。 */
   covered: number
@@ -38,19 +42,18 @@ interface Props {
 }
 
 /** 贴在页面上的便签：旁边有空就写出文字，没有就缩成图标，指上去再展开。 */
-export function Stickies({ notes, draft, file, page, scale, covered, taken, names, numbers, faces, tone, onOpen, onMove }: Props) {
+export function Stickies({ notes, draft, file, page, size, bent, scale, covered, taken, names, numbers, faces, tone, onOpen, onMove }: Props) {
   const [ink, setInk] = useState<Ink>()
   const any = notes.length > 0
   useEffect(() => {
     if (!any) return
     let live = true
-    void inkOf(file, page).then((x: Ink) => live && setInk(x), () => {})
+    void inkOf(file, page).then((x: Ink) => live && setInk(bent ? apart(x, bent, file.sizes[page - 1][1]) : x), () => {})
     return () => void (live = false)
-  }, [file, page, any])
+  }, [file, page, any, bent])
   const spots = notes.map(({ a, at }) => `${a.id} ${at.x} ${at.y} ${numbers.get(a.id)} ${names.get(a.id)} ${faces.has(a.author ?? '')} ${a.comment}`).join() + taken.map((t) => `${t.x} ${t.y}`).join()
   const cards = useMemo(() => {
     const used = [...taken]
-    const size = file.sizes[page - 1]
     for (const { at } of notes) used.push({ x: at.x * size[0] * scale, y: at.y * size[1] * scale, width: at.w * size[0] * scale, height: at.h * size[1] * scale })
     return new Map(
       notes.map(({ a, at }, i) => {
@@ -61,7 +64,7 @@ export function Stickies({ notes, draft, file, page, scale, covered, taken, name
       })
     )
   }, [ink, spots, scale, file])
-  const [w, h] = file.sizes[page - 1]
+  const [w, h] = size
   return (
     <>
       {notes.map(({ a, at }) => (

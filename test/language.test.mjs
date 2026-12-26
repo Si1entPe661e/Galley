@@ -10,13 +10,15 @@ const menu = (ui) =>
     const all = (m) => m.items.flatMap((i) => [i.label, ...(i.submenu ? all(i.submenu) : [])])
     return all(Menu.getApplicationMenu()).filter(Boolean)
   })
+/** 设置里叫这个名字的一行。 */
+const field = (page, name) => page.locator('.field').filter({ has: page.locator(`> span:text-is("${name}")`) })
 /** 页面上看得见或读屏能读到的中文；语言选项自己的名称除外。 */
 const han = (page) =>
   page.evaluate(() => {
     const out = []
     const re = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-    while (walk.nextNode()) if (re.test(walk.currentNode.data) && !['简体中文', '繁體中文'].includes(walk.currentNode.data)) out.push(walk.currentNode.data)
+    while (walk.nextNode()) if (re.test(walk.currentNode.data) && !['简体中文', '繁體中文'].includes(walk.currentNode.data) && !walk.currentNode.parentElement.matches('option[lang]')) out.push(walk.currentNode.data)
     for (const e of document.querySelectorAll('*')) for (const a of ['aria-label', 'title', 'placeholder', 'alt']) if (re.test(e.getAttribute(a) ?? '')) out.push(`${a}=${e.getAttribute(a)}`)
     return out
   })
@@ -124,7 +126,7 @@ test('默认英文：各处没有中文、没有裁字；设置里切换即时�
     await page.getByRole('tab', { name: 'General' }).click()
 
     // 切换
-    await page.locator('.field', { hasText: 'Language' }).locator('select').selectOption('zh')
+    await field(page, 'Language').locator('select').selectOption('zh')
     await page.locator('.sheet h2', { hasText: '通用' }).waitFor()
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-CN')
     assert.deepEqual((await page.locator('.tree .name').allInnerTexts()), ['原稿', '版本 2–4', '版本 2', '版本 3', '版本 4'])
@@ -136,7 +138,7 @@ test('默认英文：各处没有中文、没有裁字；设置里切换即时�
     await row(page, '版本 2–4').waitFor()
     await page.locator('.account').click()
     await page.getByRole('tab', { name: '通用' }).click()
-    await page.locator('.field', { hasText: '语言' }).locator('select').selectOption('en')
+    await field(page, '语言').locator('select').selectOption('en')
     await row(page, 'Versions 2–4').waitFor()
     assert.deepEqual(await han(page), [])
     assert.deepEqual(ui.errors, [])

@@ -17,6 +17,8 @@ The first screen shows whether Codex and LaTeX are ready. If one is missing, a b
 
 The name on that screen is saved with every comment and edit you make. It starts out as the one on your Mac account. You can change it at any time, there or in Settings → General, and what you've already done changes with it.
 
+If you'd rather read papers in your own language, choose it under Native language on the same screen. [Reading in your language](#reading-in-your-language) has the details. Leave it at Not set and you won't see anything about translation.
+
 "Try the Sample Paper" opens a two-page paper with a mistake in it. A hint at the bottom tells you what to do next: mark the sentence, say what's wrong, submit, look at the edit. It's a real edit, so it needs Codex and counts toward your usage. You can close the hint at any point, or quit and pick up where you left off.
 
 To see the screen again, choose Help → Get Started. The sample paper starts over if you closed the hint last time.
@@ -37,6 +39,7 @@ To see the screen again, choose Help → Get Started. The sample paper starts ov
 | Submit all comments | <kbd>⌘↩</kbd> |
 | Before / After / Side by Side | <kbd>⌘1</kbd> / <kbd>⌘2</kbd> / <kbd>⌘3</kbd> |
 | Preview, typeset and without marks | <kbd>⌘4</kbd> |
+| Original / translation | <kbd>⌘5</kbd>, with a native language set |
 | Previous / next change | <kbd>⌘[</kbd> / <kbd>⌘]</kbd>, or <kbd>←</kbd> <kbd>→</kbd> while a change is open |
 | Pick an option | <kbd>1</kbd> to <kbd>9</kbd>, or <kbd>0</kbd> for the original |
 | Get more options | <kbd>⌘R</kbd> |
@@ -110,6 +113,28 @@ After usually keeps the old page and puts each edit in its place. That doesn't w
 The list on the right names a change in a table or figure by its number and caption, such as "Table 8 · Sample by opening cohort", and shows which cells changed. A change that came from a comment shows the comment first. Click a change to go to it.
 
 In Side by Side both pages scroll and zoom together, and the text you're reading stays level. Where one side has more, the other waits. The lock at the bottom separates them. To line up two places yourself, unlock, scroll one side until they're level, and lock again.
+
+## Reading in your language
+
+The translation is there to help you read and revise. It never becomes part of the paper: your source files, the versions, the PDFs you export and the edits you ask Codex for are the same with or without it.
+
+Choose your native language under Get Started or in Settings → General. Whenever a paper is in another language, a Translate button appears at the top, with three ways to read it:
+
+| Choose | What you see |
+| --- | --- |
+| Translation Below | Each paragraph, with its translation underneath. The page grows to make room |
+| Translation Only | The translation in place of the text, in the same layout |
+| Original and Translation | Two pages that scroll together, the original on the left |
+
+<kbd>⌘5</kbd> goes back to the original, and from there to the one you used last. Equations are shown as they are in the paper. Tables, figures, author names and the list of references aren't translated.
+
+Before, After and Side by Side work the way they do without a translation, and edits are marked on the translation as well. Side by Side already has two pages, so there the translation goes below each paragraph. If you choose Original and Translation, you see After with its translation next to it.
+
+You can comment on either text. Select something in the translation, and the comment goes on the sentences it translates.
+
+To translate only a few words, select them and click the translate button in the comment box. With the Select Text tool there's no comment box, so the button appears next to the selection. That works in Chat too.
+
+Codex does the translating, so it counts toward your usage. It translates the pages you're looking at and the ones around them, and keeps the result on your Mac. A sentence is only translated once, also when it's still there in the next version.
 
 ## Versions
 

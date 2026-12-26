@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { familiar, languageOf, unfamiliar } from '../src/shared/language'
+import { type Glyphs, passagesOf, sentencesIn, spelled } from '../src/shared/passages'
+import { covers, revise, spoken } from '../src/shared/revise'
+import { back, bend, down, moved, shifted, up } from '../src/shared/warp'
+
+const [W, H] = [600, 800]
+/** 一行字，从 (x, y) 起，y 是基线，字宽一律半个字号。 */
+const line = (str: string, x: number, y: number, size = 10, font = 'body'): Glyphs => ({ str, x: x / W, y: (y - size * 0.76) / H, w: (str.length * size * 0.5) / W, h: size / H, font })
+const cut = (...pages: Glyphs[][]) => passagesOf(pages.map((items) => ({ items })), pages.map(() => [W, H]), (font) => font ?? '')
+/** 几段字接着写在一行上：[文字, 字体, 字号, 比基线高多少]。 */
+const row = (x: number, y: number, ...runs: [string, string?, number?, number?][]) => runs.map(([str, font, size = 10, rise = 0]) => {
+  const it = line(str, x, y - rise, size, font)
+  x += it.w * W
+  return it
+})
+const said = (ps: ReturnType<typeof cut>) => ps.map((p) => [p.kind, ...p.sentences.map(spelled)])
+
+const LONG = 'We study how airport noise affects the price of homes that are close to a runway'
+const NEXT = 'and we find a small effect. It is concentrated among homes that were quiet before'
+
+test('段落：标题单独一段，折行接起来，页脚不算，跨页的一段连上', () => {
+  const all = cut(
+    [line('1 Introduction', 100, 100, 14, 'bold'), line(LONG, 100, 130), line(NEXT, 100, 142), line('the opening.', 100, 154), line(`${LONG}`, 112, 166), line(NEXT, 100, 178), line('1', 300, 760)],
+    [line('the opening of it.', 100, 100), line(LONG, 112, 112), line('1 It ends here.', 100, 124), line('2', 300, 760)]
+  )
+  const texts = said(all)
+  assert.deepEqual(texts[0], ['heading', '1 Introduction'])
+  assert.deepEqual(texts[1], ['text', `${LONG} and we find a small effect.`, 'It is concentrated among homes that were quiet before the opening.'])
+  assert.equal(texts[2].at(-1), 'It is concentrated among homes that were quiet before the opening of it.')
+  assert.deepEqual(all[2].parts.map((p) => p.page), [1, 2])
+  assert.ok(!texts.flat().some((t) => t === '1' || t === '2'))
+})
+
+test('公式：连着的符号算一处，句末的标点和上下两行都不带进来，指数带上前面的数字', () => {
+  const [p] = cut([
+    line(LONG, 100, 100),
+    ...row(100, 112, ['We assume that '], ['n', 'CMMI10'], [' ≥ ', 'CMSY10'], ['100. Then the sum is ']),
+    ...row(100, 124, ['at most '], ['∑', 'CMEX10', 10, 7], ['x', 'CMMI10'], [' and about 10'], ['9', 'body', 7, 4], [' in every one of the many samples we have.'])
+  ])
+  const [first, second] = p.sentences
+  assert.equal(first.text.slice(-16), 'assume that ⟦1⟧.')
+  assert.equal(second.text, 'Then the sum is at most ⟦1⟧ and about ⟦2⟧ in every one of the many samples we have.')
+  const boxes = [...first.formulas, ...second.formulas].map((f) => ('text' in f ? f : assert.fail()))
+  assert.deepEqual(boxes.map((f) => f.text.replace(/\s/g, '')), ['n≥100', '∑x', '109'])
+  // “100”之后就停下；求和号不带上一行的字
+  assert.ok(Math.abs(boxes[0].x1 * W - 210) < 0.1)
+  assert.ok(boxes[1].y0 * H > 112 + 2 && boxes[1].y0 * H < 124 - 7)
+})
+
+test('居中与列表：几行的中点对齐就是居中；圆点后面缩进多少记下来；图注不当成作者', () => {
+  const ps = cut([
+    line('A Method for Training Very Large Models on Many Machines', 76, 60, 16), line('with Limited Memory', 224, 80, 16),
+    line('Jane Doe', 280, 110),
+    line('Fig. 1. Throughput of the three methods on the same hardware.', 178, 150, 8),
+    line('Abstract', 280, 190, 10, 'bold'),
+    line(LONG, 100, 220), line(LONG, 100, 232), line('the opening.', 100, 244),
+    line('1) We split the state and we show how it can be trained.', 110, 268), line('2) We release the code.', 110, 292)
+  ])
+  assert.deepEqual(ps.map((p) => [p.kind, p.centered, Math.round(p.hang)]), [['heading', true, 0], ['caption', true, 0], ['heading', true, 0], ['text', false, 0], ['text', false, 15], ['text', false, 15]])
+})
+
+test('分句：缩写、小数、编号后面的点不断开', () => {
+  const at = (s: string) => sentencesIn(s).map(([a, b]) => s.slice(a, b))
+  assert.deepEqual(at('See Fig. 2 and Smith et al. (2019). It is 0.05, e.g. small. Done.'), ['See Fig. 2 and Smith et al. (2019).', 'It is 0.05, e.g. small.', 'Done.'])
+  assert.deepEqual(at('Fig. 1. Throughput of three methods. Higher is better.'), ['Fig. 1. Throughput of three methods.', 'Higher is better.'])
+  assert.deepEqual(at('我们研究噪声。结果很小！'), ['我们研究噪声。', '结果很小！'])
+})
+
+test('修改并进段落：只换那一句，其余的原样，公式跟着走', () => {
+  const [p] = cut([line(LONG, 100, 130), line(NEXT, 100, 142), line('the opening.', 100, 154)])
+  const was = 'It is concentrated among homes that were quiet before the opening.'
+  const [now] = revise([p], [{ ids: ['c1'], was, now: 'The effect $\\hat\\beta$ is \\emph{concentrated}. It fades \\cite{a}.', raw: false, at: p.sentences[1].at }], new Map([['\\cite{a}', '[2]']]))
+  assert.deepEqual(now.sentences.map((s) => [s.text, s.by]), [[p.sentences[0].text, undefined], ['The effect ⟦1⟧ is concentrated.', ['c1']], ['It fades [2].', ['c1']]])
+  assert.deepEqual(now.sentences[1].formulas, [{ tex: '\\hat\\beta' }])
+  assert.ok(covers(now.sentences[1], p.sentences[1].at) && !covers(now.sentences[0], p.parts.map((q) => ({ page: q.page, lines: q.lines.slice(2) }))))
+  // 整句删掉，这一段少一句
+  assert.deepEqual(revise([p], [{ ids: ['c1'], was, now: '', raw: false, at: p.sentences[1].at }])[0].sentences.map((s) => s.text), [p.sentences[0].text])
+  assert.equal(revise([p], [])[0], p)
+  assert.deepEqual(spoken("Na\\\"ive ``work'' costs 5\\% --- see~\\ref{x}.", new Map([['\\ref{x}', '3']])).text, 'Naïve “work” costs 5% — see 3.')
+})
+
+test('让出空位：下面的往下移，两边的坐标能来回换算', () => {
+  const one = bend(800, [{ id: 0, column: 0, end: 100, next: 106, need: 30 }, { id: 1, column: 0, end: 300, next: 320, need: 50 }], [[0, 800]])
+  assert.equal(one.height, 880)
+  assert.deepEqual([moved(one, 0.5, 90), moved(one, 0.5, 200), moved(one, 0.5, 400)], [0, 30, 80])
+  for (const y of [0, 50, 99, 150, 299, 330, 799]) {
+    assert.ok(Math.abs(back(one, 0.5, y + moved(one, 0.5, y)).y - y) < 1e-6)
+    assert.ok(Math.abs(up(one, down(one, y)) - y) < 1e-6)
+  }
+  assert.deepEqual([back(one, 0.5, 120).gap, back(one, 0.5, 200).gap], [true, false])
+  let last = -1
+  for (let y = 0; y <= 800; y += 5) assert.ok(down(one, y) > last && (last = down(one, y)) >= 0)
+  // 双栏各让各的，通栏的一截重新对齐
+  const two = bend(800, [{ id: 0, column: 1, end: 200, next: 210, need: 40 }, { id: 1, column: 2, end: 250, next: 260, need: 10 }], [[0, 100], [600, 800]])
+  assert.deepEqual([moved(two, 0.2, 400), moved(two, 0.7, 400), moved(two, 0.2, 700), moved(two, 0.7, 700)], [40, 10, 40, 40])
+  const box = shifted(one, { x0: 0.1, x1: 0.9, y0: 110 / 800, y1: 120 / 800 }, 800)
+  assert.ok(Math.abs(box.y0 * 880 - 140) < 1e-6 && Math.abs((box.y1 - box.y0) * 880 - 10) < 1e-6)
+})
+
+test('认得出是什么语言写的；看不出来就不当是母语', () => {
+  const english = `${LONG} ${NEXT} the opening of the airport.`
+  assert.equal(languageOf(english), 'en')
+  assert.equal(languageOf('我们研究机场噪声如何影响附近住宅的价格，并利用一条新跑道启用前后的交易数据来估计这一影响，发现价格下降了。'), 'zh')
+  assert.equal(languageOf('0.05 12'), null)
+  assert.deepEqual([familiar(english, 'en'), familiar(english, 'zh-Hant'), familiar('', 'en')], [true, false, false])
+  assert.deepEqual([unfamiliar('noise', 'zh'), unfamiliar('噪声', 'zh'), unfamiliar('42', 'zh'), unfamiliar('bruit', 'en')], [true, false, false, true])
+})

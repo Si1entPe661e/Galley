@@ -2,6 +2,31 @@
 export type Language = 'en' | 'zh' | 'zh-Hant'
 export const LANGUAGES: Record<Language, string> = { en: 'English', zh: '简体中文', 'zh-Hant': '繁體中文' }
 
+/** 可以选的母语：自己的写法，和告诉 Codex 时的英文名。 */
+export const NATIVES: Record<string, [own: string, english: string]> = {
+  en: ['English', 'English'],
+  zh: ['简体中文', 'Simplified Chinese'],
+  'zh-Hant': ['繁體中文', 'Traditional Chinese, as written in Taiwan'],
+  ja: ['日本語', 'Japanese'],
+  ko: ['한국어', 'Korean'],
+  de: ['Deutsch', 'German'],
+  es: ['Español', 'Spanish'],
+  fr: ['Français', 'French'],
+  id: ['Indonesia', 'Indonesian'],
+  it: ['Italiano', 'Italian'],
+  nl: ['Nederlands', 'Dutch'],
+  pl: ['Polski', 'Polish'],
+  pt: ['Português', 'Portuguese'],
+  tr: ['Türkçe', 'Turkish'],
+  vi: ['Tiếng Việt', 'Vietnamese'],
+  ru: ['Русский', 'Russian'],
+  uk: ['Українська', 'Ukrainian'],
+  ar: ['العربية', 'Arabic'],
+  fa: ['فارسی', 'Persian'],
+  hi: ['हिन्दी', 'Hindi'],
+  th: ['ไทย', 'Thai']
+}
+
 const ORDER = Object.keys(LANGUAGES) as Language[]
 let at = 0
 export const setLanguage = (l: Language | undefined) => void (at = Math.max(0, ORDER.indexOf(l ?? 'en')))

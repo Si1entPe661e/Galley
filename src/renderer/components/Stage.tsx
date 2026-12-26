@@ -1,6 +1,6 @@
 import { useShallow } from 'zustand/react/shallow'
 import { Before, SLOW, settle, unsettle } from '../motion'
-import { type Side, comparable, useApp, versionOf, viewable } from '../state'
+import { type Side, modeOf, readingOf, useApp } from '../state'
 import { near, panes, riding } from './panes'
 
 /** 页面眼前那一点在窗口里的位置，和它现在看上去的大小。 */
@@ -113,8 +113,7 @@ function bleed({ style }: HTMLElement, left: number, right: number) {
 export function Stage() {
   const on = useApp(
     useShallow((s) => {
-      const v = versionOf(s.doc)
-      const mode = !comparable(s.doc, v) ? 'new' : viewable(v) ? s.mode : 'old'
+      const mode = readingOf(s) === 'beside' ? 'beside' : modeOf(s)
       // zoom 只用来跟着缩放重新计算
       return [!!s.folder && s.sidebar, !!s.doc && s.inspector, mode, s.doc?.id, s.zoom && panes.zooms]
     })

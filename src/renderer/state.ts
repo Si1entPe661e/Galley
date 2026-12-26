@@ -5,7 +5,7 @@ import { entire, stepsOf } from '../shared/steps'
 import { type Row, called, keyOf, rounds, rowsOf } from '../shared/tree'
 import { relaid } from '../shared/looks'
 import { groupName, inOrder, openGroups } from '../shared/notes'
-import { type Annotation, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Compared, type Deletion, type Doc, type Folder, type Group, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Rect, type Settings, type Update, type Version } from '../shared/types'
+import { type Annotation, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Compared, type Deletion, type Doc, type Folder, type Group, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Reading, type Rect, type Settings, type Update, type Version } from '../shared/types'
 
 declare global {
   interface Window {
@@ -91,6 +91,10 @@ interface State {
   mode: Mode
   /** “修改后”显示重新排版、没有标记的结果。 */
   preview: boolean
+  /** 译文放在哪里；没有打开翻译时为空。 */
+  reading: Reading | null
+  /** 不是用母语写的那一篇；没有选母语时为空。 */
+  foreign: string | null
   tool: Tool
   zoom: number | 'fit'
   /** 对照时两侧一起滚动。 */
@@ -140,6 +144,8 @@ export const useApp = create<State>(() => ({
   booted: false,
   mode: 'old',
   preview: false,
+  reading: null,
+  foreign: null,
   tool: 'highlight',
   zoom: 'fit',
   linked: true,
@@ -290,6 +296,37 @@ export function togglePreview() {
   void drafting.commit()
   set({ preview: on, mode: mode === 'old' ? 'new' : mode, open: null, draft: null })
 }
+
+/** 现在看的是修改前、修改后，还是两边对照。 */
+export function modeOf({ doc, mode }: Pick<State, 'doc' | 'mode'>): Mode {
+  const v = versionOf(doc)
+  return !comparable(doc, v) ? 'new' : viewable(v) ? mode : 'old'
+}
+
+/** 译文现在放在哪里。两边已经是两个版本时没有地方放在旁边，放到每段下面。 */
+export function readingOf(s: Pick<State, 'doc' | 'mode' | 'reading' | 'foreign' | 'settings'>): Reading | null {
+  if (!s.reading || !s.doc || s.foreign !== s.doc.id || !s.settings?.native) return null
+  return s.reading === 'beside' && modeOf(s) === 'split' ? 'below' : s.reading
+}
+
+/** 这一侧是修改前还是修改后；原文与译文并排时两侧是同一版。 */
+export const contentOf = (side: Side): Side => {
+  const mode = modeOf(get())
+  return mode === 'split' ? side : mode
+}
+
+/** 换一种译文，或只看原文。 */
+export function read(form: Reading | null) {
+  const s = get()
+  // 对照两版时退成了别的一种，再选原来那种也算换
+  if (!s.settings?.native || (form === s.reading && form === readingOf(s))) return
+  void drafting.commit()
+  set({ reading: form, open: null, draft: null, ...(form === 'beside' && modeOf(s) === 'split' && { mode: 'new' as Mode }) })
+  if (form && form !== s.settings.reading) remember({ reading: form })
+}
+
+/** 在原文和上次用的译文之间来回。 */
+export const toggleReading = () => read(readingOf(get()) ? null : (get().settings?.reading ?? 'below'))
 
 /** 正在比较的几个版本；合起来看一组不算。 */
 export const comparisonOf = (s: State): Compare | null => (s.compare?.whole ? null : s.compare)
@@ -994,8 +1031,10 @@ export function revealChange(id: string, side?: Side) {
     set({ open: null, draft: null, reveal: { kind: 'change', id, n: ++revealSeq } })
     return void openChat()
   }
-  const s: Side = side ?? (mode === 'new' ? 'new' : (open?.side ?? 'old'))
-  set({ open: { change: id, side: mode === 'old' ? 'old' : mode === 'new' ? 'new' : s }, draft: null, note: null, reveal: { kind: 'change', id, n: ++revealSeq } })
+  // 只有一侧时就在那一侧打开
+  const one = mode !== 'split' && readingOf(get()) !== 'beside'
+  const s: Side = one ? (mode as Side) : (side ?? open?.side ?? (mode === 'new' ? 'new' : 'old'))
+  set({ open: { change: id, side: s }, draft: null, note: null, reveal: { kind: 'change', id, n: ++revealSeq } })
   const { doc } = get()
   if (compare) showCompare({ ...compare, changes: compare.changes.map((c) => (c.id === id ? { ...c, seen: true } : c)) })
   else if (doc) void window.api.markSeen(doc.id, doc.current, id)

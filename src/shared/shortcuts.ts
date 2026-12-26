@@ -25,6 +25,7 @@ export const commands = () =>
     new: { label: tr('After', '修改后', '修改後'), keys: 'Cmd+2' },
     split: { label: tr('Side by Side', '对照', '對照'), keys: 'Cmd+3' },
     preview: { label: tr('Preview', '预览', '預覽'), keys: 'Cmd+4' },
+    translate: { label: tr('Translate', '翻译', '翻譯'), keys: 'Cmd+5' },
     zoomIn: { label: tr('Zoom In', '放大', '放大'), keys: 'Cmd+=' },
     zoomOut: { label: tr('Zoom Out', '缩小', '縮小'), keys: 'Cmd+-' },
     zoomFit: { label: tr('Fit Width', '适合宽度', '符合寬度'), keys: 'Cmd+0' },
@@ -64,15 +65,15 @@ export interface ShortcutGroup {
   rows: { label: string; keys: string[][] }[]
 }
 
-/** 快捷键列表，分成三栏。不在菜单里的按键只在当时的场合有效。 */
-export function shortcuts(): ShortcutGroup[][] {
+/** 快捷键列表，分成三栏。不在菜单里的按键只在当时的场合有效。没有选母语时，不列翻译。 */
+export function shortcuts(native = false): ShortcutGroup[][] {
   const all = commands()
   const row = (name: CommandName, ...more: string[][]) => ({ label: all[name].label.replace('…', ''), keys: [glyphs(all[name].keys!), ...more] })
   const key = (label: string, ...keys: string[][]) => ({ label, keys })
   const click = tr('Click', '点按', '按一下')
   return [
     [
-      { title: tr('View', '显示', '顯示方式'), rows: [row('old'), row('new'), row('split'), row('preview'), row('zoomIn'), row('zoomOut'), row('zoomFit'), row('sidebar'), row('inspector')] },
+      { title: tr('View', '显示', '顯示方式'), rows: [row('old'), row('new'), row('split'), row('preview'), ...(native ? [row('translate')] : []), row('zoomIn'), row('zoomOut'), row('zoomFit'), row('sidebar'), row('inspector')] },
       { title: tr('Versions', '版本', '版本'), rows: [row('versionBack'), row('versionNext'), row('rename'), row('delete'), key(tr('Select Several', '多选', '多選'), ['⌘', click], ['⇧', click])] }
     ],
     [

@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { tr } from '../../shared/i18n'
+import { unfamiliar } from '../../shared/language'
 import { groupName, openGroups } from '../../shared/notes'
 import { quoted, textRects } from '../../shared/sticky'
 import { words } from '../../shared/text'
@@ -7,10 +8,12 @@ import type { Annotation, Doc, NewAnnotation, Rect, Version } from '../../shared
 import { Icon } from '../icon'
 import { holding, locateChange, touching } from '../locate'
 import { type PdfFile, type Region, cropPng, openPdf, rectsToRegions, regionsToRects } from '../pdf'
-import { type Draft, type Side, attempt, basis, changed, comparable, comparisonOf, drafting, get, laidOut, removeNote, revealNote, set, startGroup, versionOf } from '../state'
+import { type Draft, type Side, attempt, basis, changed, comparable, comparisonOf, contentOf, drafting, get, laidOut, removeNote, revealNote, set, startGroup, useApp, versionOf } from '../state'
 import { followed, sight, stickAt } from '../sticky'
+import { RTL, tagOf } from '../told'
+import { around } from '../translation'
 import { Look } from './Tools'
-import { GrowText, IconButton, Stepper } from './controls'
+import { GrowText, IconButton, Spinner, Stepper } from './controls'
 import { panes } from './panes'
 
 type Placed = Pick<Annotation, 'rects' | 'parentRects' | 'changeIds' | 'pdf' | 'pageSize'> & Pick<NewAnnotation, 'imageData'>
@@ -24,7 +27,7 @@ async function placing(doc: Doc, v: Version, draft: Pick<Draft, 'side' | 'kind' 
   const { ids, inside } = touching(textRects(draft), panes.handles[draft.side]?.regions ?? new Map())
   if (comparable(doc, v)) {
     // 旧稿与“修改后”用同一版面，预览是新的排版；两边的位置都记下
-    const clean = draft.side === 'new' && (get().preview || laidOut(doc, v))
+    const clean = contentOf(draft.side) === 'new' && (get().preview || laidOut(doc, v))
     const base = basis(doc, clean ? versionOf(doc, v.parentId)! : v)
     // 那份打不开时，批注照样留下，只记所在的这一侧
     const target = base.pdf ? await openPdf(doc.id, base.pdf).catch(() => null) : null
@@ -148,6 +151,22 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
   const save = () => void saveDraft(latest.current, file)
   // 刚打开、还没动过字时，选中的是整条批注：删除键删掉它，撤销也不是撤销打字
   const [whole, setWhole] = useState(true)
+  // 所选文字的译文，点了才译
+  const native = useApp((s) => (s.foreign === s.doc?.id && s.settings?.native) || null)
+  const [meaning, setMeaning] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
+  const quote = useRef(draft.quote)
+  quote.current = draft.quote
+  useEffect(() => (setMeaning(null), setAsking(false)), [draft.quote])
+  const translate = async () => {
+    if (meaning) return setMeaning(null)
+    const of = draft.quote
+    setAsking(true)
+    const text = await attempt(around(file, rectsToRegions(draft.rects)).then((near) => window.api.translateText(native!, of, near)))
+    if (quote.current !== of) return
+    setAsking(false)
+    if (text) setMeaning(text)
+  }
   return (
     <section
       className={`composer glass ${whole ? 'whole' : ''} ${draft.id ? 'saved' : ''}`}
@@ -163,6 +182,7 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
         else set({ draft: null })
       }}
     >
+      {meaning && <p className="meaning" lang={tagOf(native!)} dir={RTL.test(native!) ? 'rtl' : undefined}>{meaning}</p>}
       <GrowText
         autoFocus
         mention
@@ -188,6 +208,11 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
       <footer>
         <Stepper value={draws} onChange={(n) => set({ draws: n, draft: { ...draft } })} />
         <span className="space" />
+        {native && draft.kind === 'text' && unfamiliar(draft.quote, native) && (
+          <button className="icon-button translate" aria-label={tr('Translate', '翻译', '翻譯')} title={tr('Translate', '翻译', '翻譯')} aria-pressed={!!meaning} disabled={asking} onMouseDown={(e) => e.preventDefault()} onClick={() => void translate()}>
+            {asking ? <Spinner size={13} /> : <Icon name="translate" size={0.72} />}
+          </button>
+        )}
         {draft.id && <IconButton icon="trash" label={tr('Delete', '删除', '刪除')} size={0.78} onClick={() => removeNote(draft.id!)} />}
         <button className="send" aria-label={tr('Save', '保存', '儲存')} onClick={save}>
           <Icon name="arrow.up" size={0.8} />

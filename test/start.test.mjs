@@ -23,7 +23,7 @@ test('第一次打开：检查 Codex 和 LaTeX，缺的给官网，装好后回�
     // 默认英文，在这里就能换成中文
     await row(page, 'LaTeX').getByText('Not installed').waitFor()
     if (process.env.SHOTS) await page.waitForTimeout(1900), await ui.shot('start-missing')
-    await page.locator('.start select').selectOption('zh')
+    await row(page, 'Language').locator('select').selectOption('zh')
     await row(page, 'Codex').getByText('未安装').waitFor()
     // 用户名先用这台 Mac 上的，可以改；清空了还是原来的
     const settings = () => JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8'))

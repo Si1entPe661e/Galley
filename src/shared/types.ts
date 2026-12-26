@@ -336,6 +336,10 @@ export interface Settings {
   name?: string
   /** 界面语言，未设置时为英文。 */
   language?: Language
+  /** 母语，见 NATIVES；未设置时没有任何与翻译有关的东西。 */
+  native?: string
+  /** 上次用的是哪一种译文。 */
+  reading?: Reading
   /** 外观，未设置时跟随系统。 */
   theme?: 'light' | 'dark'
   /** 配色。 */
@@ -375,6 +379,22 @@ export interface Settings {
   overall?: Record<string, string>
   /** 收起了推荐的 Skill。 */
   picksClosed?: boolean
+}
+
+/** 译文放在哪里：每段下面、换掉原文、原文旁边。 */
+export type Reading = 'below' | 'only' | 'beside'
+
+/** 要翻译的一段：各句连着给出，ask 是其中要译的几句。公式写成 ⟦1⟧，terms 是它们在页面上的文字。 */
+export interface Passaged {
+  sentences: string[]
+  ask: number[]
+  terms: string[][]
+}
+
+/** 译好的句子：原句与译文。 */
+export interface Translated {
+  language: string
+  pairs: [source: string, text: string][]
 }
 
 /** Codex 能用的 Skill。path 指向它的 SKILL.md。 */
@@ -517,6 +537,13 @@ export interface Api {
   setSettings(patch: Partial<Settings>): Promise<Settings>
   /** 改变版本存放的地方：放在各个项目里，或选一个文件夹。 */
   setStore(where: 'project' | 'choose'): Promise<Settings>
+  /** 译文菜单：now 是现在的样子，选了原文时为 off。 */
+  readingMenu(now: Reading | null): Promise<Reading | 'off' | null>
+  /** 翻译几段里的几句，译好的陆续由 onTranslated 送来，全部译完才返回。 */
+  translate(language: string, passages: Passaged[]): Promise<void>
+  /** 翻译选中的文字；around 是它所在的句子。 */
+  translateText(language: string, text: string, around: string): Promise<string>
+  onTranslated(fn: (t: Translated) => void): () => void
   getUsage(): Promise<Usage>
   clearCache(): Promise<void>
   readLogs(): Promise<LogEntry[]>

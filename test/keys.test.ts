@@ -15,11 +15,13 @@ test('列表包含菜单里的每一个快捷键，修饰键按系统顺序写',
   assert.deepEqual(['Cmd+/', 'Shift+Cmd+R', 'Alt+Cmd+Up', 'Ctrl+Cmd+S', 'Cmd+Return'].map((k) => glyphs(k).join('')), ['⌘/', '⇧⌘R', '⌥⌘↑', '⌃⌘S', '⌘↩'])
   for (const language of ['en', 'zh', 'zh-Hant'] as const) {
     setLanguage(language)
-    const rows = shortcuts().flat().flatMap((g) => g.rows)
+    const rows = shortcuts(true).flat().flatMap((g) => g.rows)
     const listed = rows.flatMap((r) => r.keys.map((k) => k.join('')))
     assert.equal(new Set(listed).size, listed.length)
     for (const c of Object.values(commands())) if (c.keys) assert.ok(listed.includes(glyphs(c.keys).join('')), c.label)
     assert.ok(rows.every((r) => r.label && !r.label.includes('…')))
   }
   setLanguage(undefined)
+  // 没有选母语时，不列出翻译
+  assert.deepEqual(shortcuts(true).flat().flatMap((g) => g.rows).length - shortcuts().flat().flatMap((g) => g.rows).length, 1)
 })

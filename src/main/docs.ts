@@ -1712,7 +1712,8 @@ export class Docs extends EventEmitter {
     }
   }
 
-  private effort(model: string | null, effort: string): string | null {
+  /** 这个模型没有这一档时，用它默认的。 */
+  effort(model: string | null, effort: string): string | null {
     const m = this.codex.state.models.find((x) => (model ? x.id === model : x.isDefault))
     if (!m) return null
     if (m.efforts.includes(effort)) return effort

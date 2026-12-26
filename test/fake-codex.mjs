@@ -130,7 +130,23 @@ function broad(text, files) {
   return edits
 }
 
+/** 看上去像译文的一串字，长短与原文相称；同一个词总是译成同一个。 */
+const TERMS = '研究 机场 噪声 住宅 价格 附近 我们 发现 影响 之后 新的 跑道 估计 结果 数据 样本 城市 居民 距离 下降 显著 交易 分析 方法 变化 其中 相比 时间 地区 因此 文献 证据'.split(' ')
+const translated = (text, language) =>
+  language.includes('Chinese')
+    ? text.replace(/⟦\d+⟧|[A-Za-z][A-Za-z'’-]*|(?<!^\d[\d.]*)\s+|\d+\.\d+|[,.;:?]/g, (m) => {
+        if (m.startsWith('⟦')) return m
+        if (/^\s/.test(m)) return ''
+        if (/^[A-Za-z]/.test(m)) return m.length < 3 ? '' : TERMS[[...m.toLowerCase()].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7) % TERMS.length]
+        if (/^\d/.test(m)) return m
+        return { ',': '，', '.': '。', ';': '；', ':': '：', '?': '？' }[m]
+      })
+    : `${language}: ${text}`
+
 function answer(text) {
+  const into = /^Translate (?:the selected text )?into (.+)\./.exec(text)
+  if (into && text.includes('<selected>')) return { text: translated(/<selected>\n([\s\S]*)\n<\/selected>/.exec(text)[1], into[1]) }
+  if (into) return { sentences: [...text.matchAll(/^(\d+): (.*?)(?: \((?:⟦\d+⟧ = .*)\))?$/gm)].map(([, n, s]) => ({ number: Number(n), text: translated(s, into[1]) })) }
   if (text.includes('<original>')) {
     const original = /<original>\n([\s\S]*?)\n<\/original>/.exec(text)[1]
     const count = Number(/Write (\d+) new/.exec(text)[1])

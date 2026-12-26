@@ -11,6 +11,7 @@ let names = [
   "circle.lefthalf.filled", "sun.max", "moon", "lock", "lock.open", "eye", "rectangle.stack", "note.text", "questionmark.circle",
   "highlighter", "underline", "strikethrough", "arrow.uturn.backward", "arrow.uturn.forward",
   "paintpalette", "internaldrive", "list.bullet.rectangle",
+  "translate",
 ]
 let scale: CGFloat = 4
 var out: [String: [String: Any]] = [:]

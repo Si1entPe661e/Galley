@@ -8,7 +8,7 @@ import { type SettingsPage, attempt, save, set, useApp } from '../state'
 import { Deleted } from './Deleted'
 import { Logs } from './Logs'
 import { Sheet } from './Sheet'
-import { Connect, Languages, Name } from './Start'
+import { Connect, Languages, Name, Native } from './Start'
 import { Storage } from './Storage'
 import { Row, Segmented, Select, Spinner } from './controls'
 
@@ -55,6 +55,7 @@ function General({ settings, update }: { settings: Prefs; update: Update | null 
       <Row label={tr('Language', '语言', '語言')}>
         <Languages settings={settings} />
       </Row>
+      <Native settings={settings} />
       <Name settings={settings} />
       <Row label={tr('Advance to a new version on submit', '提交时推进版本', '提交時推進版本')}>
         <button className="switch" role="switch" aria-checked={!settings.stay} aria-label={tr('Advance to a new version on submit', '提交时推进版本', '提交時推進版本')} onClick={() => void save({ stay: settings.stay ? undefined : true })}><i /></button>

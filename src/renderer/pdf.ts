@@ -13,6 +13,8 @@ interface Item {
   w: number
   h: number
   em: number
+  /** 字体在这份 PDF 里的代号。 */
+  font?: string
 }
 
 interface PageText {
@@ -44,7 +46,7 @@ const MARKS = /[。，、；：！？“”‘’（）《》「」]/g
 const HAN = /\p{Script=Han}/u
 
 /** 前 n 个字符占整段宽度的比例；em 为整段宽度与字号之比。 */
-function portion({ str, em }: Item, n: number): number {
+export function portion({ str, em }: Pick<Item, 'str' | 'em'>, n: number): number {
   if (n <= 0) return 0
   if (n >= str.length) return 1
   const wide = (s: string) => ruler.measureText(s).width / 20
@@ -114,7 +116,7 @@ export class TextIndex {
           const size = Math.hypot(c, d) || it.height
           if (it.str) {
             const id = out.items.length
-            out.items.push({ str: it.str, x: (e - vx) / pw, y: (vy - f - size * 0.76) / ph, w: it.width / pw, h: (size * 1.0) / ph, em: it.width / size })
+            out.items.push({ str: it.str, x: (e - vx) / pw, y: (vy - f - size * 0.76) / ph, w: it.width / pw, h: (size * 1.0) / ph, em: it.width / size, font: it.fontName })
             for (let k = 0; k < it.str.length; k++) push(it.str[k], id, k)
           }
           if (it.hasEOL) {

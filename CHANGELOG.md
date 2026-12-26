@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Read a paper in your own language. Choose your native language under Get Started or in Settings → General, and a Translate button appears above papers written in another one. The translation goes below each paragraph, takes the place of the text, or sits on a second page beside the original. Equations, figures and tables stay as they are
+- It works in Before, After and Side by Side, with the edits marked on the translation too. Comment on a translated sentence and the comment is on the original one
+- Select a few words to see just those translated, in the comment box or, with the Select Text tool, next to the selection
+- The translation is only for reading. Your source files, versions, exported PDFs and what Codex gets when you submit are the same with or without it
+- <kbd>⌘5</kbd> goes between the original and the translation. Without a native language set, nothing changes
+
 ## 0.7.1 - 2026-12-26
 
 - You can now edit a version several times without making a new one. Click Stay, next to Submit & Advance, and the list keeps one row for that version. To stay by default, switch off "Advance to a new version on submit" in Settings → General

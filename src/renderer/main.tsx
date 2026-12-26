@@ -26,7 +26,9 @@ import { VersionName } from './components/LineKey'
 import { drive, leave, link, panes, zoomTo } from './components/panes'
 import { leaving } from './motion'
 import { openPdf } from './pdf'
-import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, drafting, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, renameNow, saveGroups, saveWords, set, setTool, settled, show, showCompare, stepChange, stepVersion, submit, toast, togglePreview, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
+import { listen, retry, useForeign } from './translation'
+import { Selected } from './components/Selected'
+import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, drafting, get, modeOf, nameOf, newChat, openChat, readingOf, receiveChat, receiveDoc, refresh, removeNote, renameNow, saveGroups, saveWords, set, setTool, settled, show, showCompare, stepChange, stepVersion, submit, toast, togglePreview, toggleReading, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
 
 /** 光标在哪个输入框里。 */
 const field = () => document.activeElement?.closest<HTMLElement>('input, textarea, select') ?? null
@@ -46,7 +48,7 @@ function onKey(e: KeyboardEvent) {
 }
 
 /** 这些命令作用在列表里高亮的那一版上。 */
-const ON_VERSION: (CommandName | 'chat-open')[] = ['source', 'export', 'reveal', 'rename', 'delete', 'old', 'new', 'split', 'preview', 'undo', 'redo', 'submit', 'changeBack', 'changeNext', 'reroll']
+const ON_VERSION: (CommandName | 'chat-open')[] = ['source', 'export', 'reveal', 'rename', 'delete', 'old', 'new', 'split', 'preview', 'translate', 'undo', 'redo', 'submit', 'changeBack', 'changeNext', 'reroll']
 const commands = (name: CommandName | 'chat-open') => (ON_VERSION.includes(name) ? settled(() => run(name)) : run(name))
 
 function run(name: CommandName | 'chat-open') {
@@ -80,6 +82,8 @@ function run(name: CommandName | 'chat-open') {
       return leave(() => view(name))
     case 'preview':
       return leave(togglePreview)
+    case 'translate':
+      return get().foreign ? leave(toggleReading) : undefined
     case 'theme':
       return void cycleTheme()
     case 'zoomIn':
@@ -185,7 +189,7 @@ class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
 
 function App() {
   const s = useApp(
-    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, going: x.going?.kind === 'pdf' ? x.going.to : null, shown: x.shown, zoom: x.zoom, comparing: !!comparisonOf(x), step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
+    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, going: x.going?.kind === 'pdf' ? x.going.to : null, shown: x.shown, zoom: x.zoom, comparing: !!comparisonOf(x), step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, native: x.settings?.native, reading: readingOf(x), settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
   )
   setLanguage(s.language)
   useLayoutEffect(() => void (s.settled && dress(s.palette, s.paper)), [s.settled, s.palette, s.paper])
@@ -193,7 +197,7 @@ function App() {
   // 窗口菜单和调度中心里显示正在看的文件
   useEffect(() => void (document.title = s.doc?.pdfPath.split('/').at(-1) ?? s.folder?.name ?? 'Galley'), [s.doc?.pdfPath, s.folder?.name])
   useEffect(() => {
-    const off = [window.api.onDoc(receiveDoc), window.api.onProgress((progress) => set({ progress })), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update })), window.api.onDeleted(deleted), window.api.onNotice((text) => toast(text)), window.api.onFinish(() => void finish())]
+    const off = [window.api.onDoc(receiveDoc), window.api.onProgress((progress) => set({ progress })), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update })), window.api.onDeleted(deleted), window.api.onNotice((text) => toast(text)), listen(), window.api.onFinish(() => void finish())]
     void (async () => {
       const [codex, settings, update, progress] = await Promise.all([window.api.getCodex(), window.api.getSettings(), window.api.getUpdate(), window.api.getProgress()])
       set({ codex, settings, update, progress })
@@ -225,7 +229,13 @@ function App() {
 
   const v = versionOf(s.doc)
   const compare = comparable(s.doc, v)
-  const mode = !compare ? 'new' : viewable(v) ? s.mode : 'old'
+  const mode = modeOf(s)
+  // 原文与译文并排时，两侧是同一版
+  const twin = s.reading === 'beside'
+  const split = mode === 'split' || twin
+  const telling = s.reading === 'beside' ? 'only' : s.reading
+  useEffect(retry, [s.reading])
+  useForeign(s.doc?.id, s.doc && v && basis(s.doc, v).pdf, s.native)
   // 要换成另一篇：原来的页面当时就淡出，新的在后台读；读得久时先放一张空白的纸
   const away = !!s.going && s.going !== (s.doc && `${s.doc.root}/${s.doc.pdfPath}`)
   const bare = away || (!!s.doc && !!v && s.shown !== s.doc.id && !!basis(s.doc, v).pdf)
@@ -235,11 +245,11 @@ function App() {
         <main>
           {bare && <i ref={leaving} className="blank" style={s.zoom === 'fit' ? undefined : { width: 612 * s.zoom }} />}
           {s.doc && v ? (
-            <div ref={leaving} className={`panes ${mode} ${away ? 'away' : ''}`} key={s.doc.id}>
-              {mode === 'split' && <i className="seam" />}
-              {mode !== 'new' && <Pane key="old" side="old" split={mode === 'split'} />}
-              {mode !== 'old' && <Pane key="new" side="new" split={mode === 'split'} />}
-              {mode === 'split' && <Link />}
+            <div ref={leaving} className={`panes ${split ? 'split' : mode} ${away ? 'away' : ''}`} key={s.doc.id}>
+              {split && <i className="seam" />}
+              {(split || mode === 'old') && <Pane key="old" side="old" split={split} view={twin && mode === 'new' ? 'new' : 'old'} form={twin ? null : telling} native={s.native} />}
+              {(split || mode === 'new') && <Pane key="new" side="new" split={split} view={twin && mode === 'old' ? 'old' : 'new'} form={telling} native={s.native} />}
+              {split && <Link />}
               {mode === 'split' && <Focus />}
             </div>
           ) : (
@@ -252,6 +262,7 @@ function App() {
           {s.doc && v && !s.comparing && <Tools />}
           {!away && <HistoryWindow />}
           <Tour />
+          {s.doc && s.native && <Selected />}
         </main>
         <Sidebar />
         {s.doc && <Inspector />}

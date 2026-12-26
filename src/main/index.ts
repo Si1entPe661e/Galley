@@ -7,7 +7,7 @@ import { backdropOf } from '../shared/palettes'
 import { type CommandName, commands } from '../shared/shortcuts'
 import { entire, stepsOf } from '../shared/steps'
 import { joinable, keyOf, rounds } from '../shared/tree'
-import type { Change, Chat, Doc, FileKind, Folder, Settings, Setup } from '../shared/types'
+import type { Change, Chat, Doc, FileKind, Folder, Passaged, Reading, Settings, Setup } from '../shared/types'
 import { Chats } from './chat'
 import { Codex, message } from './codex'
 import { readSafely, replace } from './disk'
@@ -20,6 +20,7 @@ import { checkFolder, checkTex, fullName } from './setup'
 import { listSkills } from './skills'
 import { Away, fillStores, uid, housed } from './store'
 import { clearCache, projectFiles } from './tex'
+import { Translator } from './translate'
 import { Updater } from './update'
 import { usage } from './usage'
 
@@ -37,6 +38,7 @@ let win: BrowserWindow | null = null
 
 const codex = new Codex((url) => void shell.openExternal(url))
 let docs: Docs
+let translator: Translator
 const updater = new Updater()
 const chats = new Chats(codex, () => settings, (patch) => saveSettings(patch))
 
@@ -260,7 +262,7 @@ async function installUpdate() {
 }
 
 /** 只是读取，次数又多，出错才记。 */
-const QUIET = /^(get|read|list|captions$|checkSetup$|sourceRects$|markSeen$|browse$)/
+const QUIET = /^(get|read|list|translate|captions$|checkSetup$|sourceRects$|markSeen$|browse$)/
 
 const handlers: Record<string, (...a: any[]) => unknown> = {
   openFolderDialog: pickFolder,
@@ -407,6 +409,21 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   installUpdate,
   finished: (saved: boolean) => finished(saved),
   setStore,
+  readingMenu: (now: Reading | null) =>
+    popup<Reading | 'off'>((done) => {
+      // 快捷键在原文和上次用的那种之间来回
+      const next = now ? 'off' : settings.reading ?? 'below'
+      const row = (id: Reading | 'off', label: string): Electron.MenuItemConstructorOptions => ({ label, type: 'checkbox', checked: id === (now ?? 'off'), ...(id === next && { accelerator: item('translate').accelerator, registerAccelerator: false }), click: () => done(id) })
+      return [
+        row('off', tr('Original', '原文', '原文')),
+        { type: 'separator' },
+        row('below', tr('Translation Below', '译文在每段下方', '譯文在每段下方')),
+        row('only', tr('Translation Only', '只看译文', '只看譯文')),
+        row('beside', tr('Original and Translation', '原文与译文左右对照', '原文與譯文左右對照'))
+      ]
+    }),
+  translate: (language: string, passages: Passaged[]) => translator.translate(language, passages),
+  translateText: (language: string, text: string, around: string) => translator.text(language, text, around),
   getUsage: () => usage(settings, docs.places),
   clearCache: () => (whenIdle(), clearCache()),
   readLogs: () => readLog(),
@@ -418,10 +435,8 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     if ('name' in patch) docs.renamed()
     if ('theme' in patch) paint()
     if ('palette' in patch) win?.setBackgroundColor(backdrop())
-    if ('language' in patch) {
-      setLanguage(next.language)
-      buildMenu()
-    }
+    if ('language' in patch) setLanguage(next.language)
+    if ('language' in patch || 'native' in patch) buildMenu()
     return next
   }
 }
@@ -533,6 +548,7 @@ function buildMenu() {
           command('new'),
           command('split'),
           command('preview'),
+          ...(settings.native ? [command('translate')] : []),
           { type: 'separator' },
           command('zoomIn'),
           command('zoomOut'),
@@ -585,6 +601,7 @@ void app.whenReady().then(async () => {
   paint()
   nativeTheme.on('updated', () => win?.setBackgroundColor(backdrop()))
   docs = new Docs(codex, app.getPath('userData'), () => settings)
+  translator = new Translator(codex, join(app.getPath('userData'), 'translations'), () => ({ model: settings.model, effort: docs.effort(settings.model, 'low') }), (t) => send('translated', t))
   docs.on('doc', (d) => send('doc', d))
   docs.on('progress', (list) => send('progress', list))
   docs.on('notice', (text) => send('notice', text))
@@ -614,7 +631,7 @@ void app.whenReady().then(async () => {
   for (const [name, fn] of Object.entries(handlers))
     ipcMain.handle(name, async (_e, ...args) => {
       const since = Date.now()
-      const note = (error?: string) => log('app', name, name === 'chatAnswer' ? args.slice(0, 1) : args, { ms: Date.now() - since, error })
+      const note = (error?: string) => log('app', name, /^(chatAnswer|translate)/.test(name) ? args.slice(0, 1) : args, { ms: Date.now() - since, error })
       try {
         const ok = await fn(...args)
         if (!QUIET.test(name)) note()

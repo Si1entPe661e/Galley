@@ -1,11 +1,11 @@
 import { useShallow } from 'zustand/react/shallow'
 import { tr } from '../../shared/i18n'
 import { VersionName } from './LineKey'
-import { attempt, closeChat, comparable, comparisonOf, endCompare, get, nameOf, openChat, partway, proofed, set, settled, showCompare, togglePreview, useApp, versionOf, view, viewable } from '../state'
+import { attempt, closeChat, comparable, comparisonOf, endCompare, get, nameOf, openChat, partway, proofed, read, readingOf, set, settled, showCompare, togglePreview, useApp, versionOf, view, viewable } from '../state'
 import { IconButton, Segmented, Spinner } from './controls'
 import { Icon } from '../icon'
 import { leaving } from '../motion'
-import { zoomTo } from './panes'
+import { leave, zoomTo } from './panes'
 
 export function zoomBy(f: number) {
   const { zoom } = get()
@@ -14,8 +14,8 @@ export function zoomBy(f: number) {
 }
 
 export function Toolbar() {
-  const { folder, doc, comparing, mode, preview, zoom, sidebar, inspector } = useApp(
-    useShallow((s) => ({ folder: s.folder, doc: s.doc, comparing: comparisonOf(s), mode: s.mode, preview: s.preview, zoom: s.zoom, sidebar: s.sidebar, inspector: s.inspector }))
+  const { folder, doc, foreign, comparing, mode, preview, zoom, sidebar, inspector } = useApp(
+    useShallow((s) => ({ folder: s.folder, doc: s.doc, foreign: !!s.settings?.native && !!s.doc && s.foreign === s.doc.id, comparing: comparisonOf(s), mode: s.mode, preview: s.preview, zoom: s.zoom, sidebar: s.sidebar, inspector: s.inspector }))
   )
   const v = versionOf(doc)
   const compare = comparable(doc, v)
@@ -62,9 +62,11 @@ export function Toolbar() {
             >
               {v.building ? <Spinner size={13} /> : <Icon name="eye" size={0.84} />}
             </button>
+            {foreign && <Reader />}
             {comparing && <IconButton icon="xmark" label={tr('End Comparison', '结束比较', '結束比較')} size={0.7} onClick={endCompare} />}
           </div>
         )}
+        {doc && v && !compare && foreign && <div ref={leaving} className="group glass"><Reader /></div>}
       </div>
       <div className="cluster end">
         {doc && v && (
@@ -81,6 +83,23 @@ export function Toolbar() {
         )}
       </div>
     </div>
+  )
+}
+
+/** 译文放在哪里。 */
+function Reader() {
+  const reading = useApp(readingOf)
+  return (
+    <button
+      className="icon-button translate"
+      aria-label={tr('Translate', '翻译', '翻譯')}
+      title={tr('Translate', '翻译', '翻譯')}
+      aria-haspopup="menu"
+      aria-pressed={!!reading}
+      onClick={() => void window.api.readingMenu(reading).then((form) => form && leave(() => read(form === 'off' ? null : form)))}
+    >
+      <Icon name="translate" size={0.84} />
+    </button>
   )
 }
 

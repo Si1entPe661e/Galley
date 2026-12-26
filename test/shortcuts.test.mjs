@@ -54,7 +54,7 @@ test('⌘/ 列出快捷键，Esc 只关上列表，写到一半的批注还在',
     await ui.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 600))
     for (const language of ['zh', 'zh-Hant', 'en']) {
       await press(ui, 'Cmd+,')
-      await page.locator('.field', { hasText: /语言|語言|Language/ }).locator('select').selectOption(language)
+      await page.locator('.field').filter({ has: page.locator('> span', { hasText: /^(语言|語言|Language)$/ }) }).locator('select').selectOption(language)
       await press(ui, 'Cmd+/')
       await page.locator('.shortcuts h2', { hasText: { zh: '快捷键', 'zh-Hant': '鍵盤快速鍵', en: 'Keyboard Shortcuts' }[language] }).waitFor()
       await page.waitForTimeout(450)

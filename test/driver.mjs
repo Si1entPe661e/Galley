@@ -79,7 +79,7 @@ export const disk = (ui, how) =>
     globalThis.ill = how
   }, how)
 
-export async function launch({ fixture = 'paper', language = 'zh', env = {}, real = false, scheme = 'light', prepare, fresh = false, motion = false } = {}) {
+export async function launch({ fixture = 'paper', language = 'zh', native, env = {}, real = false, scheme = 'light', prepare, fresh = false, motion = false } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'zhupi-ui-'))
   process.once('exit', () => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
   const root = join(base, basename(fixture))
@@ -88,7 +88,7 @@ export async function launch({ fixture = 'paper', language = 'zh', env = {}, rea
   const data = join(base, 'data')
   mkdirSync(data)
   // fresh：第一次打开，还没有设置
-  if (!fresh) writeFileSync(join(data, 'settings.json'), JSON.stringify({ me: 'ann', name: 'Ann', model: null, effort: 'low', recents: [root], lastPdf: {}, ...(language && { language }) }))
+  if (!fresh) writeFileSync(join(data, 'settings.json'), JSON.stringify({ me: 'ann', name: 'Ann', model: null, effort: 'low', recents: [root], lastPdf: {}, ...(language && { language }), ...(native && { native }) }))
   return start(base, root, { ...(real ? {} : { ZHUPI_CODEX: resolve('test/fake-codex.mjs') }), ...env }, scheme, fresh ? '.start' : undefined, motion)
 }
 
