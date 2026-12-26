@@ -89,6 +89,9 @@ test('修改并进段落：只换那一句，其余的原样，公式跟着走',
   assert.deepEqual(revise([p], [{ ids: ['c1'], was, now: null, raw: false, at: p.parts }]), [])
   assert.equal(spoken('as in \\citet{nelson2004}.').text, 'as in nelson2004.')
   assert.deepEqual(spoken("Na\\\"ive ``work'' costs 5\\% --- see~\\ref{x}.", new Map([['\\ref{x}', '3']])).text, 'Naïve “work” costs 5% — see 3.')
+  assert.equal(spoken('na\\"{\\i}ve Stra\\ss e, hy\\-phen, \\textcolor{red}{new} {\\color{blue} words}').text, 'naïve Straße, hyphen, new words')
+  assert.equal(spoken('see \\href{https://a.b}{the site}\\nocite{x} and \\url{https://a.b}, as in \\citep{a,b}.').text, 'see the site and https://a.b, as in a, b.')
+  assert.deepEqual(spoken('one \\\\[2pt] $\\begin{matrix} a \\\\ b \\end{matrix}$ two'), { text: 'one \uE000 two', formulas: [{ tex: '\\begin{matrix} a \\\\ b \\end{matrix}' }] })
 })
 
 test('引点：连到右边的点后面不论写着什么，都不译，也不卡住', () => {
@@ -116,6 +119,15 @@ test('行号与页眉：审稿用的行号不算正文，页眉不译', () => {
   const all = said(cut(page(1, 'Cost of Noise'), page(13, 'Cost of Noise'), page(25, 'Cost of Noise')))
   assert.equal(all.length, 6)
   assert.ok(all.flat().every((t) => t === 'text' || (t.startsWith('We study') && t.endsWith('runway.') && !/\d/.test(t))))
+  // 开头的标题和另一栏图里的数字一样高，不当成页眉
+  const short = 'We study how the noise of an airport'
+  const [head] = said(cut([line('1 Results', 60, 90, 14, 'CMBX12'), ...Array.from({ length: 12 }, (_, i) => [line(short, 60, 120 + 12 * i), line(short, 330, 120 + 12 * i)]).flat(), line('1.0', 330, 91, 8)]))
+  assert.deepEqual(head, ['heading', '1 Results'])
+})
+
+test('字母隔开印的程序不译', () => {
+  const texts = said(cut([line(LONG, 100, 100), line('the opening.', 100, 112), line('d e f t r a i n ( model , data ) :', 100, 140), line(LONG, 100, 170), line('the opening.', 100, 182)]))
+  assert.deepEqual(texts.map((t) => t[1].slice(0, 8)), ['We study', 'We study'])
 })
 
 test('修改跨着几段：各归各的一段，条目的圆点留着', () => {

@@ -330,10 +330,16 @@ function furniture(pages: Line[][], sizes: [number, number][]) {
   for (const { row, foot, apart, on } of ends.flat()) {
     if (!on) continue
     const text = row.map((l) => l.text).join(' ')
-    // 各节换着写的页眉：带着页码，又离正文远
-    const running = !foot && (row.length > 1 || row[0].gaps > 0) && /(^\d{1,4}\s|\s\d{1,4}$)/.test(text) && apart > 1.25 * Math.max(pitch, row[0].size)
+    // 各节换着写的页眉：带着页码，又离正文远；粗的是这一页开头的标题，和另一栏图里的数字碰巧一样高
+    const running = !foot && !row.some((l) => l.bold) && (row.length > 1 || row[0].gaps > 0) && /(^\d{1,4}\s|\s\d{1,4}$)/.test(text) && apart > 1.25 * Math.max(pitch, row[0].size)
     for (const l of row) if (NUMBER.test(l.text) || seen.get(key(l))! > (apart > 1.25 * pitch ? 1 : 2) || running || (!foot && steady && Math.abs(l.base - at!) < 2)) l.skip = true
   }
+}
+
+/** 一个个字母隔开印的程序：d e f t r a i n。 */
+const apart = (text: string) => {
+  const lone = (text.match(/(?<!\p{L})[a-z](?: [a-z])+(?!\p{L})/gu) ?? []).join(' ').split(' ').length
+  return lone > 3 && lone > 0.55 * (text.match(/\p{L}+/gu)?.length ?? 0)
 }
 
 /** 分栏，并排出阅读的先后：通栏的文字把一页分成几截，每一截先左后右。 */
@@ -747,7 +753,7 @@ export function passagesOf(pages: { items: Glyphs[]; rules?: { x: number; y: num
     const heading = (b.lines.length < 4 && words < 30 && (large || head.bold) && !(tail.text.endsWith('.') && !NUMBERED.test(head.text))) || numbered || (short && REFERENCES.test(text))
     if (heading && letters(text) && (size > 0.95 * body || head.bold)) listed = REFERENCES.test(text)
     if (listed && !(heading && REFERENCES.test(text))) continue
-    if (authors.has(b) || labels.has(b) || b.lines.every((l) => l.mono)) continue
+    if (authors.has(b) || labels.has(b) || b.lines.every((l) => l.mono || apart(l.text))) continue
     const caption = CAPTION.test(head.text) || (LABELLED.test(head.text) && (centered || size < 0.95 * body || (/^algo/i.test(text) && !STOP.test(text) && !!blocks[n + 1]?.after)))
     const note = size < 0.95 * body && tail.base > 0.6 * sizes[head.page][1]
     // 图里零星的字
