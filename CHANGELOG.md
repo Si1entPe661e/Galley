@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.2 - 2026-12-26
+
 - Read a paper in your own language. Choose your native language under Get Started or in Settings → General, and a Translate button appears above papers written in another one. The translation goes below each paragraph, takes the place of the text, or sits on a second page beside the original. Equations, figures and tables stay as they are
 - It works in Before, After and Side by Side, with the edits marked on the translation too. Comment on a translated sentence and the comment is on the original one
 - Select a few words to see just those translated, in the comment box or, with the Select Text tool, next to the selection
