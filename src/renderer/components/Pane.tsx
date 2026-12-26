@@ -250,8 +250,8 @@ function stretch(canvas: HTMLCanvasElement, bent: Bent, [w]: [number, number], d
     // 让出来的地方接着上面的一行画：边框和底色不断开
     const next = bent.slabs.find((o) => o.x0 === s.x0 && o.x1 === s.x1 && o.y0 === s.y1)
     if (!next || next.dy <= s.dy) continue
-    // 上下几行里都有的才接：字和横线不会被拖长
-    const [reach, deep] = [Math.round(5 * k), Math.round((next.dy - s.dy) * k) + 1]
+    // 往上一整行里都有的才接：字和横线不会被拖长
+    const [reach, deep] = [Math.round(13 * k), Math.round((next.dy - s.dy) * k) + 1]
     for (let r = -reach; r <= 0; r += Math.max(1, Math.round(k / 2))) {
       const at = Math.min(canvas.height - 1, Math.max(0, y1 + r))
       ctx.globalCompositeOperation = r > -reach ? (dark ? 'darken' : 'lighten') : 'source-over'

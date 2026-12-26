@@ -429,6 +429,8 @@ test('译文只给人看：开不开翻译，发给 Codex 的修改请求、版�
       await ui.note('The main challenge', 'randomly assigned', 'Be more direct', 2)
       await ui.note('The rest of the paper', 'as follows', 'Shorter')
       assert.deepEqual(files(root), original, '只是看和批注，论文的文件一个字节也不变')
+      // 第一版在后台编译好以后，批注才带着源文件里的位置
+      await until(() => saved(ui).versions[0].synctex, '第一版编译好')
       await page.locator('.dock .primary').click()
       await ready(page, 2)
       await page.locator('.toolbar [role=radio]').nth(1).click()
