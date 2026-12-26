@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { entire } from '../src/shared/steps'
 import { type Row, called, folded, graph, joinable, keyOf, lineOf, rounds, rowsOf } from '../src/shared/tree'
+import type { Version } from '../src/shared/types'
 
 type V = { id: string; parentId: string | null; merged?: string[]; status: 'ready' | 'writing' | 'conflict' | 'compiling' | 'failed'; name?: string; starts?: boolean }
 const v = (id: string, parentId: string | null, more: Partial<V> = {}): V => ({ id, parentId, status: 'ready', ...more })
@@ -158,4 +160,13 @@ test('随意分支、合并、拆开，线总是从上往下，每一版都在�
       if (rows.length > 1) rows.forEach((r, i) => assert.equal(met.has(i), drawn(r), `第 ${i} 行 ${what}`))
     }
   }
+})
+
+test('合并过的版本又在原地改，再和同一版合并：两次合并互相交错，列表照样画得出来', () => {
+  const base = [v('1', null), v('2', '1', { name: 'Version 2' }), v('3', '2'), v('4', '1')]
+  for (const [a, b] of [['4', '3'], ['3', '4']])
+    for (const [c, d] of [['4', '2b'], ['2b', '4']]) {
+      const all = entire([...base, v('5', a, { merged: [b] }), { ...v('2b', '2', { name: 'Version 2' }), stays: true }, v('6', c, { merged: [d] })] as Version[])
+      for (const current of all) for (const open of [[], rounds(all).map(keyOf)]) assert.doesNotThrow(() => graph(all, rowsOf(all, current.id, new Set(open))))
+    }
 })

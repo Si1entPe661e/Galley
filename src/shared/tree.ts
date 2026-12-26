@@ -24,9 +24,27 @@ export function merges(versions: Node[]): Map<string, string> {
     const own = new Set([...past].filter((id) => !away.has(id)))
     for (const [id, head] of of) if (own.has(head)) own.add(id)
     // 和别处的合并互相交错时不收
-    if (![...own].some((id) => away.has(id))) for (const id of [...own, m.id]) of.set(id, m.id)
+    own.add(m.id)
+    if (![...own].some((id) => away.has(id)) && !tangled(all, own, of)) for (const id of own) of.set(id, m.id)
   }
   return of
+}
+
+/** 收成一行以后，会不会既在另一组前面，又在它后面：沿来路往上走，遇到一组就从整组接着往上，走回自己就是。 */
+function tangled(versions: Node[], own: Set<string>, of: Map<string, string>): boolean {
+  const byId = new Map(versions.map((v) => [v.id, v]))
+  const above = (id: string) => [byId.get(id)?.parentId, ...(byId.get(id)?.merged ?? [])].filter((x) => x != null)
+  const seen = new Set<string>()
+  const queue = [...own].flatMap(above).filter((id) => !own.has(id))
+  for (const id of queue) {
+    if (own.has(id)) return true
+    if (seen.has(id)) continue
+    seen.add(id)
+    queue.push(...above(id))
+    const head = of.get(id)
+    if (head && !own.has(head)) for (const [x, h] of of) if (h === head) queue.push(x)
+  }
+  return false
 }
 
 /** 起过名字的，是特意留下的一版。 */
