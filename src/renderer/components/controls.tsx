@@ -106,15 +106,17 @@ export const Select = (p: { value: string; onChange: (v: string) => void; childr
 /** 一行文字。离开、按回车或关掉面板时才算改好；清空了就还是原来的。 */
 export function TextField({ value, label, onChange }: { value: string; label: string; onChange: (s: string) => void }) {
   const [text, setText] = useState(value)
-  const now = useRef({ text, value, onChange })
-  now.current = { text, value, onChange }
+  const now = useRef({ text, onChange })
+  now.current = { text, onChange }
+  // 改好的那个；存下来之前 value 还是旧的
+  const last = useRef(value)
   const done = () => {
-    const { text, value, onChange } = now.current
+    const { text, onChange } = now.current
     const clean = text.trim()
-    if (clean && clean !== value) onChange(clean)
-    return clean || value
+    if (clean && clean !== last.current) onChange((last.current = clean))
+    return last.current
   }
-  useEffect(() => setText(value), [value])
+  useEffect(() => setText((last.current = value)), [value])
   useEffect(() => () => void done(), [])
   return (
     <input

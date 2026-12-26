@@ -36,6 +36,7 @@ test('第一次打开：检查 Codex 和 LaTeX，缺的给官网，装好后回�
     await input.fill(' ')
     await input.blur()
     assert.equal(await input.inputValue(), '小王')
+    for (let i = 0; i < 50 * slow && settings().name !== '小王'; i++) await page.waitForTimeout(50)
     assert.deepEqual([settings().me, settings().name], [me, '小王'])
     await row(page, 'Codex').locator('button').click()
     await row(page, 'LaTeX').locator('button').click()
