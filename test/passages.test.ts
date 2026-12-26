@@ -141,6 +141,16 @@ test('列挨得近的小表格：表头和各行都不译，图注照译', () =>
   assert.equal(texts.filter((t) => t.startsWith('We study')).length, 2)
 })
 
+test('写到一半换了页，下一页顶上是表格：越过它接着上一段', () => {
+  const texts = said(cut([line(LONG, 100, 700), line(NEXT, 100, 712)], [
+    line('Table 1. Homes by distance to the runway.', 180, 80),
+    ...[100, 112, 124].flatMap((y) => [line('Exposed', 180, y), line('0.042', 276, y), line('0.040', 362, y)]),
+    line('the runway opened. We then look at how many homes were sold in each of the quarters', 100, 160), line('after the opening.', 100, 172)
+  ]))
+  assert.deepEqual(texts.map((t) => t.length - 1), [3, 1])
+  assert.match(texts[0][2], /quiet before the runway opened\.$/)
+})
+
 test('表格下面的注释：窄栏里句子之间拉得很宽，不当成表格的一行', () => {
   const texts = said(cut([
     line(LONG, 100, 100), line('the opening.', 100, 112),

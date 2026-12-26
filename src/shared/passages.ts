@@ -786,9 +786,9 @@ export function passagesOf(pages: { items: Glyphs[]; rules?: { x: number; y: num
     out.push(passage)
     if (kind === 'caption') floated = true
     if (plain) (open = { passage, lines: [...b.lines], right: b.right }), (floated = false)
-    // 标题之后不会再接着上一段；后面还跟着公式的，也到此为止
+    // 标题之后不会再接着上一段；正文后面还跟着公式的，也到此为止
     else if (kind === 'heading') open = null
-    if (blocks[n + 1]?.after && blocks[n + 1].lines[0].page === head.page) open = null
+    if (plain && blocks[n + 1]?.after && blocks[n + 1].lines[0].page === head.page) open = null
   }
   // 只有一行的条目看不准缩进多少，跟着同一列里折了行的
   const text = (p: Passage) => p.parts[0].lines[0].x0 * sizes[p.parts[0].page - 1][0] + p.hang
