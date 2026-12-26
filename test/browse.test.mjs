@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { launch, reopen, slow } from './driver.mjs'
 
-const row = (page, name) => page.locator(`.files button[title="${name}"]`)
+const row = (page, name) => page.locator(`.files button[aria-label="${name}"]`)
 const title = (page, name) => page.waitForFunction((n) => document.querySelector('.folder span').textContent === n, name)
 const names = (page) => page.locator('.files button').evaluateAll((all) => all.map((b) => b.title))
 const color = (page, name) => row(page, name).locator('.icon').first().evaluate((e) => getComputedStyle(e).color)
@@ -77,7 +77,7 @@ test('逐级浏览，PDF 蓝色其余灰色，批注跟随 PDF', { timeout: 6000
     await page.locator('.up').nth(1).click()
     await title(page, 'paper')
     await page.locator('.up').nth(1).click()
-    await page.waitForFunction(() => document.querySelector('.files button[title="paper"]'))
+    await page.waitForFunction(() => document.querySelector('.files button[aria-label="paper"]'))
     await row(page, 'many').click()
     await title(page, 'many')
     assert.ok((await names(page)).length < 80)
@@ -87,7 +87,7 @@ test('逐级浏览，PDF 蓝色其余灰色，批注跟随 PDF', { timeout: 6000
     await row(page, 'other').click()
     await row(page, 'report').click()
     await row(page, 'note.pdf').click()
-    await page.waitForFunction(() => document.querySelector('.files button[title="note.pdf"]')?.getAttribute('aria-current') === 'true')
+    await page.waitForFunction(() => document.querySelector('.files button[aria-label="note.pdf"]')?.getAttribute('aria-current') === 'true')
     await page.waitForFunction(() => document.querySelector('.dock .primary')?.disabled)
     assert.ok(existsSync(join(ui.base, 'other/report/.galley')))
     assert.deepEqual(ui.errors, [])

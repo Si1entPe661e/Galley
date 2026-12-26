@@ -1,7 +1,15 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { locale, tr } from '../../shared/i18n'
 import { Icon, type SymbolName } from '../icon'
 import { useMention } from './Mention'
+
+/** 名字没有显示全时，停在上面看得到全名；显示全了就不再重复。 */
+export const whole = (name?: string) => ({
+  onMouseEnter: ({ currentTarget: el }: MouseEvent<HTMLElement>) => {
+    const cut = [el, ...el.querySelectorAll<HTMLElement>('*')].some((x) => x.clientWidth > 0 && x.scrollWidth > x.clientWidth + 1)
+    el.title = name && (cut || !el.innerText.includes(name)) ? name : ''
+  }
+})
 
 export function IconButton(p: {
   icon: SymbolName
@@ -28,7 +36,7 @@ export function IconButton(p: {
 
 export function Segmented<T extends string>(p: {
   value: T
-  options: { value: T; label: ReactNode; disabled?: boolean; name?: string }[]
+  options: { value: T; label: ReactNode; disabled?: boolean; name?: string; hint?: string }[]
   onChange: (v: T) => void
   label: string
 }) {
@@ -62,7 +70,8 @@ export function Segmented<T extends string>(p: {
           role="radio"
           aria-checked={o.value === p.value}
           aria-label={o.name}
-          title={o.name}
+          title={o.hint}
+          {...(o.hint ? {} : whole(o.name))}
           disabled={o.disabled}
           onClick={() => p.onChange(o.value)}
         >

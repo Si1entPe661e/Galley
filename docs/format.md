@@ -64,7 +64,7 @@ The rules below are what older releases can live with.
 
 **An instruction isn't a field.** "Private", "locked" or "deleted" on a comment means nothing to an older release, which shows it and sends it to Codex. Raise `needs`, or keep such things out of the lists it reads.
 
-**Objects are found by their hash.** Emptying Recently Deleted searches the records for 64-digit hashes and deletes the objects that don't come up. A hash that is shortened, encoded, or kept anywhere but in a plain `.json` file directly in `.galley/` counts as unused. If more than one person has worked on the paper, the TeX of the deleted versions stays: another Mac may have built on it and not have synced yet.
+**Objects are found by their hash.** When versions leave Recently Deleted for the Trash, Galley searches the records for 64-digit hashes and deletes the objects that don't come up. A hash that is shortened, encoded, or kept anywhere but in a plain `.json` file directly in `.galley/` counts as unused. If more than one person has worked on the paper, the TeX of the deleted versions stays: another Mac may have built on it and not have synced yet.
 
 **`sources` is for text.** It maps paths to objects in UTF-8. A byte that isn't UTF-8 is kept as one character, U+EE00 plus the byte, and `disk.ts` turns it back when the file is written. If most of a file is in another encoding, such as Latin-1 or GBK, that goes for every byte above 0x7F. Text Galley adds to such a file has its accents written the TeX way, `{\'e}` for é. Figures would need a field of their own.
 
@@ -106,7 +106,7 @@ If a record can't be read, Galley takes the newest of its own backups that can, 
 
 To go back by hand, quit Galley and copy a backup over the record.
 
-When someone empties Recently Deleted, the backups that mention those versions go as well, except for `.only.other`. Versions that are removed after 30 days stay in the backups for as long as those last.
+When someone moves what's in Recently Deleted to the Trash, the backups that mention those versions go as well, except for `.only.other`. Versions that move there after 30 days stay in the backups for as long as those last.
 
 ## Two Macs
 

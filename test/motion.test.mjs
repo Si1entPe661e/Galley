@@ -106,7 +106,7 @@ test('打开另一篇：点下去就有反应，没读完时放一张白纸，�
       const gate = new Promise((go) => (globalThis.go = go))
       all.set('openDoc', async (...a) => (await gate, real(...a)))
     })
-    await page.locator('.files button[title="other.pdf"]').click()
+    await page.locator('.files button[aria-label="other.pdf"]').click()
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     const now = await see()
     assert.deepEqual([now.row, now.away], ['other.pdf', true])

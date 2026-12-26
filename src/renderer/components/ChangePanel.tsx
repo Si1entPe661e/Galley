@@ -133,7 +133,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
           onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && roll()}
         />
         <Stepper value={count} onChange={setCount} max={6} />
-        <button className={`pill ${note.trim() ? 'main' : ''}`} disabled={!!change.rolling} onClick={roll}>
+        <button className={`pill ${note.trim() ? 'main' : ''}`} disabled={!!change.rolling} title={tr('Ask Codex for more options', '让 Codex 再写几个方案', '讓 Codex 再寫幾個方案')} onClick={roll}>
           {change.rolling ? <Spinner /> : null}{tr('Reroll', '再抽', '再抽')}
         </button>
       </footer>}

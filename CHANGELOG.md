@@ -7,6 +7,8 @@
 - Select a few words to see just those translated, in the comment box or, with the Select Text tool, next to the selection
 - The translation is only for reading. Your source files, versions, exported PDFs and what Codex gets when you submit are the same with or without it
 - <kbd>⌘5</kbd> goes between the original and the translation. Without a native language set, nothing changes
+- Versions that leave Recently Deleted go to the Mac's Trash, as a folder with the PDF, the TeX files and the comments. Before, Galley deleted them for good
+- Point at a button and it tells you what it does. Before, it repeated the name that was already on it
 
 ## 0.7.1 - 2026-12-26
 

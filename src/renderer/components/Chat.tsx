@@ -7,7 +7,7 @@ import { Before, awake, grow, leaving } from '../motion'
 import { attempt, chatContext, closeChat, useApp, versionOf } from '../state'
 import { Conflicts } from './Conflicts'
 import { Grip } from './Grip'
-import { GrowText, IconButton } from './controls'
+import { GrowText, IconButton, whole } from './controls'
 import { Markdown } from './Markdown'
 
 type Step = Extract<ChatItem, { type: 'step' }>
@@ -178,7 +178,7 @@ const Files = memo(function Files({ item }: { item: FileEdits }) {
     <div className={`edits ${item.state}`}>
       {item.files.map((f) => (
         <details key={f.path}>
-          <summary title={f.path}>
+          <summary {...whole(f.path)}>
             <Icon name="doc.plaintext" size={0.72} />
             <span>{f.path.split('/').pop()}</span>
             <ins>+{f.added}</ins>

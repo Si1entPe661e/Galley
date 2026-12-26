@@ -45,8 +45,8 @@ test('Skill 窗口：推荐跳转到 GitHub，可以收起；启停已有的', {
     await page.keyboard.press('Escape')
     await page.locator('.dock textarea').click()
     await page.keyboard.type('@')
-    await page.locator('.mention [title=linked]').waitFor()
-    assert.equal(await page.locator('.mention [title=polish]').count(), 0)
+    await page.locator('.mention [role=option]:has(b:text-is("linked"))').waitFor()
+    assert.equal(await page.locator('.mention [role=option]:has(b:text-is("polish"))').count(), 0)
     await page.keyboard.press('Escape')
 
     // 收起的状态会记住
@@ -66,12 +66,12 @@ test('Skill 窗口：推荐跳转到 GitHub，可以收起；启停已有的', {
 test('批注与整体要求用 @ 引用 Skill 和文件，内容随提交发给 Codex', { timeout: 90000 * slow }, async () => {
   const ui = await launch({ prepare })
   const { page } = ui
-  const options = () => page.locator('.mention [role=option]').evaluateAll((all) => all.map((o) => o.title))
+  const options = () => page.locator('.mention [role=option]').evaluateAll((all) => all.map((o) => o.querySelector('b').textContent))
   const box = page.locator('.composer textarea')
   try {
     await ui.select('Airports are important', 'for cities.')
     await page.keyboard.type('按@')
-    await page.locator('.mention [title=polish]').waitFor({ timeout: 30000 * slow })
+    await page.locator('.mention [role=option]:has(b:text-is("polish"))').waitFor({ timeout: 30000 * slow })
     if (process.env.SHOTS) await page.waitForTimeout(300), await ui.shot('mention')
     assert.deepEqual((await options()).slice(0, 2), ['linked', 'polish'])
 
@@ -100,7 +100,7 @@ test('批注与整体要求用 @ 引用 Skill 和文件，内容随提交发给 
     // 名称打全后，回车直接存下批注
     await ui.select('This paper look at', 'what happens')
     await page.keyboard.type('按@polish')
-    await page.locator('.mention [title=polish]').waitFor()
+    await page.locator('.mention [role=option]:has(b:text-is("polish"))').waitFor()
     await page.keyboard.press('Enter')
     await page.locator('.composer').waitFor({ state: 'detached' })
 

@@ -3,7 +3,7 @@ import { entire } from '../../shared/steps'
 import { type Doc, KEPT_DAYS } from '../../shared/types'
 import { attempt, set } from '../state'
 
-/** 还有几天清除。 */
+/** 还有几天移到废纸篓。 */
 const left = (at: number) => Math.max(1, Math.ceil(KEPT_DAYS - (Date.now() - at) / 86400000))
 
 /** 当前论文删掉的版本，可以放回去。 */
@@ -29,7 +29,7 @@ export function Deleted({ doc }: { doc: Doc | null }) {
           )
         })}
       </div>
-      <button className="pill danger" onClick={() => void attempt(window.api.emptyTrash(doc.id))}>{tr('Delete All', '全部删除', '全部刪除')}</button>
+      <button className="pill all" onClick={() => void attempt(window.api.emptyTrash(doc.id))}>{tr('Move All to Trash', '全部移到废纸篓', '全部丟到垃圾桶')}</button>
     </>
   )
 }

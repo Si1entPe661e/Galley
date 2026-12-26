@@ -7,6 +7,7 @@ import type { Codex } from '../src/main/codex'
 import { Docs } from '../src/main/docs'
 import { rootFor } from '../src/main/files'
 import { Away, type Places, Store, housed, sha256 } from '../src/main/store'
+import { into } from '../src/main/trash'
 import type { Doc, Settings, Version } from '../src/shared/types'
 
 const top = mkdtempSync(join(tmpdir(), 'galley-store-'))
@@ -80,11 +81,45 @@ test('删除的版本移到最近删除，连同后面的一起恢复；清空�
   assert.equal(doc.trash, undefined)
   assert.ok(gone.length === 3 && gone.every((sha) => !existsSync(store.objectPath(sha))))
   assert.ok(has(first) && has('c'), '还在用的不动')
+  // 到了废纸篓里：每个版本一个文件夹
+  const bin = join(p.userData, 'trash', 'main Deleted Versions')
+  assert.deepEqual(readdirSync(bin).sort(), ['Version 2', 'Version 3', 'Version 5'])
+  assert.equal(readFileSync(join(bin, 'Version 3', 'main.pdf'), 'utf8'), 'pdf of b')
   docs.restore(doc.id, 'a')
   assert.deepEqual(ids(), [first, 'c'])
 })
 
-test('最近删除满 30 天自动清掉，没满的留着；别的版本还在用的内容不删', async (t) => {
+test('移到废纸篓的版本：有 PDF、源文件和批注；移不过去就原样留着', async () => {
+  const p = paper()
+  let full = true
+  const seen: string[] = []
+  const put = into(join(p.base, 'bin'))
+  const docs = new Docs({ state: { models: [] }, on() {} } as unknown as Codex, p.userData, () => p.settings, async (path) => {
+    if (full) throw new Error('The Trash is full')
+    seen.push(path)
+    await put(path)
+  })
+  const doc = await docs.open(p.root, 'main.pdf')
+  const store: Store = (docs as any).entry(doc.id).store
+  const note = { id: 'n', kind: 'text', quote: 'a lot of', comment: 'Shorter', rects: [], pdf: null, pageSize: [1, 1], draws: 1, createdAt: 0, submitted: true } as Version['request'][number]
+  await grow(docs, doc, 'a', doc.versions[0].id, { name: 'For the 3/4 deadline', sources: { 'main.tex': await store.put('tex'), 'sections/intro.tex': await store.put('intro'), 'gone.tex': sha256('nowhere') }, request: [note], overall: 'British spelling' })
+  docs.remove(doc.id, 'a')
+  await assert.rejects(docs.emptyTrash(doc.id), /The Trash is full/)
+  assert.equal(doc.trash!.length, 1)
+  assert.ok(existsSync(store.objectPath(sha256('pdf of a'))))
+
+  full = false
+  await docs.emptyTrash(doc.id)
+  assert.equal(doc.trash, undefined)
+  assert.equal(seen.length, 1, '只移一次')
+  const at = join(p.base, 'bin', 'main For the 3-4 deadline')
+  const text = (f: string) => readFileSync(join(at, f), 'utf8')
+  assert.deepEqual(readdirSync(at).sort(), ['Comments.txt', 'main.pdf', 'main.tex', 'sections'])
+  assert.deepEqual([text('main.pdf'), text('main.tex'), text('sections/intro.tex')], ['pdf of a', 'tex', 'intro'])
+  assert.equal(text('Comments.txt'), '“a lot of”\nShorter\n\nBritish spelling\n')
+})
+
+test('最近删除满 30 天自动移到废纸篓，没满的留着；别的版本还在用的内容不删', async (t) => {
   const p = paper()
   const real = Date.now
   let ago = 0

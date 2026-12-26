@@ -86,7 +86,7 @@ export function Inspector() {
         <div ref={leaving} className="dock failed unroll">
           <p>{v.error && shown(v.error)}</p>
           <div className="actions">
-            {!v.merged && <button className="pill" onClick={() => stop(doc, v)}>{tr('Withdraw', '撤回', '撤回')}</button>}
+            {!v.merged && <button className="pill" title={tr('Take this back and keep its comments', '收回这次提交，批注都留着', '收回這次提交，註解都留著')} onClick={() => stop(doc, v)}>{tr('Withdraw', '撤回', '撤回')}</button>}
             <button className="primary" onClick={() => void attempt(window.api.retry(doc.id, v.id))}>{tr('Try Again', '重试', '重試')}</button>
           </div>
         </div>
@@ -97,7 +97,7 @@ export function Inspector() {
           <Groups doc={doc} v={v} groups={openGroups(v)} numbers={numbers} />
           <GrowText mention value={overall} placeholder={tr('Overall instructions', '整体要求', '整體要求')} onChange={(s) => set({ overall: s })} />
           <div className="actions">
-            <button className="pill sort" aria-label={tr('Group', '分组', '群組')} onClick={() => startGroup()}><Icon name="rectangle.stack" size={0.84} /><span>{tr('Group', '分组', '群組')}</span></button>
+            <button className="pill sort" aria-label={tr('Group', '分组', '群組')} title={tr('Give several comments one instruction', '给几条批注写一条共同的要求', '為幾則註解寫一條共同的要求')} onClick={() => startGroup()}><Icon name="rectangle.stack" size={0.84} /><span>{tr('Group', '分组', '群組')}</span></button>
             <Submit disabled={!pending.length && !overall.trim() && !writing} />
           </div>
         </div>
@@ -112,10 +112,11 @@ function Submit({ disabled }: { disabled: boolean }) {
   const { stays, keep } = useApp(useShallow((s) => ({ stays: stayable(s), keep: !!s.settings?.stay })))
   const stay = stays && keep
   const say = (stay: boolean) => (stay ? tr('Submit & Stay', '提交并留在本版', '提交並留在本版') : tr('Submit & Advance', '提交并推进', '提交並推進'))
+  const hint = (stay: boolean) => (stay ? tr('Codex edits this version in place', 'Codex 直接改这个版本', 'Codex 直接改這個版本') : tr('Codex makes the edits in a new version', 'Codex 改好以后另存为新版本', 'Codex 改好以後另存成新版本'))
   return (
     <>
-      <button className="primary" disabled={disabled} title={say(stay)} onClick={() => void submit(stay)}>{tr<ReactNode>(<>Submit<span className="rest"> & {stay ? 'Stay' : 'Advance'}</span></>, say(stay), say(stay))}</button>
-      {stays && <button className="pill" disabled={disabled} aria-label={say(!stay)} title={say(!stay)} onClick={() => void submit(!stay)}>{stay ? tr('Advance', '推进', '推進') : tr('Stay', '留在本版', '留在本版')}</button>}
+      <button className="primary" disabled={disabled} title={hint(stay)} onClick={() => void submit(stay)}>{tr<ReactNode>(<>Submit<span className="rest"> & {stay ? 'Stay' : 'Advance'}</span></>, say(stay), say(stay))}</button>
+      {stays && <button className="pill" disabled={disabled} aria-label={say(!stay)} title={hint(!stay)} onClick={() => void submit(!stay)}>{stay ? tr('Advance', '推进', '推進') : tr('Stay', '留在本版', '留在本版')}</button>}
     </>
   )
 }

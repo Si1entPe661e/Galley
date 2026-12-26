@@ -4,7 +4,7 @@ import type { FileItem, FileKind, Folder } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
 import { leaving } from '../motion'
 import { attempt, browse, openPdfEntry, useApp } from '../state'
-import { Spinner } from './controls'
+import { Spinner, whole } from './controls'
 
 const ICONS: Record<FileKind, SymbolName> = {
   folder: 'folder',
@@ -113,8 +113,8 @@ function Row({ file, current, going }: { file: FileItem; current: boolean; going
     <button
       data-kind={kind}
       className={going ? 'going' : ''}
-      title={name}
       aria-label={name}
+      {...whole(name)}
       aria-current={current}
       onClick={open}
       onDoubleClick={open ? undefined : launch}

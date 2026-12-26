@@ -147,8 +147,8 @@ for (const clean of [false, true]) test(`对照${clean ? '预览' : '标记'}：
 
 /** 去文件夹里的另一篇。 */
 async function paper(page, name, n) {
-  await page.locator(`.files button[title="${name}.pdf"]`).click()
-  await page.waitForFunction((name) => document.querySelector(`.files button[title="${name}.pdf"]`)?.getAttribute('aria-current') === 'true', name)
+  await page.locator(`.files button[aria-label="${name}.pdf"]`).click()
+  await page.waitForFunction((name) => document.querySelector(`.files button[aria-label="${name}.pdf"]`)?.getAttribute('aria-current') === 'true', name)
   await ready(page, n, 60000)
 }
 

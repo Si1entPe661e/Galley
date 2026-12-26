@@ -144,7 +144,7 @@ Update Source Files writes the version's TeX into your folder. If something ther
 
 Under each version's name is what you asked for, in your own words. A merge says which versions it brought together. On the line beside the names, a dot is one version and a capsule is a group.
 
-Deleting a version also deletes the ones made from it. They go to Settings → Recently Deleted, and Restore brings them all back, along with any deleted version they were made from. After 30 days they're removed for good, the next time you open the paper. Delete All does it right away. If you delete the wrong version, you can also click Undo in the message that appears.
+Deleting a version also deletes the ones made from it. They go to Settings → Recently Deleted, and Restore brings them all back, along with any deleted version they were made from. After 30 days they move to the Mac's Trash, and Move All to Trash does it right away. There you'll find a folder with the PDF, the TeX files and the comments of each version. If you delete the wrong version, you can also click Undo in the message that appears.
 
 To select more than one, hover over a version and click the circle at the end of its row. <kbd>⌘</kbd>-click and <kbd>⇧</kbd>-click work as well, and <kbd>Esc</kbd> clears the selection.
 

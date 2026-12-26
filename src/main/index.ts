@@ -1,6 +1,6 @@
 import { BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { existsSync } from 'node:fs'
-import { access, constants, cp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { access, constants, cp, mkdir, writeFile } from 'node:fs/promises'
 import { basename, join, relative, resolve } from 'node:path'
 import { locale, many, setLanguage, shown, tr } from '../shared/i18n'
 import { backdropOf } from '../shared/palettes'
@@ -13,7 +13,7 @@ import { Codex, message } from './codex'
 import { readSafely, replace } from './disk'
 import { Docs } from './docs'
 import { firstPdf, listFolder, rootFor } from './files'
-import { LOGS, OLD_STORES, moveIn } from './home'
+import { LOGS, OLD_STORES, TRASH, moveIn } from './home'
 import { clearLog, flushLog, log, logFolder, readLog, startLog } from './log'
 import { Broken } from './record'
 import { checkFolder, checkTex, fullName } from './setup'
@@ -21,6 +21,7 @@ import { listSkills } from './skills'
 import { Away, fillStores, uid, housed } from './store'
 import { clearCache, projectFiles } from './tex'
 import { Translator } from './translate'
+import { into } from './trash'
 import { Updater } from './update'
 import { usage } from './usage'
 
@@ -101,6 +102,8 @@ async function restore(): Promise<Folder | null> {
   return { ...(await browse(dir)), open: settings.pdf }
 }
 
+const trash = TRASH ? into(TRASH) : (path: string) => shell.trashItem(path)
+
 /** 示例论文放在应用数据里，不占用户的文件夹。 */
 const sample = () => join(app.getPath('userData'), 'Sample Paper')
 
@@ -110,7 +113,7 @@ async function startTour(): Promise<Folder> {
   if (settings.tour !== root || !existsSync(root)) {
     whenIdle()
     await docs.forget(root)
-    await rm(root, { recursive: true, force: true })
+    if (existsSync(root)) await trash(root)
     await cp(join(__dirname, 'sample'), root, { recursive: true })
     await saveSettings({ tour: root })
   }
@@ -345,7 +348,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   },
   restoreVersion: (id: string, versionId: string) => docs.restore(id, versionId),
   emptyTrash: async (id: string) => {
-    if (await confirm(tr('Permanently delete these versions?', '永久删除这些版本？', '永久刪除這些版本？'), tr('Delete', '删除', '刪除'))) await docs.emptyTrash(id)
+    if (await confirm(tr('Move these versions to the Trash?', '将这些版本移到废纸篓？', '將這些版本丟到垃圾桶？'), tr('Move to Trash', '移到废纸篓', '丟到垃圾桶'))) await docs.emptyTrash(id)
   },
   exportMenu: async (id: string, versionId: string) => {
     const doc = docs.get(id)
@@ -600,7 +603,7 @@ void app.whenReady().then(async () => {
   if (OLD_STORES) await fillStores(OLD_STORES, join(app.getPath('userData'), 'stores'))
   paint()
   nativeTheme.on('updated', () => win?.setBackgroundColor(backdrop()))
-  docs = new Docs(codex, app.getPath('userData'), () => settings)
+  docs = new Docs(codex, app.getPath('userData'), () => settings, trash)
   translator = new Translator(codex, join(app.getPath('userData'), 'translations'), () => ({ model: settings.model, effort: docs.effort(settings.model, 'low') }), (t) => send('translated', t))
   docs.on('doc', (d) => send('doc', d))
   docs.on('progress', (list) => send('progress', list))

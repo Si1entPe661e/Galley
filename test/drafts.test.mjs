@@ -7,8 +7,8 @@ import { answer, comments, disk, front, kept, launch, ready, reopen, row, saved,
 const twoPapers = (root) => copyFileSync(join(root, 'main.pdf'), join(root, 'other.pdf'))
 /** 换到这一篇，等它有 versions 个版本。 */
 async function go({ page }, name, versions) {
-  await page.locator(`.files button[title="${name}"]`).click()
-  await page.waitForFunction(([name, n]) => document.querySelector(`.files button[title="${name}"]`)?.getAttribute('aria-current') === 'true' && document.querySelectorAll('.tree li').length === n && !document.querySelector('.panes.away'), [name, versions])
+  await page.locator(`.files button[aria-label="${name}"]`).click()
+  await page.waitForFunction(([name, n]) => document.querySelector(`.files button[aria-label="${name}"]`)?.getAttribute('aria-current') === 'true' && document.querySelectorAll('.tree li').length === n && !document.querySelector('.panes.away'), [name, versions])
   await page.locator('.pane .textLayer span').first().waitFor()
 }
 const notes = ({ page }) => page.locator('.inspector .segmented button', { hasText: '批注' }).click()
@@ -141,7 +141,7 @@ test('提交：只写着第一条也能交；磁盘慢时连点两次、马上�
     await disk(ui, { ms: 400, first: 3 })
     await submit.click()
     await submit.click({ timeout: 300 }).catch(() => {})
-    await page.locator('.files button[title="other.pdf"]').click()
+    await page.locator('.files button[aria-label="other.pdf"]').click()
     await kept(ui, [[], ['只有这一条'], ['改成三线表']], 'main', asked)
     await kept(ui, [[]], 'other', () => asked('other'))
     assert.deepEqual(saved(ui).versions.map((v) => v.overall), ['', '', '语气平实'])

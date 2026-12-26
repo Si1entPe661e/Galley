@@ -97,8 +97,8 @@ function Menu({ field, found, pick, onPick, onChoose, onClose }: { field: RefObj
     }
   })
   useEffect(() => void box.current!.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }), [pick])
-  const option = (i: number, name: string, icon: 'puzzlepiece.extension' | 'doc.plaintext', main: string, side: string) => (
-    <div key={name + i} role="option" aria-selected={i === pick} title={name} onMouseMove={() => i !== pick && onPick(i)} onClick={() => onChoose(name)}>
+  const option = (i: number, name: string, icon: 'puzzlepiece.extension' | 'doc.plaintext', main: string, side: string, hint?: string) => (
+    <div key={name + i} role="option" aria-selected={i === pick} title={hint} onMouseMove={() => i !== pick && onPick(i)} onClick={() => onChoose(name)}>
       <Icon name={icon} size={0.74} />
       <b>{main}</b>
       <span>{side}</span>
@@ -108,11 +108,11 @@ function Menu({ field, found, pick, onPick, onChoose, onClose }: { field: RefObj
   return createPortal(
     <div ref={box} className="mention glass" role="listbox" aria-label={tr('Skills and files', 'Skill 和文件', 'Skill 和檔案')} onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => (e.preventDefault(), e.stopPropagation())}>
       {found.skills.length > 0 && <h3>{tr('Skills', 'Skill', 'Skill')}</h3>}
-      {found.skills.map((s, i) => option(i, s.name, 'puzzlepiece.extension', s.name, s.description))}
+      {found.skills.map((s, i) => option(i, s.name, 'puzzlepiece.extension', s.name, s.description, s.description))}
       {found.files.length > 0 && <h3>{tr('Files', '文件', '檔案')}</h3>}
       {found.files.map((f, i) => {
         const cut = f.lastIndexOf('/') + 1
-        return option(found.skills.length + i, f, 'doc.plaintext', f.slice(cut), f.slice(0, Math.max(0, cut - 1)))
+        return option(found.skills.length + i, f, 'doc.plaintext', f.slice(cut), f.slice(0, Math.max(0, cut - 1)), cut ? f : undefined)
       })}
     </div>,
     document.body

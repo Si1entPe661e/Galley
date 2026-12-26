@@ -46,16 +46,16 @@ export function Toolbar() {
               label={tr('View', '视图', '顯示方式')}
               value={mode}
               options={[
-                { value: 'old', label: tr('Before', '修改前', '修改前') },
-                { value: 'new', label: tr('After', '修改后', '修改後'), disabled: !viewable(v) },
-                { value: 'split', label: tr('Side by Side', '对照', '對照'), disabled: !viewable(v) }
+                { value: 'old', label: tr('Before', '修改前', '修改前'), hint: tr('The paper before these edits', '改动之前的论文', '改動之前的論文') },
+                { value: 'new', label: tr('After', '修改后', '修改後'), hint: tr('The paper with the edits marked', '改动之后的论文，标出改了哪里', '改動之後的論文，標出改了哪裡'), disabled: !viewable(v) },
+                { value: 'split', label: tr('Side by Side', '对照', '對照'), hint: tr('Before and after, one next to the other', '修改前后左右对着看', '修改前後左右對著看'), disabled: !viewable(v) }
               ]}
               onChange={(m) => settled(() => view(m))}
             />}
             <button
               className="icon-button"
               aria-label={tr('Preview', '预览', '預覽')}
-              title={tr('Preview', '预览', '預覽')}
+              title={tr('Preview the page without marks', '预览不带标记的页面', '預覽不帶標記的頁面')}
               aria-pressed={preview}
               disabled={!viewable(v) || (partway(v) && !!doc.main && !proofed(v).pdf)}
               onClick={() => settled(togglePreview)}
@@ -108,7 +108,7 @@ function ChatButton() {
     useShallow((s) => ({ open: s.chatOpen, running: !!s.chat?.running, asking: !!s.chat?.requests.length || versionOf(s.doc)?.status === 'conflict', news: s.chatNews }))
   )
   return (
-    <button className="group glass chat-button" aria-expanded={open} title="Chat" onClick={() => (open ? closeChat() : void openChat())}>
+    <button className="group glass chat-button" aria-expanded={open} title={tr('Talk with Codex about the paper', '和 Codex 聊这篇论文', '和 Codex 聊這篇論文')} onClick={() => (open ? closeChat() : void openChat())}>
       <Icon name="bubble.left" size={0.84} />
       <span>Chat</span>
       {asking ? <i className="mark ask" /> : running ? <Spinner size={11} /> : news ? <i className="mark" /> : null}

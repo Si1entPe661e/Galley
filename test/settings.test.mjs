@@ -102,16 +102,21 @@ test('删除版本先确认，能从最近删除恢复；菜单里写着快捷�
     await page.waitForFunction(() => document.querySelector('.tree [aria-current=true] span')?.textContent === '投稿')
     await ready(page, 2)
 
-    // 全部删除
+    // 全部移到废纸篓：整理成看得懂的文件夹，不由应用抹掉
     await tell(ui, { answer: 0 })
     await press(ui, 'Alt+Cmd+Backspace')
     await rows(page, 1)
     const objects = join(ui.root, '.galley/objects')
     const before = readdirSync(objects).length
     await press(ui, 'Cmd+,')
-    await page.getByRole('button', { name: '全部删除' }).click()
+    await page.getByRole('button', { name: '全部移到废纸篓' }).click()
     await page.locator('.nothing').waitFor()
     await until(() => readdirSync(objects).length < before)
+    assert.ok((await heard(ui, 'asked')).includes('将这些版本移到废纸篓？'))
+    const bin = join(ui.base, 'data', 'trash')
+    assert.deepEqual(readdirSync(bin), ['main 投稿'])
+    const kept = readdirSync(join(bin, 'main 投稿'))
+    assert.ok(['main.pdf', 'main.tex', '批注.txt'].every((f) => kept.includes(f)), kept.join())
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()
@@ -323,6 +328,24 @@ test('存储：换到别的文件夹再换回来；日志能看、能筛、能�
     await page.getByRole('radio', { name: '全部' }).click()
     await page.locator('.field', { hasText: '大小' }).getByRole('button', { name: '清除' }).click()
     await page.waitForFunction(() => document.querySelectorAll('.log li').length < 3)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('停在写着字的按钮上，说的是它做什么，不重复它的名字', { timeout: 90000 * slow }, async () => {
+  const ui = await launch({ language: 'en' })
+  const { page } = ui
+  const hints = () => page.locator('button:visible').evaluateAll((all) => all.map((b) => [b.innerText.replace(/\s+/g, ' ').trim(), b.title]).filter(([text, title]) => text && title))
+  try {
+    await ui.note('Airports are important', 'for cities.', 'Shorter')
+    for (const b of await page.locator('.files button').all()) await b.hover()
+    const said = await hints()
+    assert.deepEqual(said.filter(([text, title]) => title === text), [])
+    const of = (text) => said.find((x) => x[0] === text)?.[1]
+    assert.equal(of('Submit & Advance'), 'Codex makes the edits in a new version')
+    assert.equal(of('Group'), 'Give several comments one instruction')
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()

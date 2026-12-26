@@ -152,7 +152,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .primary.large { height: 44px; border-radius: 22px; padding: 0 28px; font-size: var(--head); }
 .pill { transition: background 0.18s, color 0.18s, filter 0.18s; height: 28px; border-radius: 14px; padding: 0 13px; background: var(--fill); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .pill:hover:not(:disabled) { background: var(--fill-2); }
-.pill.danger { justify-self: start; color: var(--red-text); }
+.pill.all { justify-self: start; }
 .pill.main { font-weight: 600; color: var(--on); background: var(--blue); }
 .pill.main:hover:not(:disabled) { filter: brightness(1.06); }
 .pill.main:active:not(:disabled) { background: var(--blue); filter: brightness(0.92); }

@@ -22,6 +22,7 @@ import { Press, type Sheet } from './press'
 import { Broken, Newer, emptyVersion } from './record'
 import { references } from './skills'
 import { CACHE } from './home'
+import { type Trash, bin, into } from './trash'
 import { type Places, Store, type Stray, damaged, sha256, uid } from './store'
 import { type BuildResult, type BuildOptions, type SyncSource, climb, collect, compile, findMain, guessEngine, limited, listMains, pdfProducer, pdfToSource, patience, readSource, severed, sourceToPdf, syncAt, twin, unread, whole } from './tex'
 
@@ -63,10 +64,12 @@ export class Docs extends EventEmitter {
   private timer: NodeJS.Timeout | null = null
   private codex: Codex
   private userData: string
+  private trash: Trash
   private settings: () => Settings
 
-  constructor(codex: Codex, userData: string, settings: () => Settings) {
+  constructor(codex: Codex, userData: string, settings: () => Settings, trash: Trash = into(join(userData, 'trash'))) {
     super()
+    this.trash = trash
     this.codex = codex
     this.userData = userData
     this.settings = settings
@@ -324,7 +327,7 @@ export class Docs extends EventEmitter {
     return list.flat()
   }
 
-  /** 忘掉一个文件夹里打开过的论文，连同它们的版本。 */
+  /** 忘掉一个文件夹里打开过的论文，它们的版本移到废纸篓；存在这个文件夹里面的，跟着文件夹走。 */
   forget(root: string): Promise<void> {
     return this.turn(root, async () => {
       for (const [id, e] of this.entries) {
@@ -333,7 +336,7 @@ export class Docs extends EventEmitter {
         this.entries.delete(id)
       }
       const dir = Store.find(root, this.places)
-      if (dir) await rm(dir, { recursive: true, force: true })
+      if (dir && !dir.startsWith(`${root}/`)) await this.trash(dir)
     })
   }
 
@@ -1079,11 +1082,18 @@ export class Docs extends EventEmitter {
     await this.purge(e, e.doc.trash?.filter((t) => t.at <= old)).catch((err) => log('app', 'expire', undefined, { error: message(err) }))
   }
 
-  /** 从最近删除里去掉这几次的，并删掉只有它们用到的内容。 */
+  /** 把最近删除里的这几次移到废纸篓，再清掉只有它们用到的内容。没有移成就都留着。 */
   private async purge(e: Entry, gone: Trashed[] | undefined) {
     const { doc, store } = e
     if (!gone?.length) return
-    const left = doc.trash!.filter((t) => !gone.includes(t))
+    const read = (sha: string) =>
+      store.get(sha).catch((err) => {
+        // 不在了或坏了的没有可移的；只是一时读不到，就先不动
+        if (existsSync(store.dir) && (!existsSync(store.objectPath(sha)) || err.message === damaged().message)) return null
+        throw err
+      })
+    await bin(doc, gone.flatMap((t) => t.versions), read, this.trash)
+    const left = doc.trash?.filter((t) => !gone.includes(t)) ?? []
     doc.trash = left.length ? left : undefined
     this.commit(e)
     const live = [...this.entries.values()].filter((x) => x.store.dir === store.dir).map((x) => JSON.stringify([x.doc, ...x.history.values()]))

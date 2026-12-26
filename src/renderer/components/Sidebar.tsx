@@ -89,11 +89,11 @@ function Picked({ doc }: { doc: Doc }) {
     <div ref={leaving} className="dock picked" role="group" aria-label={tr('Selected versions', '所选版本', '所選版本')}>
       <GrowText value={note} placeholder={tr('Merge instructions', '合并要求', '合併要求')} onChange={setNote} onEnter={merge} />
       <div className="actions">
-        <button className="pill" aria-pressed={comparing} onClick={() => (comparing ? endCompare() : void startCompare())}>{comparing ? tr('Done', '结束比较', '結束比較') : tr('Compare', '比较', '比較')}</button>
+        <button className="pill" aria-pressed={comparing} title={comparing ? undefined : tr('Show how these versions differ', '看这几个版本有什么不同', '看這幾個版本有什麼不同')} onClick={() => (comparing ? endCompare() : void startCompare())}>{comparing ? tr('Done', '结束比较', '結束比較') : tr('Compare', '比较', '比較')}</button>
         <button
           className="primary"
           disabled={busy || (!note.trim() && heads.length < 2)}
-          title={heads.length < 2 ? tr(`${nameOf(doc, heads[0])} already includes the others`, `${nameOf(doc, heads[0])} 已包含其余版本`, `${nameOf(doc, heads[0])} 已包含其餘版本`) : undefined}
+          title={heads.length < 2 ? tr(`${nameOf(doc, heads[0])} already includes the others`, `${nameOf(doc, heads[0])} 已包含其余版本`, `${nameOf(doc, heads[0])} 已包含其餘版本`) : tr('Combine these versions into a new one', '把这几个版本合成一个新版本', '把這幾個版本合成一個新版本')}
           onClick={merge}
         >
           {tr('Merge', '合并', '合併')}
