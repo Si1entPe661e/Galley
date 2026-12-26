@@ -14,7 +14,7 @@ export function IconButton(p: {
 }) {
   return (
     <button
-      className={`icon-button ${p.active ? 'active' : ''} ${p.className ?? ''}`}
+      className={`icon-button ${p.className ?? ''}`}
       aria-label={p.label}
       title={p.label}
       aria-pressed={p.active}

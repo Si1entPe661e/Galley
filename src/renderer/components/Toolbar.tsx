@@ -53,7 +53,7 @@ export function Toolbar() {
               onChange={(m) => settled(() => view(m))}
             />}
             <button
-              className={`icon-button ${preview ? 'active' : ''}`}
+              className="icon-button"
               aria-label={tr('Preview', '预览', '預覽')}
               title={tr('Preview', '预览', '預覽')}
               aria-pressed={preview}
