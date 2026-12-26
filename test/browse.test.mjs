@@ -6,7 +6,7 @@ import { launch, reopen, slow } from './driver.mjs'
 
 const row = (page, name) => page.locator(`.files button[aria-label="${name}"]`)
 const title = (page, name) => page.waitForFunction((n) => document.querySelector('.folder span').textContent === n, name)
-const names = (page) => page.locator('.files button').evaluateAll((all) => all.map((b) => b.title))
+const names = (page) => page.locator('.files button').evaluateAll((all) => all.map((b) => b.ariaLabel))
 const color = (page, name) => row(page, name).locator('.icon').first().evaluate((e) => getComputedStyle(e).color)
 
 test('逐级浏览，PDF 蓝色其余灰色，批注跟随 PDF', { timeout: 60000 * slow }, async () => {

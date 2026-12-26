@@ -91,7 +91,7 @@ test('打开另一篇：点下去就有反应，没读完时放一张白纸，�
   const { page, app } = ui
   const see = () =>
     page.evaluate(() => ({
-      row: document.querySelector('.files [aria-current=true]').title,
+      row: document.querySelector('.files [aria-current=true]').ariaLabel,
       away: !!document.querySelector('.panes.away'),
       blank: document.querySelectorAll('.blank:not(.leaving)').length,
       title: document.querySelector('.textLayer')?.textContent.slice(0, 24)

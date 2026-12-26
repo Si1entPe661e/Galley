@@ -10,7 +10,8 @@ export interface Rewrite {
   /** 是哪几处修改。 */
   ids: string[]
   was: string
-  now: string
+  /** 为空时换成了新的截图（表格和图），上面的文字不译。 */
+  now: string | null
   /** 不是 TeX。 */
   raw: boolean
   /** 原文在页面上的位置。 */
@@ -35,7 +36,7 @@ export function spoken(tex: string, labels?: Map<string, string>): { text: strin
     .replace(/\\footnote\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g, '')
     .replace(/\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\begin\{(equation|align|gather|multline|eqnarray|displaymath)\*?\}[\s\S]*?\\end\{\1\*?\}/g, ' ')
     .replace(/(?<!\\)\$((?:\\.|[^$\\])+)\$|\\\(([\s\S]*?)\\\)/g, (_, a, b) => (formulas.push({ tex: (a ?? b).trim() }), HOLE))
-    .replace(/\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, (m) => labels?.get(m) ?? '')
+    .replace(/\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, (m) => labels?.get(m) ?? /\{([^{}]*)\}$/.exec(m)![1])
     .replace(/\\(?:begin|end|vspace|hspace|input|include|includegraphics|bibliography)\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, ' ')
     .replace(/\\(["'`^~=.])\s*\{?\\?([a-zA-Z])\}?/g, (_, a, c) => (c + ACCENTS[a]).normalize('NFC'))
     .replace(/\\([%&$#_])/g, (_, c) => c)
@@ -134,6 +135,8 @@ function splice(p: Passage, { text, formulas, from }: ReturnType<typeof joined>,
     let n = 0
     for (const r of runs) {
       const [a, b] = [Math.max(s, n), Math.min(e, n + r.text.length)]
+      // 只删掉了句子里的几个词
+      if (r.ids && !r.text && n >= s && n <= e && from.some(([p, q]) => p < r.e && q > r.s && (p < r.s || q > r.e))) by.push(...r.ids)
       if (a < b) {
         const [x, y] = r.ids ? [r.s, r.e] : [r.s + a - n, r.s + b - n]
         if (r.ids) by.push(...r.ids)
@@ -143,16 +146,30 @@ function splice(p: Passage, { text, formulas, from }: ReturnType<typeof joined>,
     }
     return { text: body.replace(/\s+/g, ' ').trim(), formulas: own, at: [...old].flatMap((i) => p.sentences[i].at), ...(by.length && { by }) }
   })
-  return { ...p, sentences: sentences.filter((s) => s.text) }
+  // 整句删掉的没有留下文字，记着原来在哪两句之间
+  const own = new Set(sentences.flatMap((s) => s.by ?? []))
+  const cuts: NonNullable<Passage['cuts']> = []
+  let n = 0
+  for (const r of runs) {
+    if (r.ids && !r.text.trim()) cuts.push(...r.ids.filter((id) => !own.has(id)).map((id) => ({ id, after: sentencesIn(now.slice(0, n)).length - 1 })))
+    n += r.text.length
+  }
+  return { ...p, sentences: sentences.filter((s) => s.text), ...(cuts.length && { cuts }) }
 }
 
 /** 换上改过的文字；没有改动的段落还是原来那一个。labels 见 spoken。 */
 export function revise(passages: Passage[], rewrites: Rewrite[], labels?: Map<string, string>): Passage[] {
   const patches = new Map<Passage, Patch[]>()
   const texts = new Map<Passage, ReturnType<typeof joined>>()
+  const bare = new Set<Passage>()
   for (const r of rewrites) {
     const hit = passages.filter((p) => p.sentences.some((s) => covers(s, r.at)))
     if (!hit.length) continue
+    const next = r.now
+    if (next === null) {
+      hit.forEach((p) => bare.add(p))
+      continue
+    }
     for (const p of hit) if (!texts.has(p)) texts.set(p, joined(p))
     const whole = hit.map((p) => texts.get(p)!.text)
     let span = spanOf(whole.join('\n'), r)
@@ -162,7 +179,7 @@ export function revise(passages: Passage[], rewrites: Rewrite[], labels?: Map<st
       const at = (p: Passage, end: boolean) => texts.get(p)!.from[end ? p.sentences.findLastIndex((s) => covers(s, r.at)) : p.sentences.findIndex((s) => covers(s, r.at))]
       span = [at(first, false)[0], whole.slice(0, -1).reduce((n, t) => n + t.length + 1, 0) + at(last, true)[1]]
     }
-    const now = r.raw ? { text: r.now.replace(/\s+/g, ' ').trim(), formulas: [] } : spoken(r.now, labels)
+    const now = r.raw ? { text: next.replace(/\s+/g, ' ').trim(), formulas: [] } : spoken(next, labels)
     let n = 0
     const parts = hit.flatMap((p, i) => {
       // 条目开头的圆点和编号留着
@@ -171,12 +188,15 @@ export function revise(passages: Passage[], rewrites: Rewrite[], labels?: Map<st
       n += whole[i].length + 1
       return s < e ? [{ p, s, e, from, text: whole[i].slice(s, e) }] : []
     })
-    const own = parts.length > 1 && !r.raw ? shares(r.now.split(BREAK).map((t) => spoken(t, labels)).filter((q) => q.text), parts.map((q) => q.text)) : [now]
+    // 纯文字稿里标题与首句连成一句；前面整段没有改的，留在原处
+    while (r.raw && parts.length > 1 && now.text.startsWith(`${parts[0].text} `)) now.text = now.text.slice(parts.shift()!.text.length + 1)
+    const own = parts.length > 1 && !r.raw ? shares(next.split(BREAK).map((t) => spoken(t, labels)).filter((q) => q.text), parts.map((q) => q.text)) : [now]
     parts.forEach(({ p, s, e, from }, i) => {
       const q = own[i] ?? { text: '', formulas: [] }
       // 整条删掉的，圆点也不留
       patches.set(p, [...(patches.get(p) ?? []), { s: q.text || s > from ? s : 0, e, ids: r.ids, ...q }])
     })
   }
-  return patches.size ? passages.map((p) => (patches.has(p) ? splice(p, texts.get(p)!, patches.get(p)!) : p)) : passages
+  if (!patches.size && !bare.size) return passages
+  return passages.filter((p) => !bare.has(p)).map((p) => (patches.has(p) ? splice(p, texts.get(p)!, patches.get(p)!) : p))
 }

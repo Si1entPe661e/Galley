@@ -172,6 +172,7 @@ test('改过的版本：只看译文时译的是新的文字，点开能选方�
   const { page } = ui
   try {
     await ui.note('The main challenge', 'randomly assigned', '更直接', 2)
+    await ui.note('Households who dislike noise', 'land is cheap.', '删除')
     await page.locator('.dock .primary').click()
     await ready(page, 2)
     const views = page.locator('.toolbar [role=radio]')
@@ -185,6 +186,10 @@ test('改过的版本：只看译文时译的是新的文字，点开能选方�
     // 框围着译文
     const [box, text] = await Promise.all([page.locator('.boxes path[data-change]').first().boundingBox(), page.locator('.told [data-change]').first().boundingBox()])
     assert.ok(Math.abs(box.y + box.height / 2 - text.y - text.height / 2) < 8 && box.x <= text.x + 1)
+    // 整句删掉的，标在它前面那句的末尾
+    const gone = saved(ui).versions[1].changes.find((c) => !c.candidates[0]).id
+    const slit = await page.locator(`.boxes path[data-change="${gone}"]`).first().boundingBox()
+    assert.ok(slit.width < 14 && Math.abs(slit.x - box.x - box.width) < 14 && Math.abs(slit.y - box.y) < 8, JSON.stringify([slit, box]))
     await page.locator('.told [data-change]').first().click()
     await page.locator('.change-panel').waitFor()
     await page.keyboard.press('2')
@@ -195,8 +200,8 @@ test('改过的版本：只看译文时译的是新的文字，点开能选方�
     await pick(ui, BESIDE)
     await settled(page, 'new')
     assert.deepEqual(await page.locator('.pane').evaluateAll((ps) => ps.map((p) => [p.dataset.side, p.querySelectorAll('.told:not(.bench)').length > 0, p.dataset.sha])).then(([a, b]) => [a[0], a[1], b[0], b[1], a[2] === b[2]]), ['old', false, 'new', true, true])
-    // 左边是同一版的原文，标着同一处修改
-    assert.equal(await page.locator('.pane[data-side="old"] .mark').count(), 1)
+    // 左边是同一版的原文，标着同样的修改
+    assert.equal(await page.locator('.pane[data-side="old"] .mark').count(), 2)
     // 一起滚
     await page.locator('.pane[data-side="old"]').hover()
     await page.mouse.wheel(0, 500)

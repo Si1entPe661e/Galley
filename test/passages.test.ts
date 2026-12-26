@@ -79,6 +79,15 @@ test('修改并进段落：只换那一句，其余的原样，公式跟着走',
   // 整句删掉，这一段少一句
   assert.deepEqual(revise([p], [{ ids: ['c1'], was, now: '', raw: false, at: p.sentences[1].at }])[0].sentences.map((s) => s.text), [p.sentences[0].text])
   assert.equal(revise([p], [])[0], p)
+  // 删掉的标在它前后两句之间；只删句子里的几个词，标的还是那一句
+  const drop = (was: string, now = '') => revise([p], [{ ids: ['c1'], was, now, raw: true, at: p.sentences.filter((s) => s.text.includes(was)).flatMap((s) => s.at) }])[0]
+  assert.deepEqual(drop(p.sentences[0].text).cuts, [{ id: 'c1', after: -1 }])
+  assert.deepEqual(drop(p.sentences[1].text).cuts, [{ id: 'c1', after: 0 }])
+  const less = drop('that are close to a runway')
+  assert.deepEqual([less.cuts, less.sentences[0].by], [undefined, ['c1']])
+  // 换成截图的表格，上面的题注不译；没有读到编号的引文写出它的名字
+  assert.deepEqual(revise([p], [{ ids: ['c1'], was, now: null, raw: false, at: p.parts }]), [])
+  assert.equal(spoken('as in \\citet{nelson2004}.').text, 'as in nelson2004.')
   assert.deepEqual(spoken("Na\\\"ive ``work'' costs 5\\% --- see~\\ref{x}.", new Map([['\\ref{x}', '3']])).text, 'Naïve “work” costs 5% — see 3.')
 })
 

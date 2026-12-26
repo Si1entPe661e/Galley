@@ -146,6 +146,7 @@ interface Parsed {
   passages: Passage[]
   /** 各页上的文字。 */
   items: TextIndex['pages'][number]['items'][]
+  index: TextIndex
   /** 各页上画的横线和底色。 */
   drawn: Drawn[][]
 }
@@ -159,7 +160,8 @@ export function passagesFor(file: PdfFile): Promise<Passage[]> {
   let p = cut.get(file)
   if (!p) {
     p = (async () => {
-      const { pages } = await file.index
+      const index = await file.index
+      const { pages } = index
       const names = new Map<string, string>()
       const drawn: Drawn[][] = []
       for (const [i, { items }] of pages.entries()) {
@@ -170,7 +172,7 @@ export function passagesFor(file: PdfFile): Promise<Passage[]> {
         await turn(true)
       }
       const all = passagesOf(pages.map((p, i) => ({ items: p.items, rules: drawn[i].filter((d) => d.kind === 'rule') })), file.sizes, (f) => names.get(f ?? '') ?? '', portion)
-      made.set(file, { passages: all, items: pages.map((p) => p.items), drawn })
+      made.set(file, { passages: all, items: pages.map((p) => p.items), index, drawn })
       return all
     })()
     cut.set(file, p)

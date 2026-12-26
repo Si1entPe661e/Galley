@@ -641,7 +641,8 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
   const tints = useMemo(() => (after && !clean ? Object.fromEntries(changes.map((c) => [`--c-${c.id}`, tintOf(c)])) : {}), [after, clean, changes])
   const reset = form === 'below' && after ? changes.filter((c) => marks.get(c.id)?.blocks.length).map((c) => c.id).join() : ''
   const solid = useMemo(() => reset.split(',').flatMap((id) => regions.get(id) ?? []), [reset, regions])
-  const told = useTelling(file, form, native, rewrites, solid, near)
+  const located = (!after || (stacked?.map((x) => x.at) ?? changes).every((c) => regions.has(c.id))) && (!patched || layers.every((c) => patches.has(c.id)))
+  const told = useTelling(file, form, native, rewrites, located, solid, near)
   /** 分开以后各页的大小。 */
   const sizes = told?.sizes ?? file?.sizes ?? []
   // 下面三样把原来页面上的位置换成现在的

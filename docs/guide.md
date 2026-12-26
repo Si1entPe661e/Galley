@@ -5,6 +5,7 @@
 - [Comments](#comments)
 - [Skills](#skills)
 - [Reading the changes](#reading-the-changes)
+- [Reading in your language](#reading-in-your-language)
 - [Versions](#versions)
 - [Who did what](#who-did-what)
 - [Chat](#chat)

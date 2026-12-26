@@ -465,20 +465,22 @@ export function layOut(file: PdfFile, passages: Passage[], form: Exclude<Reading
     const out: Region[] = []
     const left = rs.map((r) => ({ page: r.page, lines: [...r.lines] }))
     for (const { p, o } of put) {
-      if (!meets(rs, p.sentences.flatMap((s) => s.at)) && !(change && p.sentences.some((s) => s.by?.includes(change)))) continue
-      const mine = p.sentences.flatMap((s, i) => ((change && s.by ? s.by.includes(change) : meets(rs, s.at)) ? o.spots[i] : []))
+      if (!meets(rs, p.parts) && !(change && p.sentences.some((s) => s.by?.includes(change)))) continue
+      const cut = change ? p.cuts?.find((c) => c.id === change) : undefined
+      const mine = cut ? [] : p.sentences.flatMap((s, i) => ((change && s.by ? s.by.includes(change) : meets(rs, s.at)) ? o.spots[i] : []))
       out.push(...mine)
       for (const r of left) r.lines = r.lines.filter((l) => !p.parts.some((q) => q.page === r.page && q.lines.some((k) => cross(l, k))))
-      // 整句删掉的，标在这一段的末尾
-      if (!mine.length && change) {
-        const last = o.spots.flat().at(-1)
-        const l = last?.lines.at(-1)
-        if (last && l) out.push({ page: last.page, lines: [{ ...l, x0: l.x1 + 0.003, x1: l.x1 + 0.007 }] })
+      // 整句删掉的，标在它前后两句之间
+      if (cut) {
+        const spots = o.spots[Math.max(0, cut.after)]
+        const at = cut.after < 0 ? spots[0] : spots.at(-1)
+        const l = cut.after < 0 ? at?.lines[0] : at?.lines.at(-1)
+        if (at && l) out.push({ page: at.page, lines: [cut.after < 0 ? { ...l, x0: l.x0 - 0.007, x1: l.x0 - 0.003 } : { ...l, x0: l.x1 + 0.001, x1: l.x1 + 0.005 }] })
       }
     }
     return merged([...left.filter((r) => r.lines.length), ...out]).map(shift)
   }
-  const gone = (rs: Region[]) => put.some(({ p }) => meets(rs, p.sentences.flatMap((s) => s.at)))
+  const gone = (rs: Region[]) => put.some(({ p }) => meets(rs, p.parts))
   const kept = new WeakMap<Region[], Region[]>()
   const bentBlocks = new WeakMap<Block, Block>()
   return {

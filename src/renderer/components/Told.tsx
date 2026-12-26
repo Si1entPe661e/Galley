@@ -5,7 +5,7 @@ import { type Rewrite, revise } from '../../shared/revise'
 import { type Bent } from '../../shared/warp'
 import { useTone } from '../dark'
 import { PLAIN } from '../locate'
-import { labelsOf } from '../marks'
+import { labelsOf, learn } from '../marks'
 import { still } from '../motion'
 import type { PdfFile, Region } from '../pdf'
 import { RTL, type Sheet, type Told, formulaAt, layOut, tagOf } from '../told'
@@ -17,14 +17,18 @@ const NONE: Rewrite[] = []
 
 export const bentKey = (b: Bent) => b.slabs.map((s) => `${s.x0} ${s.y1.toFixed(1)} ${s.dy.toFixed(1)}`).join(' ')
 
-/** 译文里也要换上的修改；表格和图照原样，不译。 */
+/** 译文里也要换上的修改；表格和图整个换成新的截图，不译。 */
 export const rewritten = (changes: Laid[], regions: Map<string, Region[]>): Rewrite[] => {
   const out = new Map<string, Rewrite>()
   for (const { at: { id, file, offset, original }, look, over } of changes) {
     const at = regions.get(id)
     // 改在别的修改之上时，选回原来的也和印着的不同
     const now = look.candidates[look.chosen] ?? (over ? look.original : null)
-    if (now === null || !at?.length || /\\begin\{(table|tabular|figure)/.test(original)) continue
+    if (now === null || !at?.length) continue
+    if (/\\begin\{(table|tabular|figure)/.test(original)) {
+      out.set(id, { ids: [id], was: original, now: null, raw: false, at })
+      continue
+    }
     const key = `${file} ${offset} ${original.length}`
     const same = over && out.get(key)
     // 几处改在同一块上，各自的 look 都已经含有别的几处
@@ -43,8 +47,8 @@ export function tell(file: PdfFile, form: Form, language: string, passages: Pass
   return layOut(file, passages, form, language, (p) => tellings(language, p), solid, stuck(), parsed.items, parsed.drawn)
 }
 
-/** form 为空时什么也不做。near 是眼前的几页，从 0 起；solid 是不能从中间分开的地方。 */
-export function useTelling(file: PdfFile | null, form: Form | null, language: string | undefined, rewrites: Rewrite[], solid: Region[], near: [number, number]): Told | null {
+/** form 为空时什么也不做。near 是眼前的几页，从 0 起；solid 是不能从中间分开的地方。placed 说明修改的位置都找到了。 */
+export function useTelling(file: PdfFile | null, form: Form | null, language: string | undefined, rewrites: Rewrite[], placed: boolean, solid: Region[], near: [number, number]): Told | null {
   const count = useTold()
   const [, ready] = useState<PdfFile | null>(null)
   const parsed = form ? passagesAt(file) : null
@@ -54,7 +58,12 @@ export function useTelling(file: PdfFile | null, form: Form | null, language: st
     void passagesFor(file).then(() => live && ready(file), () => {})
     return () => void (live = false)
   }, [form, file, parsed])
-  const passages = useMemo(() => (parsed && file ? revise(parsed.passages, rewrites, labelsOf(file)) : null), [parsed, keyOf(rewrites)])
+  const passages = useMemo(() => {
+    if (!parsed || !file) return null
+    // 编号先读出来，标记那边可能还没有轮到
+    for (const r of rewrites) if (!r.raw) learn(file, parsed.index, r.was, r.at[0].page)
+    return revise(parsed.passages, rewrites, labelsOf(file))
+  }, [parsed, keyOf(rewrites)])
   const last = useRef<{ file: PdfFile; key: string; bent: Bent[]; sizes: Told['sizes'] } | null>(null)
   const out = useMemo(() => {
     const now = passages && file && form && language ? tell(file, form, language, passages, form === 'below' ? solid : []) : null
@@ -70,10 +79,12 @@ export function useTelling(file: PdfFile | null, form: Form | null, language: st
   const me = useRef({}).current
   useEffect(() => {
     if (!passages || !language) return want(me, '', [])
+    // 修改的位置还没有找齐，先不要旧的那几句
+    if (!placed) return
     const timer = setTimeout(() => want(me, language, passages.filter((p) => p.parts.some((q) => q.page > near[0] && q.page <= near[1] + 1))), first.current ? 0 : 260)
     first.current = false
     return () => clearTimeout(timer)
-  }, [passages, language, near[0], near[1], count])
+  }, [passages, language, placed, near[0], near[1], count])
   useEffect(() => () => want(me, '', []), [])
   return out
 }

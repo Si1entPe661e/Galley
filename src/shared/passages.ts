@@ -77,6 +77,8 @@ export interface Passage {
   centered: boolean
   bold: boolean
   sentences: Sentence[]
+  /** 整句删掉的几处修改，原来接在第几句后面；最前面的为 -1。 */
+  cuts?: { id: string; after: number }[]
 }
 
 
@@ -99,9 +101,9 @@ const LABEL = '^(figure|fig\\.?|table|tab\\.?|algorithm|listing|scheme|exhibit|\
 /** 图注以编号开头；后面跟着动词的是正文。 */
 const CAPTION = new RegExp(`${LABEL}\\s*([.:|\\uff1a\\uff0e]|$)`, 'i')
 const LABELLED = new RegExp(`${LABEL}([.:]?\\s|$)`, 'i')
-const REFERENCES = /^[\d.\s]*(references?( and notes)?|bibliography|(works|literature) cited|literatur(verzeichnis)?|références( bibliographiques)?|bibliographie|referencias( bibliográficas)?|bibliograf[ií]a|referências( bibliográficas)?|riferimenti( bibliografici)?|referenties|literatuur|literatura|kaynaklar|kaynakça|daftar pustaka|tài liệu tham khảo|(список )?литератур[аы]|(список )?літератур[аи]|参考文献|參考文獻|참고\s?문헌)\s*$/i
+const REFERENCES = /^[\d.\s]*(references?( and notes)?|bibliography|(works|literature) cited|literatur(verzeichnis)?|références( bibliographiques)?|bibliographie|referencias( bibliográficas)?|bibliograf[ií]a|referências( bibliográficas)?|riferimenti( bibliografici)?|referenties|literatuur|literatura|kaynaklar|kaynakça|daftar pustaka|tài liệu tham khảo|(список )?литератур[аы]|(список )?літератур[аи]|\u53c2\u8003\u6587\u732e|\u53c3\u8003\u6587\u737b|참고\s?문헌)\s*$/i
 /** 摘要的标题。 */
-const ABSTRACT = /^(abstract|summary|zusammenfassung|kurzfassung|résumé|resumen|resumo|riassunto|sommario|samenvatting|streszczenie|özet|abstrak|tóm tắt|аннотация|анотація|реферат|摘\s*要|要\s*旨|概\s*要|초\s*록|요\s*약)(?!\p{L})/iu
+const ABSTRACT = /^(abstract|summary|zusammenfassung|kurzfassung|résumé|resumen|resumo|riassunto|sommario|samenvatting|streszczenie|özet|abstrak|tóm tắt|аннотация|анотація|реферат|\u6458\s*\u8981|\u8981\s*\u65e8|\u6982\s*\u8981|초\s*록|요\s*약)(?!\p{L})/iu
 const SECTION = /^(\d+(\.\d+)*\.?|[IVX]+\.)\s+\p{L}/u
 const NUMBERED = /^(\d+(\.\d+)*\.?|[A-Z](\.\d+)*\.?|[IVX]+\.|\(?[a-z]\)|appendix(\s+[A-Z])?|\u7b2c[\p{Script=Han}\d]+[\u7ae0\u8282\u7bc0])(\s+|$)/iu
 const MARKER = /^([•▪◦‣∙·–—]|\(?(\d{1,2}|[a-z]|[ivx]{1,4})[.)])(\s|$)/
@@ -709,7 +711,7 @@ export function passagesOf(pages: { items: Glyphs[]; rules?: { x: number; y: num
   // 图里的字：图注上面零零星星的几块，和正文一样大也不译
   const labels = new Set<Block>()
   blocks.forEach((c, n) => {
-    if (!/^(fig|图|圖)/i.test(c.lines[0].text) || !LABELLED.test(c.lines[0].text)) return
+    if (!/^(fig|\u56fe|\u5716)/i.test(c.lines[0].text) || !LABELLED.test(c.lines[0].text)) return
     for (let k = n - 1; k >= 0; k--) {
       const b = blocks[k]
       const [l] = b.lines
