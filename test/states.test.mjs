@@ -13,7 +13,8 @@ test('停止后批注回到待提交', { timeout: 60000 * slow }, async () => {
     await page.locator('.dock.run').waitFor()
     await page.locator('.dock.run [aria-label="停止"]').click()
     await page.waitForFunction(() => document.querySelectorAll('.tree li').length === 1)
-    assert.equal(await page.locator('.dock .primary').innerText(), '提交 1 条')
+    assert.ok(await page.locator('.dock .primary').isEnabled())
+    assert.equal(await page.locator('.inspector .row').count(), 1)
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()

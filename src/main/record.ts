@@ -4,7 +4,7 @@ import type { Annotation, Change, Doc, Group, Version } from '../shared/types'
 // 一篇论文的记录怎样写成文件、怎样读回来。新旧版本互相兼容的规则见 docs/format.md
 
 /** 这份应用写下的格式。存下的内容有变就加一。 */
-export const FORMAT = 2
+export const FORMAT = 3
 /** 至少认得哪一版格式，才能打开这份应用写下的。 */
 export const NEEDS = 1
 

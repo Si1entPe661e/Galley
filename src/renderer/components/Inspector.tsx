@@ -7,13 +7,13 @@ import { editedCells, tabular, tablesIn } from '../../shared/tables'
 import { authorsOf } from '../../shared/people'
 import { words } from '../../shared/text'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
-import { LAYOUT, attempt, changed, comparable, comparisonOf, get, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, roundName, scopeOf, set, startGroup, submit, toggleGrouped, tintOf, useApp, versionOf } from '../state'
+import { LAYOUT, attempt, changed, closeChat, comparable, comparisonOf, covered, get, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, scopesOf, set, startGroup, stayable, stepsIn, submit, tipOf, toggleGrouped, tintOf, useApp, versionOf, wholeName } from '../state'
 import { type Title, useTitles } from '../captions'
 import { Icon } from '../icon'
 import { awake, leaving, still } from '../motion'
 import { PLAIN, defines, partsOf } from '../../shared/looks'
 import { Grip } from './Grip'
-import { GroupBody, Grouping, Groups, Unit } from './Groups'
+import { GroupBody, Grouping, Groups } from './Groups'
 import { Legend, LineKey } from './LineKey'
 import { TexText, TitleText, render } from './TexText'
 import { Who } from './Who'
@@ -35,6 +35,7 @@ export function Inspector() {
   const clashes = v.status === 'conflict' ? v.changes.filter((c) => c.conflict).length : 0
   // 针对全文的，改好一处就列出一处
   const growing = partway(v) && !v.request.length
+  const comments = `${tr('Comments', '批注', '註解')}${pending.length ? ` ${pending.length}` : ''}`
   const view = comparing || clashes || growing ? 'changes' : !compare ? 'notes' : v.status !== 'ready' ? 'request' : tab
   return (
     <aside ref={awake} className={`inspector glass ${on ? '' : 'away'}`} inert={!on}>
@@ -45,14 +46,15 @@ export function Inspector() {
             value={tab}
             options={[
               { value: 'changes', label: tr('Changes', '修改', '修改') },
-              { value: 'notes', label: `${tr('Comments', '批注', '註解')}${pending.length ? ` ${pending.length}` : ''}` }
+              { value: 'notes', label: comments }
             ]}
             onChange={(t) => set({ tab: t, note: null })}
           />
         ) : (
-          <h2>{comparing ? tr('Differences', '差异', '差異') : clashes ? tr('Merge', '合并', '合併') : v.merged && view === 'request' ? tr('Merge instructions', '合并要求', '合併要求') : growing ? tr('Changes', '修改', '修改') : tr('Comments', '批注', '註解')}</h2>
+          <h2>{comparing ? tr('Differences', '差异', '差異') : clashes ? tr('Merge', '合并', '合併') : v.merged && view === 'request' ? tr('Merge instructions', '合并要求', '合併要求') : growing ? tr('Changes', '修改', '修改') : comments}</h2>
         )}
         <span className="space" />
+        {!comparing && <Past />}
         <IconButton icon="sidebar.right" label={tr('Hide Inspector', '隐藏检查器', '隱藏檢閱器')} onClick={() => set({ inspector: false })} />
       </div>
       {comparing && <Legend />}
@@ -83,7 +85,10 @@ export function Inspector() {
       {v.status === 'failed' && (
         <div ref={leaving} className="dock failed unroll">
           <p>{v.error && shown(v.error)}</p>
-          <button className="primary" onClick={() => void attempt(window.api.retry(doc.id, v.id))}>{tr('Try Again', '重试', '重試')}</button>
+          <div className="actions">
+            {v.stays && <button className="pill" onClick={() => stop(doc, v)}>{tr('Withdraw', '撤回', '撤回')}</button>}
+            <button className="primary" onClick={() => void attempt(window.api.retry(doc.id, v.id))}>{tr('Try Again', '重试', '重試')}</button>
+          </div>
         </div>
       )}
       {view === 'notes' && grouping && <Grouping group={grouping} pending={pending} />}
@@ -92,11 +97,8 @@ export function Inspector() {
           <Groups doc={doc} v={v} groups={openGroups(v)} numbers={numbers} />
           <GrowText mention value={overall} placeholder={tr('Overall instructions', '整体要求', '整體要求')} onChange={(s) => set({ overall: s })} />
           <div className="actions">
-            <button className="pill" onClick={() => startGroup()}>{tr('Group', '分组', '群組')}</button>
-            <button className="primary" disabled={!pending.length && !overall.trim() && !writing} onClick={() => void submit()}>
-              {pending.length ? tr(`Submit ${pending.length}`, `提交 ${pending.length} 条`, `提交 ${pending.length} 則`) : tr('Submit', '提交', '提交')}
-              <Unit n={pending.length} />
-            </button>
+            <button className="pill sort" aria-label={tr('Group', '分组', '群組')} onClick={() => startGroup()}><Icon name="rectangle.stack" size={0.84} /><span>{tr('Group', '分组', '群組')}</span></button>
+            <Submit disabled={!pending.length && !overall.trim() && !writing} />
           </div>
         </div>
       )}
@@ -105,22 +107,45 @@ export function Inspector() {
   )
 }
 
-/** 归成一组的，在这一版自己的修改和整组的修改之间切换；名字和版本列表里的一样。 */
+/** 大的照设置来，默认推进到新版本；小的是另一种，只管这一次。 */
+function Submit({ disabled }: { disabled: boolean }) {
+  const { stays, keep } = useApp(useShallow((s) => ({ stays: stayable(s), keep: !!s.settings?.stay })))
+  const stay = stays && keep
+  const say = (stay: boolean) => (stay ? tr('Submit & Stay', '提交并留在本版', '提交並留在本版') : tr('Submit & Advance', '提交并推进', '提交並推進'))
+  return (
+    <>
+      <button className="primary" disabled={disabled} title={say(stay)} onClick={() => void submit(stay)}>{tr<ReactNode>(<>Submit<span className="rest"> & {stay ? 'Stay' : 'Advance'}</span></>, say(stay), say(stay))}</button>
+      {stays && <button className="pill" disabled={disabled} aria-label={say(!stay)} title={say(!stay)} onClick={() => void submit(!stay)}>{stay ? tr('Advance', '推进', '推進') : tr('Stay', '留在本版', '留在本版')}</button>}
+    </>
+  )
+}
+
+/** 这个版本在原地改过几次时，打开它的历史；正在看以前的一次时亮着。 */
+function Past() {
+  const { doc, open } = useApp(useShallow((s) => ({ doc: s.saved!, open: s.history && !covered(s) })))
+  const steps = stepsIn(doc, doc.current)
+  if (steps.length < 2) return null
+  // 别的几次上有还没提交的批注
+  const waiting = steps.some((v) => v.id !== doc.current && pendingOf(v).length)
+  const show = () => (closeChat(), set({ history: true, open: null }))
+  return <IconButton icon="clock.arrow.circlepath" label={tr('History', '历史', '歷史記錄')} active={open} className={`clock ${tipOf(doc, doc.current) === doc.current ? '' : 'past'} ${waiting ? 'waiting' : ''}`} onClick={() => (open ? set({ history: false }) : leave(show))} />
+}
+
+/** 改过几次的版本、归成一组的，在这一次自己的修改和合起来的修改之间切换；名字和版本列表里的一样。 */
 function Scope() {
   const { saved, whole } = useApp(useShallow((s) => ({ saved: s.saved!, whole: s.compare?.whole ?? null })))
-  const key = whole ?? scopeOf(saved)
-  if (!key) return null
-  const [one, all] = [nameOf(saved, saved.current), roundName(saved, key)]
+  const keys = scopesOf(saved)
+  if (!keys.length) return null
+  const steps = stepsIn(saved, saved.current)
+  const n = steps.findIndex((v) => v.id === saved.current) + 1
+  const names = [steps.length > 1 ? tr(`Edit ${n}`, `第 ${n} 次`, `第 ${n} 次`) : nameOf(saved, saved.current), ...keys.map((key) => wholeName(saved, key))]
   return (
     <div ref={leaving} className="scope unroll">
       <Segmented
         label={tr('Changes from', '看哪些修改', '看哪些修改')}
-        value={whole ? 'all' : 'one'}
-        options={[
-          { value: 'one', label: <span>{one}</span>, name: one },
-          { value: 'all', label: <span>{all}</span>, name: all }
-        ]}
-        onChange={(to) => leave(() => void (to === 'all' ? goRound(key) : goVersion(saved.current)))}
+        value={whole ?? ''}
+        options={['', ...keys].map((value, i) => ({ value, label: <span>{names[i]}</span>, name: names[i] }))}
+        onChange={(key) => leave(() => void (key ? goRound(key) : goVersion(saved.current)))}
       />
     </div>
   )

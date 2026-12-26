@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { beside, interrupted, locale, many, shown, tr, unnamed } from '../shared/i18n'
 import { type Annotation, type Built, type Change, type Compared, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Progress, type Rect, type Reply, type Settings, type Span, type Trashed, type Version } from '../shared/types'
-import { common, compareSources, lineage, squash, tips } from '../shared/merge'
+import { common, compareSources, hunks, lineage, squash, tips } from '../shared/merge'
 import { textRects } from '../shared/sticky'
 import { folded, keyOf, lineOf, rounds } from '../shared/tree'
 import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
@@ -15,6 +15,7 @@ import { Captions } from './captions'
 import { type Codex, Stopped, type Stream, message } from './codex'
 import { ODD, type Rewrite, Stale, absent, decode, encode, fit, readTex, rewrite } from './disk'
 import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, PLAN_INSTRUCTIONS, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
+import { entire, settle, stepsOf } from '../shared/steps'
 import { asked, blank, join as merge, lacks, putBack, saw, unsure } from './join'
 import { log } from './log'
 import { Press, type Sheet } from './press'
@@ -163,6 +164,9 @@ export class Docs extends EventEmitter {
       return { now: next, left }
     }
     doc.versions = inTime(doc.versions)
+    const stayed = new Set(doc.versions.filter((v) => v.stays))
+    settle(doc.versions)
+    const of = stepsOf(doc.versions)
     const names = new Set<string>()
     for (const v of doc.versions) {
       // 那边做到一半的，不在这里做
@@ -170,8 +174,10 @@ export class Docs extends EventEmitter {
         await this.rescue(e, v)
         halted(v)
       }
-      // 两边各有一个 Version 3 时，后做的那个换个名字
-      if (met.added.length && names.has(v.name) && unnamed(v.name)) v.name = this.nextName(doc)
+      const [first] = of.get(v.id)!
+      if (first !== v) v.name = first.name
+      // 两边各有一个 Version 3，或者都在同一个版本里接着改过时，后做的那个换个名字
+      else if (met.added.length && names.has(v.name) && (unnamed(v.name) || (stayed.has(v) && !v.stays))) v.name = this.nextName(doc)
       names.add(v.name)
       // 撤销以后的样子里没有刚合进来的
       if (notes.get(v.id) !== JSON.stringify(notesOf(v))) this.remember(e, v)
@@ -408,6 +414,7 @@ export class Docs extends EventEmitter {
       await this.rescue(e, v)
       halted(v)
     }
+    settle(doc.versions)
     await this.mend(store, doc)
     return e
   }
@@ -630,27 +637,25 @@ export class Docs extends EventEmitter {
     if (pdf && whole(pdf) && !doc.versions.some((x) => x.pdf === sha256(pdf))) Object.assign(v, { pdf: await store.put(pdf), synctex: null, buildError: undefined })
   }
 
-  /** 在别处改成 after 的各处；改动太多或无法逐处还原时为空。 */
-  private edited(before: Record<string, string>, after: Record<string, string>): Change[] {
+  /** 从 before 改成 after 的各处，逐处换上去就是 after；比 most 多时为空。 */
+  private edited(before: Record<string, string>, after: Record<string, string>, most = 400): Change[] {
+    const change = (file: string, offset: number, original: string, text: string): Change => ({ id: uid(), annotationIds: [], file, offset, original, candidates: [text], chosen: 0, seen: false, rolling: 0 })
     const out: Change[] = []
     for (const [file, text] of Object.entries(before)) {
       const now = after[file]
       if (now === undefined || now === text) continue
       // 0.6.4 及以前丢了的字又有了，不算改过
-      if (ODD.test(now) && encode(now).toString() === text) {
-        before = { ...before, [file]: now }
-        continue
-      }
-      for (const s of compareSources(text, [text, now], /\.(tex|ltx|txt)$/i.test(file)))
-        out.push({ id: uid(), annotationIds: [], file, offset: s.offset, original: s.original, candidates: [s.texts[0]], chosen: 0, seen: false, rolling: 0 })
+      if (ODD.test(now) && encode(now).toString() === text) continue
+      const each = compareSources(text, [text, now], /\.(tex|ltx|txt)$/i.test(file)).map((s) => change(file, s.offset, s.original, s.texts[0]))
+      // 段落拆开或并起来时，逐句对不出来，改为逐段
+      const exact = paragraphs(this.applied({ [file]: text }, each)[file]) === paragraphs(now)
+      out.push(...(exact ? each : byParagraph(text, now).map((s) => change(file, s.offset, s.original, s.text))))
     }
-    if (out.length > 400) return []
-    const texts = this.applied(before, out)
-    return Object.keys(before).every((p) => !(p in after) || squash(texts[p]) === squash(after[p])) ? out : []
+    return out.length > most ? [] : out
   }
 
   private nextName(doc: Doc) {
-    let n = doc.versions.length + 1
+    let n = entire(doc.versions).length + 1
     while (all(doc).some((v) => v.name === `Version ${n}` || v.name === `版本 ${n}`)) n++
     return tr(`Version ${n}`, `版本 ${n}`, `版本 ${n}`)
   }
@@ -944,7 +949,7 @@ export class Docs extends EventEmitter {
   rename(id: string, versionId: string, name: string) {
     const e = this.entry(id)
     const clean = name.trim()
-    if (clean) this.version(e, versionId).name = clean
+    if (clean) for (const v of this.steps(e, versionId)) v.name = clean
     this.commit(e)
   }
 
@@ -952,9 +957,10 @@ export class Docs extends EventEmitter {
 
   fold(id: string, versionIds: string[]) {
     const e = this.entry(id)
-    const line = lineOf(e.doc.versions, versionIds)
+    const versions = entire(e.doc.versions)
+    const line = lineOf(versions, versionIds.map((x) => this.steps(e, x)[0].id))
     if (!line) return
-    const to = folded(e.doc.versions, line)
+    const to = folded(versions, line)
     for (const v of e.doc.versions) if (to.has(v.id)) v.starts = to.get(v.id)
     this.commit(e)
   }
@@ -962,14 +968,14 @@ export class Docs extends EventEmitter {
   /** 从这一版另起一组，或并入上一组；合并的结果则是不收、或收起合并前的各版。 */
   split(id: string, versionId: string, starts: boolean) {
     const e = this.entry(id)
-    this.version(e, versionId).starts = starts
+    this.steps(e, versionId)[0].starts = starts
     this.commit(e)
   }
 
   ungroup(id: string, key: string) {
     const e = this.entry(id)
-    const round = rounds(e.doc.versions).find((r) => keyOf(r) === key) ?? []
-    for (const v of round.at(-1)?.merged?.length ? round.slice(-1) : round.slice(1)) v.starts = true
+    const round = rounds(entire(e.doc.versions)).find((r) => keyOf(r) === key) ?? []
+    for (const v of round.at(-1)?.merged?.length ? round.slice(-1) : round.slice(1)) this.version(e, v.id).starts = true
     this.commit(e)
   }
 
@@ -977,6 +983,11 @@ export class Docs extends EventEmitter {
     const e = this.entry(id)
     this.version(e, key).round = name.trim() || undefined
     this.commit(e)
+  }
+
+  /** 它所在的版本在原地改过的每一次，从头到尾。 */
+  private steps(e: Entry, versionId: string): Version[] {
+    return stepsOf(e.doc.versions).get(this.version(e, versionId).id)!
   }
 
   descendants(id: string, versionId: string): Version[] {
@@ -989,13 +1000,13 @@ export class Docs extends EventEmitter {
     return out
   }
 
-  /** 连同其后的版本一起移到最近删除。 */
+  /** 一整个版本连同其后的，一起移到最近删除。 */
   remove(id: string, versionId: string) {
     const e = this.entry(id)
     const { doc } = e
-    const v = this.version(e, versionId)
+    const [v] = this.steps(e, versionId)
     if (!v.parentId) return
-    const gone = [v, ...this.descendants(id, versionId)]
+    const gone = [v, ...this.descendants(id, v.id)]
     const ids = new Set(gone.map((x) => x.id))
     const links = Object.fromEntries(all(doc).filter((x) => !ids.has(x.id) && x.merged?.some((m) => ids.has(m))).map((x) => [x.id, x.merged!]))
     const kept = structuredClone(gone)
@@ -1027,9 +1038,10 @@ export class Docs extends EventEmitter {
     const was = new Map(doc.versions.map((v) => [v, v.annotations]))
     putBack(doc, versionId)
     doc.versions = inTime(doc.versions)
+    settle(doc.versions)
     // 删除时回到待提交的批注，又算作已提交了
     for (const [v, annotations] of was) if (v.annotations !== annotations) this.remember(e, v)
-    if (doc.versions.some((v) => v.id === versionId)) this.select(id, versionId)
+    if (doc.versions.some((v) => v.id === versionId)) this.select(id, this.steps(e, versionId).at(-1)!.id)
   }
 
   async emptyTrash(id: string) {
@@ -1065,16 +1077,18 @@ export class Docs extends EventEmitter {
 
   // 修改
 
-  async submit(id: string, versionId: string, overall: string) {
+  /** stay 时在原地接着改，不另起一个版本。原稿和已经改过的那几次不在原地改。 */
+  async submit(id: string, versionId: string, overall: string, stay = false) {
     const e = this.entry(id)
     const base = this.version(e, versionId)
     const batch = base.annotations.filter((a) => !a.submitted)
     // 没有批注时，整体要求针对全文
     if (!batch.length && !overall.trim()) return
+    const own = this.steps(e, versionId)
+    const here = stay && !!base.parentId && own.at(-1) === base
     const v = this.blank(e.doc, {
       parentId: base.id,
-      starts: e.doc.wrote === base.id || undefined,
-      name: this.nextName(e.doc),
+      ...(here ? { stays: true, name: own[0].name } : { starts: own.some((x) => x.id === e.doc.wrote) || undefined, name: this.nextName(e.doc) }),
       status: 'writing',
       request: inOrder(batch).map((a) => ({ ...structuredClone(a), submitted: true })),
       asked: within(base.groups, batch),
@@ -1108,8 +1122,8 @@ export class Docs extends EventEmitter {
   stop(id: string, versionId: string) {
     const e = this.entry(id)
     const v = this.version(e, versionId)
-    // 点下去时刚好做完的，留着
-    if (v.status !== 'writing' && v.status !== 'compiling') return
+    // 点下去时刚好做完的，留着；在原地没有改成的，可以撤回
+    if (v.status !== 'writing' && v.status !== 'compiling' && !(v.stays && v.status === 'failed')) return
     e.aborts.get(versionId)?.abort()
     if (v.status !== 'writing' || !v.changes.some((c) => c.conflict)) {
       if (v.parentId) this.drop(e, [v, ...this.descendants(id, versionId)])
@@ -1117,6 +1131,56 @@ export class Docs extends EventEmitter {
     }
     v.status = 'conflict'
     this.commit(e)
+  }
+
+  /** 恢复到一个版本里的某一次：在最后添上一样的一次，中间的都留着。 */
+  async revert(id: string, versionId: string) {
+    const e = this.entry(id)
+    const { doc, store } = e
+    const to = this.version(e, versionId)
+    // 没有改成的不算
+    const last = this.steps(e, versionId).findLast((v) => v.status === 'ready')
+    if (!last || to.status !== 'ready') return
+    const [after, before] = [await store.texts(to), await store.texts(last).catch(() => null)]
+    // 读的时候又接着改了，或者换成了别处改过的那份
+    if (this.entry(id) !== e || !doc.versions.includes(to)) return
+    const own = this.steps(e, versionId)
+    const rest = own.slice(own.indexOf(last) + 1)
+    if (rest.some((v) => v.status !== 'failed')) return
+    if (rest.length) this.drop(e, rest)
+    if (isDeepStrictEqual(last.sources, to.sources)) return this.select(id, last.id)
+    // 还没有提交的批注都跟过去，不管是看着哪一次时写的；最近一次的排在前面
+    const from = own.slice(0, own.indexOf(last) + 1).reverse().filter((v) => v === last || v === to || pending(v).length)
+    const groups: Group[] = []
+    for (const g of from.flatMap(openGroups)) {
+      // 空着的组每一次里都有一份，合成一个
+      const twin = groups.find((x) => x.id === g.id)
+      if (twin) twin.notes = [...new Set([...twin.notes, ...g.notes])]
+      else groups.push({ ...g, ...(groups.some((x) => x.letter === g.letter) && { letter: nextLetter(groups) }) })
+    }
+    const v = this.blank(doc, {
+      parentId: last.id,
+      stays: true,
+      back: to.id,
+      name: own[0].name,
+      sources: { ...to.sources },
+      ...(to.building ? {} : built(to)),
+      late: to.late,
+      buildError: to.buildError,
+      knownErrors: [...to.knownErrors],
+      changes: before ? this.edited(before, after, Infinity) : [],
+      annotations: from.flatMap(pending).map(({ parentRects, changeIds, ...a }) => a),
+      groups
+    })
+    v.changes = signed(v)
+    if (v.pdf && v.changes.length) v.builds[key(v)] = built(v)
+    for (const x of from) {
+      x.annotations = x.annotations.filter((a) => a.submitted)
+      x.groups = within(x.groups, x.annotations)
+      this.remember(e, x)
+    }
+    doc.versions.push(v)
+    this.select(id, v.id)
   }
 
   private async sync({ doc, store }: Entry, v: Version): Promise<SyncSource> {
@@ -1139,11 +1203,12 @@ export class Docs extends EventEmitter {
       if (text !== undefined) return { file: c.file, line: text.slice(0, landed(base.changes, c)).split('\n').length }
     }
     const at = textRects(a)[0] ?? a.rects[0]
-    // 写好以后又换了方案的，位置在换之前的那份 PDF 里；那份已经不在了，就看现在这份
-    const own = Object.values(base.builds).find((b) => a.pdf && b.pdf === a.pdf && b.synctex) ?? base
+    // 写好以后又换了方案的，位置在换之前的那份 PDF 里；写好以后恢复过的，在恢复之前的那一次里。都不在了，就看现在这份
+    const made = [base, ...e.doc.versions].flatMap((v) => [v, ...Object.values(v.builds)].map(({ pdf, synctex }) => ({ ...v, pdf, synctex })))
+    const own = made.find((b) => a.pdf && b.pdf === a.pdf && b.synctex) ?? base
     if (!own.pdf || !own.synctex || !at) return null
     try {
-      return await pdfToSource(await this.sync(e, { ...base, pdf: own.pdf, synctex: own.synctex }), at, a.pageSize)
+      return await pdfToSource(await this.sync(e, own), at, a.pageSize)
     } catch {
       return null
     }
@@ -1686,7 +1751,7 @@ export class Docs extends EventEmitter {
       copy.createdAt = Date.now()
       copy.origin = 'edit'
       copy.annotations = []
-      copy.groups = copy.starts = copy.round = undefined
+      copy.groups = copy.starts = copy.round = copy.stays = copy.back = undefined
       this.remember(e, copy)
       e.doc.versions.push(copy)
       e.doc.current = copy.id
@@ -1903,6 +1968,27 @@ const unsaved = (name: string, err: any) =>
   err instanceof Newer
     ? new Newer(name)
     : new Error(err.code === 'ENOSPC' ? tr(`Couldn’t save “${name}”: the disk is full`, `无法保存“${name}”：磁盘已满`, `無法儲存「${name}」：磁碟已滿`) : tr(`Couldn’t save “${name}”`, `无法保存“${name}”`, `無法儲存「${name}」`))
+
+/** 只比较文字和分段，其余的空白不算。 */
+const paragraphs = (s: string) => s.split(/\n\s*\n/).map(squash).filter(Boolean).join('\n\n')
+
+/** 逐段对齐后不同的各段，换上去和 now 一字不差。 */
+function byParagraph(was: string, now: string): { offset: number; original: string; text: string }[] {
+  const cut = (s: string) => s.split(/(?<=\n[ \t]*\n)(?=[ \t]*\S)/)
+  const [a, b] = [cut(was), cut(now)]
+  const out: { i: number; j: number; k: number; l: number }[] = []
+  for (const { i, j, k, l } of hunks(a, b)) {
+    // 只是多出来的，连着旁边的一段，才有地方标
+    const h = i < j ? { i, j, k, l } : i ? { i: i - 1, j, k: k - 1, l } : { i, j: j + 1, k, l: l + 1 }
+    const last = out.at(-1)
+    if (last && h.i < last.j) Object.assign(last, { j: h.j, l: h.l })
+    else out.push(h)
+  }
+  return out.map((h) => ({ offset: a.slice(0, h.i).join('').length, original: a.slice(h.i, h.j).join(''), text: b.slice(h.k, h.l).join('') }))
+}
+
+/** 还没有提交的批注。 */
+const pending = (v: Version) => v.annotations.filter((a) => !a.submitted)
 
 /** 正在修改、编译或再抽。 */
 const working = (v: Version) => v.status === 'writing' || v.status === 'compiling' || v.building || v.changes.some((c) => c.rolling > 0)

@@ -26,6 +26,8 @@
     "author": "string (optional)",
     "parentId": "string | null",
     "merged": "string[] (optional)",
+    "stays": "boolean (optional)",
+    "back": "string (optional)",
     "starts": "boolean (optional)",
     "round": "string (optional)",
     "name": "string",

@@ -37,6 +37,7 @@ A record starts with two numbers.
 | --- | --- | --- |
 | 1 | 0.5.4 to 0.6.4 | 0.5.8: `pen`, `ink`. 0.5.9: `groups`, `asked`. 0.5.12: `inputs`, `pace`, `late`, `proofs`. 0.6.0: `trash`. 0.6.2: `wrote`, `starts`, `round`, `spot`, `undo`, `redo`, and `note` as a `kind` |
 | 2 | 0.7.0 | `format`, `needs`, `people`, `author`, `saves`, and `inputs` on the versions and `builds` where `\includeonly` leaves chapters out |
+| 3 | 0.7.1 | `stays` and `back` on versions |
 
 Records in format 1 have neither number, and the releases that write them don't check for one.
 
@@ -68,6 +69,14 @@ The rules below are what older releases can live with.
 **`sources` is for text.** It maps paths to objects in UTF-8. A byte that isn't UTF-8 is kept as one character, U+EE00 plus the byte, and `disk.ts` turns it back when the file is written. If most of a file is in another encoding, such as Latin-1 or GBK, that goes for every byte above 0x7F. Text Galley adds to such a file has its accents written the TeX way, `{\'e}` for é. Figures would need a field of their own.
 
 **Some places don't last.** `proofs`, `building`, `rolling`, `undo` and `redo` start over when a paper is opened, and `Rect`, `Conflict` and `Trashed` are built again when things change. Don't keep anything there that has to survive. A field that a version and an entry in its `builds` both have, such as `inputs`, has to describe the PDF: 0.6.4 and earlier copy one over the other when someone picks another option.
+
+## Versions edited in place
+
+Every submission is saved as a `Version` of its own, also when it stays on the version it was made from. `stays` then says that it belongs with its parent, and `steps.ts` puts the two together for the list. A Galley up to 0.7.0 shows them as separate versions with the same name.
+
+Such a version is a single line. If two versions with `stays` have the same parent, because two Macs edited at the same time or 0.7.0 copied one, the first belongs to it and the other becomes a version of its own. `settle()` clears its `stays`. It does the same where the parent is the original or is gone.
+
+`back` is the id of the version whose content was restored. That version can be in the same line only, but don't count on finding it.
 
 ## When older versions can't open it
 

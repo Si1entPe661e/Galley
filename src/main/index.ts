@@ -5,8 +5,9 @@ import { basename, join, relative, resolve } from 'node:path'
 import { locale, many, setLanguage, shown, tr } from '../shared/i18n'
 import { backdropOf } from '../shared/palettes'
 import { type CommandName, commands } from '../shared/shortcuts'
+import { entire, stepsOf } from '../shared/steps'
 import { joinable, keyOf, rounds } from '../shared/tree'
-import type { Change, Chat, FileKind, Folder, Settings, Setup } from '../shared/types'
+import type { Change, Chat, Doc, FileKind, Folder, Settings, Setup } from '../shared/types'
 import { Chats } from './chat'
 import { Codex, message } from './codex'
 import { readSafely, replace } from './disk'
@@ -141,9 +142,12 @@ function popup<T>(build: (done: (v: T | null) => void) => Electron.MenuItemConst
   })
 }
 
+/** 导出和更新源文件用的：这个版本里最近改好的一次，不管正在看哪一次。 */
+const latest = (doc: Doc, versionId: string) => stepsOf(doc.versions).get(versionId)?.findLast((v) => v.status === 'ready')
+
 async function exportPdf(docId: string, versionId: string) {
   const doc = docs.get(docId)
-  const v = doc.versions.find((x) => x.id === versionId)
+  const v = latest(doc, versionId)
   if (!v?.pdf) return
   const r = await dialog.showSaveDialog(win!, {
     defaultPath: join(doc.root, `${doc.name} ${shown(v.name)}.pdf`),
@@ -154,9 +158,9 @@ async function exportPdf(docId: string, versionId: string) {
 
 async function writeBack(docId: string, versionId: string) {
   const doc = docs.get(docId)
-  const v = doc.versions.find((x) => x.id === versionId)
-  if (!doc.main || v?.status !== 'ready') return
-  const files = await docs.pendingWrites(docId, versionId)
+  const v = latest(doc, versionId)
+  if (!doc.main || !v) return
+  const files = await docs.pendingWrites(docId, v.id)
   if (!files.length) return
   const r = await dialog.showMessageBox(win!, {
     type: 'question',
@@ -166,7 +170,7 @@ async function writeBack(docId: string, versionId: string) {
     defaultId: 0,
     cancelId: 1
   })
-  if (r.response === 0) await docs.writeBack(docId, versionId)
+  if (r.response === 0) await docs.writeBack(docId, v.id)
 }
 
 async function confirm(text: string, yes: string): Promise<boolean> {
@@ -175,14 +179,14 @@ async function confirm(text: string, yes: string): Promise<boolean> {
 }
 
 async function deleteVersion(docId: string, versionId: string) {
-  const v = docs.get(docId).versions.find((x) => x.id === versionId)
+  const v = stepsOf(docs.get(docId).versions).get(versionId)?.[0]
   if (!v?.parentId) return
-  const below = docs.descendants(docId, versionId).length
+  const below = entire([v, ...docs.descendants(docId, v.id)]).length - 1
   const name = shown(v.name)
   const text = below ? tr(`Delete “${name}” and the ${many(below, 'version')} after it?`, `删除「${name}」及其后的 ${below} 个版本？`, `刪除「${name}」及其後的 ${below} 個版本？`) : tr(`Delete “${name}”?`, `删除「${name}」？`, `刪除「${name}」？`)
   if (!(await confirm(text, tr('Delete', '删除', '刪除')))) return
-  docs.remove(docId, versionId)
-  send('deleted', { docId, versionId, name: v.name, count: below + 1 })
+  docs.remove(docId, v.id)
+  send('deleted', { docId, versionId: v.id, name: v.name, count: below + 1 })
 }
 
 async function openDoc(pdf: string) {
@@ -292,26 +296,31 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   saveGroup: (id, v, g, was) => docs.saveGroup(id, v, g, was),
   removeGroup: (id, v, g) => docs.removeGroup(id, v, g),
   stepNotes: (id, v, back) => docs.stepNotes(id, v, back),
-  submit: (id, v, o) => docs.submit(id, v, o),
+  submit: (id, v, o, stay) => docs.submit(id, v, o, stay),
   retry: (id, v) => docs.retry(id, v),
   stop: (id, v) => docs.stop(id, v),
+  revert: (id, v) => docs.revert(id, v),
   selectVersion: (id, v) => docs.select(id, v),
   renameVersion: (id, v, n) => docs.rename(id, v, n),
   versionMenu: (id: string, versionId: string) => {
     const doc = docs.get(id)
-    const v = doc.versions.find((x) => x.id === versionId)!
-    const inside = !v.merged?.length && rounds(doc.versions).some((r) => !r.at(-1)!.merged?.length && r.slice(1).includes(v))
+    const all = entire(doc.versions)
+    const own = stepsOf(doc.versions).get(versionId)!
+    const first = own[0].id
+    const v = latest(doc, versionId)
+    const merged = !!own[0].merged?.length
+    const inside = !merged && rounds(all).some((r) => !r.at(-1)!.merged?.length && r.slice(1).some((x) => x.id === first))
     return popup<'rename'>((done) => [
       { ...item('rename'), label: tr('Rename', '重命名', '重新命名'), click: () => done('rename') },
-      { ...item('export'), enabled: !!v.pdf, click: () => told(exportPdf(id, versionId)) },
-      { ...item('source'), enabled: !!doc.main && v.status === 'ready', click: () => told(writeBack(id, versionId)) },
+      { ...item('export'), enabled: !!v?.pdf, click: () => told(exportPdf(id, versionId)) },
+      { ...item('source'), enabled: !!doc.main && !!v, click: () => told(writeBack(id, versionId)) },
       ...(inside
         ? [{ label: tr('Start a New Group Here', '从这里另起一组', '從這裡另起群組'), click: () => docs.split(id, versionId, true) }]
-        : joinable(doc.versions, versionId)
-          ? [{ label: v.merged?.length ? tr('Fold Merged Versions', '收起合并前的版本', '收起合併前的版本') : tr('Join the Group Above', '并入上一组', '併入上一個群組'), click: () => docs.split(id, versionId, false) }]
+        : joinable(all, first)
+          ? [{ label: merged ? tr('Fold Merged Versions', '收起合并前的版本', '收起合併前的版本') : tr('Join the Group Above', '并入上一组', '併入上一個群組'), click: () => docs.split(id, versionId, false) }]
           : []),
       { type: 'separator' },
-      { ...item('delete'), label: tr('Delete', '删除', '刪除'), enabled: !!v.parentId, click: () => told(deleteVersion(id, versionId)) }
+      { ...item('delete'), label: tr('Delete', '删除', '刪除'), enabled: !!own[0].parentId, click: () => told(deleteVersion(id, versionId)) }
     ])
   },
   deleteVersion,
@@ -319,8 +328,8 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   nameRound: (id: string, first: string, name: string) => docs.nameRound(id, first, name),
   roundMenu: (id: string, key: string) => {
     const doc = docs.get(id)
-    const round = rounds(doc.versions).find((r) => keyOf(r) === key) ?? []
-    const v = round.findLast((x) => x.status === 'ready')
+    const round = rounds(entire(doc.versions)).find((r) => keyOf(r) === key) ?? []
+    const v = round.flatMap((x) => stepsOf(doc.versions).get(x.id)!).findLast((x) => x.status === 'ready')
     // 合并的一组只删合并的结果，合并前的各版放回列表
     const merged = round.at(-1)?.merged?.length ? shown(round.at(-1)!.name) : null
     return popup<'rename'>((done) => [
@@ -338,10 +347,10 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   },
   exportMenu: async (id: string, versionId: string) => {
     const doc = docs.get(id)
-    const v = doc.versions.find((x) => x.id === versionId)!
+    const v = latest(doc, versionId)
     await popup<null>(() => [
-      { ...item('export'), enabled: !!v.pdf, click: () => told(exportPdf(id, versionId)) },
-      { ...item('source'), enabled: !!doc.main && v.status === 'ready', click: () => told(writeBack(id, versionId)) },
+      { ...item('export'), enabled: !!v?.pdf, click: () => told(exportPdf(id, versionId)) },
+      { ...item('source'), enabled: !!doc.main && !!v, click: () => told(writeBack(id, versionId)) },
       { type: 'separator' },
       { ...item('reveal'), click: () => shell.showItemInFolder(join(doc.root, doc.pdfPath)) }
     ])

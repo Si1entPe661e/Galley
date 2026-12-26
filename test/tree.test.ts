@@ -117,6 +117,12 @@ test('版本很多时，轨道用完让给后面的，线与别的版本不相�
   assert.ok(performance.now() - start < 3000)
 })
 
+test('上级后来又在原地改过的，不接在它正下方', () => {
+  const list = [{ id: 'a', parentId: null, status: 'ready' as const }, { id: 'b', parentId: 'a', status: 'ready' as const }, { id: 'c', parentId: 'b', status: 'ready' as const, behind: ['b'] }]
+  const lanes = (l: typeof list) => graph(l, rowsOf(l, 'c', new Set())).lane
+  assert.deepEqual(lanes(list), [0, 0, 1])
+})
+
 test('收起来的一组接上前后的版本，展开后不留断线', () => {
   const list = [v('a', null), v('b', 'a'), v('c', 'a'), v('d', 'b', { merged: ['c'] }), v('e', 'd')]
   const closed = graph(list, rowsOf(list, 'e', new Set()))

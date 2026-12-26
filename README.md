@@ -57,7 +57,7 @@ Press <kbd>⌘4</kbd> to see the paper as it will really print.
 </picture>
 </p>
 
-Each batch of comments makes a new version and leaves the old ones alone, so you can go back to any of them and try something else from there. Small edits in a row share one line in the list, and so do a merge and the versions that went into it. Click the line to see everything that changed, or open it to go through them one by one.
+Each batch of comments makes a new version and leaves the old ones alone, so you can go back to any of them and try something else from there. Or stay on a version while you work on it, and use its history to go back. Small edits in a row share one line in the list, and so do a merge and the versions that went into it. Click the line to see everything that changed, or open it to go through them one by one.
 
 Pick two versions to see both on the same page. Solid boxes are one version's changes, dashed boxes are the other's. If you like parts of each, merge them. Codex does the merging, and asks you wherever the two contradict each other.
 

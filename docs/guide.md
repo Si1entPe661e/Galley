@@ -70,11 +70,11 @@ To get several versions of a sentence, raise the number next to the dice in the 
 
 You can comment in any view, on either side. Everything goes to the current version and is submitted together. If you comment on a sentence that has already been rewritten, the comment follows the rewritten one. When several comments land on the same sentence they become one edit, and if they disagree, the later one wins.
 
-"Overall instructions", above the Submit button, apply to the whole batch. Without any comments they apply to the whole paper, so "translate all tables into English" is enough on its own.
+"Overall instructions", above the buttons for submitting, apply to the whole batch. Without any comments they apply to the whole paper, so "translate all tables into English" is enough on its own.
 
 ### Groups
 
-To give one instruction to some of the comments, click Group next to the Submit button. Pick comments in the list or on the page, or click a color or a kind of mark to take all of them at once, then write the instruction. The comments keep what you wrote on each of them, and a comment can be in more than one group.
+To give one instruction to some of the comments, click Group, to the left of Submit & Advance. In a narrow sidebar it's an icon. Pick comments in the list or on the page, or click a color or a kind of mark to take all of them at once, then write the instruction. The comments keep what you wrote on each of them, and a comment can be in more than one group.
 
 A group can also have a name. Without one it goes by a letter. The name shows under each comment in the list and in the right margin of the page, next to a dot in the color of the mark, and Codex knows it too, so the overall instructions can say "leave the Tone group for later".
 
@@ -119,12 +119,6 @@ Update Source Files writes the version's TeX into your folder. If something ther
 
 Under each version's name is what you asked for, in your own words. A merge says which versions it brought together. On the line beside the names, a dot is one version and a capsule is a group.
 
-Every submission makes a version, so versions that belong together share one row, which looks like a small stack of cards and says which versions are in it, such as "Versions 2–6". There are two kinds: a few small edits in a row, and a merge together with the versions that went into it. Click the row to see everything the group changed: Before is the paper as it was before the first version, After is the result of the last one. You can comment there as on any version. The arrow at the end of the row opens the group, and each version in it can be viewed by itself. Grouping only changes how the list looks. The versions stay separate.
-
-When you submit another edit, the row stays one row and you see the new edit by itself. Above the list of changes you can switch between that version and the whole group. To pick another option for a change, switch to the version.
-
-A group ends when you update your source files or give its last version a name, and the next edit starts a new one. It also ends at a merge, and at a version that failed, so you can always see that one and retry it. Branches made from an older version start their own groups too. To change a group, right-click a version and choose Start a New Group Here or Join the Group Above, or select versions that follow one another and click the stack button. Right-click the group itself to name it, ungroup it, or delete it. Deleting a merged group deletes the merge and puts the versions that went into it back in the list. If you ungroup one, Fold Merged Versions in the merge's own menu puts it back together.
-
 Deleting a version also deletes the ones made from it. They go to Settings → Recently Deleted, and Restore brings them all back, along with any deleted version they were made from. After 30 days they're removed for good, the next time you open the paper. Delete All does it right away. If you delete the wrong version, you can also click Undo in the message that appears.
 
 To select more than one, hover over a version and click the circle at the end of its row. <kbd>⌘</kbd>-click and <kbd>⇧</kbd>-click work as well, and <kbd>Esc</kbd> clears the selection.
@@ -132,6 +126,28 @@ To select more than one, hover over a version and click the circle at the end of
 **Compare** uses the earliest version as the base. Each version gets a line style: solid, dashed, dotted, dash-dot, dash-dot-dot, long dash, then the same six again but thicker. The legend on the right counts how many places each version changed since the versions' common ancestor. Where several versions changed the same place, the margin shows all their lines.
 
 **Merge** sends Codex every difference between the versions, plus your instructions if you wrote any. It settles differences in wording by itself. Differences in substance, such as numbers or conclusions, come back to you as questions in Chat. The result is a new version, and you can still open any change in it and switch to the other wording.
+
+### Staying on a version
+
+Submit & Advance makes a new version. To go over the same version once more, click Stay instead: Codex edits it, and the list keeps its one row. The original always stays as it was, so the first submission makes a version either way.
+
+Once a version has been edited in place, a clock appears at the top right. It opens the version's history, a small window with the version's name on it. Every submission is listed there with what you asked for and the time, the latest at the top. Click one to look at the paper as it was then. Restore, at the end of the row, adds that state to the top as a new entry. The ones in between stay, so you can go back to them too. Comments you haven't submitted come along, whichever entry you wrote them on. Until then, a number next to an entry says how many are waiting there, and the clock has a dot.
+
+Drag the window by its title, and close it with <kbd>Esc</kbd>. It makes way while you write a comment or have a change or Chat open.
+
+Above the list of changes you can switch between the latest edit and everything the version changed. Compare, merge, export and Update Source Files use the version as it is now.
+
+If you submit from an older entry, you get a new version that starts from there. A version made earlier from another one doesn't change when that one is edited in place. If an edit in place fails, Withdraw takes it out of the history, and its comments wait to be submitted again.
+
+If you'd rather stay by default, switch off "Advance to a new version on submit" in Settings → General. The two buttons then trade places. <kbd>⌘↩</kbd> always does what the large one says.
+
+### Groups of versions
+
+Versions that belong together share one row, which looks like a small stack of cards and says which versions are in it, such as "Versions 2–6". There are two kinds: a few small edits in a row, and a merge together with the versions that went into it. Click the row to see everything the group changed: Before is the paper as it was before the first version, After is the result of the last one. You can comment there as on any version. The arrow at the end of the row opens the group, and each version in it can be viewed by itself. Grouping only changes how the list looks. The versions stay separate.
+
+When you submit another edit, the row stays one row and you see the new edit by itself. Above the list of changes you can switch between that version and the whole group. To pick another option for a change, switch to the version.
+
+A group ends when you update your source files or give its last version a name, and the next edit starts a new one. It also ends at a merge, and at a version that failed, so you can always see that one and retry it. Branches made from an older version start their own groups too. To change a group, right-click a version and choose Start a New Group Here or Join the Group Above, or select versions that follow one another and click the stack button. Right-click the group itself to name it, ungroup it, or delete it. Deleting a merged group deletes the merge and puts the versions that went into it back in the list. If you ungroup one, Fold Merged Versions in the merge's own menu puts it back together.
 
 ## Who did what
 

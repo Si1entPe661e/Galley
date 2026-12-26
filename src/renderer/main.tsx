@@ -7,6 +7,7 @@ import { locale, setLanguage, tr } from '../shared/i18n'
 import { variablesOf } from '../shared/palettes'
 import type { CommandName } from '../shared/shortcuts'
 import { ChatWindow } from './components/Chat'
+import { HistoryWindow } from './components/History'
 import { stepNotes } from './components/Composer'
 import { Inspector } from './components/Inspector'
 import { Pane } from './components/Pane'
@@ -72,7 +73,7 @@ function run(name: CommandName | 'chat-open') {
     case 'rename':
       return doc && v ? renameNow() : undefined
     case 'delete':
-      return doc && v ? leave(() => void attempt(window.api.deleteVersion(doc.id, whole ?? doc.current))) : undefined
+      return doc && v ? leave(() => void attempt(window.api.deleteVersion(doc.id, whole && !whole.startsWith('.') ? whole : doc.current))) : undefined
     case 'old':
     case 'new':
     case 'split':
@@ -249,6 +250,7 @@ function App() {
           {s.folder && <ChatWindow />}
           <Toolbar />
           {s.doc && v && !s.comparing && <Tools />}
+          {!away && <HistoryWindow />}
           <Tour />
         </main>
         <Sidebar />

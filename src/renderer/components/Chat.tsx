@@ -28,7 +28,7 @@ export function ChatWindow() {
     stick.current = true
     panel.current?.querySelector<HTMLElement>('.conflicts textarea, footer textarea')?.focus({ preventScroll: true })
     const outside = (e: PointerEvent) => {
-      if (!(e.target as Element).closest?.('.chat, .chat-button, .toast')) closeChat()
+      if (!(e.target as Element).closest?.('.chat, .chat-button, .clock, .toast')) closeChat()
     }
     document.addEventListener('pointerdown', outside, true)
     return () => document.removeEventListener('pointerdown', outside, true)

@@ -6,8 +6,8 @@ import type { Annotation, Doc, Version } from '../shared/types'
 // 几台 Mac 用同一个文件夹，各自改了同一篇论文的记录时，把两边做的合到一起。
 // 只带过来一边有而另一边没有见过的，不取舍文字：两边都改了同一样东西时留这边的，那边的整份在备份里。
 
-/** 当下的状态，和可以重新算出来的。 */
-const DERIVED = new Set(['seen', 'rolling', 'undo', 'redo', 'building', 'proofs', 'pdf', 'synctex', 'inputs', 'builds', 'knownErrors', 'buildError', 'late'])
+/** 当下的状态，和可以重新算出来的。stays 只会从有到没有，见 steps.ts 里的 settle。 */
+const DERIVED = new Set(['seen', 'rolling', 'undo', 'redo', 'building', 'proofs', 'pdf', 'synctex', 'inputs', 'builds', 'knownErrors', 'buildError', 'late', 'stays'])
 /** 做过的事是不是一样；次序和空着的字段不算。 */
 const same = (...pair: unknown[]) => {
   const [a, b] = pair.map((x) => x && JSON.parse(JSON.stringify(x, (key, value) => (DERIVED.has(key) ? undefined : value))))
@@ -15,7 +15,7 @@ const same = (...pair: unknown[]) => {
 }
 const everything = (doc?: Doc) => [...(doc?.versions ?? []), ...(doc?.trash ?? []).flatMap((t) => t.versions)]
 /** 一个版本的内容，作为一个整体。批注、分组、名字和怎样归成一组另外算，当下的状态不算。 */
-const body = ({ annotations, groups, name, starts, round, undo, redo, building, proofs, ...rest }: Version): Partial<Version> => rest
+const body = ({ annotations, groups, name, starts, round, stays, undo, redo, building, proofs, ...rest }: Version): Partial<Version> => rest
 /** 一条批注写了什么。提交了没有另外算：一边提交、另一边改写，不是改了同一样东西。 */
 const said = ({ submitted, ...rest }: Annotation): Partial<Annotation> => rest
 
@@ -161,7 +161,7 @@ export function join(mine: Doc, other: Doc, was?: Doc, busy: (v: Version) => boo
       const annotations = merged(m.annotations, t.annotations, w?.annotations, said)
       const gone = new Set([...m.annotations, ...t.annotations].map((a) => a.id).filter((id) => !annotations.some((a) => a.id === id)))
       const groups = merged(m.groups, t.groups, w?.groups).map((g) => (g.notes.some((id) => gone.has(id)) ? { ...g, notes: g.notes.filter((id) => !gone.has(id)) } : g))
-      const labels = { name: label('name', m, t, w), starts: label('starts', m, t, w), round: label('round', m, t, w) }
+      const labels = { name: label('name', m, t, w), starts: label('starts', m, t, w), round: label('round', m, t, w), stays: (m.stays && t.stays) || undefined }
       Object.assign(m, now, labels, { annotations, groups: groups.length || m.groups ? groups : undefined })
     } else if (!w || binned.has(t.id)) add(t)
   }

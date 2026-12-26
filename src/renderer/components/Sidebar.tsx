@@ -2,12 +2,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { shown, tr } from '../../shared/i18n'
 import { tips } from '../../shared/merge'
-import { type Row, graph, lineOf, rowsOf } from '../../shared/tree'
+import { type Row, graph, lineOf } from '../../shared/tree'
 import type { Doc, VersionStatus } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
 import { awake, leaving, still } from '../motion'
 import { openPdf } from '../pdf'
-import { LAYOUT, attempt, basis, comparable, comparisonOf, cycleTheme, endCompare, foldPicked, get, gistOf, goRow, isHere, lineageOf, mergePicked, nameOf, pick, roundGist, roundKey, roundName, rowNow, set, settled, startCompare, toggleRound, useApp, useFolder, versionOf } from '../state'
+import { LAYOUT, attempt, basis, comparable, comparisonOf, cycleTheme, doneOf, endCompare, foldPicked, get, gistOf, goRow, headOf, isHere, mergePicked, nameOf, pick, roundGist, roundKey, roundName, rowNow, rowsIn, set, settled, spanOf, startCompare, stepsIn, tipOf, toggleRound, trailOf, useApp, useFolder, versionOf, versionsOf } from '../state'
 import { Files } from './Files'
 import { Grip } from './Grip'
 import { Who } from './Who'
@@ -79,7 +79,7 @@ function Picked({ doc }: { doc: Doc }) {
   }, [open])
   if (!open) return null
   const heads = tips(doc.versions, picked)
-  const inLine = !!lineOf(doc.versions, picked)
+  const inLine = !!lineOf(versionsOf(doc), picked.map((id) => headOf(doc, id)))
   const merge = () => {
     if (busy || (!note.trim() && heads.length < 2)) return
     setBusy(true)
@@ -142,9 +142,11 @@ const NARROW = 9
 
 function Tree({ doc }: { doc: Doc }) {
   const { going, picked, editing, unfolded, whole, width } = useApp(useShallow((s) => ({ going: s.going, picked: s.picked, editing: s.renaming, unfolded: s.unfolded, whole: s.compare?.whole ?? null, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
-  const rows = useMemo(() => rowsOf(doc.versions, doc.current, new Set(unfolded), whole), [doc.versions, doc.current, unfolded, whole])
-  const { lane, lanes, edges } = useMemo(() => graph(doc.versions, rows), [doc.versions, rows])
-  const trail = useMemo(() => lineageOf(doc, doc.current), [doc.versions, doc.current])
+  const versions = versionsOf(doc)
+  const current = headOf(doc, doc.current)
+  const rows = useMemo(() => rowsIn(doc, unfolded, whole), [versions, current, unfolded, whole])
+  const { lane, lanes, edges } = useMemo(() => graph(versions, rows), [versions, rows])
+  const trail = useMemo(() => trailOf(doc), [versions, current])
   // 每行的上沿与高度
   const { tops, highs, total } = useMemo(() => {
     const tops: number[] = []
@@ -185,10 +187,10 @@ function Tree({ doc }: { doc: Doc }) {
   }
   const seen = useRef('')
   useLayoutEffect(() => {
-    const at = rows.findIndex((r) => isHere(r, doc.current, whole))
+    const at = rows.findIndex((r) => isHere(r, current, whole))
     bring(at, at, seen.current === doc.id)
     seen.current = doc.id
-  }, [doc.id, doc.current, whole])
+  }, [doc.id, current, whole])
   const show = () => {
     const key = opened.current
     opened.current = null
@@ -197,7 +199,7 @@ function Tree({ doc }: { doc: Doc }) {
     if (r?.kind === 'round') bring(at, at + r.ids.length, true)
   }
   const packed = rows.some((r) => r.kind === 'round')
-  const now = rows[rowNow(rows, going, doc.current, whole)]
+  const now = rows[rowNow(rows, going, current, whole)]
   /** 指着一行时先在后台打开它的 PDF，点下去就有。 */
   const soon = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const warm = (id: string | undefined) => {
@@ -219,11 +221,12 @@ function Tree({ doc }: { doc: Doc }) {
         {rows.map((r, i) => {
           if (r.kind === 'round' && r.open) return null
           const ids = r.kind === 'round' ? r.ids : [r.v.id]
-          const v = versionOf(doc, ids.at(-1))!
+          const id = ids.at(-1)!
+          const { status } = versionOf(doc, tipOf(doc, id))!
           const here = r === now
-          const look = { className: `node ${ids.some((id) => trail.has(id)) ? 'trail' : ''} ${here ? 'current' : ''} ${v.status}` }
+          const look = { className: `node ${ids.some((id) => trail.has(id)) ? 'trail' : ''} ${here ? 'current' : ''} ${status}` }
           // 一个版本是圆点，收起来的一组是胶囊
-          return r.kind === 'round' ? <rect key={r.key} {...look} style={{ x: x(i) - 4.5, y: y(i) - 9 } as any} width={9} height={18} rx={4.5} /> : <circle key={v.id} {...look} style={{ cx: x(i), cy: y(i), r: here ? 5.5 : 4.5 }} />
+          return r.kind === 'round' ? <rect key={r.key} {...look} style={{ x: x(i) - 4.5, y: y(i) - 9 } as any} width={9} height={18} rx={4.5} /> : <circle key={id} {...look} style={{ cx: x(i), cy: y(i), r: here ? 5.5 : 4.5 }} />
         })}
       </svg>
       <ul ref={list} style={{ height: total }}>
@@ -232,8 +235,8 @@ function Tree({ doc }: { doc: Doc }) {
           if (r.kind === 'round') {
             const { key, ids, open } = r
             const name = roundName(doc, key)
-            const usable = doc.versions.findLast((v) => ids.includes(v.id) && v.status === 'ready')?.id
-            const state = versionOf(doc, ids.at(-1))!.status
+            const usable = spanOf(doc, key)?.[1]
+            const state = versionOf(doc, tipOf(doc, ids.at(-1)!))!.status
             if (editing === roundKey(key))
               return <li key={`round ${key}`} style={place} className="round"><Rename name={name} indent={indent} onDone={(to) => to !== name && void attempt(window.api.nameRound(doc.id, key, to))} /></li>
             const toggle = () => {
@@ -255,7 +258,7 @@ function Tree({ doc }: { doc: Doc }) {
                   }}
                 >
                   <span className="name">{name}</span>
-                  <Who ids={ids.map((id) => versionOf(doc, id)!.author)} />
+                  <Who ids={ids.flatMap((id) => stepsIn(doc, id)).map((v) => v.author)} />
                   {!open && state !== 'ready' && <State status={state} />}
                   <span className="gist">{roundGist(doc, key)}</span>
                 </button>
@@ -268,17 +271,19 @@ function Tree({ doc }: { doc: Doc }) {
           }
           const { v } = r
           const gist = gistOf(doc, v)
-          return <li key={v.id} ref={leaving} style={place} className={`${r.within ? 'within' : ''} ${picked.includes(v.id) ? 'on' : ''}`}>
+          const last = versionOf(doc, tipOf(doc, v.id))!
+          const done = doneOf(doc, v.id)
+          return <li key={v.id} ref={leaving} style={place} className={`${r.within ? 'within' : ''} ${picked.includes(done) ? 'on' : ''}`}>
             {editing === v.id ? (
               <Rename name={shown(v.name)} indent={indent} onDone={(name) => void attempt(window.api.renameVersion(doc.id, v.id, name))} />
             ) : (
               <button
                 style={{ paddingLeft: r.within ? indent - EDGE : indent }}
                 aria-current={r === now}
-                onPointerEnter={() => warm(v.id)}
+                onPointerEnter={() => warm(last.id)}
                 onPointerLeave={() => clearTimeout(soon.current)}
                 className={v.status === 'conflict' ? 'asking' : ''}
-                onClick={(e) => (e.metaKey || e.shiftKey ? settled(() => pick(v.id, e.shiftKey)) : leave(() => void goRow(r)))}
+                onClick={(e) => (e.metaKey || e.shiftKey ? settled(() => pick(done, e.shiftKey)) : leave(() => void goRow(r)))}
                 onDoubleClick={() => set({ renaming: v.id })}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -286,13 +291,13 @@ function Tree({ doc }: { doc: Doc }) {
                 }}
               >
                 <span className="name">{shown(v.name)}</span>
-                {v.parentId && <Who ids={[v.author]} />}
-                {v.status !== 'ready' ? <State status={v.status} /> : !r.within && <time>{stamp(v.createdAt)}</time>}
+                {v.parentId && <Who ids={stepsIn(doc, v.id).map((x) => x.author)} />}
+                {v.status !== 'ready' ? <State status={v.status} /> : !r.within && <time>{stamp(last.createdAt)}</time>}
                 {gist && <span className="gist">{gist}</span>}
               </button>
             )}
-            {v.status === 'ready' && doc.versions.length > 1 && editing !== v.id && (
-              <Tick name={shown(v.name)} on={picked.includes(v.id)} onClick={() => settled(() => pick(v.id))} />
+            {versionOf(doc, done)!.status === 'ready' && versions.length > 1 && editing !== v.id && (
+              <Tick name={shown(v.name)} on={picked.includes(done)} onClick={() => settled(() => pick(done))} />
             )}
           </li>
         })}
@@ -303,7 +308,7 @@ function Tree({ doc }: { doc: Doc }) {
 
 const within = (r?: Row) => r?.kind === 'version' && !!r.within
 
-function State({ status }: { status: VersionStatus }) {
+export function State({ status }: { status: VersionStatus }) {
   if (status === 'writing' || status === 'compiling') return <Spinner size={12} />
   return status === 'failed' ? <Icon name="exclamationmark.triangle" size={0.7} /> : <Icon name="questionmark.circle" size={0.8} />
 }

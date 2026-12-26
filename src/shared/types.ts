@@ -117,6 +117,10 @@ export interface Version {
   parentId: string | null
   /** 合并进来的其他版本；changes 相对 parentId 而言。 */
   merged?: string[]
+  /** 接着上级在原地改的：和上级算同一个版本，见 steps.ts。 */
+  stays?: boolean
+  /** 恢复到了同一个版本里的哪一次。 */
+  back?: string
   /** true 是从它另起一组，false 是并入上一组；没有选过时，连续的修改自动归成一组，合并的结果收起合并前的各版。 */
   starts?: boolean
   /** 以它称呼的那一组的名字，见 keyOf。 */
@@ -346,6 +350,8 @@ export interface Settings {
   left?: Record<string, string[]>
   model: string | null
   effort: string
+  /** 提交后留在本版；未设置时推进到新版本。 */
+  stay?: boolean
   recents: string[]
   /** 项目文件夹 → 上次打开的 PDF。 */
   lastPdf: Record<string, string>
@@ -451,9 +457,13 @@ export interface Api {
   removeGroup(docId: string, versionId: string, id: string): Promise<void>
   /** 撤销或重做一步批注与分组，note 是因此出现或改变的那条；没有可退的时为空。 */
   stepNotes(docId: string, versionId: string, back: boolean): Promise<{ note?: string } | null>
-  submit(docId: string, versionId: string, overall: string): Promise<void>
+  /** stay 时在原地改，不推进版本；versionId 不是它那个版本里最近一次的，仍然推进。 */
+  submit(docId: string, versionId: string, overall: string, stay?: boolean): Promise<void>
   retry(docId: string, versionId: string): Promise<void>
+  /** 停下正在改的，或撤回在原地没有改成的；批注回到待提交。 */
   stop(docId: string, versionId: string): Promise<void>
+  /** 把一个版本恢复到其中的一次：在最后添上一样的一次，中间的都还在。 */
+  revert(docId: string, versionId: string): Promise<void>
   selectVersion(docId: string, versionId: string): Promise<void>
   renameVersion(docId: string, versionId: string, name: string): Promise<void>
   versionMenu(docId: string, versionId: string): Promise<'rename' | null>

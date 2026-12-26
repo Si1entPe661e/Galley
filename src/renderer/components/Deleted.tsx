@@ -1,4 +1,5 @@
 import { many, shown, tr } from '../../shared/i18n'
+import { entire } from '../../shared/steps'
 import { type Doc, KEPT_DAYS } from '../../shared/types'
 import { attempt, set } from '../state'
 
@@ -15,7 +16,9 @@ export function Deleted({ doc }: { doc: Doc | null }) {
   return (
     <>
       <div className="card">
-        {doc.trash.map(({ versions: [v, ...rest], at }) => (
+        {doc.trash.map(({ versions, at }) => {
+          const [v, ...rest] = entire(versions)
+          return (
           <div key={v.id} className="field">
             <span>{shown(v.name)}{rest.length > 0 && <span className="value"> +{rest.length}</span>}</span>
             <div>
@@ -23,7 +26,8 @@ export function Deleted({ doc }: { doc: Doc | null }) {
               <button className="pill" onClick={() => void restore(v.id)}>{tr('Restore', '恢复', '復原')}</button>
             </div>
           </div>
-        ))}
+          )
+        })}
       </div>
       <button className="pill danger" onClick={() => void attempt(window.api.emptyTrash(doc.id))}>{tr('Delete All', '全部删除', '全部刪除')}</button>
     </>

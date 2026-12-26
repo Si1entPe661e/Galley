@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { beside, numbered, series, shown, tr } from '../shared/i18n'
 import { lineage } from '../shared/merge'
+import { entire, stepsOf } from '../shared/steps'
 import { type Row, called, keyOf, rounds, rowsOf } from '../shared/tree'
 import { relaid } from '../shared/looks'
 import { groupName, inOrder, openGroups } from '../shared/notes'
@@ -61,7 +62,7 @@ export interface Compare {
   changes: Compared[]
   /** 各版本的线型，增减版本时保持不变。 */
   lines: Record<string, number>
-  /** 不是比较，而是把一组合起来看：是哪一组。 */
+  /** 不是比较，而是把一组，或一个版本里的几次合起来看：是哪一组，或 onlyKey 写的哪个版本。 */
   whole?: string
 }
 
@@ -82,6 +83,8 @@ interface State {
   picked: string[]
   /** 版本列表里展开了的组。 */
   unfolded: string[]
+  /** 正在看的版本改过几次，打开着历史。 */
+  history: boolean
   codex: CodexState | null
   settings: Settings | null
   booted: boolean
@@ -131,6 +134,7 @@ export const useApp = create<State>(() => ({
   progress: [],
   picked: [],
   unfolded: [],
+  history: false,
   codex: null,
   settings: null,
   booted: false,
@@ -303,6 +307,8 @@ export function laidOut(doc: Doc, v: Version): boolean {
   if (comparisonOf(get()) || !comparable(doc, v) || !viewable(v)) return false
   const { pdf, changes } = proofed(v)
   if (!pdf || !doc.main) return false
+  // 恢复来的就是当时那份，不照刚才的版面拼
+  if (v.back) return true
   if (!laid.has(changes)) laid.set(changes, relaid(changes))
   return laid.get(changes)!
 }
@@ -413,7 +419,7 @@ export function show(doc: Doc | null) {
   const { saved, overall, group } = get()
   if (saved) unsent.set(saved.id, { overall, group })
   comparing++
-  set({ doc, saved: doc, compare: null, picked: [], unfolded: [], draft: null, open: null, reveal: null, overall: '', group: null, into: [], renaming: null, ...(doc && { ...fresh(doc), ...unsent.get(doc.id) }) })
+  set({ doc, saved: doc, compare: null, picked: [], unfolded: [], history: false, draft: null, open: null, reveal: null, overall: '', group: null, into: [], renaming: null, ...(doc && { ...fresh(doc), ...unsent.get(doc.id) }) })
   if (doc) unsent.delete(doc.id)
 }
 
@@ -466,13 +472,16 @@ export function chatContext(): string | null {
 
 const fresh = (doc: Doc) => {
   const v = versionOf(doc)
-  return { mode: (v?.origin === 'import' ? 'new' : 'old') as Mode, preview: false, tab: (comparable(doc, v) ? 'changes' : 'notes') as State['tab'] }
+  return { mode: (v?.origin === 'import' || v?.back ? 'new' : 'old') as Mode, preview: false, tab: (comparable(doc, v) ? 'changes' : 'notes') as State['tab'] }
 }
 
 export function receiveDoc(next: Doc) {
-  const { saved, compare, picked } = get()
+  const { saved, compare, picked, mode } = get()
   if (!saved || saved.id !== next.id) return
   const moved = saved.current !== next.current
+  const along = headOf(next, saved.current) === headOf(next, next.current)
+  // 在一个版本的历史里来回看：看的是改完的样子，并排的仍旧并排
+  const back = moved && along && versionOf(saved, next.current) ? { mode: mode === 'old' ? ('new' as Mode) : mode } : null
   const usable = (id: string) => versionOf(next, id)?.status === 'ready'
   const same = !compare?.whole || spanOf(next, compare.whole)?.join() === compare.ids.join()
   const c = !moved && same && compare?.ids.every(usable) ? compare : null
@@ -483,9 +492,15 @@ export function receiveDoc(next: Doc) {
     saved: next,
     doc: overlay(next, c),
     compare: c,
-    picked: moved ? [] : picked.filter(usable),
-    ...(moved || (compare && !c) ? { ...fresh(next), draft: null, open: keepOpen(saved, next) } : renewed(next))
+    // 选中的版本又在原地改过时，换成最近的一次
+    picked: moved ? [] : [...new Set(picked.map((id) => doneOf(next, id)))].filter(usable),
+    // 刚有第二次修改，历史窗口不自己冒出来
+    ...(along && stepsIn(saved, saved.current).length < 2 && stepsIn(next, next.current).length > 1 && { history: false }),
+    ...(moved && { note: null }),
+    ...(moved || (compare && !c) ? { ...fresh(next), ...back, draft: null, open: keepOpen(saved, next) } : renewed(next))
   })
+  // 正在比较的版本在别处又改过：按新的内容再比
+  if (c && !c.whole && picked.join() !== get().picked.join()) void startCompare()
   // 合并遇到冲突，拉下对话框询问
   const v = versionOf(next)
   if (v?.status === 'conflict' && versionOf(saved, v.id)?.status !== 'conflict') void openChat()
@@ -511,7 +526,7 @@ function renewed(next: Doc): Partial<State> {
 // 选择与比较版本
 
 const asked = (doc: Doc, whole: string) => {
-  const all = roundOf(doc, whole)
+  const all = membersOf(doc, whole)
   return { request: all.flatMap((v) => v.request), replies: all.flatMap((v) => v.replies) }
 }
 
@@ -543,10 +558,13 @@ export async function startCompare() {
   const compare = comparisonOf(get())
   if (!saved || picked.length < 2) return
   const n = ++comparing
-  const ids = saved.versions.map((v) => v.id).filter((id) => picked.includes(id))
+  const ids = versionsOf(saved).flatMap((v) => stepsIn(saved, v.id).map((x) => x.id)).filter((id) => picked.includes(id))
   const changes = await attempt(window.api.compare(saved.id, ids))
   if (!changes || n !== comparing) return
-  if (!changes.length) return toast(tr('The selected versions are identical', '所选版本内容相同', '所選版本內容相同'))
+  if (!changes.length) {
+    if (compare) own()
+    return toast(tr('The selected versions are identical', '所选版本内容相同', '所選版本內容相同'))
+  }
   const focus = compare && ids.indexOf(compare.focus) > 0 ? compare.focus : ids.at(-1)!
   const lines = Object.fromEntries(ids.flatMap((id) => (compare && id in compare.lines ? [[id, compare.lines[id]]] : [])))
   for (const id of ids) lines[id] ??= ids.findIndex((_, i) => !Object.values(lines).includes(i))
@@ -566,22 +584,79 @@ export function endCompare() {
   set({ picked: [] })
 }
 
+// 在原地改过几次的版本
+
+const lists = new WeakMap<Version[], { of: Map<string, Version[]>; all: Version[] }>()
+function listOf({ versions }: Doc) {
+  let hit = lists.get(versions)
+  if (!hit) lists.set(versions, (hit = { of: stepsOf(versions), all: entire(versions) }))
+  return hit
+}
+
+/** 列表里的各个版本，几次合成一个；编号是第一次的，状态是最近一次的。 */
+export const versionsOf = (doc: Doc): Version[] => listOf(doc).all
+
+/** 它所在的版本改过的每一次，从头到尾。 */
+export const stepsIn = (doc: Doc, id: string): Version[] => listOf(doc).of.get(id) ?? []
+
+/** 它所在的版本在列表里的编号，和最近的一次。 */
+export const headOf = (doc: Doc, id: string) => stepsIn(doc, id)[0]?.id ?? id
+export const tipOf = (doc: Doc, id: string) => stepsIn(doc, id).at(-1)?.id ?? id
+/** 其中最近改成的一次；比较、合并用的是它。 */
+export const doneOf = (doc: Doc, id: string) => stepsIn(doc, id).findLast((v) => v.status === 'ready')?.id ?? tipOf(doc, id)
+
+/** 把一个版本里的几次合起来看时，whole 里的写法。 */
+const onlyKey = (id: string) => `.${id}`
+
+/** 提交后能不能留在本版：原稿不能，正在看以前的一次时也不能。 */
+export function stayable(s: State): boolean {
+  const v = versionOf(s.saved)
+  return !!v?.parentId && !comparisonOf(s) && tipOf(s.saved!, v.id) === v.id
+}
+
+/** 页面上打开了别的，历史窗口先让开，收起以后还在原处。 */
+export const covered = (s: State): boolean => !!(s.open || s.draft || s.chatOpen)
+
+/** 恢复到这一次。没有改成的那次不留，它的整体要求放回输入框。 */
+export async function revertTo(id: string) {
+  const { saved, overall } = get()
+  const last = saved && versionOf(saved, tipOf(saved, id))
+  if (!saved || !(await drafting.commit())) return
+  // 写到一半的组也存下，和批注一起跟过去
+  const { group } = get()
+  if (group && headOf(saved, group.version) === headOf(saved, id)) {
+    set({ group: null })
+    await keepGroup(saved.id, group)
+  }
+  own()
+  if (last?.status === 'failed' && last.overall && !overall) set({ overall: last.overall })
+  await attempt(window.api.revert(saved.id, id))
+}
+
 // 归成一组的几版
 
-const roundOf = (doc: Doc, key: string): Version[] => rounds(doc.versions).find((r) => keyOf(r) === key) ?? []
+const roundOf = (doc: Doc, key: string): Version[] => rounds(versionsOf(doc)).find((r) => keyOf(r) === key) ?? []
 
-/** 合起来看一组时的起止：这组之前的那一版，和组里最后完成的一版。 */
+/** 合起来看的是哪几次修改。 */
+const membersOf = (doc: Doc, key: string): Version[] => (key.startsWith('.') ? stepsIn(doc, key.slice(1)) : roundOf(doc, key).flatMap((v) => stepsIn(doc, v.id)))
+
+/** 合起来看时的起止：开始之前的那一版，和其中最后完成的一次。 */
 export function spanOf(doc: Doc, key: string): [string, string] | null {
-  const all = roundOf(doc, key)
+  const all = membersOf(doc, key)
   const last = all.findLast((v) => v.status === 'ready')
   return all.length > 1 && last ? [all[0].parentId!, last.id] : null
 }
 
-/** 正在看的这一版是哪一组最后完成的；可以在它自己的修改和整组的修改之间切换。 */
-export function scopeOf(doc: Doc): string | null {
-  const round = rounds(doc.versions).find((r) => r.length > 1 && r.some((v) => v.id === doc.current))
-  return round && spanOf(doc, keyOf(round))?.[1] === doc.current ? keyOf(round) : null
+/** 可以在这一次自己的修改和合起来的修改之间切换：改过几次的版本随时可以，一组的要正在看其中最后完成的。 */
+export function scopesOf(doc: Doc): string[] {
+  const head = headOf(doc, doc.current)
+  const round = rounds(versionsOf(doc)).find((r) => r.length > 1 && r.some((v) => v.id === head))
+  const own = stepsIn(doc, head).filter((v) => v.status === 'ready').length > 1
+  return [...(own ? [onlyKey(head)] : []), ...(round && spanOf(doc, keyOf(round))?.[1] === doc.current ? [keyOf(round)] : [])]
 }
+
+/** 合起来看的叫什么：一个版本的名字，或一组的名字。 */
+export const wholeName = (doc: Doc, key: string) => (key.startsWith('.') ? nameOf(doc, key.slice(1)) : roundName(doc, key))
 
 const spelled = (all: Version[]) => called(all.map((v) => shown(v.name)))
 
@@ -593,8 +668,16 @@ export function roundName(doc: Doc, key: string): string {
   return versionOf(doc, key)?.round ?? (numbered(last.name) ? spelled(all) : shown(last.name))
 }
 
-/** 这一版做了什么：合并了哪几版，或者当时的批注、要求。 */
+/** 一个版本做了什么。恢复过的，从恢复到的那次接着算。 */
 export function gistOf(doc: Doc, v: Version): string {
+  const upTo = new Map<string, string[]>()
+  let now: string[] = []
+  for (const x of stepsIn(doc, v.id)) upTo.set(x.id, (now = (x.back && upTo.get(x.back)) || [...now, stepGist(doc, x)]))
+  return beside(now)
+}
+
+/** 这一次做了什么：合并了哪几版，或者当时的批注、要求。 */
+export function stepGist(doc: Doc, v: Version): string {
   if (v.merged?.length) {
     const names = [v.parentId!, ...v.merged].flatMap((id) => versionOf(doc, id)?.name ?? [])
     const all = names.map((n) => String(numbered(n) || shown(n)))
@@ -629,7 +712,9 @@ export async function goRound(key: string) {
   showCompare({ ids, focus: ids[1], changes, lines: {}, whole: key }, { ...fresh(now), tab: 'changes', picked: [], open: null, draft: null, reveal: null })
 }
 
-const rowsNow = (s: State) => (s.saved ? rowsOf(s.saved.versions, s.saved.current, new Set(s.unfolded), s.compare?.whole ?? null) : [])
+/** 版本列表里的各行。 */
+export const rowsIn = (doc: Doc, unfolded: string[], whole: string | null = null) => rowsOf(versionsOf(doc), headOf(doc, doc.current), new Set(unfolded), whole)
+const rowsNow = (s: State) => (s.saved ? rowsIn(s.saved, s.unfolded, s.compare?.whole) : [])
 
 /** 展开或收起一组；收起时正在看里面前几版的，改为合起来看，选中的也只留看得见的。 */
 export function toggleRound(key: string, ids: string[], open: boolean) {
@@ -637,9 +722,10 @@ export function toggleRound(key: string, ids: string[], open: boolean) {
   set({ unfolded: open ? unfolded.filter((k) => k !== key) : [...unfolded, key] })
   if (!open || !saved) return
   const last = spanOf(saved, key)?.[1]
-  const left = picked.filter((id) => id === last || !ids.includes(id))
+  const head = headOf(saved, saved.current)
+  const left = picked.filter((id) => id === last || !ids.includes(headOf(saved, id)))
   if (left.length < picked.length) left.length > 1 ? set({ picked: left }) : endCompare()
-  if (compare?.whole !== key && saved.current !== ids.at(-1) && ids.includes(saved.current)) void goRound(key)
+  if (compare?.whole !== key && head !== ids.at(-1) && ids.includes(head)) void goRound(key)
 }
 
 /** 给一组改名时，renaming 里的写法。 */
@@ -648,16 +734,17 @@ export const roundKey = (key: string) => `+${key}`
 /** 列表里看得见的版本；收起来的一组算它最后完成的一版。 */
 const listed = () => {
   const { saved } = get()
-  return rowsNow(get()).flatMap((r) => (r.kind === 'version' ? [r.v.id] : r.open ? [] : [spanOf(saved!, r.key)?.[1] ?? r.ids.at(-1)!]))
+  return rowsNow(get()).flatMap((r) => (r.kind === 'version' ? [doneOf(saved!, r.v.id)] : r.open ? [] : [spanOf(saved!, r.key)?.[1] ?? tipOf(saved!, r.ids.at(-1)!)]))
 }
 
-/** 选中或取消一个版本；第一次选时，当前版本也在内。 */
+/** 选中或取消一个版本，用的是它最近改成的一次；第一次选时，当前版本也在内。 */
 export function pick(id: string, range = false) {
   const { saved, picked } = get()
   const usable = (x: string) => versionOf(saved, x)?.status === 'ready'
   if (!saved || !usable(id)) return
-  if (!picked.length && id === saved.current) return set({ picked: [id] })
-  const from = picked.length ? picked : usable(saved.current) ? [saved.current] : []
+  const now = doneOf(saved, saved.current)
+  if (!picked.length && id === now) return set({ picked: [id] })
+  const from = picked.length ? picked : usable(now) ? [now] : []
   // 正在看的还没改好，不能一起选，就从点的这个选起
   if (!from.length) return set({ picked: [id] })
   let next = [...from]
@@ -674,11 +761,11 @@ export function pick(id: string, range = false) {
 
 export async function goVersion(id: string) {
   // 在展开着的一组里换来换去时，一直展开着
-  const open = rowsNow(get()).find((r) => r.kind === 'round' && r.open && r.ids.includes(id))
+  const { saved } = get()
+  const open = rowsNow(get()).find((r) => r.kind === 'round' && r.open && r.ids.includes(headOf(saved!, id)))
   if (open?.kind === 'round') set({ unfolded: [...new Set([...get().unfolded, open.key])] })
   own()
   set({ picked: [] })
-  const { saved } = get()
   if (!saved) return
   await moveTo(saved.id, id)
   if (versionOf(saved, id)?.status === 'conflict') void openChat()
@@ -689,12 +776,13 @@ export async function foldPicked() {
   const { saved, picked } = get()
   if (!saved) return
   endCompare()
-  set({ unfolded: get().unfolded.filter((k) => !picked.includes(k)) })
+  const heads = picked.map((id) => headOf(saved, id))
+  set({ unfolded: get().unfolded.filter((k) => !heads.includes(k)) })
   await attempt(window.api.foldVersions(saved.id, picked))
 }
 
-/** 列表里选中的是不是这一行。 */
-export const isHere = (r: Row, current: string, whole?: string | null) => (r.kind === 'version' ? !whole && r.v.id === current : whole === r.key || (!r.open && r.ids.includes(current)))
+/** 列表里选中的是不是这一行；current 是正在看的版本在列表里的编号。 */
+export const isHere = (r: Row, current: string, whole?: string | null) => (r.kind === 'version' ? r.v.id === current && (!whole || whole === onlyKey(current)) : whole === r.key || (!r.open && r.ids.includes(current)))
 
 /** going 里怎么称呼这一行。 */
 const rowKey = (r: Row) => (r.kind === 'version' ? r.v.id : roundKey(r.key))
@@ -708,25 +796,29 @@ export function rowNow(rows: Row[], going: State['going'], current: string, whol
 /** 看这一行：一个版本，或合起来看一组；收起来的一组，最后一版还在改或失败了的，去看那一版。 */
 export function goRow(r: Row) {
   return travel('version', rowKey(r), () => {
-    if (r.kind === 'version') return goVersion(r.v.id)
-    const last = r.ids.at(-1)!
-    return !r.open && versionOf(get().saved, last)?.status !== 'ready' ? goVersion(last) : goRound(r.key)
+    const { saved } = get()
+    const last = tipOf(saved!, r.kind === 'version' ? r.v.id : r.ids.at(-1)!)
+    if (r.kind === 'version') return goVersion(last)
+    return !r.open && versionOf(saved, last)?.status !== 'ready' ? goVersion(last) : goRound(r.key)
   })
 }
+
+/** 看一个版本里的某一次。 */
+export const goStep = (id: string) => travel('version', headOf(get().saved!, id), () => goVersion(id))
 
 /** 按列表的顺序看上一行或下一行。 */
 export function stepVersion(d: 1 | -1) {
   const { saved, compare, going } = get()
   if (!saved) return
   const rows = rowsNow(get())
-  const next = rows[rowNow(rows, going, saved.current, compare?.whole) + d]
+  const next = rows[rowNow(rows, going, headOf(saved, saved.current), compare?.whole) + d]
   if (next) void goRow(next)
 }
 
 /** 给列表里选中的那一行改名。 */
 export function renameNow() {
   const { saved, compare } = get()
-  const row = rowsNow(get()).find((r) => isHere(r, saved!.current, compare?.whole))
+  const row = saved && rowsNow(get()).find((r) => isHere(r, headOf(saved, saved.current), compare?.whole))
   if (row) set({ renaming: row.kind === 'round' ? roundKey(row.key) : row.v.id, sidebar: true })
 }
 
@@ -755,7 +847,8 @@ export function namesOf(doc: Doc, v: Version, c: Change): { original: string; ca
   return from && { original: join(from.original), candidates: from.candidates.map((ids) => join(ids) || null) }
 }
 
-export const lineageOf = (doc: Doc, id: string) => lineage(doc.versions, id)
+/** 列表里的编号：正在看的这个版本和它的来路。 */
+export const trailOf = (doc: Doc) => lineage(versionsOf(doc), headOf(doc, doc.current))
 
 // 面板尺寸
 
@@ -835,16 +928,17 @@ export const saveGroups = () => Promise.all([saveGroup(), ...[...unsent].map(([i
 /** 正在提交的论文；存得慢时又点一次，不再交一份。 */
 const sending = new Set<string>()
 
-export async function submit() {
+/** stay 是改在本版里，不推进版本；不说时照设置来。 */
+export async function submit(stay = !!get().settings?.stay) {
   const { doc, draft, overall } = get()
   const v = versionOf(doc)
   // 没有批注时，整体要求针对全文
   if (!doc || !v || sending.has(doc.id) || !(pendingOf(v).length || overall.trim() || (draft && changed(draft)) || drafting.saving.size)) return
   sending.add(doc.id)
-  await send(doc, v, overall).finally(() => sending.delete(doc.id))
+  await send(doc, v, overall, stay && stayable(get())).finally(() => sending.delete(doc.id))
 }
 
-async function send(doc: Doc, v: Version, overall: string) {
+async function send(doc: Doc, v: Version, overall: string, stay: boolean) {
   // 正在写的也一起提交
   if (!(await drafting.commit())) return
   // 存的时候又点了别的论文，提交的还是这一篇
@@ -856,7 +950,7 @@ async function send(doc: Doc, v: Version, overall: string) {
   const rest = { overall: '', group: own ? null : group }
   if (here) set({ ...rest, draft: null, open: null })
   else unsent.set(doc.id, rest)
-  await attempt(window.api.submit(doc.id, v.id, overall))
+  await attempt(window.api.submit(doc.id, v.id, overall, stay))
 }
 
 /** 删掉一条批注；next 时接着选中列表里的下一条。 */

@@ -139,7 +139,7 @@ function things(doc: Doc): Record<string, any[]> {
 const type = (x: unknown) => (x === null ? 'null' : Array.isArray(x) ? 'array' : typeof x)
 
 test('以前每个版本写下的记录：都打得开，一样不少，还能接着用', async (t) => {
-  assert.ok(records.some((r) => r.from === '0.5.4') && records.some((r) => r.from === '0.6.4'))
+  assert.ok(records.some((r) => r.from === '0.5.4') && records.some((r) => r.from === '0.6.4') && records.some((r) => r.from === '0.7.0'))
   for (const { from, text } of records) {
     const p = paper()
     const old: Doc = JSON.parse(text)
@@ -149,23 +149,23 @@ test('以前每个版本写下的记录：都打得开，一样不少，还能�
     const store = await Store.open(p.root, { userData: join(p.base, 'data') })
     await store.save(old)
     writeFileSync(p.file(), text)
-    // 隔了很久才打开；0.6.0 说过删掉的会一直留着，三十天从现在算起
-    const now = Math.max(...old.versions.map((v) => v.createdAt), ...(old.trash ?? []).map((x) => x.at)) + 40 * 86400000
+    // 隔了很久才打开；0.6.0 说过删掉的会一直留着，三十天从现在算起。0.7.0 起的从删掉时算起
+    const now = Math.max(...old.versions.map((v) => v.createdAt), ...(old.trash ?? []).map((x) => x.at)) + (old.format ? 20 : 40) * 86400000
     t.mock.method(Date, 'now', () => now)
 
     const { docs, notices, open } = p.mac('ann', 'Ann')
     const doc = await open()
     await docs.flush()
     assert.equal(readFileSync(p.file(), 'utf8'), text, `${from}：只是打开看看，不重写`)
-    for (const x of old.trash ?? []) x.at = now
+    if (!old.format) for (const x of old.trash ?? []) x.at = now
     assert.deepEqual(kept(old, doc), [], from)
     docs.select(doc.id, old.versions[0].id)
     docs.select(doc.id, old.current)
     await docs.flush()
-    assert.deepEqual(kept(old, p.saved()), [], from)
+    assert.deepEqual(kept({ ...old, format: FORMAT }, p.saved()), [], from)
     assert.deepEqual([p.saved().format, p.saved().needs], [FORMAT, NEEDS])
-    assert.equal(p.saved().people, undefined, '以前的不知道是谁做的')
-    assert.deepEqual(p.backups().map((f) => [f.includes('.f1.'), readFileSync(f, 'utf8')]), [[true, text]], '升级前的留了一份')
+    assert.deepEqual(p.saved().people, old.people, '以前的不知道是谁做的')
+    assert.deepEqual(p.backups().map((f) => [f.includes(`.f${old.format ?? 1}.`), readFileSync(f, 'utf8')]), [[true, text]], '升级前的留了一份')
 
     const v = doc.versions.at(-1)!
     await docs.addAnnotation(doc.id, v.id, note('new'))

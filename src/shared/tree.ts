@@ -4,20 +4,23 @@ import type { Version } from './types'
 
 // 版本列表：哪些归成一组，每行放在哪条轨道上、怎么连线。
 
-type Node = Pick<Version, 'id' | 'parentId' | 'merged' | 'status'> & Partial<Pick<Version, 'name' | 'starts'>>
+/** 各个版本，见 steps.ts 里的 entire：在原地改过几次的已经合成一个。 */
+type Node = Pick<Version, 'id' | 'parentId' | 'merged' | 'status'> & Partial<Pick<Version, 'name' | 'starts'>> & { steps?: number; behind?: string[] }
 
 /** 合并进来的各版和合并的结果归成一组：版本 → 这组的合并结果。原稿和共同的来源不在内。 */
 export function merges(versions: Node[]): Map<string, string> {
-  const all = versions as Version[]
+  const all = versions as (Version & Node)[]
   const of = new Map<string, string>()
   for (const m of all) {
-    if (!m.merged?.length || m.status !== 'ready' || !m.parentId || m.starts) continue
+    // 合并好了才能接着在原地改
+    if (!m.merged?.length || (m.status !== 'ready' && !m.steps) || !m.parentId || m.starts) continue
     const from = [m.parentId, ...m.merged].filter((id) => all.some((x) => x.id === id))
     if (from.length < 2) continue
     const before = lineage(all, common(all, from))
     const past = new Set(from.flatMap((id) => [...lineage(all, id)]).filter((id) => !before.has(id)))
-    // 已经收在别处的合并里的，连同它的来路都留在原处；里面自己合并过的，那一组一起收进来
-    const away = new Set([...past].filter((id) => of.has(id) && !past.has(of.get(id)!)).flatMap((id) => [...lineage(all, id)]))
+    // 已经收在别处的合并里的，和后来又在原地改过、这里没有合进来的，连同来路都留在原处；里面自己合并过的，那一组一起收进来
+    const left = new Set(versions.flatMap((v) => ((v.id === m.id || past.has(v.id)) && v.behind) || []))
+    const away = new Set([...past].filter((id) => left.has(id) || (of.has(id) && !past.has(of.get(id)!))).flatMap((id) => [...lineage(all, id)]))
     const own = new Set([...past].filter((id) => !away.has(id)))
     for (const [id, head] of of) if (own.has(head)) own.add(id)
     // 和别处的合并互相交错时不收
@@ -31,12 +34,13 @@ const named = (v: Node) => !!v.name && !numbered(v.name)
 
 /** 能不能把 v 接在 p 后面算同一组：不算原稿，不跨过合并；失败的只能是最后一版，免得收起来看不见。 */
 const fits = (p: Node | undefined, v: Node, of: Map<string, string>) =>
-  !!p?.parentId && p.status !== 'failed' && !p.merged?.length && !v.merged?.length && !of.has(p.id) && !of.has(v.id)
+  !!p?.parentId && p.status !== 'failed' && !v.behind?.includes(p.id) && !p.merged?.length && !v.merged?.length && !of.has(p.id) && !of.has(v.id)
 
 /** 版本 → 同一组里接着它的那一版。默认是由它改出的第一版；它起过名字，或那一版另起了一组时没有。 */
 function follows(versions: Node[], of = merges(versions)): Map<string, string> {
   const next = new Map<string, Node[]>()
-  for (const v of versions) if (v.parentId) next.set(v.parentId, [...(next.get(v.parentId) ?? []), v])
+  // 由较早的一次另外改出的不算接着它
+  for (const v of versions) if (v.parentId && !v.behind?.includes(v.parentId)) next.set(v.parentId, [...(next.get(v.parentId) ?? []), v])
   const out = new Map<string, string>()
   for (const p of versions) {
     const all = next.get(p.id) ?? []
@@ -159,6 +163,8 @@ export function graph(versions: Node[], rows: Row<Node>[]): { lane: number[]; la
   rows.forEach((r, i) => (r.kind === 'version' ? row.set(r.v.id, i) : r.open || r.ids.forEach((id) => row.set(id, i))))
   const edges = new Map<string, Edge>()
   const above: (number | undefined)[] = rows.map(() => undefined)
+  /** 上级后来又在原地改过，它里面没有：不接在上级的轨道上。 */
+  const apart = (r: Row<Node>) => r.kind === 'version' && !!r.v.behind?.includes(r.v.parentId!)
   const byId = new Map(versions.map((v) => [v.id, v]))
   const add = (a: string, b: string, joins: boolean) => {
     const [from, to] = [row.get(a), row.get(b)]
@@ -189,7 +195,7 @@ export function graph(versions: Node[], rows: Row<Node>[]): { lane: number[]; la
   rows.forEach((r, i) => {
     if (r.kind !== 'version' && r.open) return void (chain[i] = -1)
     const p = above[i]
-    if (p !== undefined && !passed.has(p)) {
+    if (p !== undefined && !passed.has(p) && !apart(r)) {
       passed.add(p)
       chain[i] = chain[p]
       chains[chain[p]].rows.push(i)

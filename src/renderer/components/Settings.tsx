@@ -56,6 +56,9 @@ function General({ settings, update }: { settings: Prefs; update: Update | null 
         <Languages settings={settings} />
       </Row>
       <Name settings={settings} />
+      <Row label={tr('Advance to a new version on submit', '提交时推进版本', '提交時推進版本')}>
+        <button className="switch" role="switch" aria-checked={!settings.stay} aria-label={tr('Advance to a new version on submit', '提交时推进版本', '提交時推進版本')} onClick={() => void save({ stay: settings.stay ? undefined : true })}><i /></button>
+      </Row>
       {update && (
         <Row label={`Galley ${update.current}`}>
           {update.status === 'ready' || update.status === 'manual' ? (

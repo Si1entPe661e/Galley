@@ -35,7 +35,8 @@ test('逐级浏览，PDF 蓝色其余灰色，批注跟随 PDF', { timeout: 6000
     await row(page, 'sections').click()
     await title(page, 'sections')
     assert.deepEqual(await names(page), ['intro.tex', 'method.tex', 'results.tex'])
-    assert.equal(await page.locator('.dock .primary').innerText(), '提交 1 条')
+    assert.ok(await page.locator('.dock .primary').isEnabled())
+    assert.equal(await page.locator('.inspector .row').count(), 1)
 
     // 单击其他文件没有动作，双击用默认应用打开
     await ui.app.evaluate(({ shell }) => (shell.openPath = async (p) => ((globalThis.opened = p), '')))
@@ -87,7 +88,7 @@ test('逐级浏览，PDF 蓝色其余灰色，批注跟随 PDF', { timeout: 6000
     await row(page, 'report').click()
     await row(page, 'note.pdf').click()
     await page.waitForFunction(() => document.querySelector('.files button[title="note.pdf"]')?.getAttribute('aria-current') === 'true')
-    await page.waitForFunction(() => document.querySelector('.dock .primary').textContent.trim() === '提交')
+    await page.waitForFunction(() => document.querySelector('.dock .primary')?.disabled)
     assert.ok(existsSync(join(ui.base, 'other/report/.galley')))
     assert.deepEqual(ui.errors, [])
     await page.waitForTimeout(200)
@@ -106,7 +107,7 @@ test('逐级浏览，PDF 蓝色其余灰色，批注跟随 PDF', { timeout: 6000
     await page.locator('.up').nth(1).click()
     await row(page, 'paper').click()
     await row(page, 'main.pdf').click()
-    await page.waitForFunction(() => document.querySelector('.dock .primary').textContent.trim() === '提交 1 条')
+    await page.waitForFunction(() => document.querySelector('.dock .primary')?.disabled === false && document.querySelectorAll('.inspector .row').length === 1)
 
     // 文件变化后回到窗口即更新
     writeFileSync(join(ui.root, 'new.pdf'), '')
