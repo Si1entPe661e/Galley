@@ -127,7 +127,7 @@ Choose your native language under Get Started or in Settings → General. Whenev
 | Translation Only | The translation in place of the text, in the same layout |
 | Original and Translation | Two pages that scroll together, the original on the left |
 
-<kbd>⌘5</kbd> goes back to the original, and from there to the one you used last. Equations are shown as they are in the paper. Tables, figures, author names and the list of references aren't translated.
+<kbd>⌘5</kbd> goes back to the original, and from there to the one you used last. Captions are translated. Equations, tables, figures, author names and the list of references stay as they are.
 
 Before, After and Side by Side work the way they do without a translation, and edits are marked on the translation as well. Side by Side already has two pages, so there the translation goes below each paragraph. If you choose Original and Translation, you see After with its translation next to it.
 

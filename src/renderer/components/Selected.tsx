@@ -93,7 +93,7 @@ export function Selected() {
     }
   }, [])
   // 页面换了样子，原来的位置就不对了
-  const look = useApp((s) => [s.doc?.id, s.doc?.current, s.mode, s.reading, s.preview, s.zoom, s.sidebar, s.inspector].join())
+  const look = useApp((s) => [s.doc?.id, s.doc?.current, s.mode, s.reading, s.preview, s.zoom, s.sidebar, s.inspector, s.chatOpen, s.sheet].join())
   useEffect(() => (setAt(null), setAnswer(undefined)), [look])
   if (!at) return null
   const ask = async () => {
