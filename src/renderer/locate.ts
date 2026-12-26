@@ -1,5 +1,4 @@
 import { plainTex, words } from '../shared/text'
-import { squash } from '../shared/merge'
 import { textRects } from '../shared/sticky'
 import { PLAIN, called, defines, pictured } from '../shared/looks'
 import { tablesIn } from '../shared/tables'
@@ -39,9 +38,11 @@ const tokensOf = (file: string, text: string) => (file === PLAIN ? words(text).m
 export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean): Promise<Region[]> {
   if (defines(c)) return []
   const index = await file.index
-  const notes = v.request.filter((a) => c.annotationIds.includes(a.id))
+  // 找的是印着的原文：上级没有自己的 PDF 时，在更早的那份里
+  const printed = side === 'old' || patched ? basis(doc, side === 'old' ? versionOf(doc, v.parentId)! : v) : null
+  const notes = [v, ...(printed?.over ?? [])].flatMap((x) => x.request).filter((a, i, all) => c.annotationIds.includes(a.id) && all.findIndex((b) => b.id === a.id) === i)
   let near: number | undefined = notes.flatMap((a) => a.rects)[0]?.page
-  const replaced = side === 'new' && !patched && c.chosen >= 0
+  const replaced = !printed && c.chosen >= 0
   const text = replaced ? c.candidates[c.chosen] : c.original
   const find = (s: string) => {
     const t = tokensOf(c.file, s)
@@ -51,9 +52,9 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
     const tables = await aroundTables(file, text, near)
     if (tables) return tables
   }
-  const target = side === 'old' ? v.parentId! : v.id
+  const target = printed?.version.id ?? v.id
   const others = v.changes.filter((x) => x.file === c.file && x.offset < c.offset && x.chosen >= 0)
-  const start = side === 'old' ? c.offset : c.offset + others.reduce((n, x) => n + x.candidates[x.chosen].length - x.original.length, 0)
+  const start = printed ? c.offset : c.offset + others.reduce((n, x) => n + x.candidates[x.chosen].length - x.original.length, 0)
   // 不是由批注产生的短句可能重复出现，先由源码位置得出在哪一页
   if (!near && c.file !== PLAIN && text.trim() && words(plainTex(text)).length < 9)
     near = (await window.api.sourceRects(doc.id, target, c.file, start, start + text.trimEnd().length, file.sizes[0], file.sha).catch(() => []))[0]?.page
@@ -104,15 +105,7 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   }
   const guessed = [...pages.values()].flatMap((r) => rectsToRegions([r]))
   if (guessed.length && !astray(index, text, guessed)) return guessed
-  if (side === 'new') return []
-  if (notes.length) return rectsToRegions(notes.flatMap(textRects))
-  // 上级没有自己的 PDF，这句话在上级里已经改过：标在当初改的那处
-  const now = squash(c.original)
-  const from = basis(doc, versionOf(doc, v.parentId)!).patches.find((p) => {
-    const t = p.file === c.file && p.chosen >= 0 ? squash(p.candidates[p.chosen]) : ''
-    return t && (t.includes(now) || now.includes(t))
-  })
-  return (from && find(from.original)) ?? []
+  return side === 'new' ? [] : rectsToRegions(notes.flatMap(textRects))
 }
 
 const known = new Map<string, Region[]>()
@@ -120,7 +113,7 @@ const looking = new Map<string, Promise<Region[]>>()
 
 // SyncTeX 生成得比 PDF 晚，有了以后重新找一次
 const spotOf = (doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean) =>
-  side === 'old' ? `${file.sha} ${versionOf(doc, v.parentId)?.synctex} ${c.id}` : `${file.sha} ${v.synctex} ${v.id} ${patched} ${c.id} ${v.changes.map((x) => x.chosen).join()}`
+  side === 'old' ? `${file.sha} ${versionOf(doc, v.parentId)?.synctex} ${c.id} ${c.offset} ${c.original.length}` : `${file.sha} ${v.synctex} ${v.id} ${patched} ${c.id} ${v.changes.map((x) => x.chosen).join()}`
 
 /** 已经找到过的位置。 */
 export const placedAt = (doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean) => known.get(spotOf(doc, v, c, file, side, patched))

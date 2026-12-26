@@ -313,15 +313,15 @@ export function laidOut(doc: Doc, v: Version): boolean {
   return laid.get(changes)!
 }
 
-/** 没有自己 PDF 的版本沿用最近上级的 PDF，改动以覆盖文字呈现。 */
-export function basis(doc: Doc, v: Version): { version: Version; pdf: string | null; patches: Change[] } {
-  const patches: Change[] = []
+/** 没有自己 PDF 的版本沿用最近上级的 PDF，之后的几次（over，从早到晚）以覆盖文字呈现。 */
+export function basis(doc: Doc, v: Version): { version: Version; pdf: string | null; over: Version[] } {
+  const over: Version[] = []
   let cur: Version | undefined = v
   while (cur && !cur.pdf) {
-    patches.push(...cur.changes)
+    over.unshift(cur)
     cur = versionOf(doc, cur.parentId)
   }
-  return { version: cur ?? v, pdf: cur?.pdf ?? null, patches }
+  return { version: cur ?? v, pdf: cur?.pdf ?? null, over }
 }
 
 // 用示例论文上手

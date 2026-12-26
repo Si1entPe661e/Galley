@@ -2,6 +2,7 @@ import { Fragment, type MouseEvent, type PointerEvent, type ReactNode, memo, use
 import { useShallow } from 'zustand/react/shallow'
 import { many, series, tr } from '../../shared/i18n'
 import { type Face, authorsOf, facesOf } from '../../shared/people'
+import { above, flattened, inside } from '../../shared/layers'
 import { plainTex, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
 import { type Tone, colour, useTone } from '../dark'
@@ -67,7 +68,7 @@ const onPaper = (file: PdfFile | null, rs: Region[] = []) => rs.filter((r) => !f
 
 /** 各处修改的位置，和其中在现在这份 PDF 里找到了的。找到过的直接用，其余从眼前的页开始，在后台补齐。 */
 function useRegions(doc: Doc, v: Version, changes: Change[], file: PdfFile | null, side: Side, patched: boolean, here: () => number): [Map<string, Region[]>, { current: Map<string, Region[]> }] {
-  const key = `${file?.sha} ${v.id} ${side} ${patched} ${(side === 'new' ? v : versionOf(doc, v.parentId))?.synctex} ${changes.map((c) => `${c.id}:${side === 'new' ? c.chosen : ''}`).join()}`
+  const key = `${file?.sha} ${v.id} ${side} ${patched} ${(side === 'new' ? v : versionOf(doc, v.parentId))?.synctex} ${changes.map((c) => `${c.id}:${side === 'new' ? c.chosen : ''}:${c.offset}:${c.original.length}`).join()}`
   const [found, setFound] = useState<{ key: string; all: Map<string, Region[]> }>({ key: '', all: new Map() })
   const last = useRef(found.all)
   // 自己记着：大家共用的那一份放不下时，会丢掉最早找到的
@@ -267,7 +268,7 @@ const PageCanvas = memo(function PageCanvas({ file, n, scale }: { file: PdfFile;
 })
 
 /** 各处修改在旧稿版面上的标记。idle 时只是提前备好，切过去就能用。 */
-function useMarks(changes: Change[], file: PdfFile | null, regions: Map<string, Region[]>, here: () => number, idle: boolean) {
+function useMarks(changes: (Change & { over?: boolean })[], file: PdfFile | null, regions: Map<string, Region[]>, here: () => number, idle: boolean) {
   const key = `${file?.sha} ${changes.map((c) => `${c.id}:${c.chosen}`).join()}`
   const [, setCount] = useState(0)
   const last = useRef(new Map<string, Mark>())
@@ -456,9 +457,22 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   const page = useRef((): number => 1)
   const here = () => page.current()
   const shows: Side = fresh || !compare ? 'new' : 'old'
-  const [regions, sure] = useRegions(doc, v, changes, file, shows, fresh && patched, here)
-  const marks = useMarks(fresh || (split && !after) ? NONE : changes, file, regions, here, !after)
-  const [patches] = useRegions(doc, shown, base.patches, file, 'old', true, here)
+  const layers = useMemo(() => flattened(base.over.map((x) => x.changes)), [doc, shown])
+  // 上级没有自己的 PDF 时，这几处改在它的修改之上，印着的还是更早的文字
+  const stacked = useMemo(() => {
+    const under = changes.length && (!fresh || patched) ? basis(doc, versionOf(doc, v.parentId)!).over : []
+    return under.length ? above(under.map((x) => x.changes), changes) : null
+  }, [doc, v, changes, !fresh || patched])
+  const [regions, sure] = useRegions(doc, v, stacked ? stacked.map((x) => x.at) : changes, file, shows, fresh && patched, here)
+  const marks = useMarks(fresh || (split && !after) ? NONE : stacked ? stacked.map((x) => ({ ...x.look, over: x.over })) : changes, file, regions, here, !after)
+  const [patches] = useRegions(doc, shown, layers, file, 'old', true, here)
+  /** 盖在别的修改上面、已经重排好的各处；几处改在同一块上时，只排最后一处。 */
+  const covers = after && stacked ? stacked.filter((x) => x.over && marks.get(x.at.id)?.blocks.length) : []
+  const covered = (c: Change) => covers.some((x) => inside(c, x.at))
+  const beneath = (c: Change) => {
+    const own = covers.find((x) => x.at.id === c.id)
+    return !!own && covers.findLast((x) => inside(own.at, x.at)) !== own
+  }
 
   // 开关预览会换成的那份在后台打开，和现在这份的对应关系也先算好，切换、指向图表时不用再等
   const next = !compare || laid || v.building ? null : clean ? basis(doc, versionOf(doc, v.parentId)!).pdf : v.pdf
@@ -976,9 +990,10 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                   <>
                     <PageCanvas file={file} n={n} scale={scale} />
                     {patched &&
-                      base.patches.map((c) => {
+                      layers.map((c) => {
+                        if (covered(c)) return null
                         const rs = patches.get(c.id)?.filter((r) => r.page === n)
-                        return rs?.length && c.chosen >= 0 ? <Patch key={c.id} c={c} regions={patches.get(c.id)!} file={file} page={n} scale={scale} size={size} /> : null
+                        return rs?.length ? <Patch key={c.id} c={c} regions={patches.get(c.id)!} file={file} page={n} scale={scale} size={size} /> : null
                       })}
                     {after &&
                       changes.map((c) => {
@@ -986,7 +1001,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
                         if (!m || !regions.get(c.id)?.some((r) => r.page === n)) return null
                         return (
                           <div key={c.id} className="mark" data-change={c.id} style={{ '--tint': tintOf(c) } as any}>
-                            <Typeset blocks={m.blocks} page={n} scale={scale} size={size} />
+                            {!beneath(c) && <Typeset blocks={m.blocks} page={n} scale={scale} size={size} />}
                             {m.crop && !outer.has(c.id) && regions.get(c.id)!.map((r, k) => r.page === n && <Swap key={k} doc={doc} v={v} c={c} inner={changes.filter((x) => outer.get(x.id) === c.id)} k={k} scale={scale} size={size} ready={bump} />)}
                           </div>
                         )

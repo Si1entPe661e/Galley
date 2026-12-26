@@ -106,6 +106,17 @@ test('没有 TeX 的 PDF 以覆盖文字呈现', { timeout: 60000 * slow }, asyn
     await ui.page.locator('.toolbar [aria-label="预览"]').click()
     await ui.page.waitForFunction(() => document.querySelector('.patch:not(.bench)')?.textContent.startsWith('In short') && !document.querySelector('.patch:not(.bench) .del'))
     assert.ok(!existsSync(join(ui.root, 'document.txt')))
+
+    // 同一句再改一次：盖在最早印着的那句上，两次的字不叠在一起
+    await ui.page.locator('.toolbar [aria-label="预览"]').click()
+    await ui.page.locator('.toolbar [role=radio]').first().click()
+    await ui.note('The main challenge', undefined, '换成 Noise is endogenous.', 1, 'old')
+    await ui.page.locator('.dock .primary').click()
+    await ready(ui.page, 3)
+    await ui.page.locator('.toolbar [role=radio]').nth(1).click()
+    await ui.page.waitForFunction(() => document.querySelectorAll('.patch:not(.bench)').length === 1 && document.querySelector('.patch:not(.bench)').textContent.includes('Noise is endogenous.'))
+    await ui.page.locator('.toolbar [role=radio]').first().click()
+    await ui.page.waitForFunction(() => document.querySelectorAll('.patch:not(.bench)').length === 1 && document.querySelector('.patch:not(.bench)').textContent.startsWith('In short'))
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()

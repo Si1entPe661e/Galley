@@ -53,7 +53,8 @@ const looks = (c: Change) => `${c.chosen < 0 ? '' : c.candidates[c.chosen]}\n${c
 /** 已经排过的标记。 */
 export const markAt = (c: Change, regions: Region[]) => made.get(regions)?.get(looks(c))
 
-export async function marked(c: Change, file: PdfFile, regions: Region[]): Promise<Mark> {
+/** over 是页面上印的不是它的原文，不能在原处标，都要重排。 */
+export async function marked(c: Change & { over?: boolean }, file: PdfFile, regions: Region[]): Promise<Mark> {
   const own = made.get(regions) ?? new Map<string, Mark>()
   made.set(regions, own)
   const hit = own.get(looks(c)) ?? (await markOf(c, file, regions))
@@ -64,14 +65,14 @@ export async function marked(c: Change, file: PdfFile, regions: Region[]): Promi
 /** 挤得太小、不好读的，另外浮现重新排好的样子。 */
 export const cramped = (m?: Mark) => !!m?.blocks.some((b) => b.clipped || b.ratio < 0.8)
 
-async function markOf(c: Change, file: PdfFile, regions: Region[]): Promise<Mark> {
+async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Region[]): Promise<Mark> {
   if (c.chosen < 0 || !regions.length) return none
   const text = c.candidates[c.chosen]
-  if (!text.trim()) return { ...none, cuts: regions }
+  if (!text.trim() && !c.over) return { ...none, cuts: regions }
   const raw = c.file === PLAIN
   const parts = diff(c.original, text)
   const changed = parts.filter((p) => p.kind !== 'same' && (raw ? p.text.trim() : visible(p.text)))
-  if (changed.every((p) => p.kind === 'del')) {
+  if (!c.over && changed.every((p) => p.kind === 'del')) {
     const spots = inPlace(await file.index, c.original, raw, parts, regions, changed.length > 0)
     if (!changed.length) return { ...none, dots: spots ?? regions }
     if (spots) return { ...none, cuts: spots }
