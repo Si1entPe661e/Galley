@@ -6,6 +6,7 @@
 - A version edited this way has a history. The clock at the top right opens it: click an entry to see the paper as it was then, or Restore to go back to it. Restoring adds an entry and removes none, and comments you haven't submitted come along. A dot on the clock means some are waiting on another entry
 - The Submit button is now called Submit & Advance. How many comments are waiting is next to the word Comments
 - When a submission fails you can withdraw it, and its comments and instructions wait to be submitted again. Before, you could only try again
+- ⌘↩ does nothing when there's no Submit button to go with it. Before, pressing it while comparing sent your overall instructions to the wrong version
 - Some papers with several merges closed with an error whenever they were opened. They open again
 
 ## 0.7.0 - 2026-12-25

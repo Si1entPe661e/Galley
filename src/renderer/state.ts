@@ -932,8 +932,8 @@ const sending = new Set<string>()
 export async function submit(stay = !!get().settings?.stay) {
   const { doc, draft, overall } = get()
   const v = versionOf(doc)
-  // 没有批注时，整体要求针对全文
-  if (!doc || !v || sending.has(doc.id) || !(pendingOf(v).length || overall.trim() || (draft && changed(draft)) || drafting.saving.size)) return
+  // 没有批注时，整体要求针对全文；没有提交按钮的时候，快捷键也不提交
+  if (!doc || v?.status !== 'ready' || comparisonOf(get()) || sending.has(doc.id) || !(pendingOf(v).length || overall.trim() || (draft && changed(draft)) || drafting.saving.size)) return
   sending.add(doc.id)
   await send(doc, v, overall, stay && stayable(get())).finally(() => sending.delete(doc.id))
 }
