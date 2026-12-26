@@ -1,4 +1,4 @@
-// 主页的静图：真实操作出几个画面，截下来交给 film.html 装进窗里。
+// 主页的静图：真实操作出几个画面，截下来交给 cards.mjs。
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { SIZE } from './take.mjs'
@@ -27,6 +27,15 @@ export async function shoot(dir, paper) {
     await page.waitForFunction(() => !document.querySelector('.toolbar .spinner, .dock .spinner'), null, { timeout: 60000 })
   }
   const open = (name) => row(page, name).locator('button').first().click()
+  const speak = async (label) => {
+    await page.locator('.account').click()
+    await page.getByRole('tab', { name: 'General' }).click()
+    await page.getByLabel('Native language').selectOption({ label })
+    await page.keyboard.press('Escape')
+    await page.locator('.settings').waitFor({ state: 'detached' })
+    await page.evaluate(() => document.activeElement?.blur())
+  }
+  await speak('简体中文')
   await page.locator('.tools [data-ink="orange"]').click()
   await ui.note('It is very important', 'already noisy.', 'Cut the throat-clearing')
   await ui.note('A lot of people', 'in the literature', 'Say this in half the words', 3)
@@ -43,7 +52,23 @@ export async function shoot(dir, paper) {
   await page.locator('.rows .row').nth(1).click()
   await page.locator('.change-panel').waitFor()
   await both('options')
+  // 译过的是第三种说法
+  await page.locator('.option').nth(3).click()
   await page.keyboard.press('Escape')
+  // 译文放在旁边
+  const translate = async (item) => {
+    await ui.app.evaluate(({ Menu }, i) => (Menu.prototype.popup = function ({ callback } = {}) { this.items.filter((x) => x.type !== 'separator')[i].click(); callback?.() }), item)
+    await page.locator('.toolbar .translate').click()
+  }
+  await page.locator('[aria-label="Hide Inspector"]').click()
+  await translate(3)
+  await page.waitForFunction(() => { const all = [...document.querySelectorAll('.told:not(.bench)')]; return all.length > 6 && !all.some((e) => e.matches('.waiting')) })
+  // 露出标题
+  await page.locator('.pane').evaluateAll((all) => all.forEach((p) => (p.scrollTop = 92)))
+  await page.waitForTimeout(600)
+  await both('translation')
+  await translate(0)
+  await page.locator('[aria-label="Show Inspector"]').click()
 
   // 配色
   const dress = async (name) => {
@@ -56,6 +81,7 @@ export async function shoot(dir, paper) {
   }
   await page.locator('[aria-label="Show Sidebar"]').click()
   await page.waitForTimeout(500)
+  await speak('Not set')
   for (const [name, scheme] of [['Rosé Pine', 'light'], ['Gruvbox', 'light'], ['Nord', 'dark'], ['Tokyo Night', 'dark']]) {
     await dress(name)
     await page.emulateMedia({ colorScheme: scheme })

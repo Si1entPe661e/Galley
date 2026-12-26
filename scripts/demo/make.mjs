@@ -30,8 +30,10 @@ if (wanted('film')) {
     const [corners, still] = [join(tmp, `${scheme}-corners.png`), join(tmp, `${scheme}.png`)]
     const far = (at, size) => `(max(0,24-${at}-0.5)+max(0,${at}+0.5-${size}+24))`
     ffmpeg('-f', 'lavfi', '-i', `color=${scheme === 'dark' ? '0x0d1117' : 'white'}:s=1600x1000,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*clip(hypot(${far('X', 'W')},${far('Y', 'H')})-23.5,0,1)'`, '-frames:v', 1, corners)
-    const round = `[0]fps=30,scale=1600:-2:flags=lanczos[a];[a][1]overlay=format=auto`
-    ffmpeg('-i', mp4, '-i', corners, '-filter_complex', `${round},format=yuv420p10le`, '-c:v', 'libsvtav1', '-preset', 4, '-crf', 33, '-svtav1-params', 'tune=0', '-f', 'avif', `${name}.avif`)
+    // 在 RGB 里合成，纸才是白的，底色才和静图一样
+    const exact = 'accurate_rnd+full_chroma_int'
+    const round = `[0]fps=30,scale=1600:-2:flags=lanczos+${exact}:in_color_matrix=bt709:in_range=tv,format=gbrp[a];[a][1]overlay=format=gbrp`
+    ffmpeg('-i', mp4, '-i', corners, '-filter_complex', `${round},scale=out_color_matrix=bt709:out_range=tv:flags=${exact},format=yuv420p10le`, '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', '-color_range', 'tv', '-c:v', 'libsvtav1', '-preset', 4, '-crf', 33, '-svtav1-params', 'tune=0', '-f', 'avif', `${name}.avif`)
     ffmpeg('-ss', 1, '-i', mp4, '-i', corners, '-filter_complex', round, '-frames:v', 1, still)
     execFileSync('cwebp', ['-quiet', '-q', '88', '-m', '6', still, '-o', `${name}.webp`])
     console.log(`film-${scheme}.avif`, `${Math.round(statSync(`${name}.avif`).size / 1024)} KB`)

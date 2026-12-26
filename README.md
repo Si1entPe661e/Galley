@@ -14,13 +14,13 @@
   <source type="image/avif" media="(prefers-color-scheme: dark)" srcset="docs/images/film-dark.avif">
   <source type="image/avif" srcset="docs/images/film-light.avif">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/film-dark.webp">
-  <img src="docs/images/film-light.webp" width="100%" alt="Someone reads a paper, highlights two sentences and writes what bothers them. The paper comes back with both rewritten in place, and they pick a different wording for one of them.">
+  <img src="docs/images/film-light.webp" width="100%" alt="Someone highlights two sentences in a paper and writes what bothers them, then goes to get a coffee. The paper comes back with both rewritten in place. They pick the wording they like, and then read the page in Chinese, Japanese, Korean, German, French and Spanish.">
 </picture>
 </p>
 
 You print the paper, take a pen and write in the margin: *too hedgy*. *Say this in half the words*. *Does this match the table?* That part goes quickly. Working it all into the TeX afterwards is what eats the evening.
 
-In Galley you do the first part on screen, and Codex does the second. Read, mark what bothers you, submit the pile. The paper comes back revised and typeset, with every change marked on the page you were reading.
+In Galley you do the first part on screen, and Codex does the second. Mark what bothers you, submit the pile and go do something else. The paper comes back typeset, with every change marked on the page you were reading.
 
 ## Say it the way you’d say it
 
@@ -35,51 +35,56 @@ A few words are enough. These are real comments on the paper above, and what cam
 
 If something is missing, there’s nothing to highlight. Stick a note where it should go and say what you want there.
 
-## You never lose your place
+<br>
 
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/changes-dark.webp">
-  <img src="docs/images/changes-light.webp" width="100%" alt="A page of the paper with two sentences rewritten in place: old words struck through, new words in blue">
+  <img src="docs/images/changes-light.webp" width="100%" alt="You never lose your place. A page of the paper with two sentences rewritten where they stood: old words struck through, new words in blue.">
 </picture>
 </p>
 
-A rewritten sentence sits where the old one was, so the page looks the way you remember it and page 7 is still page 7. You can read straight through and judge each change in its context. To see the paper as it will print, press <kbd>⌘4</kbd>.
+A rewritten sentence sits where the old one was. The page looks the way you remember it, and page 7 is still page 7, so you can read straight through and judge each change where it stands. To see the paper as it will print, press <kbd>⌘4</kbd>.
 
-## You get the last word
+<br>
 
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/options-dark.webp">
-  <img src="docs/images/options-light.webp" width="100%" alt="One sentence with its original and three rewrites side by side, the first one chosen">
+  <img src="docs/images/options-light.webp" width="100%" alt="You get the last word. One sentence with its original and three rewrites side by side, the first one chosen.">
 </picture>
 </p>
 
-Ask for three wordings and click the one you’d have written. If none of them is, say why and roll again, or keep your own sentence. The page changes as you choose, and you can come back to it next week.
+Ask for three wordings and click the one you’d have written. If none of them is, say why and roll again, or keep your own sentence. The page changes as you choose, and you can change your mind next week.
 
-## Go back whenever you like
+<br>
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/translation-dark.webp">
+  <img src="docs/images/translation-light.webp" width="100%" alt="Read it in your own language. The revised page in English with the same page in Chinese beside it, and the same edits marked on both.">
+</picture>
+</p>
+
+Some days it’s easier to follow your own argument in the language you grew up with. Tell Galley which one that is, and it puts the translation under each paragraph, in place of the text, or on a second page beside it. Equations and figures stay where they are, and the edits are marked there too. Comment on a translated sentence and the English one gets fixed.
+
+<br>
 
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-dark.webp">
-  <img src="docs/images/compare-light.webp" width="100%" alt="Two versions of the paper compared on one page: solid boxes for one, dashed boxes for the other, and a list of the differences">
+  <img src="docs/images/compare-light.webp" width="100%" alt="Go back whenever you like. Two versions of the paper compared on one page, with solid boxes for one and dashed boxes for the other, and a list of the differences.">
 </picture>
 </p>
 
-Every round is kept, so you can be bold with the introduction and still have the careful one. Take an old version in another direction, lay the two over each other on the same page, and merge the parts you like from both. For small fixes you can stay on the version you’re in. Its history still has every step.
+Every round is kept, so you can be bold with the introduction and still have the careful one. Take an old version in another direction, lay the two over each other on the same page, and merge the parts you like from both. Your own files change when you press <kbd>⌘S</kbd>, and not before.
 
-None of this touches your own files. They change when you press <kbd>⌘S</kbd>, and not before.
-
-## Read it in your own language
-
-Set your native language and Galley translates papers written in another one: below each paragraph, in place of the text, or on a second page beside it. Equations and figures stay put, and so do your comments and the edits. Mark up the translation and Codex still fixes the original.
-
-## Easy on the eyes at 2 a.m.
+<br>
 
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/themes-dark.webp">
-  <img src="docs/images/themes-light.webp" width="100%" alt="The same window in four themes: Rosé Pine, Gruvbox, Nord and Tokyo Night">
+  <img src="docs/images/themes-light.webp" width="100%" alt="Easy on the eyes at 2 a.m. One window cut into four strips, each in a different theme: Rosé Pine, Gruvbox, Nord and Tokyo Night.">
 </picture>
 </p>
 
@@ -89,7 +94,7 @@ Pick one of eight themes. When it’s dark, the paper is dark too, and the figur
 
 Keep the paper in Dropbox or iCloud Drive and you can both work on it. Your comments and theirs end up on the same page, each with a small initial, so you can see who wanted what.
 
-## Get started
+## Install
 
 1. Download the `.dmg` from the [latest release](https://github.com/Si1entPe661e/Galley/releases/latest) and drag Galley to Applications.
 2. Open it. The first time, macOS refuses, because the app isn’t notarized. Go to System Settings → Privacy & Security and click Open Anyway.
@@ -102,7 +107,7 @@ You need a Mac with Apple silicon and macOS 13 or later, the [Codex CLI](https:/
 <details>
 <summary><b>Will it mess with my files?</b></summary><br>
 
-No. Comments and edits are kept next to the paper in a hidden `.galley` folder, or in a folder you pick in Settings. Your PDF and `.tex` files don’t change until you choose Update Source Files.
+No. Comments and edits are kept next to the paper in a hidden `.galley` folder, or in a folder you pick in Settings. Your PDF and `.tex` files don’t change until you choose Update Source Files. Versions you delete can be restored for 30 days, and after that they’re in the Mac’s Trash.
 
 The chat window (<kbd>⌘J</kbd>) is the exception. That’s a full Codex session in your project folder, so it edits files directly, with whatever permissions your Codex config gives it.
 </details>
@@ -120,9 +125,11 @@ There’s no sync. Download or clone the project and open the folder.
 </details>
 
 <details>
-<summary><b>Does it speak Chinese?</b></summary><br>
+<summary><b>Which languages does it know?</b></summary><br>
 
-Yes. Papers can be in Chinese, and the interface comes in Simplified and Traditional Chinese. Switch it in Settings → General.
+It translates papers into 21 languages, from Arabic to Vietnamese. The app itself comes in English, Simplified Chinese and Traditional Chinese. The paper can be in any language, and so can your comments.
+
+Translating counts toward your Codex plan, but only for the pages you look at, and a sentence is only translated once.
 </details>
 
 <details>

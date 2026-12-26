@@ -6,59 +6,66 @@ import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 
 const DRAFT = !!process.env.DEMO_DRAFT
-const FULL = [590, 370, 1]
+
+/** 手画的一道线，画在一行字下面。 */
+const pen = (text) => `<em>${text}<svg class="pen" viewBox="0 0 476 22"><path d="M4 12 C70 5 150 6 226 9 S390 16 471 7"/></svg></em>`
+const lines = (...all) => all.map((l) => `<span>${l}</span>`).join('')
 
 /** 分镜。时刻都从录下的时刻换算，重录以后不用改。 */
-function plot({ marks: m, rects: r, end }, dark) {
+function plot({ marks: m, rects: r, end, tongues }, dark) {
   const cuts = []
   let t = 0
   const cut = (a, b, speed = 1) => (cuts.push([t, (t += (b - a) / speed), a, b]), t)
   /** 录下的时刻 → 视频里的时刻。 */
   const when = (at) => { const [from, to, a, b] = cuts.findLast(([, , a]) => at >= a) ?? cuts[0]; return from + ((at - a) / (b - a)) * (to - from) }
-  cut(0, m['one go'], 0.7)
-  cut(m['one go'], m['two go'], 1.5)
-  cut(m['two go'], m['submit go'], 1.9)
-  cut(m['submit go'], m.after, 1.4)
-  cut(m.after, m['open go'], 0.95)
-  cut(m['open go'], m.close, 1.4)
-  cut(m.close, end, 1.3)
-  // 深色的那部全程都是夜里，不再换
-  const night = dark ? 1e9 : t + 200
-  const card = dark ? t + 900 : night + 3000
-  const length = card + 3200
-  const panel = [r.panel[0] + r.panel[2] / 2, r.panel[1] + r.panel[3] / 2 - 20, 1.42]
+  cut(0, m['one go'], 0.8)
+  cut(m['one go'], m['two go'], 1.35)
+  cut(m['two go'], m.marked, 1.95)
+  cut(m.marked, m.after, (m.after - m.marked) / 2700)
+  cut(m.after, m['open go'], (m['open go'] - m.after) / 3000)
+  cut(m['open go'], m.close, 1.15)
+  cut(m.close, end, 1)
+  // 换成印出来的样子，再在段落之间展开译文，然后一种一种地换语言
+  const clean = t
+  const n = Object.keys(tongues).length
+  const fold = { clean, at: clean + 900, open: 1500, each: 1150, turn: 800 }
+  fold.end = fold.at + fold.open + 500 + (n - 1) * fold.each + 900
+  fold.open += 500
+  const card = fold.end + 100
+  const x = r.page[0] + r.page[2] / 2
+  const whole = 936 / r.page[2]
+  // 上沿停在标题上面，或者标题与作者之间
+  const [above, under] = [r.title[1] - 26, r.title[1] + r.title[3] + 5]
   return {
-    cuts, night, card, length,
+    cuts, fold, card, length: card + 3900,
+    coffee: [when(m.marked) + 250, when(m.after) - 350],
+    fades: [{ at: when(m.after), ms: 900, from: m.after - 1 }, { at: clean, ms: 700, from: end }],
     camera: [
-      { at: 0, ms: 1, to: FULL },
-      { at: when(m['one go']) - 200, ms: 1500, to: [430, 366, 1.66] },
-      { at: when(m['two go']) - 100, ms: 1200, to: [430, 500, 1.6] },
-      { at: when(m['submit go']) - 450, ms: 1100, to: [634, 398, 1.08] },
-      { at: when(m.back) - 250, ms: 1100, to: [560, 200, 1.32] },
-      { at: when(m.after) + 150, ms: 1300, to: [430, 385, 1.6] },
-      { at: when(m['open go']) + 250, ms: 1300, to: panel },
-      { at: when(m.close) - 100, ms: 1700, to: FULL },
-      { at: length - 700, ms: 1, to: FULL }
+      // 横的中点、上沿、放大多少
+      { at: 0, ms: 1, to: [x, 0, whole] },
+      { at: when(m['one go']) - 300, ms: 1700, to: [x, above, 1.42] },
+      { at: when(m['two go']) - 100, ms: 1300, to: [x, under, 1.42] },
+      { at: when(m.after) - 200, ms: 1500, to: [x, above, 1.34] },
+      { at: when(m['open go']) + 200, ms: 1400, to: [x, under, 916 / (r.panel[1] + r.panel[3] + 22 - under)] },
+      { at: when(m.close) + 100, ms: 1700, to: [x, above, 1.36] }
     ],
-    cursor: [when(m['one go']) - 350, when(m.preview) + 500],
+    cursor: [[when(m['one go']) - 350, when(m.marked) - 100], [when(m['open go']) - 150, when(m.close) + 100]],
     words: [
-      { at: -1000, until: when(m['one go']) + 250, html: 'Read your paper. <i>Say what bothers you.</i>' },
-      { at: when(m['one open']) - 100, until: when(m['submit go']) - 550, html: 'Be as blunt as you like.' },
-      { at: when(m['submit go']) + 50, until: when(m.after) - 250, html: 'Hand over the whole pile.' },
-      { at: when(m.after) + 100, until: when(m['open go']) + 350, html: 'It comes back fixed, right where you left it.' },
-      { at: when(m.open) + 100, until: when(m.close) - 200, html: 'Not quite? Pick another wording.' },
-      { at: when(m.preview) - 500, until: Math.min(night, card) - 150, html: 'And this is how it will print.' },
-      ...(dark ? [] : [{ at: night + 500, until: card - 500, html: 'Still up? So is the dark theme.' }])
+      { at: -1000, until: when(m.marked) - 100, pen: 700, html: lines('Mark what', pen('bothers you.')) },
+      { at: when(m.marked) + 200, until: when(m.after) - 350, html: lines('Go get', 'a coffee.') },
+      { at: when(m.after) + 100, until: when(m['open go']) + 250, html: lines('Come back to', 'a better draft.') },
+      { at: when(m.open) - 100, until: clean - 200, html: lines('Pick the one', 'that sounds', 'like you.') },
+      { at: fold.at - 250, until: card - 500, html: lines('Read it in', 'your language.') }
     ],
     last: 'For the paper you’ve read forty times.'
   }
 }
 
 /** 逐格渲染：几页同时画，按次序送进 ffmpeg。 */
-export async function film(dir, name, out, { fps = 60, scale = 1.25, dark = false } = {}) {
+export async function film(dir, name, out, { fps = 30, scale = 1.25, dark = false } = {}) {
   if (DRAFT) [fps, scale] = [10, 0.5]
   const take = JSON.parse(readFileSync(join(dir, name, 'take.json'), 'utf8'))
-  writeFileSync(join(dir, `${name}.json`), JSON.stringify({ takes: { light: take }, script: { ...plot(take, dark), take: name, dark } }))
+  writeFileSync(join(dir, `${name}.json`), JSON.stringify({ take, script: { ...plot(take, dark), take: name, dark } }))
   cpSync('scripts/demo/film.html', join(dir, 'film.html'))
   cpSync('docs/images/icon.png', join(dir, 'icon.png'))
   cpSync(execFileSync('kpsewhich', ['SourceSerif4-Regular.otf']).toString().trim(), join(dir, 'serif.otf'))
