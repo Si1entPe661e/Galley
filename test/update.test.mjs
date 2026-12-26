@@ -23,6 +23,7 @@ const until = async (get, what, ms = 40000) => {
 
 const NEXT = '9.9.9'
 let base, dmg, sha256
+let late = null
 
 before(() => {
   if (skip) return
@@ -33,17 +34,22 @@ before(() => {
   sh('plutil', '-replace', 'LSBackgroundOnly', '-bool', 'true', join(next, 'Contents/Info.plist'))
   const pkg = join(next, 'Contents/Resources/app/package.json')
   writeFileSync(pkg, JSON.stringify({ ...JSON.parse(readFileSync(pkg, 'utf8')), version: NEXT }))
-  sh('codesign', '--force', '--deep', '--sign', '-', next)
-  dmg = join(base, 'next.dmg')
-  sh('hdiutil', 'create', '-quiet', '-volname', 'Galley', '-srcfolder', join(base, 'volume'), '-format', 'ULFO', dmg)
-  sha256 = createHash('sha256').update(readFileSync(dmg)).digest('hex')
+  const pack = (name) => {
+    const file = join(base, name)
+    sh('codesign', '--force', '--deep', '--sign', '-', next)
+    sh('hdiutil', 'create', '-quiet', '-volname', 'Galley', '-srcfolder', join(base, 'volume'), '-format', 'ULFO', file)
+    return { file, digest: createHash('sha256').update(readFileSync(file)).digest('hex') }
+  }
+  ;({ file: dmg, digest: sha256 } = pack('next.dmg'))
+  sh('plutil', '-replace', 'LSMinimumSystemVersion', '-string', '99.0', join(next, 'Contents/Info.plist'))
+  late = pack('late.dmg')
 })
 after(() => base && rmSync(base, { recursive: true, force: true }))
 
 /** 假的发布源；cut 时第一次下载到一半断开。 */
-async function feed({ cut = false, digest = sha256 } = {}) {
+async function feed({ cut = false, digest = sha256, file = dmg } = {}) {
   const log = { checks: [], ranges: [] }
-  const body = readFileSync(dmg)
+  const body = readFileSync(file)
   const server = createServer((req, res) => {
     if (req.url === '/latest') {
       log.checks.push(req.headers['user-agent'])
@@ -109,11 +115,13 @@ test('点“更新”：断开后续传、校验、换上新版并重新打开',
   }
 })
 
-test('直接退出也会换上，但不重新打开；校验不符的不装', { skip, timeout: 120000 * slow }, async () => {
+test('直接退出也会换上，但不重新打开；校验不符的、系统太旧用不了的不装', { skip, timeout: 120000 * slow }, async () => {
   const good = await feed()
   const bad = await feed({ digest: '0'.repeat(64) })
   const a = await install('quit', good.url)
   const b = await install('bad', bad.url)
+  const needs = await feed(late)
+  const c = await install('late', needs.url)
   try {
     await a.ui.page.locator('.foot .pill').waitFor({ timeout: 60000 * slow })
     await a.ui.close()
@@ -129,8 +137,15 @@ test('直接退出也会换上，但不重新打开；校验不符的不装', { 
     await b.ui.close()
     assert.notEqual(versionOf(b.app), NEXT)
     assert.ok(statSync(b.app).isDirectory())
+
+    await c.ui.page.locator('.account').click()
+    await c.ui.page.getByRole('tab', { name: '通用' }).click()
+    await c.ui.page.locator('.sheet .field', { hasText: `Galley ${NEXT} 需要 macOS 99.0` }).waitFor({ timeout: 60000 * slow })
+    await c.ui.close()
+    assert.notEqual(versionOf(c.app), NEXT)
   } finally {
     good.close()
     bad.close()
+    needs.close()
   }
 })

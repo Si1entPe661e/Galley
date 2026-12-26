@@ -27,6 +27,8 @@ export class Updater extends EventEmitter {
   /** 已校验、等待换上的应用。 */
   private staged: string | null = null
   private work: Promise<void> | null = null
+  /** 这台电脑的系统太旧、装不了的版本，和要告诉用户的话。 */
+  private readonly unfit = new Map<string, string>()
   /** 应用所在的位置；从源码运行时没有。 */
   private readonly bundle = app.isPackaged ? resolve(process.execPath, '../../..') : null
 
@@ -57,6 +59,8 @@ export class Updater extends EventEmitter {
       const { version } = release
       this.page = release.page
       if (!(await this.replaceable())) return this.to({ status: 'manual', version })
+      const no = this.unfit.get(version)
+      if (no) throw new Error(no)
       this.staged = null
       this.to({ status: 'downloading', version, percent: 0 })
       const file = await this.download(release)
@@ -148,6 +152,14 @@ export class Updater extends EventEmitter {
     const plist = join(next, 'Contents/Info.plist')
     const [id, v] = [await sh('plutil', '-extract', 'CFBundleIdentifier', 'raw', plist), await sh('plutil', '-extract', 'CFBundleShortVersionString', 'raw', plist)]
     if (id !== 'local.zhupi.app' || v !== version) throw new Error(tr('The download doesn’t match its checksum', '下载的安装包校验不符', '下載的安裝檔驗證不符'))
+    // 换上打不开的，就再也没有办法更新了
+    const needs = await sh('plutil', '-extract', 'LSMinimumSystemVersion', 'raw', plist)
+    if (newer(needs, process.getSystemVersion())) {
+      await rm(next, { recursive: true, force: true })
+      const no = tr(`Galley ${version} needs macOS ${needs}`, `Galley ${version} 需要 macOS ${needs}`, `Galley ${version} 需要 macOS ${needs}`)
+      this.unfit.set(version, no)
+      throw new Error(no)
+    }
     return next
   }
 
