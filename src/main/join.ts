@@ -92,9 +92,21 @@ export function join(mine: Doc, other: Doc, was?: Doc, busy: (v: Version) => boo
   if (!mine.versions.some((v) => v.id === theirs.versions[0].id)) return null
   // 每条批注照它做过没有，做过以后又拿出来等着再交一次没有
   const [mark, theirMark, wasMark] = [mine, theirs, was].map((d) => {
-    const notes = d?.versions.flatMap((v) => v.annotations) ?? []
-    return new Map(notes.map((a) => [a.id, { done: asked(d!.versions, a), again: !a.submitted && asked(d!.versions, a) }]))
+    const all = everything(d)
+    return new Map(all.flatMap((v) => v.annotations).map((a) => [a.id, { done: asked(all, a), again: !a.submitted && asked(d!.versions, a) }]))
   })
+  // 恢复时，等着提交的批注跟到了新的一次上；另一边这时改写了它，改写的也跟过去，不在两处各留一条
+  const homes = (d?: Doc) => new Map(d?.versions.flatMap((v) => v.annotations.map((a) => [a.id, { v, a }] as const)))
+  const [mineAt, theirsAt] = [mine, theirs].map(homes)
+  for (const [id, w] of homes(was)) {
+    const [m, t] = [mineAt.get(id), theirsAt.get(id)]
+    if (!m || !t || m.v.id === t.v.id) continue
+    const [stay, moved] = m.v.id === w.v.id ? [m, t] : t.v.id === w.v.id ? [t, m] : []
+    if (!stay || !moved || same(said(stay.a), said(w.a))) continue
+    const { parentRects, changeIds, ...now } = { ...stay.a, submitted: moved.a.submitted }
+    moved.v.annotations = moved.v.annotations.map((a) => (a.id === id ? now : a))
+    stay.v.annotations = stay.v.annotations.filter((a) => a.id !== id)
+  }
   let left = false
   /** 两边不一样时用哪一个；from 里是分开以前的。of 取出要比的部分。 */
   const pick = <T>(m: T, t: T, from?: [T], of: (x: T) => unknown = (x) => x): T => {
@@ -150,7 +162,15 @@ export function join(mine: Doc, other: Doc, was?: Doc, busy: (v: Version) => boo
     mine.versions.push(t)
     added.push(t)
   }
-  for (const t of theirs.versions) {
+  // 那边删掉或停掉的版本，这边没有动过的跟着删掉；要在合进那边的批注之前看
+  /** 分开以后没有动过。分开时还在做的，只看改了哪些。 */
+  const still = (v: Version, w: Version) => (unfinished(w) ? same([v.changes, v.annotations, v.groups, v.name], [w.changes, w.annotations, w.groups, w.name]) : same(v, w))
+  const idle = (v: Version, w: Version) => unfinished(v) || still(v, w)
+  /** 在这里看着是中断了、没有改成，就撤回了，而那边一直在做，或者重试过。 */
+  const went = (t: Version, w: Version) => w.status !== 'ready' && !interrupted(t.error) && !still(t, w)
+  let gone = mine.versions.filter((v) => before.has(v.id) && !binned.has(v.id) && !live.has(v.id) && !busy(v) && idle(v, before.get(v.id)!))
+  // 那边删掉的，删之前写的批注也要：这边还留着它
+  for (const t of everything(theirs)) {
     const [m, w] = [here.get(t.id), before.get(t.id)]
     if (m) {
       const own = body(m)
@@ -163,12 +183,10 @@ export function join(mine: Doc, other: Doc, was?: Doc, busy: (v: Version) => boo
       const groups = merged(m.groups, t.groups, w?.groups).map((g) => (g.notes.some((id) => gone.has(id)) ? { ...g, notes: g.notes.filter((id) => !gone.has(id)) } : g))
       const labels = { name: label('name', m, t, w), starts: label('starts', m, t, w), round: label('round', m, t, w), stays: (m.stays && t.stays) || undefined }
       Object.assign(m, now, labels, { annotations, groups: groups.length || m.groups ? groups : undefined })
-    } else if (!w || binned.has(t.id)) add(t)
+    } else if (live.has(t.id) && (!w || binned.has(t.id) || went(t, w))) add(t)
   }
 
-  // 那边删掉或停掉的版本，这边没有动过、留下的也没有接着它做的，跟着删掉
-  const idle = (v: Version, w: Version) => unfinished(v) || (unfinished(w) ? same([v.changes, v.annotations, v.groups, v.name], [w.changes, w.annotations, w.groups, w.name]) : same(v, w))
-  let gone = mine.versions.filter((v) => before.has(v.id) && !binned.has(v.id) && !live.has(v.id) && !busy(v) && idle(v, before.get(v.id)!))
+  // 留下的有接着它做的，它也留下
   for (let n = -1; n !== gone.length; ) {
     n = gone.length
     const stay = mine.versions.filter((v) => !gone.includes(v))

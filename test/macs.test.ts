@@ -487,3 +487,103 @@ test('记录是旧版写的，看不出那边见过这里的没有：不一样�
   assert.ok(text.includes('from Bob') && (text.includes('from Ann') || kept))
   assert.deepEqual(later.notices.filter((x) => x !== KEPT), [])
 })
+
+test('写了批注又删掉版本，另一台没看到，还在上面写：版本留着，两边写的都在', async () => {
+  const { ann, bob, id, v, look, everywhere } = await both()
+  const { id: v2 } = grow(ann.docs, id, v)
+  await ann.docs.flush()
+  await look(1)
+  await ann.docs.addAnnotation(id, v2, note('from Ann'))
+  ann.docs.remove(id, v2)
+  await ann.docs.flush()
+  await bob.docs.addAnnotation(id, v2, note('from Bob'))
+  await bob.docs.flush()
+  await look()
+  everywhere((d) => [d.versions.find((x) => x.id === v2)?.annotations.map((a) => a.comment).sort(), d.trash?.length ?? 0], [['from Ann', 'from Bob'], 0])
+  // 另一台没有动过的，照样跟着删，写过的批注在最近删除里
+  await ann.docs.addAnnotation(id, v2, note('again'))
+  await ann.docs.flush()
+  await look(1)
+  ann.docs.remove(id, v2)
+  await ann.docs.flush()
+  await look()
+  everywhere((d) => [d.versions.length, d.trash?.map((t) => t.versions[0].annotations.length)], [1, [3]])
+})
+
+test('清空最近删除时，另一台还没同步，正照着删掉的版本往下改：它用到的文字还在', async () => {
+  const { p, ann, bob, id, v, say } = await both()
+  await say(bob.docs, 'from Bob')
+  await ann.docs.check()
+  const store = storeOf(ann.docs, id)
+  const [text, pdf] = [await store.put('Growth is slow.'), await store.put(Buffer.from('%PDF second %%EOF'))]
+  const { id: v2 } = grow(ann.docs, id, v, { sources: { 'main.tex': text }, pdf })
+  await ann.docs.flush()
+  await new Promise((r) => setTimeout(r, 20))
+  ann.docs.remove(id, v2)
+  await ann.docs.emptyTrash(id)
+  assert.deepEqual([existsSync(store.objectPath(text)), existsSync(store.objectPath(pdf))], [true, false])
+  // 只有自己做过的论文，都删干净
+  const q = paper()
+  const one = q.mac('ann', 'Ann')
+  const { id: other, versions } = await one.open()
+  await one.docs.addAnnotation(other, versions[0].id, note('mine'))
+  const own = storeOf(one.docs, other)
+  const alone = await own.put('Only mine.')
+  const { id: gone } = grow(one.docs, other, versions[0].id, { sources: { 'main.tex': alone } })
+  await one.docs.flush()
+  await new Promise((r) => setTimeout(r, 20))
+  one.docs.remove(other, gone)
+  await one.docs.emptyTrash(other)
+  assert.ok(!existsSync(own.objectPath(alone)))
+})
+
+const reply = (original: string, word: string) => ({ edits: [{ file: 'main.tex', original, annotations: [1], candidates: [word] }], replies: [] })
+/** 交一份整体要求，改成了才算完。 */
+async function send(docs: Docs, id: string, from: string, original: string, word: string, stay = false): Promise<string> {
+  fake(docs, () => reply(original, word))
+  const seen = new Set(docs.get(id).versions.map((v) => v.id))
+  await docs.submit(id, from, 'go', stay)
+  const made = docs.get(id).versions.find((v) => !seen.has(v.id))!.id
+  await until(() => docs.get(id).versions.find((v) => v.id === made)?.status === 'ready')
+  await docs.flush()
+  return made
+}
+
+for (const how of ['撤回', '恢复到以前'])
+  test(`一台正在留在本版改，另一台看着像中断了，点了${how}：改好的还在`, async () => {
+    const { p, ann, bob, id, v, look } = await both()
+    const two = await send(ann.docs, id, v, 'slowly', 'fast')
+    const three = await send(ann.docs, id, two, 'fast', 'rapidly', true)
+    let answer!: (x: unknown) => void
+    fake(ann.docs, () => new Promise((r) => (answer = r)))
+    await ann.docs.submit(id, three, 'once more', true)
+    await until(() => answer)
+    await ann.docs.flush()
+    await bob.docs.check()
+    const four = bob.docs.get(id).versions.at(-1)!
+    assert.equal(four.status, 'failed')
+    answer(reply('rapidly', 'at great length'))
+    await until(() => ann.docs.get(id).versions.find((x) => x.id === four.id)?.status === 'ready')
+    await ann.docs.flush()
+    // 另一台还没有看到改好了
+    if (how === '撤回') bob.docs.stop(id, four.id)
+    else await bob.docs.revert(id, two)
+    await bob.docs.flush()
+    await look()
+    for (const d of [p.saved(), ann.docs.get(id), bob.docs.get(id)]) assert.equal(d.versions.find((x) => x.id === four.id)?.changes[0]?.candidates[0], 'at great length')
+  })
+
+for (const last of ['恢复的', '改写的'])
+  test(`一台恢复，另一台同时改写了等着提交的批注，${last}后存：只有一条，是改写过的`, async () => {
+    const { ann, bob, id, v, look, everywhere } = await both()
+    const two = await send(ann.docs, id, v, 'slowly', 'fast')
+    const three = await send(ann.docs, id, two, 'fast', 'rapidly', true)
+    const c = await ann.docs.addAnnotation(id, three, note('old words'))
+    await ann.docs.flush()
+    await look(1)
+    const back = async () => (await ann.docs.revert(id, two), ann.docs.flush())
+    const reword = async () => (await bob.docs.updateAnnotation(id, three, c, { comment: 'new words' }), bob.docs.flush())
+    for (const f of last === '恢复的' ? [reword, back] : [back, reword]) await f()
+    await look()
+    everywhere((d) => d.versions.slice(1).flatMap((x) => x.annotations.map((a) => [x.back === two, a.comment])), [[true, 'new words']])
+  })

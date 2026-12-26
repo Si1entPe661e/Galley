@@ -1072,6 +1072,8 @@ export class Docs extends EventEmitter {
     doc.trash = left.length ? left : undefined
     this.commit(e)
     const live = [...this.entries.values()].filter((x) => x.store.dir === store.dir).map((x) => JSON.stringify([x.doc, ...x.history.values()]))
+    // 别的电脑可能正照着它往下改，还没有同步过来：文字留着，只删 PDF 和图
+    if (Object.keys(doc.people ?? {}).some((x) => x !== this.settings().me)) live.push(JSON.stringify(gone.flatMap((t) => t.versions.map((v) => v.sources))))
     for (const t of gone) await store.discard(doc.pdfPath, JSON.stringify(t.versions), t.at, live)
   }
 

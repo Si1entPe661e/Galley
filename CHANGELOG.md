@@ -12,6 +12,7 @@
 - In a paper without TeX, editing a sentence again replaces the last wording on the page. Before, the two were printed on top of each other
 - The list of changes shows equations typeset. Before, it showed scraps of their source
 - Files with Windows line endings keep them where a passage was edited. In files that aren't UTF-8, new text uses TeX commands for characters the file can't hold. If that doesn't work, as with Chinese in a GBK file, Galley asks you to save the file as UTF-8. Before, the file ended up in two encodings
+- With a paper open on two Macs, a comment is no longer lost when one Mac deletes the version it's on while the other keeps working on that version. Emptying Recently Deleted on one of them keeps the text the other may still need. An edit one Mac is still working on stays when the other takes it for interrupted and withdraws it
 - Some papers with several merges closed with an error whenever they were opened. They open again
 
 ## 0.7.0 - 2026-12-25
