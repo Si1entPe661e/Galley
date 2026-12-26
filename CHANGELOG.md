@@ -9,6 +9,7 @@
 - Translations are kept on your Mac, so the next version only needs the sentences that changed. Settings → Storage shows how much space they take
 - Versions that leave Recently Deleted go to the Mac's Trash, as a folder with the PDF, the TeX files and the comments. Before, Galley deleted them for good
 - Point at a button and it tells you what it does. Before, it repeated the name that was already on it
+- With three versions compared in a small window, the toolbar no longer covers the Export button
 
 ## 0.7.1 - 2026-12-26
 
