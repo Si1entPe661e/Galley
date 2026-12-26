@@ -10,6 +10,7 @@
 - When a submission fails you can withdraw it, and its comments and instructions wait to be submitted again. Before, you could only try again
 - ⌘↩ does nothing when there's no Submit button to go with it. Before, pressing it while comparing sent your overall instructions to the wrong version
 - In a paper without TeX, editing a sentence again replaces the last wording on the page. Before, the two were printed on top of each other
+- The list of changes shows equations typeset. Before, it showed scraps of their source
 - Some papers with several merges closed with an error whenever they were opened. They open again
 
 ## 0.7.0 - 2026-12-25

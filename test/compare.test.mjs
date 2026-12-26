@@ -828,6 +828,10 @@ test('修改后：版面不动，标出删除、替换、只删几个字、格�
     const sizes = await page.evaluate(() => ['old', 'new'].map((s) => document.querySelector(`.pane[data-side="${s}"]`).dataset.sha))
     assert.equal(sizes[0], sizes[1])
     assert.match(await text(page, 'new'), /Airports are important/)
+    // 列表里的公式也排好了，不是剩下的半截源码
+    const formula = page.locator('.inspector .rows .row', { hasText: '公式' })
+    assert.ok(await formula.locator('.katex').count())
+    assert.doesNotMatch(await formula.locator('.katex-html').first().innerText(), /[_\\]/)
     // 整句删除：划掉整句；只删一个词：只划那个词
     const cut = (id) => page.evaluate((id) => [...document.querySelectorAll(`.pane[data-side="new"] [data-mark="${id}"] .cut`)].reduce((n, e) => n + e.getBoundingClientRect().width, 0), id)
     const [whole, one] = [await cut(of('Airports are important')), await cut(of('Our estimate implies'))]

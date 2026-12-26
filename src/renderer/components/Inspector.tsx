@@ -352,9 +352,12 @@ const outside = (tex: string) => tablesIn(tex).reduceRight((s, t) => s.slice(0, 
 const excerpt = (tex: string) => {
   const s = tex
     .replace(/(^|[^\\])%.*$/gm, '$1')
+    // 单独成行的公式和行内的一样排
+    .replace(/\\begin\{((?:equation|align|gather|multline|eqnarray)\*?)\}([\s\S]*?)\\end\{\1\}|\\\[([\s\S]*?)\\\]/g, (_, __, a, b) => ` $${(a ?? b).replace(/\\label\{[^{}]*\}|\\(?:nonumber|notag)\b/g, '').trim()}$ `)
     .replace(/\\(?:begin|end)\{[^{}]*\}(?:\[[^\]]*\])?(?:\{[lcrpmbXS@|.\d\s]*\})?/g, ' ')
     .replace(/(^|[^\\])&|\\\\(?:\[[^\]]*\])?/g, '$1 ')
-    .replace(/\\[a-zA-Z]*(?:cite|ref|label)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, '')
+    .replace(/\\label\*?\{[^{}]*\}/g, '')
+    .replace(/\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, '…')
     .split(/((?<!\\)\$(?:\\.|[^$\\])*\$)/)
     .map((p, i) => (i % 2 ? p : p.replace(/\{[\w./-]*[_:/][\w:./-]*\}/g, ' ').replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, '').replace(/(?<!\\)[{}$~]/g, ' ')))
     .join('')
