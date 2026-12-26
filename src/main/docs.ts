@@ -150,6 +150,14 @@ export class Docs extends EventEmitter {
     // 那一份这里早就见过，之后又改过、删过了。旧版接着写的次数不变，和它原来的样子比得出来
     if (theirs.saves && saw(doc, theirs) && !isDeepStrictEqual(theirs.saves, was?.saves)) return { now: e, left: lacks(doc, theirs) }
     const busy = new Set(doc.versions.filter(working).map((v) => v.id))
+    // 刚换了方案还在排的，那边已经照原来的接着做了：可以换回去
+    const mine = new Set([...doc.versions, ...(doc.trash ?? []).flatMap((t) => t.versions)].map((v) => v.id))
+    const under = new Set(theirs.versions.filter((v) => !mine.has(v.id)).flatMap((v) => [v.parentId, ...(v.merged ?? [])]))
+    const swapped = new Map(doc.versions.filter((v) => v.building && v.status === 'ready' && under.has(v.id) && !v.changes.some((c) => c.rolling)).map((v) => [v.id, key(v)]))
+    for (const id of swapped.keys()) busy.delete(id)
+    // 换回去以后，这边选的那个留在备份里
+    const picked = new Map(doc.versions.flatMap((v) => (under.has(v.id) && was?.versions.some((w) => w.id === v.id && key(w) !== key(v)) ? [[v.id, key(v)] as const] : [])))
+    const ours = picked.size ? structuredClone(doc) : null
     const notes = new Map(doc.versions.map((v) => [v.id, JSON.stringify(notesOf(v))]))
     const met = merge(doc, theirs, was, (v) => busy.has(v.id))
     const [alone, bare] = [blank(doc), blank(theirs)]
@@ -162,6 +170,12 @@ export class Docs extends EventEmitter {
       const next = await this.ready(store, { ...theirs, id: doc.id }, doc.root)
       this.entries.set(doc.id, next)
       return { now: next, left }
+    }
+    for (const v of doc.versions) {
+      if (!swapped.has(v.id) || key(v) === swapped.get(v.id)) continue
+      e.builds.set(v.id, (e.builds.get(v.id) ?? 0) + 1)
+      e.undoing.delete(v.id)
+      v.building = false
     }
     doc.versions = inTime(doc.versions)
     const stayed = new Set(doc.versions.filter((v) => v.stays))
@@ -182,6 +196,7 @@ export class Docs extends EventEmitter {
       // 撤销以后的样子里没有刚合进来的
       if (notes.get(v.id) !== JSON.stringify(notesOf(v))) this.remember(e, v)
     }
+    if (ours && doc.versions.some((v) => picked.has(v.id) && picked.get(v.id) !== key(v))) await store.stash(ours)
     return { now: e, left }
   }
 

@@ -114,6 +114,7 @@ A folder in iCloud Drive or Dropbox can be open on two Macs. When its window com
 
 - Everything is matched by id. What one side added, changed or deleted since the two parted counts for both. Something deleted on one side stays if the other has changed it since, or made a version from it.
 - If both changed the same thing, this Mac's stays, and a message says that the other copy is in the backup. `join.ts` never chooses between two texts or mixes them.
+- A version's edits only fit the text they were made from. If one side picks another option in a version while the other makes a new one from it, the version keeps the option the new one was made from, whichever Mac saves first. The other choice goes to the backup, with the same message.
 - A comment is one thing, and so is a version without its comments, groups and name. Those three are compared by themselves.
 - A comment counts as sent while a version made from it is there. If one side sends it and the other rewrites it, both things happened.
 - The comment or group someone is typing in isn't replaced. If the other Mac changed it meanwhile, both are kept, as two.

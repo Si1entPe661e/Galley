@@ -169,12 +169,20 @@ export function join(mine: Doc, other: Doc, was?: Doc, busy: (v: Version) => boo
   /** 在这里看着是中断了、没有改成，就撤回了，而那边一直在做，或者重试过。 */
   const went = (t: Version, w: Version) => w.status !== 'ready' && !interrupted(t.error) && !still(t, w)
   let gone = mine.versions.filter((v) => before.has(v.id) && !binned.has(v.id) && !live.has(v.id) && !busy(v) && idle(v, before.get(v.id)!))
+  /** 分开以后，这一份里有没有由它接着做的。 */
+  const [goesOn, goesOnThere] = [mine, theirs].map((d) => new Set(d.versions.flatMap((v) => (before.has(v.id) ? [] : [v.parentId, ...(v.merged ?? [])]))))
+  // 这边刚删掉的，那边又在上面做过：放回来
+  for (const x of [...(mine.trash ?? [])]) if (!binned.has(x.versions[0].id) && x.versions.some((v) => { const [t, w] = [theirs.versions.find((y) => y.id === v.id), before.get(v.id)]; return t && w && !still(t, w) })) putBack(mine, x.versions[0].id)
   // 那边删掉的，删之前写的批注也要：这边还留着它
   for (const t of everything(theirs)) {
     const [m, w] = [here.get(t.id), before.get(t.id)]
     if (m) {
       const own = body(m)
-      const now = busy(m) ? own : content(own, body(t), w && body(w))
+      // 一边换了方案，另一边已经照原来的接着做了：留着接着做的那份，不然后面的就对不上它了
+      const [mineMoved, theirsMoved] = [m, t].map((v) => !!w && !unfinished(w) && !same(v.changes, w.changes))
+      const kept = mineMoved && !theirsMoved && goesOnThere.has(t.id) && !goesOn.has(t.id) ? body(t) : theirsMoved && !mineMoved && goesOn.has(t.id) && !goesOnThere.has(t.id) ? own : null
+      if (kept) left = true
+      const now = busy(m) ? own : (kept ?? content(own, body(t), w && body(w)))
       // 正在这里做的不换，那边选过别的就只留在那边
       if (busy(m) && !unfinished(t) && !same(m.changes, t.changes) && !(w && same(w.changes, t.changes))) left = true
       for (const k of Object.keys(own)) if (!(k in now)) delete (m as any)[k]

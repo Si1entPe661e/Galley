@@ -587,3 +587,46 @@ for (const last of ['恢复的', '改写的'])
     await look()
     everywhere((d) => d.versions.slice(1).flatMap((x) => x.annotations.map((a) => [x.back === two, a.comment])), [[true, 'new words']])
   })
+
+for (const last of ['换方案的', '接着改的'])
+  test(`一台换了方案，另一台已经照原来的接着改，${last}后存：接着改的那版还能换方案，换的那个在备份里`, async () => {
+    const { p, ann, bob, id, v, look, everywhere } = await both()
+    // 换方案时真的重新拼一遍源码
+    for (const m of [ann, bob]) delete (m.docs as any).rebuild
+    const answer = (original: string, ...candidates: string[]) => ({ edits: [{ file: 'main.tex', original, annotations: [1], candidates }], replies: [] })
+    const done = (docs: Docs, n: number) => until(() => docs.get(id).versions.length === n && docs.get(id).versions.every((x) => x.status === 'ready' && !x.building))
+    fake(ann.docs, () => answer('slowly', 'fast', 'quickly'))
+    await ann.docs.submit(id, v, 'go')
+    await done(ann.docs, 2)
+    await ann.docs.flush()
+    await look(1)
+    const two = ann.docs.get(id).versions[1]
+    const swap = async () => (await ann.docs.choose(id, two.id, two.changes[0].id, 1), ann.docs.flush())
+    const go = async () => {
+      fake(bob.docs, () => answer('fast', 'rapidly', 'at speed'))
+      await bob.docs.submit(id, two.id, 'go', true)
+      await done(bob.docs, 3)
+      await bob.docs.flush()
+    }
+    for (const f of last === '换方案的' ? [go, swap] : [swap, go]) await f()
+    await look()
+    everywhere((d) => d.versions.slice(1).map((x) => x.changes[0].candidates[x.changes[0].chosen]), ['fast', 'rapidly'])
+    assert.ok([...ann.notices, ...bob.notices].includes(KEPT))
+    assert.ok(p.backups().some((f) => f.includes('.other.') && JSON.parse(readFileSync(f, 'utf8')).versions[1].changes[0].chosen === 1))
+    const three = bob.docs.get(id).versions[2]
+    await bob.docs.choose(id, three.id, three.changes[0].id, 1)
+    assert.equal(bob.docs.get(id).versions[2].changes[0].chosen, 1)
+  })
+
+test('一台删掉版本，另一台刚在上面写了批注，删的后存：版本回来，批注在上面', async () => {
+  const { ann, bob, id, v, look, everywhere } = await both()
+  const { id: v2 } = grow(ann.docs, id, v)
+  await ann.docs.flush()
+  await look(1)
+  await bob.docs.addAnnotation(id, v2, note('from Bob'))
+  await bob.docs.flush()
+  ann.docs.remove(id, v2)
+  await ann.docs.flush()
+  await look()
+  everywhere((d) => [d.versions.find((x) => x.id === v2)?.annotations.map((a) => a.comment), d.trash?.length ?? 0], [['from Bob'], 0])
+})
