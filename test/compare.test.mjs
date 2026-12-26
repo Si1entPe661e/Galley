@@ -576,19 +576,19 @@ test('只看修改后，或者对照时分开滚：开关预览，正在读的�
       const p = document.querySelector('.pane[data-side="new"]')
       const now = () => [...p.querySelectorAll('.page')].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight }).map((e) => [...e.querySelectorAll('.page-canvas > canvas')])
       const [top, old] = [p.scrollTop, new Set(now().flat())]
-      window.torn = []
-      window.watching = true
+      const torn = (window.torn = [])
       const go = () => {
         const all = now()
         const moved = Math.abs(p.scrollTop - top) >= 1
-        if (!all.every((list) => list.length && list.every((c) => old.has(c) !== moved && getComputedStyle(c).opacity === '1'))) window.torn.push([p.scrollTop - top, all.map((list) => list.map((c) => `${old.has(c) ? '旧' : '新'} ${getComputedStyle(c).opacity}`))])
-        if (window.watching) requestAnimationFrame(go)
+        if (!all.every((list) => list.length && list.every((c) => old.has(c) !== moved && getComputedStyle(c).opacity === '1'))) torn.push([p.scrollTop - top, all.map((list) => list.map((c) => `${old.has(c) ? '旧' : '新'} ${getComputedStyle(c).opacity}`))])
+        // 下一轮开始得快时，上一轮的不再接着看
+        if (window.torn === torn) requestAnimationFrame(go)
       }
       go()
     })
     await flip()
     await rest()
-    return page.evaluate(() => ((window.watching = false), window.torn))
+    return page.evaluate(() => { const { torn } = window; window.torn = null; return torn })
   }
   try {
     const eye = await page.evaluate(() => document.querySelector('.pane').clientHeight * 0.42)

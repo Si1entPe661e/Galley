@@ -132,9 +132,9 @@ async function start(base, root, env, scheme, first = '.page canvas', motion = f
         if (!p) throw new Error(`找不到文字：${text}`)
         return p
       }
-      // 换版本时文字层会空一下，等这句话连着两次都在同一处再选
+      // 换版本时文字层会空一下，缩放时先藏着，等这句话连着两次都在同一处再选
       await page.waitForFunction(([pane, text]) => {
-        const span = [...document.querySelectorAll(`${pane}:not(.late) .textLayer span`)].find((x) => x.textContent.includes(text))
+        const span = [...document.querySelectorAll(`${pane}:not(.late, [data-scaling]) .textLayer span`)].find((x) => x.textContent.includes(text))
         const top = span?.getBoundingClientRect().top
         const still = !!span && globalThis.__at?.span === span && globalThis.__at.top === top
         globalThis.__at = { span, top }
