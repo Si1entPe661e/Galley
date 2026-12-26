@@ -137,7 +137,9 @@ Drag the window by its title, and close it with <kbd>Esc</kbd>. It makes way whi
 
 Above the list of changes you can switch between the latest edit and everything the version changed. Compare, merge, export and Update Source Files use the version as it is now.
 
-If you submit from an older entry, you get a new version that starts from there. A version made earlier from another one doesn't change when that one is edited in place. If an edit in place fails, Withdraw takes it out of the history, and its comments wait to be submitted again.
+If you submit from an older entry, you get a new version that starts from there. A version made earlier from another one doesn't change when that one is edited in place.
+
+If a submission fails, Withdraw takes it back, whether it stayed or advanced, and its comments wait to be submitted again.
 
 If you'd rather stay by default, switch off "Advance to a new version on submit" in Settings → General. The two buttons then trade places. <kbd>⌘↩</kbd> always does what the large one says.
 

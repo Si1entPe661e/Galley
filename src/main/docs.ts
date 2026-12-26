@@ -1122,8 +1122,8 @@ export class Docs extends EventEmitter {
   stop(id: string, versionId: string) {
     const e = this.entry(id)
     const v = this.version(e, versionId)
-    // 点下去时刚好做完的，留着；在原地没有改成的，可以撤回
-    if (v.status !== 'writing' && v.status !== 'compiling' && !(v.stays && v.status === 'failed')) return
+    // 点下去时刚好做完的，留着；没有改成的，可以撤回
+    if (v.status !== 'writing' && v.status !== 'compiling' && !(v.status === 'failed' && !v.merged)) return
     e.aborts.get(versionId)?.abort()
     if (v.status !== 'writing' || !v.changes.some((c) => c.conflict)) {
       if (v.parentId) this.drop(e, [v, ...this.descendants(id, versionId)])

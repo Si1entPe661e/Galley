@@ -86,7 +86,7 @@ export function Inspector() {
         <div ref={leaving} className="dock failed unroll">
           <p>{v.error && shown(v.error)}</p>
           <div className="actions">
-            {v.stays && <button className="pill" onClick={() => stop(doc, v)}>{tr('Withdraw', '撤回', '撤回')}</button>}
+            {!v.merged && <button className="pill" onClick={() => stop(doc, v)}>{tr('Withdraw', '撤回', '撤回')}</button>}
             <button className="primary" onClick={() => void attempt(window.api.retry(doc.id, v.id))}>{tr('Try Again', '重试', '重試')}</button>
           </div>
         </div>
