@@ -25,7 +25,7 @@ if (wanted('film')) {
   await Promise.all(['light', 'dark'].map((scheme) => film(tmp, scheme, join(tmp, `${scheme}.mp4`), { dark: scheme === 'dark' })))
   for (const scheme of ['light', 'dark']) {
     const mp4 = join(tmp, `${scheme}.mp4`)
-    // 主页上直接播放的是 AVIF；点开看的是整部视频，不支持 AVIF 的浏览器看到一张图。AVIF 没有透明，四角涂成 GitHub 的底色
+    // 主页上播放的是 AVIF，不支持它的浏览器看到一张图。AVIF 没有透明，四角涂成 GitHub 的底色
     const name = join(out, `film-${scheme}`)
     const [corners, still] = [join(tmp, `${scheme}-corners.png`), join(tmp, `${scheme}.png`)]
     const far = (at, size) => `(max(0,24-${at}-0.5)+max(0,${at}+0.5-${size}+24))`
@@ -34,7 +34,6 @@ if (wanted('film')) {
     ffmpeg('-i', mp4, '-i', corners, '-filter_complex', `${round},format=yuv420p10le`, '-c:v', 'libsvtav1', '-preset', 4, '-crf', 33, '-svtav1-params', 'tune=0', '-f', 'avif', `${name}.avif`)
     ffmpeg('-ss', 1, '-i', mp4, '-i', corners, '-filter_complex', round, '-frames:v', 1, still)
     execFileSync('cwebp', ['-quiet', '-q', '88', '-m', '6', still, '-o', `${name}.webp`])
-    if (scheme === 'light') ffmpeg('-i', mp4, '-vf', 'scale=1600:-2:flags=lanczos', '-c:v', 'libx264', '-preset', 'slow', '-crf', 21, '-pix_fmt', 'yuv420p', '-movflags', '+faststart', join(out, 'film.mp4'))
     console.log(`film-${scheme}.avif`, `${Math.round(statSync(`${name}.avif`).size / 1024)} KB`)
   }
 }

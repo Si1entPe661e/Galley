@@ -10,12 +10,12 @@
 </p>
 
 <p align="center">
-<a href="docs/images/film.mp4"><picture>
+<picture>
   <source type="image/avif" media="(prefers-color-scheme: dark)" srcset="docs/images/film-dark.avif">
   <source type="image/avif" srcset="docs/images/film-light.avif">
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/film-dark.webp">
   <img src="docs/images/film-light.webp" width="100%" alt="Someone reads a paper, highlights two sentences and writes what bothers them. The paper comes back with both rewritten in place, and they pick a different wording for one of them.">
-</picture></a>
+</picture>
 </p>
 
 You print the paper, take a pen and write in the margin: *too hedgy*. *Say this in half the words*. *Does this match the table?* That part goes quickly. Working it all into the TeX afterwards is what eats the evening.
