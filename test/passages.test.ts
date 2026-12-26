@@ -132,6 +132,32 @@ test('列挨得近的小表格：表头和各行都不译，图注照译', () =>
   assert.equal(texts.filter((t) => t.startsWith('We study')).length, 2)
 })
 
+test('表格下面的注释：窄栏里句子之间拉得很宽，不当成表格的一行', () => {
+  const texts = said(cut([
+    line(LONG, 100, 100), line('the opening.', 100, 112),
+    ...[150, 162, 174].flatMap((y) => [line('Exposed', 180, y), line('0.042', 276, y), line('0.040', 362, y)]),
+    line('Notes:', 180, 188, 8), line('Standard errors clustered by', 214, 188, 8), line('neighborhood are in parentheses.', 180, 198, 8), line('The', 318, 198, 8), line('sample includes all the sales we have.', 180, 208, 8)
+  ]))
+  assert.deepEqual(texts.at(-1)?.slice(1), ['Notes: Standard errors clustered by neighborhood are in parentheses.', 'The sample includes all the sales we have.'])
+})
+
+test('横线隔开的两行不接成一段；算法只译标题', () => {
+  const items = [line('Algorithm 1: Bootstrap of the estimator', 100, 100), line('Draw neighborhoods with replacement and keep the sales', 100, 114), line('Estimate the model on the new data', 100, 126), line(LONG, 100, 150), line('the opening.', 100, 162)]
+  const rules = [90, 104, 132].map((y) => ({ x: 100 / W, y: y / H, w: 400 / W }))
+  const texts = said(passagesOf([{ items, rules }], [[W, H]], (font) => font ?? ''))
+  assert.deepEqual(texts.map((t) => t[1].slice(0, 12)), ['Algorithm 1:', 'We study how'])
+})
+
+test('求和号的上下限写在上面和下面：还是一行', () => {
+  const [p, more] = cut([
+    line(LONG, 100, 100),
+    line('five years. The weights satisfy', 100, 124), line('K', 268, 111, 7, 'CMMI7'), line('∑', 264, 116, 10, 'CMEX10'), line('k=1', 262, 134, 7, 'CMMI7'), line('w', 278, 124, 10, 'CMMI10'), line(' and we hold them fixed in all of it.', 284, 124),
+    line('It ends here.', 100, 148)
+  ])
+  assert.equal(more, undefined)
+  assert.match(p.sentences[1].text, /^The weights satisfy ⟦1⟧ and we hold them fixed/)
+})
+
 test('双栏页上通栏的标题：以两栏的外沿为边界，认得出居中', () => {
   const half = 'We study how airport noise affects prices of homes'
   const column = (x: number) => Array.from({ length: 8 }, (_, i) => line(i === 7 ? 'the opening.' : half, x, 200 + 12 * i))

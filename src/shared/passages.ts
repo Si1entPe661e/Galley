@@ -134,8 +134,8 @@ interface Line {
   math: number
   /** 词之间特别宽的空。 */
   gaps: number
-  /** 比词距大的空：LaTeX 默认的列距只有一个多字宽。 */
-  steps: number
+  /** 比词距大的空，从哪里到哪里：LaTeX 默认的列距只有一个多字宽。 */
+  steps: [x0: number, x1: number][]
   /** 全是等宽字体。 */
   mono: boolean
   /** 没有小写字母。 */
@@ -143,6 +143,11 @@ interface Line {
   column: 0 | 1 | 2
   /** 不译的。 */
   skip?: boolean
+  /** 同一栏里紧挨着的上一行和下一行。 */
+  above?: Line
+  under?: Line
+  /** 和上一行之间有一条横线。 */
+  ruled?: boolean
 }
 
 const letters = (s: string) => s.match(LETTERS)?.length ?? 0
@@ -196,7 +201,17 @@ function linesOf(items: Glyphs[], page: number, [w, h]: [number, number], font: 
       ;[base, size, end, run, hung] = [bit.base, own, bit.px + bit.pw, bit.math ? bit.px : Infinity, top]
     }
   }
-  return rows.map((bits) => lineOf(bits, page, font))
+  // 求和号的上下限写在上面和下面时，一行会断成几截
+  const out: Line[] = []
+  for (const l of rows.map((bits) => lineOf(bits, page, font))) {
+    let k = out.length - 1
+    while (k >= 0 && out.length - k < 3 && out[k].math && out[k].size < 0.82 * l.size && Math.abs(out[k].base - l.base) < 2 * l.size) k--
+    const p = out[k]
+    const gap = p ? l.x0 - p.x1 : 0
+    if (p && p.words > 1 && k < out.length - 1 && Math.abs(p.base - l.base) < 0.05 * p.size && Math.abs(p.size - l.size) < 0.06 * p.size && gap > -0.3 * p.size && gap < 1.5 * p.size) out.push(lineOf(out.splice(k).concat(l).flatMap((o) => o.bits), page, font))
+    else out.push(l)
+  }
+  return out
 }
 
 function lineOf(bits: Bit[], page: number, font: (id?: string) => string): Line {
@@ -211,12 +226,14 @@ function lineOf(bits: Bit[], page: number, font: (id?: string) => string): Line 
   if (caps) size = Math.max(size, ...bits.filter((b) => !b.math && b.size < 1.4 * size && Math.abs(b.base - base) < 0.1 * size && letters(b.str)).map((b) => Number(b.size.toFixed(1))))
   const most = (re: RegExp) => bits.reduce((n, b) => n + (re.test(font(b.font)) ? 1 : -1) * letters(b.str), 0)
   let text = ''
-  let [gaps, steps] = [0, 0]
+  let gaps = 0
+  const steps: Line['steps'] = []
   bits.forEach((b, i) => {
     const p = bits[i - 1]
     const gap = p ? b.px - p.px - p.pw : 0
     if (p && gap > 1.6 * size) gaps++
-    if (p && gap > 0.9 * size) steps++
+    // 句子之间的空可以拉得很宽
+    if (p && gap > (/[.:;!?]\s*$/.test(p.str) ? 1.6 : 0.9) * size) steps.push([p.px + p.pw, b.px])
     if (p && gap > 0.12 * size && !dropped(p, size) && !(WIDE.test(text.at(-1)!) && WIDE.test(b.str[0]))) text += ' '
     text += b.str
   })
@@ -361,7 +378,7 @@ function tables(lines: Line[]) {
       // 表头和首尾几行的列可能挨得近
       const row = (k: number, by: number) => {
         const [l, o] = [lines[k], lines[by]]
-        return !!l?.steps && l.column === o.column && Math.abs(l.base - o.base) < 2 * o.size && l.words < 9 && !NUMBERED.test(l.text) && !LABELLED.test(l.text)
+        return !!l && l.column === o.column && Math.abs(l.base - o.base) < 2 * o.size && Math.abs(l.size - o.size) < 0.06 * o.size && l.words < 9 && l.steps.some(([a, b]) => o.steps.some(([x, y]) => a < y && b > x)) && !NUMBERED.test(l.text) && !LABELLED.test(l.text)
       }
       let from = i
       while (row(from - 1, from)) from--
@@ -377,6 +394,11 @@ function algorithms(lines: Line[], pitchOf: (size: number) => number) {
   lines.forEach((l, i) => {
     if (!/^algorithm\s+[\dA-Z.]+/i.test(l.text)) return
     const own: Line[] = []
+    // 标题下面画着线的，到下一条线为止
+    if (lines[i + 1]?.ruled) {
+      for (let k = i + 1; k < lines.length && lines[k].column === l.column && (k === i + 1 || !lines[k].ruled); k++) lines[k].skip = true
+      return
+    }
     for (let k = i + 1, last = l; k < lines.length && lines[k].column === l.column && lines[k].base - last.base < 1.35 * Math.max(pitchOf(last.size), 1.25 * last.size); last = lines[k++]) own.push(lines[k])
     if (own.slice(0, 4).some((o) => /^(\d+\s*:|(require|ensure|input|output|data|result)\b\s*:?)/i.test(o.text))) for (const o of own) o.skip = true
   })
@@ -394,14 +416,14 @@ function blocksOf(lines: Line[], pitchOf: (size: number) => number): Block[] {
   for (const l of lines) {
     const [left, right] = sides.get(l.column)!
     // 顶着左边、接着上一行写的，不是单独成行的公式
-    const goes = !!last && last.column === l.column && !hidden && l.x0 < left + l.size && (right - l.x1 > 3 * l.size || l.bits.some((b) => !b.math && letters(b.str) > 1)) && !STOP.test(last.text) && joins(out.at(-1)!, last, l, pitchOf(l.size))
+    const goes = !!last && last.column === l.column && !hidden && l.x0 < left + l.size && (right - l.x1 > 3 * l.size || l.bits.some((b) => !b.math && letters(b.str) > 1)) && !STOP.test(last.text) && !l.ruled && joins(out.at(-1)!, last, l, pitchOf(l.size))
     if (l.skip || (displayed(l, left) && !goes)) {
       l.skip = true
       hidden = true
       continue
     }
     const b = out.at(-1)
-    if (b && last && last.column === l.column && !hidden && joins(b, last, l, pitchOf(l.size))) b.lines.push(l)
+    if (b && last && last.column === l.column && !hidden && !l.ruled && joins(b, last, l, pitchOf(l.size))) b.lines.push(l)
     else out.push({ lines: [l], left, right, after: hidden })
     last = l
     hidden = false
@@ -591,8 +613,7 @@ function hangOf([l, next]: Line[], portion: Portion): number {
 function sentencesOf(lines: Line[], sizes: [number, number][], portion: Portion): Sentence[] {
   const all: Atom[] = []
   lines.forEach((l, i) => {
-    const [p, n] = [lines[i - 1], lines[i + 1]].map((o) => (o?.page === l.page && o.column === l.column ? o : undefined))
-    const own = atoms(l, i, sizes[l.page], portion, p, n)
+    const own = atoms(l, i, sizes[l.page], portion, l.above, l.under)
     const last = all.at(-1)
     if (last && own.length) {
       if (/\p{L}[-\u00ad\u2010]$/u.test(last.text) && /^\p{Ll}/u.test(own[0].text)) last.text = last.text.slice(0, -1)
@@ -633,13 +654,23 @@ function sentencesOf(lines: Line[], sizes: [number, number][], portion: Portion)
 }
 
 /** font 给出一种字体在 PDF 里的名字；portion 是一段文字的前 n 个字占多宽。 */
-export function passagesOf(pages: { items: Glyphs[] }[], sizes: [number, number][], font: (id?: string) => string = () => '', portion: Portion = evenly): Passage[] {
+export function passagesOf(pages: { items: Glyphs[]; rules?: { x: number; y: number; w: number }[] }[], sizes: [number, number][], font: (id?: string) => string = () => '', portion: Portion = evenly): Passage[] {
   const numbers = numbering(pages)
   const raw = pages.map((p, i) => linesOf(numbers.size ? p.items.filter((it) => !(/^\d{1,4}$/.test(it.str.trim()) && rulers(it).some((k) => numbers.has(k)))) : p.items, i, sizes[i], font))
   furniture(raw, sizes)
   const lines = raw.map((ls, i) => ordered(ls.filter((l) => !l.skip), sizes[i][0]))
   const all = lines.flat()
   if (!all.length) return []
+  lines.forEach((ls, n) => ls.forEach((l, i) => {
+    const p = ls[i - 1]
+    if (!p || p.column !== l.column || l.base <= p.base) return
+    ;[l.above, p.under] = [p, l]
+    const [w, h] = sizes[n]
+    l.ruled = pages[n].rules?.some((r) => {
+      const [a, b, y] = [r.x * w, (r.x + r.w) * w, r.y * h]
+      return y > p.base + 0.3 * p.size && y < l.base - 0.6 * l.size && Math.min(b, l.x1) - Math.max(a, l.x0) > 0.6 * Math.min(l.x1 - l.x0, p.x1 - p.x0)
+    })
+  }))
   // 参考文献可能比正文还长
   const until = all.findLastIndex((l) => REFERENCES.test(l.text))
   const body = mode((until > 0 ? all.slice(0, until) : all).map((l) => [l.size, letters(l.text)]), 0.5) ?? 10
@@ -705,6 +736,8 @@ export function passagesOf(pages: { items: Glyphs[] }[], sizes: [number, number]
     const middle = (l: Line) => (l.x0 + l.x1) / 2
     const centered = !MARKER.test(head.text) && (
       (b.lines.length > 1 && b.lines.every((l) => Math.abs(middle(l) - middle(head)) < 0.4 * size) && b.lines.some((l) => Math.abs(l.x0 - head.x0) > 0.6 * size)) ||
+      // 快占满一栏的图注
+      (b.lines.length === 1 && LABELLED.test(head.text) && head.x0 > b.left + 0.4 * size && Math.abs(head.x0 - b.left - (b.right - head.x1)) < 0.3 * size) ||
       b.lines.every((l) => Math.abs(l.x0 - b.left - (b.right - l.x1)) < (l.x1 - l.x0 > 0.6 * (b.right - b.left) ? 0.5 : 1.2) * size && l.x0 > b.left + 1.2 * size)
     )
     const short = b.lines.length === 1 && words < 14 && !STOP.test(text) && head.x1 < b.right - 3 * size

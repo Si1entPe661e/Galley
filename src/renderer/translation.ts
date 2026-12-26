@@ -169,7 +169,7 @@ export function passagesFor(file: PdfFile): Promise<Passage[]> {
         for (const f of fresh) names.set(f, page.commonObjs.has(f) ? String(page.commonObjs.get(f)?.name ?? '') : '')
         await turn(true)
       }
-      const all = passagesOf(pages, file.sizes, (f) => names.get(f ?? '') ?? '', portion)
+      const all = passagesOf(pages.map((p, i) => ({ items: p.items, rules: drawn[i].filter((d) => d.kind === 'rule') })), file.sizes, (f) => names.get(f ?? '') ?? '', portion)
       made.set(file, { passages: all, items: pages.map((p) => p.items), drawn })
       return all
     })()
