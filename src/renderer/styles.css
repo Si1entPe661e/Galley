@@ -194,12 +194,17 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 :is(.toolbar .group, .tools, .link, .focus, .seam) { animation: appear 0.24s; }
 
 /* 空间不足时收紧；缩放仍可用快捷键和触控板 */
+@container (max-width: 840px) {
+  /* 几版放在一起比 */
+  .toolbar:has(.segmented > button:nth-of-type(4)) :is(.zoom, .line-key + .name) { display: none; }
+}
 @container (max-width: 620px) {
   .toolbar .zoom, .chat-button > span:not(.spinner) { display: none; }
   .toolbar .chat-button { padding: 0 12px; }
   .toolbar .segmented button { padding: 0 9px; }
   .toolbar .line-key + .name { display: none; }
-  .toolbar .group:has(.translate) .line-key { width: 14px; }
+  .toolbar .group:has(.translate) .line-key { width: 20px; }
+  .toolbar .group:has(.translate) .segmented button { padding: 0 7px; }
 }
 
 /* 边栏 */

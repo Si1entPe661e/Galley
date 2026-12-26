@@ -466,8 +466,10 @@ export function layOut(file: PdfFile, passages: Passage[], form: Exclude<Reading
     const left = rs.map((r) => ({ page: r.page, lines: [...r.lines] }))
     for (const { p, o } of put) {
       if (!meets(rs, p.parts) && !(change && p.sentences.some((s) => s.by?.includes(change)))) continue
-      const cut = change ? p.cuts?.find((c) => c.id === change) : undefined
-      const mine = cut ? [] : p.sentences.flatMap((s, i) => ((change && s.by ? s.by.includes(change) : meets(rs, s.at)) ? o.spots[i] : []))
+      const own = p.cuts?.find((c) => c.id === change)
+      const mine = own ? [] : p.sentences.flatMap((s, i) => ((change && s.by ? s.by.includes(change) : meets(rs, s.at)) ? o.spots[i] : []))
+      // 批注的那句可能也删掉了
+      const cut = own ?? (change || mine.length ? undefined : p.cuts?.[0])
       out.push(...mine)
       for (const r of left) r.lines = r.lines.filter((l) => !p.parts.some((q) => q.page === r.page && q.lines.some((k) => cross(l, k))))
       // 整句删掉的，标在它前后两句之间
