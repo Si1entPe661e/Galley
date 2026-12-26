@@ -115,7 +115,7 @@ In Side by Side both pages scroll and zoom together, and the text you're reading
 
 Right-click a version to rename it, export its PDF, update your source files with it, or delete it.
 
-Update Source Files writes the version's TeX into your folder. If something there would be overwritten that isn't in any version, Galley records it as a version first. Files keep their encoding, and the ones the paper doesn't use are left alone.
+Update Source Files writes the version's TeX into your folder. If something there would be overwritten that isn't in any version, Galley records it as a version first. Files keep their encoding and line endings, and the ones the paper doesn't use are left alone. In a file that isn't UTF-8, Codex writes new characters as TeX commands. If an edit needs more than that, such as Chinese in a GBK file, Galley asks you to save the file as UTF-8 first.
 
 Under each version's name is what you asked for, in your own words. A merge says which versions it brought together. On the line beside the names, a dot is one version and a capsule is a group.
 

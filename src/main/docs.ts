@@ -13,7 +13,7 @@ import { partial } from '../shared/partial'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
 import { Captions } from './captions'
 import { type Codex, Stopped, type Stream, message } from './codex'
-import { ODD, type Rewrite, Stale, absent, decode, encode, fit, readTex, rewrite } from './disk'
+import { ODD, type Rewrite, Stale, absent, decode, encode, fit, readTex, rewrite, strays } from './disk'
 import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, PLAN_INSTRUCTIONS, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
 import { entire, settle, stepsOf } from '../shared/steps'
 import { asked, blank, join as merge, lacks, putBack, saw, unsure } from './join'
@@ -1375,7 +1375,8 @@ export class Docs extends EventEmitter {
       }
       adopt()
       if (!v.changes.length) {
-        if (!v.replies.length) throw new Error(left ?? tr('Codex returned no usable edits', '没有得到可用的修改', '沒有得到可用的修改'))
+        const odd = crew.find((x) => x.result.odd)?.result.odd
+        if (!v.replies.length) throw new Error(odd ? notUtf8(odd) : left ?? tr('Codex returned no usable edits', '没有得到可用的修改', '沒有得到可用的修改'))
         Object.assign(v, { sources: base.sources, ...built(base), status: 'ready' })
         this.finish(e, v)
         return
@@ -1864,7 +1865,10 @@ export class Docs extends EventEmitter {
         ROLL_SCHEMA,
         this.effort(model, effort)
       )
-      c.candidates.push(...clean(r.candidates, c.original, c.candidates, source))
+      const more = clean(r.candidates, c.original, c.candidates, source)
+      const good = more.filter((s) => !strays(source, s))
+      if (more.length && !good.length) throw new Error(notUtf8(c.file))
+      c.candidates.push(...good)
     } finally {
       c.rolling = 0
       this.commit(e)
@@ -2059,12 +2063,16 @@ function halted(v: Version) {
   for (const c of v.changes) c.rolling = 0
 }
 
-/** source 是这处所在的文件。 */
+const notUtf8 = (file: string) => tr(`“${file}” isn’t UTF-8. Save it as UTF-8 and try again`, `“${file}”不是 UTF-8 编码，另存为 UTF-8 后再试`, `「${file}」不是 UTF-8 編碼，另存為 UTF-8 後再試`)
+
+/** source 是这处所在的文件；换行照它的写。 */
 function clean(list: string[], original: string, have: string[], source: string): string[] {
   const seen = new Set([original, ...have].map((s) => s.trim()))
   const out: string[] = []
+  const crlf = source.split('\r\n').length * 2 > source.split('\n').length + 1
   for (const raw of list) {
     let s = fit(source, restoreEscapes(raw, original))
+    if (crlf) s = s.replace(/\r?\n/g, '\r\n')
     if (seen.has(s.trim())) continue
     seen.add(s.trim())
     if (s.trim()) s = (/^\s*/.exec(original)?.[0] ?? '') + s.trim() + (/\s*$/.exec(original)?.[0] ?? '')
@@ -2088,6 +2096,11 @@ export function arrange(reply: MergeReply, texts: Record<string, string>, list: 
     if (who) c.chosen = c.from!.findIndex((f) => f.includes(who))
     else if (p.use === 'new') {
       const [text] = clean([p.text], c.original, [], texts[c.file] ?? '')
+      const odd = strays(texts[c.file] ?? '', text ?? '')
+      if (odd) {
+        problems.push(`difference ${p.difference}: ${c.file} is not saved as UTF-8 and can't hold ${odd}. Write these with TeX commands.`)
+        continue
+      }
       c.chosen = text === undefined ? -1 : c.candidates.findIndex((x) => squash(x) === squash(text))
       if (text !== undefined && c.chosen < 0) {
         c.candidates.unshift(text)
@@ -2144,10 +2157,12 @@ export function resolve(
   texts: Record<string, string>,
   request: Annotation[],
   hints: (Hint | null)[]
-): { changes: Change[]; replies: Reply[]; problems: string[]; missing: number[]; bad: Set<number> } {
+): { changes: Change[]; replies: Reply[]; problems: string[]; missing: number[]; bad: Set<number>; odd?: string } {
   const problems: string[] = []
   /** 有问题的是第几处。 */
   const bad = new Set<number>()
+  /** 不是 UTF-8、写不进新字的文件。 */
+  let odd: string | undefined
   const from = new Map<string, number>()
   const changes: Change[] = []
   const names = Object.keys(texts)
@@ -2171,6 +2186,13 @@ export function resolve(
     }
     const candidates = clean(edit.candidates, at.text, [], source)
     if (!candidates.length) return
+    const stray = strays(source, candidates.join(''))
+    if (stray) {
+      odd = file
+      bad.add(i)
+      problems.push(`${label}: ${file} is not saved as UTF-8 and can't hold ${stray}. Write these with TeX commands, such as math or accents, in every candidate.`)
+      return
+    }
     const id = uid()
     from.set(id, i)
     changes.push({
@@ -2203,7 +2225,7 @@ export function resolve(
     .map((r) => ({ annotationId: request[r.annotation - 1].id, text: r.text.trim() }))
   const answered = new Set([...kept.flatMap((c) => c.annotationIds), ...replies.map((r) => r.annotationId)])
   const missing = request.flatMap((a, i) => (answered.has(a.id) ? [] : [i]))
-  return { changes: gathered, replies, problems, missing, bad }
+  return { changes: gathered, replies, problems, missing, bad, odd }
 }
 
 const TABLE = /\\(begin|end)\{(tabular[xy]?\*?|tabulary|longtable|sidewaystable|(?:long|tall)?tblr|NiceTabular[X*]?)\}/g

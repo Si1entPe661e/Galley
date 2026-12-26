@@ -178,11 +178,18 @@ const ACCENTS: Record<string, string> = { '\u0300': '`', '\u0301': "'", '\u0302'
 const LETTERS: Record<string, string> = { ß: 'ss', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', ı: 'i', '…': 'ldots' }
 const MARKS: Record<string, string> = { '–': '--', '—': '---', '‘': '`', '’': "'", '“': '``', '”': "''", '\u00a0': '~' }
 
+/** 这个文件大体上是另一种编码。 */
+const foreign = (file: string) => (file.match(/[\uee80-\ueeff]/g)?.length ?? 0) > (file.match(/[^\0-\x7f\uee80-\ueeff]/gu)?.length ?? 0)
+
+/** 另一种编码的文件里写不进去的字，每个列一次。 */
+export const strays = (file: string, text: string): string => {
+  const odd = new Set(text.match(/[^\0-\x7f\uee80-\ueeff]/gu))
+  return odd.size && foreign(file) ? [...odd].slice(0, 12).join(' ') : ''
+}
+
 /** 往另一种编码的文件里添的字，写成 TeX 的，不管哪种编码都读得懂。 */
 export function fit(file: string, text: string): string {
-  if (!/[\u00a0-\u2026]/.test(text)) return text
-  const odd = file.match(/[\uee80-\ueeff]/g)?.length ?? 0
-  if (odd <= (file.match(/[^\0-\x7f\uee80-\ueeff]/gu)?.length ?? 0)) return text
+  if (!/[\u00a0-\u2026]/.test(text) || !foreign(file)) return text
   return text.normalize('NFC').replace(/[\u00a0-\u2026]/g, (c) => {
     if (MARKS[c]) return MARKS[c]
     if (LETTERS[c]) return `{\\${LETTERS[c]}}`
