@@ -96,7 +96,7 @@ async function start(base, root, env, scheme, first = '.page canvas', motion = f
   const packaged = process.env.ZHUPI_APP
   const app = await _electron.launch({
     executablePath: packaged ?? electron,
-    args: packaged ? [] : [resolve('.')],
+    args: [...(process.env.DEMO_SCALE ? [`--force-device-scale-factor=${process.env.DEMO_SCALE}`] : []), ...(packaged ? [] : [resolve('.')])],
     env: { ...process.env, ZHUPI_BACKGROUND: '1', ZHUPI_DATA: join(base, 'data'), ZHUPI_CACHE: join(base, 'cache'), ZHUPI_SKILLS: join(base, 'skills'), ...env }
   })
   // 没有代答的对话框一律算作取消，不会真的弹出来

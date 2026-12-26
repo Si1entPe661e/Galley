@@ -1,110 +1,118 @@
 <p align="center">
-<a href="https://github.com/Si1entPe661e/Galley/releases/latest"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.webp">
-  <img src="docs/images/banner-light.webp" width="100%" alt="Galley. Mark up the PDF. Codex fixes the TeX.">
+  <a href="https://github.com/Si1entPe661e/Galley/releases/latest"><img src="docs/images/icon.png" width="88" alt=""></a>
+</p>
+<h1 align="center">Galley</h1>
+<p align="center">Mark up your paper the way you would on a printout.<br>Get it back revised.</p>
+<p align="center">
+  <a href="https://github.com/Si1entPe661e/Galley/releases/latest"><b>Download for Mac</b></a> &nbsp;·&nbsp;
+  <a href="docs/guide.md">Guide</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">What’s new</a>
+</p>
+
+<p align="center">
+<a href="docs/images/film.mp4"><picture>
+  <source type="image/avif" media="(prefers-color-scheme: dark)" srcset="docs/images/film-dark.avif">
+  <source type="image/avif" srcset="docs/images/film-light.avif">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/film-dark.webp">
+  <img src="docs/images/film-light.webp" width="100%" alt="Someone reads a paper, highlights two sentences and writes what bothers them. The paper comes back with both rewritten in place, and they pick a different wording for one of them.">
 </picture></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/Si1entPe661e/Galley/releases/latest"><b>Download for Mac</b></a> ·
-  <a href="docs/guide.md">Guide</a> ·
-  <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/Si1entPe661e/Galley/issues">Issues</a>
-</p>
+You print the paper, take a pen and write in the margin: *too hedgy*. *Say this in half the words*. *Does this match the table?* That part goes quickly. Working it all into the TeX afterwards is what eats the evening.
 
-<p align="center">
-  <a href="https://github.com/Si1entPe661e/Galley/releases/latest"><img src="https://img.shields.io/github/v/release/Si1entPe661e/Galley?label=release&color=0b63c4" alt="Latest release"></a>
-  <a href="#install"><img src="https://img.shields.io/badge/macOS%2013%2B-Apple%20silicon-555" alt="macOS 13 or later on Apple silicon"></a>
-  <a href="https://developers.openai.com/codex/cli"><img src="https://img.shields.io/badge/runs%20on-Codex%20CLI-555" alt="Runs on the Codex CLI"></a>
-</p>
+In Galley you do the first part on screen, and Codex does the second. Read, mark what bothers you, submit the pile. The paper comes back revised and typeset, with every change marked on the page you were reading.
 
-You notice problems in the PDF, but you have to fix them in the TeX. So you find the sentence on page 7, find it again somewhere in `results.tex`, fix it, recompile, and lose your place.
+## Say it the way you’d say it
 
-Galley is a Mac app that lets you stay on the page. Highlight a sentence, type "too hedgy", keep reading. At the end, submit the whole pile. Codex edits the source, the paper recompiles, and every change comes back boxed on the page, right where you left the comment.
-
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.webp">
-  <img src="docs/images/demo-light.webp" width="100%" alt="Highlighting two sentences in a paper, commenting on them, submitting both, and choosing between three rewrites">
-</picture>
-</p>
-
-## Be as blunt as you like
-
-Four comments on the paper above, and what Codex did with them.
+A few words are enough. These are real comments on the paper above, and what came back.
 
 | You write | You get |
 | --- | --- |
 | Cut the throat-clearing | <del>It is very important to note that the</del> The effect is concentrated among homes that were quiet before the opening<del>, and that it is not present</del> and is absent for homes that were already noisy. |
-| Say this in half the words | Three rewrites to pick from. One of them: "Researchers have long studied noise exposure among the many people who live near airports." |
+| Say this in half the words | Three rewrites to pick from. One of them: “Researchers have long studied noise exposure among the many people who live near airports.” |
 | Too hedgy | <del>We think that this assumption is maybe reasonable because the contour was drawn by</del> The engineering model used to draw the noise contour excluded housing data, lending support to the parallel-trends assumption. |
-| Does 0.61 square with Table 1? | An answer, and no edit: "A decline of 0.61 percent per decibel would imply an average exposure increase of about 6.9 decibels. The manuscript does not report that increase." |
+| Does 0.61 square with Table 1? | An answer, and no edit: “A decline of 0.61 percent per decibel would imply an average exposure increase of about 6.9 decibels. The manuscript does not report that increase.” |
 
-If something is missing rather than wrong, there's nothing to highlight. Leave a [sticky note](docs/guide.md#comments) where it should go, and Codex works out what to add from the lines around it.
+If something is missing, there’s nothing to highlight. Stick a note where it should go and say what you want there.
 
-## The page holds still
+## You never lose your place
 
-Rewrite one sentence and a normal PDF reflows until nothing is where you remember it. Galley sets the new words into the old layout instead, with deletions struck through and additions in blue. Page 7 is still page 7.
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/changes-dark.webp">
+  <img src="docs/images/changes-light.webp" width="100%" alt="A page of the paper with two sentences rewritten in place: old words struck through, new words in blue">
+</picture>
+</p>
 
-Press <kbd>⌘4</kbd> to see the paper as it will really print.
+A rewritten sentence sits where the old one was, so the page looks the way you remember it and page 7 is still page 7. You can read straight through and judge each change in its context. To see the paper as it will print, press <kbd>⌘4</kbd>.
 
-## Two drafts, one page
+## You get the last word
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/options-dark.webp">
+  <img src="docs/images/options-light.webp" width="100%" alt="One sentence with its original and three rewrites side by side, the first one chosen">
+</picture>
+</p>
+
+Ask for three wordings and click the one you’d have written. If none of them is, say why and roll again, or keep your own sentence. The page changes as you choose, and you can come back to it next week.
+
+## Go back whenever you like
 
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-dark.webp">
-  <img src="docs/images/compare-light.webp" width="100%" alt="Two versions of the same paper compared on one page, with solid boxes for one version and dashed boxes for the other">
+  <img src="docs/images/compare-light.webp" width="100%" alt="Two versions of the paper compared on one page: solid boxes for one, dashed boxes for the other, and a list of the differences">
 </picture>
 </p>
 
-Each batch of comments makes a new version and leaves the old ones alone, so you can go back to any of them and try something else from there. Or stay on a version while you work on it, and use its history to go back. Small edits in a row share one line in the list, and so do a merge and the versions that went into it. Click the line to see everything that changed, or open it to go through them one by one.
+Every round is kept, so you can be bold with the introduction and still have the careful one. Take an old version in another direction, lay the two over each other on the same page, and merge the parts you like from both. For small fixes you can stay on the version you’re in. Its history still has every step.
 
-Pick two versions to see both on the same page. Solid boxes are one version's changes, dashed boxes are the other's. If you like parts of each, merge them. Codex does the merging, and asks you wherever the two contradict each other.
+None of this touches your own files. They change when you press <kbd>⌘S</kbd>, and not before.
 
 ## Easy on the eyes at 2 a.m.
 
 <p align="center">
-  <img src="docs/images/themes.webp" width="100%" alt="The Galley window in four themes: Tokyo Night, Nord, Rosé Pine and Gruvbox">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/themes-dark.webp">
+  <img src="docs/images/themes-light.webp" width="100%" alt="The same window in four themes: Rosé Pine, Gruvbox, Nord and Tokyo Night">
+</picture>
 </p>
 
-Eight themes, each in light and dark. In the dark, the PDF goes dark too and its figures keep their colors. If white pages bother you in daylight, give them a cream, yellow or green tint. The file itself never changes.
+Pick one of eight themes. When it’s dark, the paper is dark too, and the figures keep their colors. If plain white is too much by day, give the pages a cream or green tint. The PDF you send out stays white.
 
-## Install
+## Bring your coauthor
+
+Keep the paper in Dropbox or iCloud Drive and you can both work on it. Your comments and theirs end up on the same page, each with a small initial, so you can see who wanted what.
+
+## Get started
 
 1. Download the `.dmg` from the [latest release](https://github.com/Si1entPe661e/Galley/releases/latest) and drag Galley to Applications.
-2. Open it. macOS will refuse the first time, because the app isn't notarized. Go to System Settings → Privacy & Security and click Open Anyway.
-3. Open the folder that holds your paper.
+2. Open it. The first time, macOS refuses, because the app isn’t notarized. Go to System Settings → Privacy & Security and click Open Anyway.
+3. Try the sample paper, or open the folder that holds yours.
 
-You need a Mac with Apple silicon and macOS 13 or later, the [Codex CLI](https://developers.openai.com/codex/cli) with an account, and MacTeX or TeX Live. From then on Galley updates itself.
-
-The [guide](docs/guide.md) covers the rest: [groups of comments](docs/guide.md#groups), [skills and files](docs/guide.md#skills-and-files), [chat](docs/guide.md#chat) and every [shortcut](docs/guide.md#shortcuts).
+You need a Mac with Apple silicon and macOS 13 or later, the [Codex CLI](https://developers.openai.com/codex/cli) with an account, and MacTeX or TeX Live. Edits run on your own Codex login and count toward your plan’s limits. Galley keeps itself up to date.
 
 ## Questions
 
 <details>
 <summary><b>Will it mess with my files?</b></summary><br>
 
-Comments never change your PDF or your `.tex` files. The edited copies are kept next to the paper in a hidden `.galley` folder, or in a folder you pick in Settings, until you choose Update Source Files.
+No. Comments and edits are kept next to the paper in a hidden `.galley` folder, or in a folder you pick in Settings. Your PDF and `.tex` files don’t change until you choose Update Source Files.
 
-The chat window (<kbd>⌘J</kbd>) is the exception. That's a full Codex session in your project folder, so it edits files directly, with whatever permissions your Codex config gives it.
+The chat window (<kbd>⌘J</kbd>) is the exception. That’s a full Codex session in your project folder, so it edits files directly, with whatever permissions your Codex config gives it.
 </details>
 
 <details>
 <summary><b>What if I only have the PDF?</b></summary><br>
 
-You can still comment and get rewrites, drawn over the original text. There's no source to recompile, so you won't get a new typeset PDF.
+You can still comment and get rewrites, drawn over the original text. There’s no source to typeset, so you won’t get a new PDF.
 </details>
 
 <details>
 <summary><b>Does it work with Overleaf?</b></summary><br>
 
-There's no sync. Download or clone the project and open the folder.
-</details>
-
-<details>
-<summary><b>What does it cost?</b></summary><br>
-
-Galley uses your own Codex login, so edits count toward your plan's limits.
+There’s no sync. Download or clone the project and open the folder.
 </details>
 
 <details>
@@ -114,18 +122,11 @@ Yes. Papers can be in Chinese, and the interface comes in Simplified and Traditi
 </details>
 
 <details>
-<summary><b>Why "Galley"?</b></summary><br>
+<summary><b>Why “Galley”?</b></summary><br>
 
 Galley proofs were the long trial sheets a printer sent back for the author to scribble on.
 </details>
 
-## Build it yourself
+<br>
 
-With Node 24 and pnpm:
-
-```bash
-pnpm install
-pnpm start
-```
-
-`pnpm test` runs the tests in the background without opening a window, and `pnpm run package` makes the `.dmg`. There's more about the code and releases in the [guide](docs/guide.md#development).
+Everything else is in the [guide](docs/guide.md), including every [shortcut](docs/guide.md#shortcuts) and how to [build Galley yourself](docs/guide.md#development). If something is wrong or missing, [open an issue](https://github.com/Si1entPe661e/Galley/issues).

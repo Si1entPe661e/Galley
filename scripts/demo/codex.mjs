@@ -17,7 +17,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   else if (method === 'turn/start') {
     const { threadId, input } = params
     ok({ turn: { id: `u${++n}` } })
-    await new Promise((r) => setTimeout(r, 1600))
+    await new Promise((r) => setTimeout(r, process.env.DEMO_WAIT ?? 1600))
     const edits = [], replies = []
     for (const [, no, body] of input[0].text.matchAll(/<annotation id="(\d+)">([\s\S]*?)<\/annotation>/g)) {
       const { reply, ...edit } = known[/comment: ([\s\S]*)/.exec(body)[1].trim()] ?? {}

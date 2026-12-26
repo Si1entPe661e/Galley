@@ -1,0 +1,128 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- 演示视频的舞台：把 take.mjs 录下的画面放进一扇窗，推拉镜头、换字幕、画光标。make.mjs 逐格调用 render(t) 再截图。 -->
+<style>
+  @font-face { font-family: Face; src: url('serif.otf'); }
+  * { box-sizing: border-box; margin: 0; }
+  .stage { --paper: #f0eee6; --ink: #1f1e1d; --soft: #73706a; --mark: rgb(217 119 87 / 0.3); --rim: rgb(60 44 24 / 0.1); --shade: rgb(72 52 28 / 0.17); }
+  .stage.night { --paper: #1f1e1d; --ink: #f0eee6; --soft: #a3a097; --mark: rgb(217 119 87 / 0.42); --rim: rgb(255 250 240 / 0.12); --shade: rgb(0 0 0 / 0.5); }
+  body { width: 1600px; height: 1000px; overflow: hidden; }
+  .stage { position: absolute; inset: 0; overflow: hidden; background: var(--paper); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  .words { position: absolute; left: 0; right: 0; top: 57px; text-align: center; font: 54px/64px Face; letter-spacing: -0.018em; white-space: nowrap; }
+  .words i { font-style: normal; padding: 0 0.12em; margin: 0 -0.12em; background: linear-gradient(var(--mark), var(--mark)) no-repeat 0 62% / var(--sweep, 0%) 72%; }
+  .lens { position: absolute; left: 170px; top: 172px; width: 1260px; height: 790px; border-radius: 24px; overflow: hidden; }
+  .lens::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--rim); }
+  .shade { position: absolute; left: 170px; top: 172px; width: 1260px; height: 790px; border-radius: 24px; box-shadow: 0 34px 90px var(--shade), 0 6px 20px color-mix(in srgb, var(--shade) 40%, transparent); }
+  .window { position: absolute; left: 0; top: 0; width: 1180px; height: 740px; transform-origin: 0 0; }
+  .window img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .window b { position: absolute; top: 26px; width: 12px; height: 12px; border-radius: 50%; }
+  .cursor { position: absolute; left: 0; top: 0; width: 34px; height: 34px; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.28)); transform-origin: 6px 3px; }
+  .card { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; }
+  .card img { width: 132px; height: 132px; }
+  .card h1 { margin-top: 30px; font: 92px/1.1 Face; letter-spacing: -0.025em; }
+  .card p { margin-top: 20px; font: 37px/1.4 Face; letter-spacing: -0.008em; color: var(--soft); }
+</style>
+<script type="module">
+const LENS = [1260, 790]
+const { takes, script } = await (await fetch(`${location.hash.slice(1)}.json`)).json()
+const [W, H] = takes.light.size
+
+/** 临界阻尼弹簧那样的曲线：起步柔和，收尾慢。 */
+const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t < 0.5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2)
+const mix = (a, b, k) => a + (b - a) * k
+const clamp = (n, a, b) => Math.max(a, Math.min(b, n))
+
+/** 白天和夜里各一层，换的时候夜里那层淡入。 */
+function stage(night) {
+  const el = document.createElement('div')
+  el.className = `stage ${night ? 'night' : ''}`
+  el.innerHTML = `<div class="words"></div><div class="shade"></div><div class="lens"><div class="window"><img><b style="left:24px;background:#ff5f57"></b><b style="left:44px;background:#febc2e"></b><b style="left:64px;background:#28c840"></b></div><svg class="cursor" viewBox="0 0 22 22"><path d="M4 2 L4 17.2 L7.9 13.6 L10.4 19.3 L13 18.2 L10.5 12.6 L15.8 12.6 Z" fill="#000" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg></div>
+  <div class="card"><img src="icon.png"><h1>Galley</h1><p>${script.last}</p></div>`
+  document.body.append(el)
+  return el
+}
+const day = stage(script.dark)
+const dark = script.dark ? null : stage(true)
+
+const { frames, points, marks, end } = takes.light
+/** 视频里的时刻 → 录下的时刻。 */
+const taken = (t) => {
+  for (const [from, to, a, b] of script.cuts) if (t < to) return mix(a, b, clamp((t - from) / (to - from), 0, 1))
+  return end
+}
+const shot = (at) => {
+  let i = 0
+  while (i + 1 < frames.length && frames[i + 1][0] <= at + 0.5) i++
+  return frames[i][1]
+}
+const pointer = (at) => {
+  let i = 0
+  while (i + 1 < points.length && points[i + 1][0] <= at) i++
+  const [a, b = a] = [points[i], points[i + 1]]
+  const span = b[0] - a[0]
+  const far = Math.hypot(b[1] - a[1], b[2] - a[2])
+  const k = span ? (at - a[0]) / span : 0
+  // 长的一段先快后慢，稍微走一点弧线
+  const e = far > 30 ? ease(k) : k
+  const bow = far > 30 ? Math.sin(Math.PI * e) * far * 0.05 : 0
+  return [mix(a[1], b[1], e) + (far ? ((b[2] - a[2]) / far) * bow : 0), mix(a[2], b[2], e) - (far ? ((b[1] - a[1]) / far) * bow : 0)]
+}
+const camera = (t) => {
+  let now = script.camera[0].to
+  for (const { at, ms, to } of script.camera) {
+    if (t < at) break
+    const k = ease((t - at) / ms)
+    now = now.map((n, i) => (i === 2 ? n * (to[2] / n) ** k : mix(n, to[i], k)))
+  }
+  const [x, y, z] = now
+  const s = (LENS[0] / W) * z
+  const [w, h] = [LENS[0] / s, LENS[1] / s]
+  return [clamp(x, w / 2, W - w / 2) - w / 2, clamp(y, h / 2, H - h / 2) - h / 2, s]
+}
+const fade = (t, from, to, over = 450) => Math.min(ease((t - from) / over), 1 - ease((t - to) / over))
+
+async function show(img, src) {
+  if (img.dataset.src === src) return
+  img.src = img.dataset.src = src
+  await img.decode()
+}
+
+async function draw(root, t, src) {
+  const $ = (s) => root.querySelector(s)
+  const at = taken(t)
+  await show($('.window img'), src ?? `${script.take}/${shot(at)}`)
+  const [x, y, s] = camera(t)
+  $('.window').style.transform = `scale(${s}) translate(${-x}px, ${-y}px)`
+  const line = script.words.findLast((w) => t >= w.at - 1)
+  const words = $('.words')
+  if (words.dataset.now !== String(line?.at)) ((words.dataset.now = line?.at), (words.innerHTML = line?.html ?? ''))
+  words.style.opacity = line ? fade(t, line.at, line.until) : 0
+  words.style.transform = `translateY(${(1 - ease((t - (line?.at ?? 0)) / 700)) * 12}px)`
+  words.style.setProperty('--sweep', `${100 * ease((t - (line?.at ?? 0) - 350) / 900)}%`)
+  const [px, py] = pointer(at)
+  const press = Object.entries(marks).some(([name, m]) => name.startsWith('press') && at > m - 70 && at < m + 90)
+  const c = $('.cursor')
+  c.style.transform = `translate(${(px - x) * s - 6}px, ${(py - y) * s - 3}px) scale(${press ? 0.86 : 1})`
+  c.style.opacity = fade(t, script.cursor[0], script.cursor[1], 260)
+  // 片尾；最后回到开头的画面，循环时接得上
+  const back = ease((t - script.length + 700) / 700)
+  $('.card').style.opacity = ease((t - script.card) / 700) * (1 - back)
+  $('.card').style.transform = `translateY(${(1 - ease((t - script.card) / 900)) * 16}px)`
+  const gone = ease((t - script.card + 450) / 650) * (1 - back)
+  for (const e of [$('.lens'), $('.shade')]) e.style.opacity = 1 - gone
+}
+
+window.film = { length: script.length }
+window.render = async (t) => {
+  const { night, length } = script
+  if (!dark) return draw(day, t > length - 700 ? 0 : t)
+  const k = ease((t - night) / 1100) * (1 - ease((t - length + 700) / 700))
+  dark.style.opacity = k
+  // 片尾淡出时，下面已经是开头的画面
+  if (k < 1) await draw(day, t > length - 700 ? 0 : t)
+  if (k > 0) await draw(dark, t, `${script.take}/other.png`)
+}
+await document.fonts.load('54px Face')
+await render(0)
+document.body.dataset.ready = ''
+</script>

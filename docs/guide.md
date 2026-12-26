@@ -203,6 +203,6 @@ pnpm run package    # release/Galley-<version>.dmg
 
 What's in `.galley`, and how older and newer versions of Galley get along, is in [The .galley format](format.md). Read it before you change anything that gets saved.
 
-The pictures in the README are taken from the app. After a visible change, build it and run `node scripts/demo/make.mjs` to take them again. No window opens. It needs ffmpeg, webp, ImageMagick, TeX and Chrome.
+The film and pictures in the README are taken from the app. After a visible change, build it and run `node scripts/demo/make.mjs` to make them again, or add `stills` for the pictures only. No window opens. It needs ffmpeg, webp, TeX and Chrome.
 
 Branches, commit messages, version numbers and releases are covered in [Releasing](releasing.md).
