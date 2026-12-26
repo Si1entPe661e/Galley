@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 import electron from 'electron'
-import { comments, disk, front, kept, launch, reopen, saved, slow } from './driver.mjs'
+import { comments, disk, front, kept, launch, ready, reopen, saved, slow } from './driver.mjs'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 /** 在页面上框选一块，写一句。 */
@@ -132,4 +132,30 @@ test('窗口被挡住或最小化时退出：动画帧停了，写到一半的�
       rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
   }))
+})
+
+test('写了没提交的整体要求：换论文、退出以后都还在，提交以后才没有', { timeout: 60000 * slow }, async () => {
+  let ui = await launch()
+  const box = () => ui.page.locator('.dock textarea')
+  try {
+    await box().fill('全文更简短')
+    await leave(ui, [['quit', 0]])
+    ui = await reopen(ui)
+    assert.equal(await box().inputValue(), '全文更简短')
+    await box().fill('')
+    await wait(900)
+    await leave(ui, [['quit', 0]])
+    ui = await reopen(ui)
+    assert.equal(await box().inputValue(), '')
+    await ui.note('Airports are important', 'for cities.', '删除')
+    await box().fill('保留引用')
+    await ui.page.locator('.dock .actions .primary').click()
+    await ready(ui.page, 2, 15000 * slow)
+    await ui.close()
+    ui = await reopen(ui)
+    await ui.page.locator('.inspector [role=radio]').nth(1).click()
+    assert.equal(await box().inputValue(), '')
+  } finally {
+    await ui.close().catch(() => {})
+  }
 })

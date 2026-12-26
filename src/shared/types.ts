@@ -371,6 +371,8 @@ export interface Settings {
   /** 上次用的标法与颜色。 */
   pen?: Pen
   ink?: Ink
+  /** 各篇论文写了还没有提交的整体要求。 */
+  overall?: Record<string, string>
   /** 收起了推荐的 Skill。 */
   picksClosed?: boolean
 }

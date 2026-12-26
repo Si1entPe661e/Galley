@@ -188,8 +188,26 @@ export function deleted({ docId, versionId, name, count }: Deletion) {
 /** 把正在写的批注存下，由批注框给出；没有存下时答 false。saving 是正在存的几条；hurry 是窗口要关了，还没有画好的图不再等。 */
 export const drafting = { commit: async () => true, saving: new Set<Promise<unknown>>(), hurry: () => {} }
 
-/** 换论文时还没提交的整体要求和写到一半的组，回来还在。 */
-const unsent = new Map<string, Pick<State, 'overall' | 'group'>>()
+/** 换论文时写到一半的组，回来还在。 */
+const unsent = new Map<string, GroupDraft | null>()
+
+/** 各篇论文还没有提交的整体要求，边写边存在这台电脑上，退出以后还在。 */
+let words: Record<string, string> | undefined
+let late: ReturnType<typeof setTimeout> | undefined
+const wordsOf = (id: string) => (words ??= get().settings?.overall ?? {})[id] ?? ''
+function keepWords(id: string, text: string) {
+  if (wordsOf(id) === text) return
+  const { [id]: _, ...rest } = words!
+  words = text.trim() ? { ...rest, [id]: text } : rest
+  clearTimeout(late)
+  late = setTimeout(saveWords, 500)
+}
+export async function saveWords() {
+  if (!late) return
+  clearTimeout(late)
+  late = undefined
+  await attempt(window.api.setSettings({ overall: words }))
+}
 
 export const attempt = async <T>(p: Promise<T>): Promise<T | undefined> => {
   try {
@@ -416,10 +434,10 @@ export const openPdfEntry = (path: string) =>
 /** 换成另一篇论文；为空时关掉正在看的。 */
 export function show(doc: Doc | null) {
   void drafting.commit()
-  const { saved, overall, group } = get()
-  if (saved) unsent.set(saved.id, { overall, group })
+  const { saved, group } = get()
+  if (saved) unsent.set(saved.id, group)
   comparing++
-  set({ doc, saved: doc, compare: null, picked: [], unfolded: [], history: false, draft: null, open: null, reveal: null, overall: '', group: null, into: [], renaming: null, ...(doc && { ...fresh(doc), ...unsent.get(doc.id) }) })
+  set({ doc, saved: doc, compare: null, picked: [], unfolded: [], history: false, draft: null, open: null, reveal: null, overall: doc ? wordsOf(doc.id) : '', group: (doc && unsent.get(doc.id)) ?? null, into: [], renaming: null, ...(doc && fresh(doc)) })
   if (doc) unsent.delete(doc.id)
 }
 
@@ -923,7 +941,7 @@ export async function saveGroup() {
 }
 
 /** 写到一半的组都存下，换走了的论文里的也在内。 */
-export const saveGroups = () => Promise.all([saveGroup(), ...[...unsent].map(([id, { group }]) => keepGroup(id, group))])
+export const saveGroups = () => Promise.all([saveGroup(), ...[...unsent].map(([id, group]) => keepGroup(id, group))])
 
 /** 正在提交的论文；存得慢时又点一次，不再交一份。 */
 const sending = new Set<string>()
@@ -944,12 +962,15 @@ async function send(doc: Doc, v: Version, overall: string, stay: boolean) {
   // 存的时候又点了别的论文，提交的还是这一篇
   const here = get().doc?.id === doc.id
   // 写到一半的组一起提交；别的版本里的还留着
-  const { group } = here ? get() : unsent.get(doc.id)!
+  const group = here ? get().group : (unsent.get(doc.id) ?? null)
   const own = group?.version === v.id
   if (own) await keepGroup(doc.id, group)
-  const rest = { overall: '', group: own ? null : group }
-  if (here) set({ ...rest, draft: null, open: null })
-  else unsent.set(doc.id, rest)
+  const rest = own ? null : group
+  if (here) set({ overall: '', group: rest, draft: null, open: null })
+  else {
+    keepWords(doc.id, '')
+    unsent.set(doc.id, rest)
+  }
   await attempt(window.api.submit(doc.id, v.id, overall, stay))
 }
 
@@ -998,3 +1019,7 @@ export function revealNote(id: string) {
 
 /** 颜色表示改了什么：蓝为改写与新增，红为删除，灰为保留原文，橙为等待决定。 */
 export const tintOf = (c: Change) => (c.conflict ? 'var(--orange)' : c.chosen < 0 ? 'var(--gray)' : c.candidates[c.chosen].trim() ? 'var(--blue)' : 'var(--red)')
+
+useApp.subscribe((s, was) => {
+  if (s.saved && s.saved.id === was.saved?.id && s.overall !== was.overall) keepWords(s.saved.id, s.overall)
+})

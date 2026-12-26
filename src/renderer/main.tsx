@@ -26,7 +26,7 @@ import { VersionName } from './components/LineKey'
 import { drive, leave, link, panes, zoomTo } from './components/panes'
 import { leaving } from './motion'
 import { openPdf } from './pdf'
-import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, drafting, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, renameNow, saveGroups, set, setTool, settled, show, showCompare, stepChange, stepVersion, submit, toast, togglePreview, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
+import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, drafting, get, nameOf, newChat, openChat, receiveChat, receiveDoc, refresh, removeNote, renameNow, saveGroups, saveWords, set, setTool, settled, show, showCompare, stepChange, stepVersion, submit, toast, togglePreview, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
 
 /** 光标在哪个输入框里。 */
 const field = () => document.activeElement?.closest<HTMLElement>('input, textarea, select') ?? null
@@ -126,7 +126,7 @@ async function finish() {
   void window.api.finished(false)
   ;(document.activeElement as HTMLElement | null)?.blur()
   drafting.hurry()
-  await Promise.allSettled([drafting.commit(), saveGroups()])
+  await Promise.allSettled([drafting.commit(), saveGroups(), saveWords()])
   await window.api.finished(true)
 }
 
