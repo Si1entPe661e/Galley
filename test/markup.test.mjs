@@ -239,6 +239,8 @@ test('批注：框里改这一条的样子，删除键删掉选中的，撤销�
     await menu('Cmd+,')
     await page.locator('.sheet').waitFor()
     await undo()
+    // 菜单的命令要转一道才到窗口，先等它到
+    await page.waitForTimeout(400)
     await page.keyboard.press('Escape')
     await page.locator('.sheet').waitFor({ state: 'detached' })
     assert.equal((await names())[0], '甲改')
