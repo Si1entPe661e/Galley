@@ -1,4 +1,4 @@
-import { Fragment, type PointerEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, type MouseEvent, type PointerEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { many, series, tr } from '../../shared/i18n'
 import { type Face, authorsOf, facesOf } from '../../shared/people'
@@ -402,9 +402,22 @@ function Added({ doc, v, c, file, regions, page, size: [w, h] }: { doc: Doc; v: 
     .map((l, i) => <rect key={i} className="fresh" x={l.x0 * w - 0.6} y={l.y0 * h - 0.4} width={(l.x1 - l.x0) * w + 1.2} height={(l.y1 - l.y0) * h + 1.2} rx={1} style={{ '--tint': tintOf(c) } as any} />)
 }
 
+const TEXT = '.textLayer span, .patch'
+
+/** 这一点上的字；没有正好点在字上时，算到同一行 reach 以内的那一头。 */
+function caretAt({ clientX: x, clientY: y }: MouseEvent, reach: number): [Node, number] | null {
+  for (let d = 0; d <= reach; d++)
+    for (const at of d ? [x + d, x - d] : [x]) {
+      if (!document.elementFromPoint(at, y)?.closest(TEXT)) continue
+      const c = document.caretPositionFromPoint(at, y)
+      if (c?.offsetNode.nodeType === Node.TEXT_NODE) return [c.offsetNode, c.offset]
+    }
+  return null
+}
+
 export function Pane({ side, split }: { side: Side; split: boolean }) {
-  const { doc, comparison, whole, tool, zoom, draft, note: selected, open, hover, reveal, linked, preview: asked } = useApp(
-    useShallow((s) => ({ doc: s.doc!, comparison: comparisonOf(s), whole: !!s.compare?.whole, tool: s.tool, zoom: s.zoom, draft: s.draft, note: s.draft ? s.draft.id : s.note, open: s.open, hover: s.hover, reveal: s.reveal, linked: s.linked, preview: s.preview }))
+  const { doc, comparison, whole, tool, ink, zoom, draft, note: selected, open, hover, reveal, linked, preview: asked } = useApp(
+    useShallow((s) => ({ doc: s.doc!, comparison: comparisonOf(s), whole: !!s.compare?.whole, tool: s.tool, ink: s.settings?.ink ?? 'yellow', zoom: s.zoom, draft: s.draft, note: s.draft ? s.draft.id : s.note, open: s.open, hover: s.hover, reveal: s.reveal, linked: s.linked, preview: s.preview }))
   )
   const current = versionOf(doc)!
   const compare = comparable(doc, current)
@@ -682,7 +695,9 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   const start = useRef<{ page: number; x: number; y: number } | null>(null)
   const [lasso, setLasso] = useState<Rect | null>(null)
   const press = useRef({ x: 0, y: 0 })
-  const inPopover = (e: PointerEvent) => !!(e.target as HTMLElement).closest('.popover, .sticky')
+  /** 由 begin 接手时，选中从哪里开始。 */
+  const from = useRef<[Node, number] | null>(null)
+  const inPopover = (e: MouseEvent) => !!(e.target as HTMLElement).closest('.popover, .sticky')
   /** 按下时正在写批注：这一下只是写完，不再贴新的便签。 */
   const writing = useRef(false)
   /** 刚写完的那条还在保存；再点开同一条时要等它，免得拿到旧的文字。 */
@@ -700,6 +715,20 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       e.preventDefault()
     }
   }
+  /** 从一行的开头或字的旁边选起时，浏览器常常什么也选不中，由这里来选。双击选词还是照常。 */
+  const begin = (e: MouseEvent) => {
+    from.current = null
+    if (inPopover(e) || e.button || e.detail > 1 || tool === 'area' || tool === 'note') return
+    const at = caretAt(e, 40)
+    if (at && (!at[1] || !(e.target as HTMLElement).closest(TEXT))) from.current = at
+  }
+  useEffect(() => {
+    const el = scroller.current!
+    const own = (e: Event) => from.current && e.preventDefault()
+    // 按住停一下再拖，浏览器会当成要拖走刚选中的字
+    for (const kind of ['selectstart', 'dragstart']) el.addEventListener(kind, own)
+    return () => ['selectstart', 'dragstart'].forEach((kind) => el.removeEventListener(kind, own))
+  }, [])
 
   // 指针停在一处修改上时，浮现它重新排好的样子
   const [peek, setPeek] = useState<string | null>(null)
@@ -722,6 +751,10 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       setLasso({ page: a.page, x: Math.min(a.x, x), y: Math.min(a.y, y), w: Math.abs(x - a.x), h: Math.abs(y - a.y) })
       return
     }
+    if (from.current && e.buttons && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 4) {
+      const to = caretAt(e, 400)
+      if (to) getSelection()!.setBaseAndExtent(...from.current, ...to)
+    }
     if (e.buttons) return
     const u = inPopover(e) ? null : under(e)
     const id = u?.change ?? null
@@ -731,6 +764,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
   }
 
   const up = (e: PointerEvent) => {
+    from.current = null
     if (inPopover(e) || e.button) return
     if (start.current) {
       start.current = null
@@ -910,6 +944,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
       ref={scroller}
       className={`pane ${(tool === 'area' || tool === 'note') && canAnnotate ? 'area' : ''} ${busy ? 'busy' : ''} ${late ? 'late' : ''}`}
       data-side={side}
+      data-ink={ink}
       data-scale={scale}
       data-sha={file?.sha ?? ''}
       onScroll={(e) => {
@@ -919,6 +954,7 @@ export function Pane({ side, split }: { side: Side; split: boolean }) {
         scrolled(side, key)
       }}
       onPointerDown={down}
+      onMouseDown={begin}
       onPointerMove={move}
       onPointerUp={up}
       onPointerLeave={() => hint(null)}

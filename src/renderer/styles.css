@@ -347,7 +347,9 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0 0; -webkit-user-select: text; user-select: text; }
 .textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
 .textLayer .markedContent { display: contents; }
-.textLayer ::selection { background: light-dark(rgb(255 204 0 / 0.42), rgb(255 204 0 / 0.3)); color: transparent; }
+/* 和标出来以后一个颜色 */
+:is(.textLayer, .patch) ::selection { background: light-dark(rgb(var(--ink-c) / var(--ink-a)), rgb(var(--ink-c) / 0.3)); }
+.textLayer ::selection { color: transparent; }
 .textLayer br::selection { background: transparent; }
 .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; -webkit-user-select: none; user-select: none; }
 .textLayer.selecting .endOfContent { top: 0; }
@@ -476,7 +478,6 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .patch .command { display: none; }
 .patch .cite { color: var(--label-2); }
 .patch .katex { font-size: 1em; }
-.patch ::selection { background: light-dark(rgb(255 204 0 / 0.42), rgb(255 204 0 / 0.3)); }
 .pane.area .patch { pointer-events: none; }
 .pane.pointing .patch { cursor: pointer; }
 .crop { position: absolute; display: grid; place-items: center; pointer-events: none; }

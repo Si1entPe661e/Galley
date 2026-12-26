@@ -255,3 +255,46 @@ test('批注：框里改这一条的样子，删除键删掉选中的，撤销�
     await ui.close()
   }
 })
+
+test('选字：从一行最左边、行首旁边、行尾后面开始都选得上，颜色和标出来的一样', { timeout: 90000 * slow }, async () => {
+  const ui = await launch()
+  const { page } = ui
+  try {
+    await page.locator('.tools [aria-label="橙色"]').click()
+    const line = (text) => page.evaluate((text) => {
+      const r = [...document.querySelectorAll('.textLayer span')].find((x) => x.textContent.startsWith(text)).getBoundingClientRect()
+      return { x: r.x, right: r.right, y: r.y + r.height / 2 }
+    }, text)
+    const drag = async (from, to, hold = 0) => {
+      await page.mouse.move(...from)
+      await page.mouse.down()
+      await page.waitForTimeout(hold)
+      await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 4 })
+      await page.mouse.move(...to, { steps: 4 })
+      const text = await page.evaluate(() => String(getSelection()).replace(/\s+/g, ' '))
+      await page.mouse.up()
+      await page.locator('.composer').waitFor()
+      await page.keyboard.press('Escape')
+      await page.locator('.composer').waitFor({ state: 'detached' })
+      return text
+    }
+    const a = await line('in the literature')
+    for (const dx of [-30, -2, 0, 1.4]) assert.match(await drag([a.x + dx, a.y], [a.x + 160, a.y]), /^in the literature/, `${dx}`)
+    // 按住停一下再拖，也是选字，不是拖走选中的字
+    for (const dx of [-2, 1.4]) assert.match(await drag([a.x + dx, a.y], [a.x + 160, a.y], 400), /^in the literature/, `停一下，${dx}`)
+    const b = await line('the housing prices')
+    assert.match(await drag([b.right + 10, b.y], [b.right - 90, b.y]), /opened\.\s?$/)
+    const { ink, seen } = await page.evaluate(() => {
+      const span = document.querySelector('.textLayer span')
+      return { ink: getComputedStyle(document.querySelector('.tools .inks [aria-checked=true] i')).backgroundColor, seen: getComputedStyle(span, '::selection').backgroundColor }
+    })
+    assert.equal(seen.match(/\d+/g).slice(0, 3).join(), ink.match(/\d+/g).slice(0, 3).join())
+    // 点一下、从空白处拖，都不算选了字
+    await page.mouse.click(a.x + 1, a.y)
+    await page.waitForTimeout(200)
+    assert.equal(await page.locator('.composer').count(), 0)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
