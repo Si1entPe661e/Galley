@@ -631,9 +631,10 @@ export function chatContext(): string | null {
   return at(doc.pdfPath) + (doc.main ? ` (source: ${at(doc.main)})` : '')
 }
 
-const fresh = (doc: Doc) => {
+const fresh = (doc: Doc, keepView = false) => {
   const v = versionOf(doc)
-  return { mode: (v?.origin === 'import' || v?.back ? 'new' : 'old') as Mode, preview: false, tab: (comparable(doc, v) ? 'changes' : 'notes') as State['tab'] }
+  const tab: State['tab'] = comparable(doc, v) ? 'changes' : 'notes'
+  return keepView ? { tab } : { mode: (v?.origin === 'import' || v?.back ? 'new' : 'old') as Mode, preview: false, tab }
 }
 
 export function receiveDoc(next: Doc) {
@@ -740,7 +741,7 @@ export async function startCompare() {
 function own() {
   const { saved, compare } = get()
   comparing++
-  if (saved && compare) set({ compare: null, doc: saved, open: null, reveal: null, ...fresh(saved) })
+  if (saved && compare) set({ compare: null, doc: saved, open: null, reveal: null, ...fresh(saved, !!compare.whole) })
 }
 
 export function endCompare() {
@@ -882,7 +883,9 @@ export async function goRound(key: string) {
   const now = get().saved
   if (now?.id !== saved.id || now.current !== ids[1]) return
   void drafting.commit()
-  showCompare({ ids, focus: ids[1], changes, lines: {}, whole: key }, { ...fresh(now), tab: 'changes', picked: [], open: null, draft: null, reveal: null })
+  // 只换修改范围时保留原来的视图，让同一侧的页面跟住正在读的那一行。
+  const same = saved.current === ids[1] && !comparisonOf(get())
+  showCompare({ ids, focus: ids[1], changes, lines: {}, whole: key }, { ...fresh(now, same), tab: 'changes', picked: [], open: null, draft: null, reveal: null })
 }
 
 /** 版本列表里的各行。 */

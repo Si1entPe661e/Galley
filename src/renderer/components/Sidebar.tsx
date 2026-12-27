@@ -8,6 +8,7 @@ import { Icon, type SymbolName } from '../icon'
 import { awake, leaving, still } from '../motion'
 import { openPdf } from '../pdf'
 import { LAYOUT, attempt, basis, comparable, comparisonOf, cycleTheme, doneOf, endCompare, foldPicked, get, gistOf, goRow, headOf, isHere, mergePicked, nameOf, pick, roundGist, roundKey, roundName, rowNow, rowsIn, set, settled, spanOf, startCompare, stepsIn, tipOf, toggleRound, trailOf, useApp, useFolder, versionOf, versionsOf } from '../state'
+import { versionLines } from '../versionLines'
 import { Files } from './Files'
 import { Grip } from './Grip'
 import { Who } from './Who'
@@ -136,9 +137,6 @@ const WITHIN = 32
 const GAP = 8
 /** 展开的卡片里，各版离边多远；卡片和上一行也空这么多。 */
 const EDGE = 4
-/** 轨道的间隔；挤不下时最多缩到 NARROW。 */
-const LANE = 16
-const NARROW = 9
 
 function Tree({ doc }: { doc: Doc }) {
   const { going, picked, editing, unfolded, whole, width } = useApp(useShallow((s) => ({ going: s.going, picked: s.picked, editing: s.renaming, unfolded: s.unfolded, whole: s.compare?.whole ?? null, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
@@ -146,7 +144,7 @@ function Tree({ doc }: { doc: Doc }) {
   const current = headOf(doc, doc.current)
   const local = headOf(doc, doc.synced)
   const rows = useMemo(() => rowsIn(doc, unfolded, whole), [versions, current, unfolded, whole])
-  const { lane, lanes, edges } = useMemo(() => graph(versions, rows), [versions, rows])
+  const tree = useMemo(() => graph(versions, rows), [versions, rows])
   const trail = useMemo(() => trailOf(doc), [versions, current])
   // 每行的上沿与高度
   const { tops, highs, total } = useMemo(() => {
@@ -163,18 +161,8 @@ function Tree({ doc }: { doc: Doc }) {
     })
     return { tops, highs, total }
   }, [rows])
-  // 边栏拉宽后，分支多时轨道也随之展开
-  const step = Math.min(LANE, Math.max(NARROW, Math.max(64, width - 184) / Math.max(1, lanes - 1)))
-  const x = (i: number) => 16 + lane[i] * step
   const y = (i: number) => tops[i] + highs[i] / 2
-  const indent = 16 + (lanes - 1) * step + 16
-  const lines = edges
-    .map((e) => ({
-      id: `${e.from} ${e.to}`,
-      on: e.pairs.some(([a, b]) => trail.has(a) && trail.has(b)),
-      d: e.joins ? join(x(e.from), y(e.from), x(e.to), y(e.to), e.aside ? step / 2 : 0) : branch(x(e.from), y(e.from), x(e.to), y(e.to))
-    }))
-    .sort((a, b) => Number(a.on) - Number(b.on))
+  const { x, indent, lines } = versionLines(tree, width, y, trail)
   // 打开论文或换到别的版本时，让它在眼前；刚展开的一组也是
   const list = useRef<HTMLUListElement>(null)
   const opened = useRef<string | null>(null)
@@ -349,21 +337,4 @@ function Rename({ name, indent, onDone }: { name: string; indent: number; onDone
       }}
     />
   )
-}
-
-/** 从上级横出，再沿自己的轨道往下。 */
-function branch(x0: number, y0: number, x1: number, y1: number) {
-  if (x0 === x1) return `M${x0} ${y0}V${y1}`
-  const r = Math.min(10, Math.abs(x1 - x0))
-  const s = Math.sign(x1 - x0)
-  return `M${x0} ${y0}H${x1 - s * r}Q${x1} ${y0} ${x1} ${y0 + r}V${y1}`
-}
-
-/** 沿原来的轨道往下，再横着并入。 */
-function join(x0: number, y0: number, x1: number, y1: number, aside: number) {
-  const at = x0 + aside
-  const s = Math.sign(x1 - at) || 1
-  const r = Math.min(10, Math.abs(x1 - at))
-  const out = aside ? `M${x0} ${y0}Q${at} ${y0} ${at} ${y0 + 10}` : `M${x0} ${y0}`
-  return `${out}V${y1 - r}Q${at} ${y1} ${at + s * r} ${y1}H${x1}`
 }
