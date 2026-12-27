@@ -107,7 +107,7 @@ test('提交、换版本、换到另一边：正在读的那一段留在原处�
   }
 })
 
-test('并排的两侧一起换成另一份 PDF，页数不同：正在读的那一段也留在原处', { timeout: 150000 * slow }, async () => {
+test('并排的两侧一起换成另一份 PDF，页数不同：正在读的那一段也留在原处，一起滚、分开滚都一样', { timeout: 180000 * slow }, async () => {
   const ui = await launch({ native: 'zh' })
   const { page } = ui
   const pages = () => page.locator('.pane .page').count()
@@ -153,10 +153,35 @@ test('并排的两侧一起换成另一份 PDF，页数不同：正在读的那�
     still = await read(page, 'contour was drawn', 'old')
     await both(still, '对照')
     await page.locator('.inspector [aria-label="历史"]').click()
-    await other(() => page.locator('.history .row').nth(1).click())
+    const step = (n) => other(() => page.locator('.history .row').nth(n).click())
+    await step(1)
     await both(still, '前一次')
-    await other(() => page.locator('.history .row').nth(0).click())
+    await step(0)
     await both(still, '最近一次')
+    // 分开滚，两侧读着不同的两处：来回几次都不走样，中途只滚了一侧也一样
+    await page.locator('.link').click()
+    let right = await read(page, 'statistically indistinguishable', 'new')
+    const apart = async (what) => {
+      await still(`分开滚，左侧，${what}`)
+      await right(`分开滚，右侧，${what}`)
+    }
+    for (const n of [1, 0, 1, 0]) {
+      await step(n)
+      await apart(n ? '前一次' : '最近一次')
+    }
+    await step(1)
+    right = await read(page, 'plots the event-study', 'new')
+    await step(0)
+    await apart('滚过右侧以后')
+    // 新写的一段只在这一次里有，读到它的开头，换走再回来仍在那里
+    const top = () => page.evaluate(() => document.querySelector('.pane[data-side="old"]').scrollTop)
+    await page.evaluate(() => (document.querySelector('.pane[data-side="old"]').scrollTop = 60))
+    await page.waitForTimeout(300)
+    await step(1)
+    await page.waitForTimeout(900)
+    await step(0)
+    await page.waitForTimeout(900)
+    assert.equal(await top(), 60)
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()

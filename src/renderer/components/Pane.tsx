@@ -30,7 +30,7 @@ import { sweep } from './Selected'
 import { Stickies } from './Sticky'
 import { type Form, ToldText, bentKey, rewritten, useTelling } from './Told'
 import { Who, facesFor } from './Who'
-import { type Laid, aimed, arrive, bind, drive, ease, gone, halt, headOf, lone, panes, place, riding, scrolled, stay, sync, topOf, turnOver, zoomTo } from './panes'
+import { type Laid, aimed, arrive, bind, drive, ease, gone, halt, headOf, lone, panes, place, riding, scrolled, stay, topOf, turnOver, zoomTo } from './panes'
 
 const TOP = 74
 const SIDE = 28
@@ -860,8 +860,8 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     const old = before.current
     // 换了 PDF，仍停在正在读的一行，从换之前停的地方算
     const [from, { id, u } = {}] = [seen.current, mark.current ?? undefined]
-    const turned = old && old.file !== file ? () => turnOver(side, old, { top: from.to, left: from.left }, [u, topOf(side, id)]) : undefined
-    panes.handles[side] = { el, file, height, toU, toPx, regions, look, stopped, turn: alone ? undefined : turned, at: (id) => at.current(id), has: (id) => !!(regions.get(id) ?? listed.current.find((x) => x.a.id === id)?.regions)?.length }
+    const turn = old && old.file !== file ? () => turnOver(side, old, from, [u, topOf(side, id)]) : undefined
+    panes.handles[side] = { el, file, height, toU, toPx, regions, look, stopped, turn, at: (id) => at.current(id), has: (id) => !!(regions.get(id) ?? listed.current.find((x) => x.a.id === id)?.regions)?.length }
     // 缩放时手指或视线所在的内容不动
     if (old?.file === file && old.toU !== toU) {
       const zoomed = old.scale !== scale
@@ -878,13 +878,9 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       place(side, from > 0 || focus ? toPx(old.toU(from + y)) - y : 0, ((left + x - old.width / 2) * scale) / old.scale + width / 2 - x)
     }
     before.current = { file, scale, width, height, toU, toPx }
-    // 另一侧刚出现时，这一侧先停好，那一侧再照着它
-    if (!alone && lone()) turned?.()
+    // 两侧都在的，等另一侧也换好了，由 bind 记下换之前的样子再停；只有这一侧，或者另一侧刚出现、要照着它的，这时就停好
+    if (!split || lone()) turn?.()
     if (split) bind()
-    if (turned && alone) {
-      turned()
-      sync()
-    }
     return () => void delete panes.handles[side]
   }, [side, split, regions, layout, file, scale, width, box])
   useLayoutEffect(() => {
@@ -905,7 +901,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       const rs = c && (await placed(doc, asked ? to : v, c, other, asked ? 'new' : 'old', false))
       const scale = fitted(widest(other))
       const { tops, ...now } = lay(other.sizes, scale)
-      const top = stay(side, { file, ...layout }, { file: other, ...now }, seen.current.to, box.h, [mark.current?.u, headOf(other, rs)]) ?? scrollTop()
+      const top = stay(side, { file, ...layout }, { file: other, ...now }, seen.current, box.h, [mark.current?.u, headOf(other, rs)]) ?? scrollTop()
       const from = Math.max(0, Math.min(top, now.height - box.h))
       await Promise.all(tops.map(async (y, i) => {
         const id = print(other, i + 1, tone) + scale
