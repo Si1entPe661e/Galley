@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Translate and Preview have new icons, drawn in lines of the same weight
 - When a change needs more room than the old text had, such as a longer sentence, a new equation or an extra table row, the text below moves down and the change appears at its normal size. Before, it was shrunk to fit
 - Edits that only change the formatting, such as a word set in bold, show in After. Before, the page looked the same
 - Commands you define yourself, such as `\newcommand{\risk}`, are typeset like the rest of the formula in After, in the options and in the list of changes. Before, their source code showed through

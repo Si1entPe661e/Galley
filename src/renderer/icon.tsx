@@ -1,10 +1,19 @@
 import symbols from './symbols.json'
 
-export type SymbolName = keyof typeof symbols
+/** 自己画的。系统的翻译图标只许用来指 Apple 的翻译。 */
+const drawn = {
+  translate: { w: 22, h: 20, d: 'M1.6 4.6H11.8M6.7 1.8V4.6M9.8 4.6C8.9 8.2 6 11.4 2 13M3.6 4.6C4.5 7.4 6.5 9.9 9.2 11.5M10.7 18.2L15.4 7.4L20.1 18.2M12.3 14.6H18.5' },
+  // 和它放在一起的，线条一样粗
+  eye: { w: 24, h: 17, d: 'M1.4 8.5C3.7 4.2 7.5 1.6 12 1.6S20.3 4.2 22.6 8.5C20.3 12.8 16.5 15.4 12 15.4S3.7 12.8 1.4 8.5ZM8.8 8.5a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0-6.4 0Z' }
+}
+const svg = (s: { w: number; h: number; d: string }) =>
+  `svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${s.w} ${s.h}" fill="none" stroke="#000" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${s.d}"/></svg>`)}`
+
+export type SymbolName = keyof typeof symbols | keyof typeof drawn
 
 export function Icon({ name, size = 1 }: { name: SymbolName; size?: number }) {
-  const s = symbols[name]
-  const mask = `url(data:image/png;base64,${s.d}) center / 100% 100% no-repeat`
+  const s = name in drawn ? drawn[name as keyof typeof drawn] : symbols[name as keyof typeof symbols]
+  const mask = `url("data:image/${name in drawn ? svg(s) : `png;base64,${s.d}`}") center / 100% 100% no-repeat`
   return <i className="icon" style={{ width: s.w * size, height: s.h * size, mask, WebkitMask: mask }} />
 }
 

@@ -8,7 +8,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node scripts/build.mjs && electron .",
-    "check": "tsc --noEmit",
+    "check": "node scripts/symbols.mjs && tsc --noEmit",
     "test": "node scripts/test.mjs",
     "package": "node scripts/package.mjs",
     "release": "node scripts/release.mjs",

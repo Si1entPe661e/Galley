@@ -225,6 +225,8 @@ pnpm run package    # release/Galley-<version>.dmg
 
 `pnpm test` takes file name fragments, for example `pnpm test text. merge.`.
 
+Most of the icons are Apple's SF Symbols, which are licensed for use in apps and not for passing on, so they aren't in the repository. The first build takes them from macOS. That needs Apple's command line tools, which `xcode-select --install` installs. Before you add a symbol, look it up in the SF Symbols app: some may only stand for an Apple product or feature. `translate` is one of them, so Galley draws its own in `src/renderer/icon.tsx`.
+
 - `src/main`: versions, TeX and SyncTeX, the Codex app-server client, chat, updates
 - `src/shared`: getting prose out of TeX, diffs, aligning versions by sentence, the interface text in English, Simplified and Traditional Chinese
 - `src/renderer`: the interface. `locate.ts` finds edits on the page, `marks.ts` typesets them into the old layout, and `flow.ts` matches positions between two PDFs

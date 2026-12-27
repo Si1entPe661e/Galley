@@ -1,4 +1,4 @@
-// 把系统图标导出为蒙版：swift scripts/symbols.swift > src/renderer/symbols.json
+// 把系统图标导出为蒙版，由 symbols.mjs 调用。加图标前先查 SF Symbols 里的说明：标着只能指代某个 Apple 产品或功能的不能用。
 import AppKit
 
 let names = [
@@ -8,10 +8,10 @@ let names = [
   "ellipsis", "chevron.up.chevron.down", "arrow.turn.left.up", "photo", "tablecells", "curlybraces",
   "doc.plaintext", "doc.zipper", "doc", "bubble.left", "square.and.pencil", "clock.arrow.circlepath", "terminal",
   "magnifyingglass", "puzzlepiece.extension", "house", "doc.on.doc", "chevron.up",
-  "circle.lefthalf.filled", "sun.max", "moon", "lock", "lock.open", "eye", "rectangle.stack", "note.text", "questionmark.circle",
+  "circle.lefthalf.filled", "sun.max", "moon", "lock", "lock.open", "rectangle.stack", "note.text", "questionmark.circle",
   "highlighter", "underline", "strikethrough", "arrow.uturn.backward", "arrow.uturn.forward",
   "paintpalette", "internaldrive", "list.bullet.rectangle",
-  "translate",
+  "character.bubble", "text.bubble",
 ]
 let scale: CGFloat = 4
 var out: [String: [String: Any]] = [:]
