@@ -48,3 +48,30 @@ export function owned(ink: (y: number) => number, y: number, step: 1 | -1, most:
   }
   return gap(-step) <= gap(step)
 }
+
+/** 只比真正的词，符号在源码和页面上写法不同。 */
+const REAL = /^(?:\p{L}{2,}|\p{Script=Han}+)$/u
+/** 接连有多少个词先后一样，占前者的几成。 */
+function alike(a: string[], b: string[]): number {
+  let row = new Array(b.length + 1).fill(0)
+  for (const x of a) {
+    const next = [0]
+    for (let j = 0; j < b.length; j++) next.push(x === b[j] ? row[j] + 1 : Math.max(row[j + 1], next[j]))
+    row = next
+  }
+  return row[b.length] / a.length
+}
+/** 整行都是上文末尾的字的，从上面数有几行。rows 是框里各行的词，before 是源码里紧挨在前面的词，own 是这一处自己的词。 */
+export function strays(rows: string[][], before: string[], own: string[], most = 4): number {
+  const tail = before.filter((w) => REAL.test(w))
+  const mine = own.filter((w) => REAL.test(w))
+  // 上文以符号收尾的，行末有符号也算上文的
+  const open = !REAL.test(before.at(-1) ?? '')
+  for (let k = Math.min(most, rows.length - 1); k > 0; k--) {
+    const said = rows.slice(0, k).flat().filter((w) => REAL.test(w))
+    if (!said.length || said.at(-1) !== tail.at(-1)) continue
+    if (!open && !REAL.test(rows[k - 1].at(-1)!)) continue
+    if (alike(said, tail.slice(-said.length)) >= 0.75 && alike(said, mine.slice(0, said.length)) < 0.5) return k
+  }
+  return 0
+}

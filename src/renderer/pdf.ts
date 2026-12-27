@@ -981,6 +981,39 @@ export async function enclose(file: PdfFile, regions: Region[], apart = false): 
   )
   return all.flat()
 }
+/** 框里各行的词，从上到下，连同每行的上下边。 */
+export async function rowsIn(file: PdfFile, region: Region): Promise<{ words: string[]; y0: number; y1: number }[]> {
+  const index = await file.index
+  const out: { words: string[]; y0: number; y1: number }[] = []
+  for (const i of index.inside(region)) {
+    const { y, h } = index.spot(i)
+    const row = out.find((r) => Math.min(r.y1, y + h) - Math.max(r.y0, y) > 0.5 * Math.min(h, r.y1 - r.y0))
+    if (row) (row.words.push(index.words[i]), (row.y0 = Math.min(row.y0, y)), (row.y1 = Math.max(row.y1, y + h)))
+    else out.push({ words: [index.words[i]], y0: y, y1: y + h })
+  }
+  return out.sort((a, b) => a.y0 - b.y0)
+}
+
+/** 在两行之间的空白处切开：留下面的，或者上面的。没有空白就不切。 */
+export async function cutBetween(file: PdfFile, { page, lines: [l] }: Region, upper: number, lower: number, below: boolean): Promise<Region | null> {
+  const { width, height, dark } = await inkOf(file, page)
+  const blank = (y: number) => {
+    for (let x = Math.max(0, Math.floor(l.x0 * width)); x < Math.min(width, l.x1 * width); x++) if (dark[y * width + x]) return false
+    return true
+  }
+  const pad = Math.round(1.5 * INK)
+  const [from, to] = [Math.floor(Math.min(upper, lower) * height) - pad, Math.ceil(Math.max(upper, lower) * height) + pad]
+  let best = [0, 0]
+  for (let y = Math.max(0, from), open = -1; y <= Math.min(height, to); y++) {
+    const free = y < Math.min(height, to) && blank(y)
+    if (free && open < 0) open = y
+    if (free || open < 0) continue
+    if (y - open > best[1] - best[0]) best = [open, y]
+    open = -1
+  }
+  if (best[1] === best[0]) return null
+  return { page, lines: [below ? { ...l, y0: Math.max(best[0], best[1] - pad) / height } : { ...l, y1: Math.min(best[1], best[0] + pad) / height }] }
+}
 /** 两块之间留的空白叠着一点的不算。 */
 const pad = (width: number) => (1.5 * INK) / width
 

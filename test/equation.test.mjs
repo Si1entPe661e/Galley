@@ -1,0 +1,45 @@
+// 公式占的行，SyncTeX 常把前一段的末行、后一段的首行也算进来：换上的图里只有公式自己，旁边那句不会印两遍。
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { launch, saved, slow } from './driver.mjs'
+
+const tex = readFileSync('test/fixtures/equation/main.tex', 'utf8')
+const block = (from, to) => tex.slice(tex.indexOf(from), tex.indexOf(to) + to.length)
+const loss = block('\\begin{align}', '\\end{align}')
+const bound = block('\\[', '\\]')
+const EDITS = [
+  [loss, loss.replace('\\Pr \\{ s(z) > \\lambda \\}', '2\\lambda \\cdot \\Pr \\{ s(z) > \\lambda \\}')],
+  [bound, bound.replace('\\gamma', '\\gamma + \\varepsilon')]
+]
+
+test('改公式时，旁边的句子不带进图里', { timeout: 120000 * slow }, async () => {
+  const ui = await launch({ fixture: 'equation' })
+  const { page } = ui
+  try {
+    await page.locator('.pane .textLayer span').first().waitFor()
+    writeFileSync(join(ui.base, 'data/next.json'), JSON.stringify({ edits: EDITS.map(([original, candidate]) => ({ annotations: [], file: 'main.tex', original, candidates: [candidate] })), replies: [] }))
+    await page.locator('.dock textarea').fill('改一改')
+    await page.locator('.dock .primary').click()
+    await page.locator('.tree .node.current.ready').waitFor()
+    for (let i = 0; i < 300 * slow && !(saved(ui).versions[1]?.status === 'ready' && !saved(ui).versions[1].building); i++) await page.waitForTimeout(200)
+    await page.locator('.toolbar [role=radio]').nth(1).click()
+    const shown = () => page.evaluate(() => [...document.querySelectorAll('.pane[data-side="new"] .mark .crop canvas')].map((x) => x.ariaLabel ?? ''))
+    let now = []
+    for (let i = 0; i < 80 * slow && !(now.length === 2 && now.every(Boolean)); i++) {
+      now = await shown()
+      await page.waitForTimeout(150)
+    }
+    await ui.shot('equation-after')
+    // 两处都换上了图：没有退回去看整份新的 PDF
+    assert.equal(now.length, 2)
+    assert.doesNotMatch(now[0], /Recall|miscoverage|arbitrary/)
+    assert.match(now[0], /2.*Pr/)
+    assert.doesNotMatch(now[1], /satisfies|learnable/)
+    assert.match(now[1], /γ/)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})

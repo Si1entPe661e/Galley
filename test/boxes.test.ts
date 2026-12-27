@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { divided, joined, owned } from '../src/renderer/boxes'
+import { divided, joined, owned, strays } from '../src/renderer/boxes'
 import { PLAIN } from '../src/shared/looks'
 import { cutOf, leaking, refute } from '../src/renderer/sound'
 import type { Change } from '../src/shared/types'
@@ -64,4 +64,22 @@ test('只删了几句的按删除显示；和新版对不上时换整块', () =>
   assert.equal(cutOf({ ...c, file: PLAIN }), null)
   refute(c)
   assert.equal(cutOf(c), null)
+})
+
+test('整行都是上文末尾的字，不算进框里；行里有自己的字就留下', () => {
+  const row = (s: string) => s.split(' ')
+  const before = row('proof of proposition 3 1 recall that l θ λ is the miscoverage loss')
+  const own = row('l θ λ pr s z λ')
+  // 符号在源码和页面上写法不同
+  assert.equal(strays([row('recall that lscp θ λ is the miscoverage loss'), row('lscp θ λ 2 pr s')], before, own), 1)
+  // 上文占了两行
+  assert.equal(strays([row('proof of proposition 3 1 recall that'), row('lscp θ λ is the miscoverage loss'), row('lscp θ λ 2')], before, own), 2)
+  assert.equal(strays([row('where'), row('q 1 α')], row('by lei et al where'), row('q 1 α')), 1)
+  // 行末起是自己的
+  assert.equal(strays([row('is the miscoverage loss based on this one'), row('would predict that')], before, row('based on this one would predict that')), 0)
+  assert.equal(strays([row('is the miscoverage loss x'), row('lies in the set')], before, row('x lies in the set')), 0)
+  // 自己的开头恰好和上文的末尾一样
+  assert.equal(strays([row('is the miscoverage loss'), row('of the rule')], before, row('is the miscoverage loss of the rule')), 0)
+  // 整块不会一行不剩
+  assert.equal(strays([row('is the miscoverage loss')], before, own), 0)
 })

@@ -1,0 +1,23 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amsfonts}
+\newcommand{\Lset}{L_{\text{set}}}
+\begin{document}
+\section{Proofs}
+The first result follows from the exchangeability of the scores, and we give the argument here in full.
+
+Recall that $\Lset(\theta, \lambda)$ is the \emph{miscoverage loss}:
+\begin{align}
+    \Lset(\theta, \lambda) &= \Pr \{ s(z) > \lambda \}\label{eq:loss} \\
+    &= 1 - \Pr \{ s(z) \le \lambda \} \\
+    &= 1 - \int \mathbf{1} \{ s(z) \le \lambda \} f(z \mid \theta) \, dz,
+\end{align}
+where $s$ is an arbitrary score function.
+The integral is taken over the whole space, so the loss lies between zero and one.
+
+\section{Rules}
+A rule satisfies the bound of the previous section if for every sample of size $n$,
+\[ \sup_{f} \Bigl| \mathbb{E}[f(x)] - \frac{1}{n} \sum_{i} f(x_i) \Bigr| \le \gamma. \]
+We say that a class is learnable if there is a learner that satisfies this bound.
+The learner maps a sample to a function in the class.
+\end{document}

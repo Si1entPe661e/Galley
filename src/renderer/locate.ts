@@ -1,10 +1,11 @@
-import { FOOTNOTE, plainTex, words } from '../shared/text'
+import { FOOTNOTE, plainTex, uncommented, words } from '../shared/text'
 import { textRects } from '../shared/sticky'
 import { PLAIN, called, defines, heading, pictured } from '../shared/looks'
 import { tablesIn } from '../shared/tables'
 import type { Change, Doc, Rect, Version } from '../shared/types'
 import { unfolded, written } from './formula'
-import { type PdfFile, type Region, type TextIndex, enclose, picturesOf, rectsToRegions, snap } from './pdf'
+import { strays } from './boxes'
+import { type PdfFile, type Region, type TextIndex, cutBetween, enclose, picturesOf, rectsToRegions, rowsIn, snap } from './pdf'
 import { type Side, basis, versionOf } from './state'
 import { cutOf, refute } from './sound'
 import { findTable } from './tables'
@@ -197,11 +198,10 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   }
   const index = await file.index
   // 找的是印着的原文：上级没有自己的 PDF 时，在更早的那份里
-  const printed = side === 'old' || patched ? basis(doc, side === 'old' ? versionOf(doc, v.parentId)! : v) : null
+  const { printed, target, start, text } = sourceOf(doc, v, c, side, patched)
   const notes = [v, ...(printed?.over ?? [])].flatMap((x) => x.request).filter((a, i, all) => c.annotationIds.includes(a.id) && all.findIndex((b) => b.id === a.id) === i)
   let near: number | undefined = notes.flatMap((a) => a.rects)[0]?.page
   const replaced = !printed && c.chosen >= 0
-  const text = replaced ? c.candidates[c.chosen] : c.original
   const find = (s: string) => {
     const t = tokensOf(c.file, s)
     // 换成图的，项目的编号一起换
@@ -211,9 +211,6 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
     const tables = await aroundTables(file, text, near)
     if (tables) return tables
   }
-  const target = printed?.version.id ?? v.id
-  const others = v.changes.filter((x) => x.file === c.file && x.offset < c.offset && x.chosen >= 0)
-  const start = printed ? c.offset : c.offset + others.reduce((n, x) => n + x.candidates[x.chosen].length - x.original.length, 0)
   const source = (from: number, to: number, size: [number, number]) => window.api.sourceRects(doc.id, target, c.file, start + from, start + to, size, file.sha).catch(() => [] as Rect[])
   if (c.file !== PLAIN && FRAMED.test(text)) {
     // 图照页面上画着的取：左下角和源码位置对得上的那张
@@ -310,6 +307,40 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   return side === 'new' ? [] : rectsToRegions(notes.flatMap(textRects))
 }
 
+/** 这一处在哪一版的源码里，从哪里开始，写的是什么。 */
+function sourceOf(doc: Doc, v: Version, c: Change, side: Side, patched: boolean) {
+  const printed = side === 'old' || patched ? basis(doc, side === 'old' ? versionOf(doc, v.parentId)! : v) : null
+  const others = v.changes.filter((x) => x.file === c.file && x.offset < c.offset && x.chosen >= 0)
+  return {
+    printed,
+    target: printed?.version.id ?? v.id,
+    start: printed ? c.offset : c.offset + others.reduce((n, x) => n + x.candidates[x.chosen].length - x.original.length, 0),
+    text: !printed && c.chosen >= 0 ? c.candidates[c.chosen] : c.original
+  }
+}
+
+/** 整块的范围由源码的行得出，常带上前一段的末行或后一段的首行：整行都是别人的，不算在内。 */
+async function alone(doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean, regions: Region[]): Promise<Region[]> {
+  if (c.file === PLAIN || !regions.length) return regions
+  const { target, start, text } = sourceOf(doc, v, c, side, patched)
+  const whole = await window.api.readSource(doc.id, target, c.file)
+  if (whole.slice(start, start + text.length) !== text) return regions
+  const said = (s: string) => words(plainTex(uncommented(s))).map((w) => w.t)
+  // 从整行开始读，不把命令切成两半
+  const [before, own, after] = [said(whole.slice(Math.max(0, whole.lastIndexOf('\n', Math.max(0, start - 800))), start)), said(text), said(whole.slice(start + text.length, start + text.length + 800))]
+  const out = [...regions]
+  const top = await rowsIn(file, out[0])
+  const over = strays(top.map((r) => r.words), before, own)
+  if (over) out[0] = (await cutBetween(file, out[0], top[over - 1].y1, top[over].y0, true)) ?? out[0]
+  const low = (await rowsIn(file, out.at(-1)!)).reverse()
+  const under = strays(low.map((r) => r.words.toReversed()), after.toReversed(), own.toReversed())
+  if (under) out[out.length - 1] = (await cutBetween(file, out.at(-1)!, low[under].y1, low[under - 1].y0, false)) ?? out.at(-1)!
+  return out
+}
+
+/** 除了表格还有整段的话：两栏里各框各的。 */
+const apart = (c: Change) => [c.original, ...c.candidates].every((s) => !/(^|[^\\])&/.test(s) || words(plainTex(tablesIn(s).reduceRight((t, { start, end }) => t.slice(0, start) + t.slice(end), s).replace(FLOAT, ''))).length > 30)
+
 const known = new Map<string, Region[]>()
 const looking = new Map<string, Promise<Region[]>>()
 
@@ -328,7 +359,7 @@ export function placed(doc: Doc, v: Version, c: Change, file: PdfFile, side: Sid
   let p = looking.get(id)
   if (!p) {
     p = locateChange(doc, v, c, file, side, patched, whole)
-      .then((rs) => (rs.length && pictured(c) && (whole || !cutOf(c)) ? enclose(file, rs, !/(^|[^\\])&/.test([c.original, ...c.candidates].join('\n'))) : rs))
+      .then((rs) => (rs.length && pictured(c) && (whole || !cutOf(c)) ? enclose(file, rs, apart(c)).then((rs) => alone(doc, v, c, file, side, patched, rs).catch(() => rs)) : rs))
       .then((rs) => {
         // 没找到的下次再找：SyncTeX 可能还没有生成
         if (rs.length) known.set(id, rs)
