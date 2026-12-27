@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { familiar, languageOf, legible, targetOf, tongueOf } from '../src/shared/language'
-import { type Glyphs, passagesOf, sentencesIn, spelled } from '../src/shared/passages'
+import { type Glyphs, layoutOf, passagesOf, sentencesIn, spelled, strays } from '../src/shared/passages'
 import { covers, revise, spoken } from '../src/shared/revise'
 import { back, bend, down, halves, moved, shifted, stepped, up } from '../src/shared/warp'
 
@@ -128,6 +128,107 @@ test('行号与页眉：审稿用的行号不算正文，页眉不译', () => {
   const short = 'We study how the noise of an airport'
   const [head] = said(cut([line('1 Results', 60, 90, 14, 'CMBX12'), ...Array.from({ length: 12 }, (_, i) => [line(short, 60, 120 + 12 * i), line(short, 330, 120 + 12 * i)]).flat(), line('1.0', 330, 91, 8)]))
   assert.deepEqual(head, ['heading', '1 Results'])
+})
+
+/** 从第一页开头写着 from 的，选到最后一页写着 to 的，中间绕开了什么。 */
+const skipped = (from: string, to: string, ...pages: Glyphs[][]) => {
+  const { asides, edges } = layoutOf(pages.map((items) => ({ items })), pages.map(() => [W, H]), (font) => font ?? '')
+  const all = pages.flatMap((items, i) => items.map((it) => ({ it, at: { page: i + 1, x: it.x + it.w / 2, y: it.y + it.h / 2 } })))
+  const [a, b] = [all.findIndex(({ it }) => it.str.startsWith(from)), all.findLastIndex(({ it, at }) => at.page === pages.length && it.str.startsWith(to))]
+  const off = strays(asides, [all[a].at, all[b].at])
+  return all.slice(a, b + 1).filter(({ it, at }) => edges.has(it) || off(at)).map(({ it }) => it.str)
+}
+
+test('页码：纸比排版的大，离纸边还远时也认得', () => {
+  const page = (n: number) => [...Array.from({ length: 12 }, (_, i) => line(LONG, 100, 200 + 12 * i)), line(String(n), 300, 352)]
+  const pages = [page(1), page(2), page(3)].map((items) => ({ items }))
+  assert.deepEqual([...layoutOf(pages, pages.map(() => [W, H])).edges].map((it) => it.str), ['1', '2', '3'])
+  assert.ok(!said(cut(...pages.map((p) => p.items))).flat().some((t) => /\d/.test(t)))
+  // 每页都一样的数不是页码
+  const same = pages.map(({ items }) => ({ items: items.map((it) => (/^\d$/.test(it.str) ? { ...it, str: '7' } : it)) }))
+  assert.equal(layoutOf(same, same.map(() => [W, H])).edges.size, 0)
+})
+
+test('从一页选到下一页：页眉、页码、插在中间的图注和脚注都绕开，两头所在的留着', () => {
+  const one = [
+    line('A. Author', 280, 60), line(LONG, 100, 100), line(NEXT, 100, 112), line(LONG, 100, 124),
+    line('0.5', 200, 300, 7), line('Figure 1: Prices before and after the opening of the runway.', 150, 420, 9),
+    line('1', 100, 676, 6), line('The data are described in the appendix.', 106, 680, 8), line('1', 300, 760)
+  ]
+  const two = [line('A. Author', 280, 60), line('Table 1: Homes near the runway.', 220, 100, 9), line('48,112', 280, 116, 9), line(NEXT, 100, 150), line('the opening.', 100, 162), line('2', 300, 760)]
+  const last = [line('A. Author', 280, 60), line(LONG, 100, 100), line('the opening.', 100, 112), line('3', 300, 760)]
+  const [figure, note, table] = [['0.5', one[5].str], ['1', one[7].str], [two[1].str, '48,112']]
+  assert.deepEqual(skipped('We study', 'the opening', one, two).sort(), ['1', 'A. Author', ...figure, ...note, ...table].sort())
+  assert.deepEqual(skipped('We study', 'the opening', one, two, last).sort(), ['1', '2', 'A. Author', 'A. Author', ...figure, ...note, ...table].sort())
+  // 从图注选起，留着的只有它
+  assert.deepEqual(skipped('Figure 1', 'the opening', one, two).sort(), ['1', 'A. Author', ...note, ...table].sort())
+  assert.deepEqual(skipped('We study', 'Table 1', one, two).sort(), ['1', 'A. Author', ...figure, ...note].sort())
+})
+
+/** 一行居中的公式，右边带着编号。 */
+test('没写完的脚注在下一页接着，也绕开；附录里小一号的正文留着', () => {
+  const one = [line(LONG, 100, 100), line(NEXT, 100, 112), line(LONG, 100, 124)]
+  const two = [line(NEXT, 100, 100), line(LONG, 100, 112), line('the opening.', 100, 124)]
+  const foot = [line('1', 100, 666, 6), line('The data are described in the appendix, where we', 106, 670, 8), line('give the source of every price and size, and we', 100, 680, 8)]
+  const rest = line('also list the homes that were sold twice.', 100, 660, 8)
+  const next = [line('2', 100, 668, 6), line('We thank the county.', 106, 672, 8)]
+  const last = [line(LONG, 100, 100), line('the opening.', 100, 112)]
+  assert.deepEqual(skipped('We study', 'the opening', [...one, ...foot], [...two, rest, ...next], last), [...foot, rest, ...next].map((it) => it.str))
+  // 前一页没有脚注
+  assert.deepEqual(skipped('We study', 'the opening', [...one, line('the opening.', 100, 136), line(LONG, 100, 680, 9)], [...two, line(NEXT, 100, 660, 9)], last), [])
+})
+
+const formula = (y: number, n = '(1)') => [...row(250, y, ['p', 'CMMI10'], [' = ', 'CMR10'], ['a', 'CMMI10'], [' + ', 'CMR10'], ['b', 'CMMI10']), line(n, 490, y)]
+
+test('绕开的只有图表自己：挨着它的公式、文献和正文都留着', () => {
+  const caption = 'Figure 1: Prices before and after the opening of the runway.'
+  const figure = (y: number) => [line('before', 180, y, 7), line('after', 360, y, 7), line(caption, 150, y + 90, 9)]
+  const labels = ['before', 'after', caption]
+  // 公式下面、上面就是图
+  assert.deepEqual(skipped('We study', 'the opening', [line(LONG, 100, 100), ...formula(122), ...figure(156), line(NEXT, 100, 270), line('the opening.', 100, 282)]), labels)
+  assert.deepEqual(skipped('We study', 'the opening', [line(LONG, 100, 100), ...figure(130), ...formula(244), line(NEXT, 100, 266), line('the opening.', 100, 278)]), labels)
+  // 几行的公式，只有一行带着编号；图在下一页的最上面
+  const long = [...row(250, 122, ['p', 'CMMI10'], [' = ', 'CMR10'], ['a', 'CMMI10']), ...row(263, 137, ['+ ', 'CMR10'], ['b', 'CMMI10']), line('(1)', 490, 137)]
+  assert.deepEqual(skipped('We study', 'the opening', [line(LONG, 100, 100), ...long], [...figure(100), ...formula(214, '(2)'), line(NEXT, 100, 236), line('the opening.', 100, 248)]), labels)
+  // 文献里插着一幅图
+  const works = ['[1] A. Author. The cost of noise. Journal of Homes, 2020.', '[2] B. Author. The price of quiet. Journal of Homes, 2021.']
+  assert.deepEqual(skipped('We study', '[2]', [line(LONG, 100, 100), line('References', 100, 130, 12, 'bold'), line(works[0], 100, 150, 9), ...figure(180), line(works[1], 100, 300, 9)]), labels)
+})
+
+test('表注算在表里，离得远的小字不算；加粗的图注后面几行也是图注', () => {
+  const table = [line('Table 1: Homes near the runway.', 220, 200, 9), line('Quiet', 180, 216, 9), line('412', 360, 216, 9), line('Noisy', 180, 228, 9), line('208', 360, 228, 9)]
+  const notes = 'Notes: The table shows how many homes there are in each of the groups that we compare here.'
+  const small = 'The proofs are set in small type, which is still a part of the text that one reads here.'
+  const text = Array.from({ length: 6 }, (_, i) => line(LONG, 100, 100 + 12 * i))
+  assert.deepEqual(skipped('We study', 'and we find', [...text, ...table, line(notes, 100, 242, 8), line(small, 100, 272, 8), line(NEXT, 100, 290)]), [...table.map((it) => it.str), notes])
+  const caption = [...row(100, 300, ['Figure 1: Prices fall after the opening of the new runway in every year', 'bold'], [' and stay']), line('Each dot is a home. The line shows the average of all of the homes in the same year.', 100, 312)]
+  assert.deepEqual(skipped('We study', 'the opening', [line(LONG, 100, 100), line('0.5', 200, 200, 7), ...caption, line(NEXT, 100, 340), line('the opening.', 100, 352)]), ['0.5', ...caption.map((it) => it.str)])
+})
+
+test('正文里的一段以 Algorithm 1. 或 Figure 3. 开头，不是图注', () => {
+  const own = 'Algorithm 1. We draw the homes at random and compute the price of each home here'
+  const ps = [line(LONG, 100, 100), line('the opening.', 100, 112), line(own, 100, 132), line('and we repeat it as', 100, 144), ...formula(166), line('for all of the homes that are close to a runway.', 100, 188), line(LONG, 100, 208), line('the opening.', 100, 220)]
+  assert.deepEqual(skipped('We study', 'the opening', ps), [])
+  assert.deepEqual(said(cut(ps)).map(([kind]) => kind), ['text', 'text', 'text', 'text'])
+  // 一栏的第一行碰巧是图的编号
+  const column = (first: string, x: number) => [line(first, x, 100), ...Array.from({ length: 12 }, (_, i) => line('of the homes that are close to a runway', x, 112 + 12 * i))]
+  const [a, b] = [column('The prices of the homes are as shown in', 60), column('Figure 3. Then we compare the prices', 330)]
+  assert.deepEqual(skipped('The prices', 'of the homes', [...a, ...b]), [])
+  assert.ok(!said(cut([...a, ...b])).some(([kind]) => kind === 'caption'))
+})
+
+test('图注旁边的正文和公式留着；竖着印的字跟着它的图', () => {
+  const beside = (text: string, y: number) => line(text, 100, y)
+  const items = [
+    line(LONG, 100, 100), line('0.5', 340, 130, 7), line('Figure 1: Prices of the homes', 330, 190), line('before and after.', 330, 202),
+    ...[124, 136, 148, 160].map((y) => beside('We compare the homes on both banks', y)), ...row(150, 182, ['p', 'CMMI10'], [' = ', 'CMR10'], ['a', 'CMMI10']), beside('of the river, and we do so by year', 206), line(NEXT, 100, 230), line('the opening.', 100, 242)
+  ]
+  assert.deepEqual(skipped('We study', 'the opening', items), ['0.5', 'Figure 1: Prices of the homes', 'before and after.'])
+  const { asides } = layoutOf([{ items }], [[W, H]], (font) => font ?? '')
+  const [text, label, stamp] = [{ page: 1, x: 0.3, y: 99 / H }, { page: 1, x: 0.56, y: 0.19, turned: true }, { page: 1, x: 0.03, y: 0.19, turned: true }]
+  const inside = { page: 1, x: 345 / W, y: 128 / H }
+  assert.deepEqual([label, stamp].map(strays(asides, [text, { ...text, y: 241 / H }])), [true, true])
+  assert.deepEqual([label, stamp].map(strays(asides, [inside, text])), [false, true])
 })
 
 test('字母隔开印的程序不译', () => {

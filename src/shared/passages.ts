@@ -81,6 +81,18 @@ export interface Passage {
   cuts?: { id: string; after: number }[]
 }
 
+/** 插在正文中间的一块：图表连同图注，或一条脚注。 */
+export interface Aside extends Area {
+  /** 占着的地方，竖着印的字在里面的也归它。 */
+  within: Box
+}
+
+export interface Layout {
+  passages: Passage[]
+  asides: Aside[]
+  /** 页眉、页脚、页码和行号。 */
+  edges: Set<Glyphs>
+}
 
 const MATH = /^(CM(MI|SY|EX|BSY|MIB)|MS[AB]M|EU[FSR]|RSFS|rsfs|LMMath|STIX\w*Math|\w*Math(?!e)|MT(MI|SY|EX|2)|TX(MI|SY|EX)|PX(MI|SY|EX)|tx(mi|sy|ex)|px(mi|sy|ex)|ntxmi|NewTXMI|NewTXBMI|zpl|stmary|wasy|esint|bbm|dsrom|Symbol|LasySym|LCIRCLE)/i
 const BOLD = /(CMBX|SFBX|bold|black|heavy|semibold|demi|Medi\b|LMRoman\d+-Bold|STHeiti|SimHei|FandolHei|-B\b)/i
@@ -159,6 +171,10 @@ const small = (b: Bit, l: { size: number; base: number }) => b.size < 0.82 * l.s
 const dropped = (b: Bit, size: number) => b.size > 1.5 * size && /^\p{L}$/u.test(b.str.trim())
 /** 分母和下标伸到一行字下面多少。 */
 const deepOf = (l: Line) => Math.max(0, ...l.bits.filter((b) => b.size < 1.4 * l.size).map((b) => b.base + 0.25 * b.size - l.base - 0.25 * l.size))
+/** 一行的字，连同上下标和分母，上下到哪里。 */
+const topOf = (l: Line) => Math.min(...l.bits.map((b) => b.base - 0.76 * b.size))
+const footOf = (l: Line) => Math.max(...l.bits.map((b) => b.base + 0.24 * b.size))
+const lap = (a: { x0: number; x1: number }, b: { x0: number; x1: number }) => a.x0 < b.x1 && a.x1 > b.x0
 /** 开头是脚注的编号。 */
 const noted = (l: Line) => small(l.bits[0], l) && l.bits[0].base < l.base && /^(\d{1,3}|\p{Ll}|[*∗†‡§¶‖]+)$/u.test(l.bits[0].str.trim())
 
@@ -322,6 +338,11 @@ function furniture(pages: Line[][], sizes: [number, number][]) {
       return { row, foot, apart, on: past(near) || (past(far) && apart > 1.25 * Math.max(pitch, row[0].size)) }
     })
   })
+  // 一页比一页大一、都在同一高度的是页码；纸比排版的大时，离纸边还远
+  const count = new Map<string, number>()
+  const place = (row: Line[], i: number) => (row.length === 1 && /^\d{1,4}$/.test(row[0].text) ? `${Number(row[0].text) - i} ${Math.round(row[0].base / 3)}` : '')
+  ends.forEach((two, i) => two.forEach(({ row }) => count.set(place(row, i), (count.get(place(row, i)) ?? 0) + 1)))
+  ends.forEach((two, i) => two.forEach((e) => (e.on ||= !!place(e.row, i) && count.get(place(e.row, i))! > Math.max(1, 0.3 * pages.length))))
   for (const { row, on } of ends.flat()) if (on) for (const l of row) seen.set(key(l), (seen.get(key(l)) ?? 0) + 1)
   /** 每页都在这个高度，又不是标题。 */
   const tops = ends.slice(1).map(([top]) => top).filter((t) => t.on && t.apart > 1.25 * Math.max(pitch, t.row[0].size) && t.row.every((l) => !l.bold && !LABELLED.test(l.text)))
@@ -412,15 +433,32 @@ function algorithms(lines: Line[], pitchOf: (size: number) => number) {
   })
 }
 
-function blocksOf(lines: Line[], pitchOf: (size: number) => number): Block[] {
-  const out: Block[] = []
-  let last: Line | undefined
-  let hidden = false
+/** 一页上各栏的左右边界。 */
+function sidesOf(lines: Line[]): Map<number, [number, number]> {
   const sides = new Map<number, [number, number]>()
   for (const c of new Set(lines.map((l) => l.column))) sides.set(c, edges(lines.filter((l) => l.column === c)))
   // 双栏页上通栏的只有标题几行，边界以两栏的外沿为准
   const [across, one, two] = [sides.get(0), sides.get(1), sides.get(2)]
   if (across && one && two) sides.set(0, [Math.min(across[0], one[0]), Math.max(across[1], two[1])])
+  return sides
+}
+
+const RELATION = /[=<>≤≥≈≃≅∼≡≠∈→↦⊂⊆+−∑∏∫]/
+/** 正文里单独成行的公式：印在一栏正中，或者右边带着编号；紧挨着它的几行也是。图里零星的符号不算。 */
+function equations(lines: Line[], sides: Map<number, [number, number]>, body: number): Line[] {
+  const out = new Set(lines.filter((l) => {
+    const [left, right] = sides.get(l.column)!
+    return l.skip && l.size > 0.88 * body && displayed(l, left) && l.bits.some((b) => b.math && letters(b.str)) && RELATION.test(l.text) &&
+      (Math.abs(l.x0 - left - (right - l.x1)) < 2 * l.size || (l.x1 > right - l.size && /\(\S{1,8}\)$/.test(l.text)))
+  }))
+  for (const l of out) for (const o of [l.above, l.under]) if (o?.skip && (o === l.under ? topOf(o) - footOf(l) : topOf(l) - footOf(o)) < 0.9 * body) out.add(o)
+  return [...out]
+}
+
+function blocksOf(lines: Line[], sides: Map<number, [number, number]>, pitchOf: (size: number) => number): Block[] {
+  const out: Block[] = []
+  let last: Line | undefined
+  let hidden = false
   for (const l of lines) {
     const [left, right] = sides.get(l.column)!
     // 顶着左边、接着上一行写的，不是单独成行的公式
@@ -661,14 +699,34 @@ function sentencesOf(lines: Line[], sizes: [number, number][], portion: Portion)
   })
 }
 
-/** font 给出一种字体在 PDF 里的名字；portion 是一段文字的前 n 个字占多宽。 */
-export function passagesOf(pages: { items: Glyphs[]; rules?: { x: number; y: number; w: number }[] }[], sizes: [number, number][], font: (id?: string) => string = () => '', portion: Portion = evenly): Passage[] {
+type Fonts = (id?: string) => string
+
+/** 各页的行，页眉、页脚和页码已经标为不译；counted 是审稿用的行号，不在里面。 */
+function rowsOf(pages: { items: Glyphs[] }[], sizes: [number, number][], font: Fonts) {
   const numbers = numbering(pages)
-  const raw = pages.map((p, i) => linesOf(numbers.size ? p.items.filter((it) => !(/^\d{1,4}$/.test(it.str.trim()) && rulers(it).some((k) => numbers.has(k)))) : p.items, i, sizes[i], font))
-  furniture(raw, sizes)
-  const lines = raw.map((ls, i) => ordered(ls.filter((l) => !l.skip), sizes[i][0]))
+  const counted = (it: Glyphs) => numbers.size > 0 && /^\d{1,4}$/.test(it.str.trim()) && rulers(it).some((k) => numbers.has(k))
+  const rows = pages.map((p, i) => linesOf(numbers.size ? p.items.filter((it) => !counted(it)) : p.items, i, sizes[i], font))
+  furniture(rows, sizes)
+  return { rows, counted }
+}
+
+/** 页眉、页脚、页码和行号。 */
+function edgesOf(pages: { items: Glyphs[] }[], sizes: [number, number][], { rows, counted }: ReturnType<typeof rowsOf>): Set<Glyphs> {
+  return new Set(pages.flatMap(({ items }, i) => {
+    const [w, h] = sizes[i]
+    const own = rows[i].filter((l) => l.skip)
+    return items.filter((it) => counted(it) || own.some((l) => Math.abs((it.y + 0.76 * it.h) * h - l.base) < 0.6 * l.size && it.x * w > l.x0 - 1 && (it.x + it.w) * w < l.x1 + 1))
+  }))
+}
+
+/** font 给出一种字体在 PDF 里的名字；portion 是一段文字的前 n 个字占多宽。 */
+export function layoutOf(pages: { items: Glyphs[]; rules?: { x: number; y: number; w: number }[] }[], sizes: [number, number][], font: Fonts = () => '', portion: Portion = evenly): Layout {
+  const read = rowsOf(pages, sizes, font)
+  const { rows } = read
+  const edges = edgesOf(pages, sizes, read)
+  const lines = rows.map((ls, i) => ordered(ls.filter((l) => !l.skip), sizes[i][0]))
   const all = lines.flat()
-  if (!all.length) return []
+  if (!all.length) return { passages: [], asides: [], edges }
   lines.forEach((ls, n) => ls.forEach((l, i) => {
     const p = ls[i - 1]
     if (!p || p.column !== l.column || l.base <= p.base) return
@@ -695,13 +753,35 @@ export function passagesOf(pages: { items: Glyphs[]; rules?: { x: number; y: num
     return steps.get(key) ?? size * 1.25
   }
 
+  /** 跟着正文走的各行：正文、标题、公式、文献。 */
+  const flow = new Set<Line>()
   const blocks = lines.flatMap((ls) => {
+    const sides = sidesOf(ls)
     // 目录和名词表里连到右边的点
     for (const l of ls) if (/(\s*\.){6}/.test(l.text)) l.skip = true
     tables(ls)
     algorithms(ls, pitchOf)
-    return blocksOf(ls, pitchOf)
+    const own = blocksOf(ls, sides, pitchOf)
+    for (const l of equations(ls, sides, body)) flow.add(l)
+    return own
   })
+
+  /** 两行之间比平常的行距多空出多少。 */
+  const spare = (p: Line, l: Line) => topOf(l) - footOf(p) - (pitchOf(p.size) - p.size)
+  const top = mode(lines.map((ls) => [Math.min(...ls.map((l) => l.base)), 1]), 2)!
+  /** 开头写着图表的编号，上面和下面却紧挨着正文，没有地方放图：是正文里的一段。 */
+  const inline = new Set(blocks.filter((b) => {
+    const [head] = b.lines
+    if (!LABELLED.test(head.text) || head.size < 0.95 * body) return
+    const span = { x0: Math.min(...b.lines.map((l) => l.x0)), x1: Math.max(...b.lines.map((l) => l.x1)) }
+    const beyond = (l: Line, way: 1 | -1) => lines[l.page].filter((o) => o.column === l.column && lap(o, span) && (o.base - l.base) * way > 0.5 * l.size).sort((p, q) => (p.base - q.base) * way)[0] as Line | undefined
+    /** 中间是图表时至少空出 12pt；公式上下本来就空着 10pt。 */
+    const next = (l: Line, gap: number) => (flow.has(l) ? gap < 1.5 * body : !l.skip && l.size > 0.95 * body && (l.words > 3 || l.x0 < b.left + 0.5 * l.size) && gap < body)
+    let tail = b.lines.at(-1)!
+    for (let o = beyond(tail, 1); o && !o.skip && Math.abs(o.size - tail.size) < 0.3 && spare(tail, o) < 0.3 * body; o = beyond(tail, 1)) tail = o
+    const [above, under] = [beyond(head, -1), beyond(tail, 1)]
+    return (above ? !head.ruled && next(above, spare(above, head)) : head.base < top + body) && (!under || (!under.ruled && next(under, spare(tail, under))))
+  }))
 
   // 标题与摘要之间的作者栏
   const first = blocks.filter((b) => b.lines[0].page === 0)
@@ -717,7 +797,7 @@ export function passagesOf(pages: { items: Glyphs[]; rules?: { x: number; y: num
   // 图里的字：图注上面零零星星的几块，和正文一样大也不译
   const labels = new Set<Block>()
   blocks.forEach((c, n) => {
-    if (!/^(fig|\u56fe|\u5716)/i.test(c.lines[0].text) || !LABELLED.test(c.lines[0].text)) return
+    if (!/^(fig|\u56fe|\u5716)/i.test(c.lines[0].text) || !LABELLED.test(c.lines[0].text) || inline.has(c)) return
     for (let k = n - 1; k >= 0; k--) {
       const b = blocks[k]
       const [l] = b.lines
@@ -728,6 +808,9 @@ export function passagesOf(pages: { items: Glyphs[]; rules?: { x: number; y: num
   })
 
   const out: Passage[] = []
+  const [captions, notes]: [Block[], Block[]] = [[], []]
+  /** 小一号的字，要看离图表多远，才知道是不是它的。 */
+  const loose = new Map<Line, Block>()
   let listed = false
   /** 正文最近的一段，可能在下一栏接着写。 */
   let open: { passage: Passage; lines: Line[]; right: number } | null = null
@@ -755,14 +838,23 @@ export function passagesOf(pages: { items: Glyphs[]; rules?: { x: number; y: num
     const numbered = short && NUMBERED.test(text) && (centered || /^(\d+(\.\d+)*\.?|[A-Z]\.|[IVX]+\.)\s+\p{Lu}/u.test(text)) && !b.after
     const heading = (b.lines.length < 4 && words < 30 && (large || head.bold) && !(tail.text.endsWith('.') && !NUMBERED.test(head.text))) || numbered || (short && REFERENCES.test(text))
     if (heading && letters(text) && (size > 0.95 * body || head.bold)) listed = REFERENCES.test(text)
-    if (listed && !(heading && REFERENCES.test(text))) continue
-    if (authors.has(b) || labels.has(b) || b.lines.every((l) => l.mono || apart(l.text))) continue
-    const caption = CAPTION.test(head.text) || (LABELLED.test(head.text) && (centered || size < 0.95 * body || (/^algo/i.test(text) && !STOP.test(text) && !!blocks[n + 1]?.after)))
+    const caption = !inline.has(b) && (CAPTION.test(head.text) || (LABELLED.test(head.text) && (centered || size < 0.95 * body || (/^algo/i.test(text) && !STOP.test(text) && !!blocks[n + 1]?.after))))
+    if (caption) captions.push(b)
+    if (listed && !(heading && REFERENCES.test(text))) {
+      if (!caption && flush(head, b.left, b.right)) for (const l of b.lines) flow.add(l)
+      continue
+    }
+    const code = b.lines.every((l) => l.mono || apart(l.text))
+    if (authors.has(b)) for (const l of b.lines) flow.add(l)
+    else if (code) for (const l of b.lines) loose.set(l, b)
+    if (authors.has(b) || labels.has(b) || code) continue
     const note = size < 0.95 * body && tail.base > 0.6 * sizes[head.page][1]
     // 图里零星的字
     if (!heading && !caption && (words < 1 || (words < 8 && size < 0.95 * body && !(note && flush(head, b.left, b.right))) || (words < 3 && !(Math.abs(size - body) < 0.3 && flush(head, b.left, b.right))))) continue
     if (heading && words < 0.5) continue
     const kind: Passage['kind'] = caption ? 'caption' : heading ? 'heading' : note ? 'note' : 'text'
+    // 图里也有和正文一样大的几个词，不靠边也不居中
+    if (!caption && (words > 4 || centered || MARKER.test(head.text) || flush(head, b.left, b.right))) for (const l of b.lines) size > 0.95 * body ? flow.add(l) : loose.set(l, b)
 
     const [w, h] = sizes[head.page]
     const part: Part = {
@@ -794,6 +886,7 @@ export function passagesOf(pages: { items: Glyphs[]; rules?: { x: number; y: num
     if (!passage.sentences.length) continue
     out.push(passage)
     if (kind === 'caption') floated = true
+    if (kind === 'note') notes.push(b)
     if (plain) (open = { passage, lines: [...b.lines], right: b.right }), (floated = false)
     // 标题之后不会再接着上一段；正文后面还跟着公式的，也到此为止
     else if (kind === 'heading') open = null
@@ -807,5 +900,96 @@ export function passagesOf(pages: { items: Glyphs[]; rules?: { x: number; y: num
     const like = items.find((q) => q.parts[0].lines.length > 1 && q.parts[0].page === p.parts[0].page && Math.abs(text(q) - text(p)) < 0.9 * p.size)
     if (like) p.hang += text(like) - text(p)
   }
-  return out
+  // 脚注和上面隔开，下面不再有正文；没有编号的，正文越过了它，或者前一页的脚注没有写完
+  const over = ({ page, column }: Line) => out.some((p) => p.kind === 'text' && p.parts.slice(0, -1).some((q) => q.page === page + 1 && q.column === column))
+  const feet: Line[] = []
+  /** 前一页最后的脚注没有写完。 */
+  const goes = ({ page, size, above }: Line) => {
+    const last = lines[page - 1]?.at(-1)
+    return !!above && !!last && Math.abs(last.size - size) < 0.3 && !STOP.test(last.text) && feet.some((f) => f.page === last.page && f.column === last.column && f.base <= last.base)
+  }
+  const under = notes.filter(({ lines: [head] }) => {
+    const { above } = head
+    if (above && !(noted(head) ? head.base - 0.76 * head.size - footOf(above) > 0.35 * body : spare(above, head) > 0.6 * body)) return
+    if (lines[head.page].some((l) => flow.has(l) && l.column === head.column && l.base > head.base)) return
+    return (noted(head) || over(head) || goes(head)) && feet.push(head)
+  })
+  return { passages: out, asides: asidesOf(lines, sizes, captions, under, flow, loose, spare), edges }
 }
+
+/** 各处图表从图注往上往下，直到正文为止；脚注从编号起往下。连在一起的算一处。 */
+function asidesOf(lines: Line[][], sizes: [number, number][], captions: Block[], notes: Block[], flow: Set<Line>, loose: Map<Line, Block>, spare: (p: Line, l: Line) => number): Aside[] {
+  /** 成段的小字：顶着一栏的左边，或者居中；图里并排的几个词不算。 */
+  const placed = (b?: Block) => {
+    if (!b || b.lines.every((l) => l.gaps)) return false
+    const [x0, x1] = [Math.min(...b.lines.map((l) => l.x0)) - b.left, b.right - Math.max(...b.lines.map((l) => l.x1))]
+    return x0 < 0.5 * b.lines[0].size || Math.abs(x0 - x1) < b.lines[0].size
+  }
+  type Lump = { page: number; own: Set<Line>; within: Box }
+  const lumps: Lump[] = []
+  const heads = new Set(captions.flatMap((b) => b.lines))
+  const grown = (b: Block, foot: boolean): Lump => {
+    const [head, tail] = [b.lines[0], b.lines.at(-1)!]
+    const size = head.size
+    const wide = { x0: Math.min(...b.lines.map((l) => l.x0)), x1: Math.max(...b.lines.map((l) => l.x1)) }
+    const own = new Set(b.lines)
+    const here = lines[head.page].filter((l) => l.column === head.column || !l.column || !head.column)
+    // 正文排在图的旁边时，图只有图注那么宽
+    const beside = here.some((l) => flow.has(l) && !lap(l, wide) && l.base > topOf(head) - size && l.base < footOf(tail) + size)
+    const within = { x0: b.left, y0: 0, x1: b.right, y1: sizes[head.page][1] }
+    /** 离已经算进来的有多远。 */
+    const away = (l: Line) => Math.min(...[...own].filter((o) => lap(o, l)).map((o) => (o.base < l.base ? spare(o, l) : spare(l, o))))
+    for (const way of foot ? [1] : [-1, 1]) {
+      const stops: Line[] = []
+      let end = tail
+      for (const l of here.filter((l) => !own.has(l) && (way > 0 ? l.base > tail.base : l.base <= tail.base)).sort((p, q) => (p.base - q.base) * way)) {
+        const past = stops.some((o) => o.x0 < Math.max(l.x1, wide.x1) && o.x1 > Math.min(l.x0, wide.x0))
+        const near = away(l) < 1.1 * size
+        // 图注第一行加粗时，后面几行单独成段
+        const goes = way > 0 && !past && Math.abs(l.size - end.size) < 0.06 * size && l.x0 > wide.x0 - 0.3 * size && l.x0 < wide.x0 + 2 * size && spare(end, l) < 0.3 * size && !(STOP.test(end.text) && end.x1 < b.right - 2 * size)
+        if (goes) end = l
+        const runs = flow.has(l) || (!l.column && !!head.column) || (foot ? !near || heads.has(l) : !near && placed(loose.get(l)))
+        if (runs && !goes) stops.push(l)
+        else if (!past && (!beside || lap(l, wide))) own.add(l)
+      }
+      for (const l of stops) if (lap(l, wide)) way > 0 ? (within.y1 = Math.min(within.y1, topOf(l))) : (within.y0 = Math.max(within.y0, footOf(l)))
+    }
+    return { page: head.page, own, within }
+  }
+  for (const [list, foot] of [[captions, false], [notes, true]] as const)
+    for (const b of list) {
+      let lump = grown(b, foot)
+      for (const o of lumps.filter((o) => [...o.own].some((l) => lump.own.has(l)))) {
+        lumps.splice(lumps.indexOf(o), 1)
+        lump = { page: o.page, own: new Set([...o.own, ...lump.own]), within: union(o.within, lump.within) }
+      }
+      lumps.push(lump)
+    }
+  return lumps.map(({ page, own, within }) => {
+    const [w, h] = sizes[page]
+    const part = ({ x0, y0, x1, y1 }: Box) => ({ x0: x0 / w, y0: y0 / h, x1: x1 / w, y1: y1 / h })
+    return { page: page + 1, lines: [...own].map((l) => part({ x0: l.x0, x1: l.x1, y0: topOf(l), y1: footOf(l) })), within: part(within) }
+  })
+}
+const union = (a: Box, b: Box): Box => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) })
+
+/** 页面上的一处；turned 是竖着印的字。 */
+export interface Point {
+  page: number
+  x: number
+  y: number
+  turned?: boolean
+}
+const inside = ({ x, y }: Point, b: Box, by = 0) => x > b.x0 - by && x < b.x1 + by && y > b.y0 - by && y < b.y1 + by
+const homeOf = (asides: Aside[], at: Point) => asides.find((a) => a.page === at.page && (at.turned ? inside(at, a.within) : a.lines.some((l) => inside(at, l, 0.002))))
+
+/** 从一处选到另一处，中间的哪些要绕开：插在正文里的图表和脚注，页边上竖着印的字。两头所在的那一块留着。 */
+export function strays(asides: Aside[], ends: Point[]): (at: Point) => boolean {
+  const kept = new Set(ends.map((e) => homeOf(asides, e)))
+  return (at) => {
+    const home = homeOf(asides, at)
+    return home ? !kept.has(home) : !!at.turned
+  }
+}
+
+export const passagesOf = (...of: Parameters<typeof layoutOf>): Passage[] => layoutOf(...of).passages

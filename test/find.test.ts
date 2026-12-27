@@ -7,6 +7,7 @@ const shell: any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPr
 const shellWindow: any = { api: {} }
 const page: any = { fonts: Object.assign([], { load: async () => [] }) }
 Object.assign(globalThis, { Worker: class {}, document: new Proxy(page, { get: (t, k) => t[k] ?? shell }), window: new Proxy(shellWindow, { get: (t, k) => t[k] ?? shell }) })
+const { words } = await import('../src/shared/text')
 const { INK, TextIndex, enclose, legible, lined, outline, snap, typeOf } = await import('../src/renderer/pdf')
 const { around } = await import('../src/renderer/printed')
 const { pdfjsLib } = await import('../src/renderer/pdfjs')
@@ -211,6 +212,15 @@ test('页脚里碰巧有同样的一个词，跨页的半句照样找得到', ()
   )
   const at = it.findTex('Runways make it possible for large additions to be performed piecewise, with each piece being worked on in parallel, by terminating carries into runways at the end of each piece.')!
   assert.deepEqual(at.map((r) => [r.page, ...r.lines.map((l) => Math.round(l.y0 * H))]), [[1, 692], [2, 272]])
+})
+
+test('跨页的几句，不带上第二页挨着正文的页眉', () => {
+  const it = index(
+    [['A. Author', 270, 50], ['We match each home under the flight path to three homes on the other side.', 60, 100], ['We drop sales between', 60, 112], ['1', 300, 760]],
+    [['A. Author', 270, 50], ['relatives because their prices say little about the market.', 60, 74], ['The rest of the sample is kept as it is.', 60, 86], ['2', 300, 760]]
+  )
+  const at = it.find(words('We drop sales between relatives because their prices say little about the market. The rest of the sample is kept as it is.').map((w) => w.t))!
+  assert.deepEqual(at.map((r) => [r.page, r.lines.map((l) => Math.round(l.y0 * H))]), [[1, [104]], [2, [66, 78]]])
 })
 
 test('并排的两块，右边那块的左边界是它自己的开头', () => {

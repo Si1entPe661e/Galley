@@ -151,7 +151,7 @@ async function wordsIn(old: PdfFile, fresh: PdfFile, { x, y, pair, by }: Pair): 
   return y.flatMap((k, j) => {
     const [from, end] = [b.edge(k), b.edge(k, true)]
     const next = y[j + 1] === k + 1 ? b.edge(k + 1) : null
-    const text = b.pages[from.page].text.slice(from.c, next?.page === from.page ? next.c : end.c + (/^[^\s\p{L}\p{N}]*/u.exec(b.pages[end.page].text.slice(end.c, end.c + 4))?.[0].length ?? 0)).replace(/\s+/g, ' ')
+    const text = b.pages[from.page].text.slice(from.c, next?.page === from.page ? next.c : end.c + (/^[^\s\p{L}\p{N}]*/u.exec(b.pages[end.page].text.slice(end.c, end.c + 4))?.[0].length ?? 0)).replace(/\s+/g, ' ') + (next?.page !== from.page && j < y.length - 1 ? ' ' : '')
     const at = regionsToRects(b.strip(from, end))
     const i = home.get(j)
     return at.length ? [{ text, at, old: i === undefined ? undefined : regionsToRects(a.strip(a.edge(i), a.edge(i, true))), by: by.get(j) }] : []

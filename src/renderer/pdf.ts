@@ -100,6 +100,20 @@ export function portion({ str, em }: Pick<Item, 'str' | 'em'>, n: number): numbe
   return (wide(str.slice(0, n)) - squeeze * marks(str.slice(0, n))) / (full - squeeze * all)
 }
 
+/** 边界在整段宽度的 x 处，落在第几个字前面。snapped 是 snap 移到了两个词之间的：字宽是估的，先找最近的空格。 */
+export function cutAt(run: Pick<Item, 'str' | 'em'>, x: number, snapped = true): number {
+  const all = [...(snapped ? run.str.matchAll(/\s+/g) : [])].map((m) => ({ n: m.index + m[0].length, at: (portion(run, m.index) + portion(run, m.index + m[0].length)) / 2 }))
+  const near = all.reduce((p, q) => (Math.abs(q.at - x) < Math.abs(p.at - x) ? q : p), { n: -1, at: x < 0.5 ? 0 : 1 })
+  if (near.n >= 0 && Math.abs(near.at - x) * run.em < 0.9) return near.n
+  let [lo, hi] = [0, run.str.length]
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (portion(run, mid) + portion(run, mid + 1) > 2 * x) hi = mid
+    else lo = mid + 1
+  }
+  return lo
+}
+
 /** 行末断开的词接起来。连字符是断词时加的才去掉：连起来的词别处有就是断词；带连字符的写法别处有，或者两半都是词，就是它自己的。 */
 function unbroken<T extends Omit<PageText, 'level'>>(pages: T[]): T[] {
   const [broken, plain, whole] = [/(\p{L}+)-\n(?=(\p{L}+))/gu, new Set<string>(), new Set<string>()]

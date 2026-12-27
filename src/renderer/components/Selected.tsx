@@ -5,14 +5,50 @@ import { type Box, union } from '../aim'
 import { Icon } from '../icon'
 import { inMenu, watch } from '../intent'
 import { leaving } from '../motion'
-import { type Swept, askInto, attempt, get, set, slidingOf, useApp, writtenIn } from '../state'
+import { type Piece, joined, quoted, read } from '../reading'
+import { type Side, type Swept, askInto, attempt, get, set, slidingOf, useApp, writtenIn } from '../state'
 import { RTL, tagOf, textIn, tidy } from '../told'
 import { anchor } from './Menu'
 import { Spinner } from './controls'
+import { panes } from './panes'
 
 /** 可以选中来译的地方。 */
 const PLACES = '.pages, .talk'
 const languageHere = (around: string) => languageOf(around) ?? writtenIn(get()) ?? ''
+
+/** 在页面上选的，按读的顺序是哪几截。 */
+function readIn(range: Range): Piece[] | null {
+  const pane = range.startContainer.parentElement?.closest<HTMLElement>('.pane')
+  const file = pane && panes.handles[pane.dataset.side as Side]?.file
+  return file && pane.contains(range.endContainer) && !range.startContainer.parentElement!.closest('.told, .popover') ? read(range, pane, file) : null
+}
+
+/** 选中的不止一截时，由这里标出来，拷贝的也是这几截。 */
+function follow() {
+  const now = () => {
+    const s = getSelection()
+    const pieces = s?.rangeCount && !s.isCollapsed ? readIn(s.getRangeAt(0)) : null
+    return pieces && pieces.length > 1 ? pieces : null
+  }
+  const show = () => {
+    const pieces = now()
+    document.documentElement.toggleAttribute('data-pieces', !!pieces)
+    CSS.highlights.set('pieces', new Highlight(...(pieces?.flatMap((p) => p.ranges) ?? [])))
+  }
+  const copy = (e: ClipboardEvent) => {
+    const pieces = now()
+    if (!pieces) return
+    e.clipboardData!.setData('text/plain', joined(pieces))
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }
+  document.addEventListener('selectionchange', show)
+  document.addEventListener('copy', copy, true)
+  return () => {
+    document.removeEventListener('selectionchange', show)
+    document.removeEventListener('copy', copy, true)
+  }
+}
 
 function picked(): Swept | null {
   const s = getSelection()
@@ -20,9 +56,10 @@ function picked(): Swept | null {
   const range = s.getRangeAt(0)
   const el = range.startContainer.parentElement
   if (!el?.closest(PLACES) || el.closest('.told, textarea, input')) return null
-  const text = tidy(textIn(range))
+  const pieces = readIn(range)
+  const text = pieces ? quoted(pieces) : tidy(textIn(range))
   if (!legible(text)) return null
-  const boxes = [...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1)
+  const boxes = (pieces?.flatMap((p) => p.ranges) ?? [range]).flatMap((r) => [...r.getClientRects()]).filter((r) => r.width > 1 && r.height > 1)
   if (!boxes.length) return null
   // 前后各带一段，一个词才知道是哪个意思
   const block = el.closest('.textLayer, .patch, .print, p, li, pre') ?? el
@@ -74,6 +111,7 @@ export function Selected() {
     setAnswer(undefined)
     if (next?.slid) void ask(next)
   }).current
+  useEffect(follow, [])
   const swept = useApp((s) => s.swept)
   useEffect(() => void (swept && (show(swept), set({ swept: null }))), [swept])
   useEffect(() => {

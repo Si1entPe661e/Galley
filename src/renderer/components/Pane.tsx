@@ -11,20 +11,20 @@ import { GAP, flowOf, starts } from '../flow'
 import { gradually, turn } from '../later'
 import { union } from '../aim'
 import { Before, SLOW, awake, leaving, onResize, settle, still, unsettle } from '../motion'
-import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, Unreadable, openPdf, outline, pdfAt, rectsToRegions, regionsToRects, textOf } from '../pdf'
+import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, Unreadable, cutAt, openPdf, outline, pdfAt, rectsToRegions, regionsToRects, textOf } from '../pdf'
 import { PLAIN, holding, placed, placedAt, touching } from '../locate'
 import { spelled } from '../../shared/passages'
 import { type Bent, back, down as sink, moved, up as rise } from '../../shared/warp'
 import { type Block, type Mark, addedIn, borrow, cramped, markAt, marked, none, typeset } from '../marks'
 import { pressedAt, useProofs } from '../proof'
+import { between, quoted, read } from '../reading'
 import { labelsOf, learn, learned, stale } from '../references'
 import { LineKey, lineStyle } from './LineKey'
 import { cutOf, fall, fell } from '../sound'
 import { resettle } from '../resettle'
 import { followed, stickAt } from '../sticky'
 import { type Side, attempt, basis, comparable, comparisonOf, drafting, editing, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, reopened, revealChange, set, slidingOf, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
-import { textIn, tidy } from '../told'
-import { passagesFor } from '../translation'
+import { passagesAt, passagesFor } from '../translation'
 import { ChangePanel } from './ChangePanel'
 import { Composer, moveNote } from './Composer'
 import { Peek, Swap } from './Shot'
@@ -33,7 +33,7 @@ import { Stickies } from './Sticky'
 import { type Form, ToldText, bentKey, rewritten, useTelling } from './Told'
 import { Who, facesFor } from './Who'
 import { type Laid, aimed, arrive, bind, drive, ease, gone, halt, headOf, lone, panes, place, riding, scrolled, stay, topOf, turnOver, zoomTo } from './panes'
-import { mostly, vertical } from '../turned'
+import { vertical } from '../turned'
 
 const TOP = 74
 const SIDE = 28
@@ -302,12 +302,15 @@ function part(div: HTMLElement, h: number, bent: Bent) {
     if (node?.nodeType !== 3 || s.childElementCount) continue
     const mid = (parseFloat(s.dataset.y ?? s.style.top) / 100) * h + parseFloat(s.style.getPropertyValue('--font-height')) / 2
     const text = node as Text
-    for (const t of turns) {
-      if (mid <= t.y0 || mid >= t.y1 || at(s.getBoundingClientRect().left) > t.x0 - 0.002 || at(s.getBoundingClientRect().right) < t.x0 + 0.004) continue
+    const cuts = turns.filter((t) => mid > t.y0 && mid < t.y1)
+    if (!cuts.length) continue
+    const own = s.getBoundingClientRect()
+    const run = { str: text.data, em: own.width / own.height }
+    for (const t of cuts) {
+      if (at(own.left) > t.x0 - 0.002 || at(s.getBoundingClientRect().right) < t.x0 + 0.004) continue
       const box = (i: number) => (range.setStart(text, i), range.setEnd(text, i + 1), range.getBoundingClientRect())
-      const centre = (i: number) => at((box(i).left + box(i).right) / 2)
-      let i = 1
-      while (i < text.length && (centre(i) < t.x0 || /\s/.test(text.data[i]))) i++
+      let i = Math.max(1, cutAt(run, (page.left + t.x0 * page.width - own.left) / own.width))
+      while (i < text.length && /\s/.test(text.data[i])) i++
       if (i >= text.length) continue
       const rest = s.cloneNode() as HTMLElement
       rest.dataset.half = String(t.x0)
@@ -464,6 +467,13 @@ function useMarks(changes: (Change & { over?: boolean })[], file: PdfFile | null
   return (last.current = out)
 }
 
+/** 第一行前面和最后一行后面空着的地方露出底下的字，点在那里选的是它们。 */
+function clear({ bare: [before, after, tall], height }: Block): string | undefined {
+  if (before < 2 && after < 2) return
+  const [x, y, right, foot] = [before < 2 ? '-1em' : `${before - 1}px`, before < 2 ? '-1em' : `${tall}px`, after < 2 ? 'calc(100% + 1em)' : `calc(100% - ${after - 1}px)`, `${height - tall}px`]
+  return `polygon(${x} -1em, calc(100% + 1em) -1em, calc(100% + 1em) ${foot}, ${right} ${foot}, ${right} calc(100% + 1em), -1em calc(100% + 1em), -1em ${y}, ${x} ${y})`
+}
+
 /** 原处排好的文字。 */
 function Typeset({ blocks, page, scale, size }: { blocks: Block[]; page: number; scale: number; size: [number, number] }) {
   return blocks
@@ -481,7 +491,7 @@ function Typeset({ blocks, page, scale, size }: { blocks: Block[]; page: number;
         <div
           className={`patch ${b.look} ${b.clipped ? 'clipped' : ''}`}
           lang={b.lang}
-          style={{ '--face': b.face, left: `${(b.left / size[0]) * 100}%`, top: `${(b.top / size[1]) * 100}%`, width: b.width, height: b.clipped ? b.height : undefined, fontSize: b.font, lineHeight: `${b.leading}px`, transform: `scale(${scale})` } as any}
+          style={{ '--face': b.face, left: `${(b.left / size[0]) * 100}%`, top: `${(b.top / size[1]) * 100}%`, width: b.width, height: b.clipped ? b.height : undefined, fontSize: b.font, lineHeight: `${b.leading}px`, transform: `scale(${scale})`, clipPath: clear(b) } as any}
           dangerouslySetInnerHTML={b.html}
         />
       </Fragment>
@@ -589,6 +599,9 @@ function caretAt({ clientX: x, clientY: y }: MouseEvent, reach: number, like?: N
     }
   return null
 }
+
+/** 选中的几行不是一行挨着一行。 */
+const jumps = (lines: Rect[]) => lines.some((l, i) => i > 0 && (l.page !== lines[i - 1].page || l.y < lines[i - 1].y - l.h || l.y > lines[i - 1].y + 2.5 * l.h))
 
 /** 没有打开翻译时，一切都在原来的地方。 */
 const same = <T,>(x: T) => x
@@ -951,13 +964,16 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
 
   // 只备好附近的页；滚动时换了页才重新渲染
   const way = useRef<number | null>(null)
+  /** 从哪一页选起的；按着往后滚时，中间的几页都留着。 */
+  const began = useRef(-1)
   const look = (coming?: number) => {
     if (coming !== undefined) way.current = coming
     else if (!riding(side) && !panes.moving) way.current = null
     const now = scrollTop()
     const [from, end] = [Math.min(now, way.current ?? now) - box.h * 0.8, Math.max(now, way.current ?? now) + box.h * 1.8]
-    const first = layout.tops.findIndex((t, i) => t + sizes[i][1] * scale > from)
-    const last = layout.tops.findLastIndex((t) => t < end)
+    let first = layout.tops.findIndex((t, i) => t + sizes[i][1] * scale > from)
+    let last = layout.tops.findLastIndex((t) => t < end)
+    if (began.current >= 0) [first, last] = [Math.min(first, began.current), Math.max(last, began.current)]
     setNear((o) => (o[0] === first && o[1] === last ? o : [first, last]))
   }
 
@@ -1049,6 +1065,8 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     if (inPopover(e) || e.button) return
     halt(side)
     press.current = { x: e.clientX, y: e.clientY }
+    began.current = (spot(e)?.page ?? 0) - 1
+    if (file) void passagesFor(file).catch(() => {})
     writing.current = !!get().draft
     saving.current = drafting.commit()
     // 从译文选起的只选译文，从原文选起的只选原文
@@ -1106,6 +1124,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       if (to) getSelection()!.setBaseAndExtent(...from.current, ...to)
     }
     if (e.buttons) return
+    began.current = -1
     const u = inPopover(e) ? null : under(e)
     const id = u?.change ?? null
     if (get().hover !== id) set({ hover: id })
@@ -1115,6 +1134,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
 
   const up = (e: PointerEvent) => {
     from.current = null
+    began.current = -1
     if (inPopover(e) || e.button) return
     if (start.current) {
       start.current = null
@@ -1138,8 +1158,17 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       void stickAt(file, to).then((stuck) => set({ draft: { id: null, side, kind: 'note', comment: '', ...penNow(), pen: 'highlight', ...stuck }, open: null, note: null }))
       return
     }
-    setTimeout(() => {
-      const picked = canAnnotate && tool !== 'area' && tool !== 'select' && tool !== 'note' ? readSelection() : null
+    setTimeout(async () => {
+      const s = canAnnotate && tool !== 'area' && tool !== 'select' && tool !== 'note' ? getSelection() : null
+      const range = s?.rangeCount ? s.getRangeAt(0).cloneRange() : null
+      let picked = range && readSelection(range)
+      // 跳到了别处才接着读的，等认出页眉、图注再读一次
+      if (range && picked && file && !passagesAt(file) && jumps(picked.rects)) {
+        const own = press.current
+        await Promise.race([passagesFor(file).catch(() => {}), new Promise((r) => setTimeout(r, 2000))])
+        if (press.current !== own) return
+        picked = readSelection(range)
+      }
       if (picked) {
         getSelection()?.removeAllRanges()
         set({ draft: { id: null, side, kind: 'text', comment: '', ...penNow(), ...picked }, open: null, note: null })
@@ -1187,52 +1216,22 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       const of = told!.sheets.find((x) => x.id === Number(p))?.passage.sentences[Number(s.dataset.s)]
       if (of) picked.set(`${p} ${s.dataset.s}`, { quote: spelled(of), at: of.at })
     }
-    const list = [...picked.values()]
+    const all = [...picked.values()]
+    const aside = between(file!, all.map((x) => x.at))
+    const list = all.filter((_, i) => !aside[i])
     return list.length ? { quote: list.map((x) => x.quote).join(' '), rects: regionsToRects(list.flatMap((x) => x.at)) } : null
   }
 
-  const readSelection = (): { quote: string; rects: Rect[] } | null => {
-    const s = getSelection()
-    if (!s || s.isCollapsed || !s.rangeCount || !file) return null
-    const range = s.getRangeAt(0)
+  const readSelection = (range: Range): { quote: string; rects: Rect[] } | null => {
     const el = scroller.current!
-    if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return null
+    if (!file || range.collapsed || !el.contains(range.startContainer) || !el.contains(range.endContainer)) return null
     const spoken = told && readTold(range)
     if (spoken) return spoken
-    const common = range.commonAncestorContainer
-    // 换成新版的一段里选的，回到旧稿上那几个字；新写的字算在那处修改上
-    const print = (range.startContainer.parentElement ?? el).closest<HTMLElement>('.print')?.closest<HTMLElement>('.mark')
-    const figure = print && pressed.get(print.dataset.change!)
-    if (figure) {
-      const picked = [...new Set([...print.querySelectorAll<HTMLElement>('.print span')].filter((s) => range.intersectsNode(s) && !(s.contains(range.endContainer) && !range.endOffset) && !(s.contains(range.startContainer) && range.startOffset >= s.textContent!.trimEnd().length)).map((s) => figure.text!.words[Number(s.dataset.w)]))]
-      const ids = [...new Set(picked.flatMap((w) => (!w.old && w.by ? [w.by] : [])))]
-      const rects = regionsToRects(ids.length ? ids.flatMap((id) => regions.get(id) ?? []) : rowsOf(picked.flatMap((w) => w.old ?? [])))
-      const quote = tidy(picked.map((w) => w.text).join(''))
-      return quote && rects.length ? { quote, rects } : null
-    }
-    // 在改写处选中时，只取新文字
-    const inside = (common instanceof Element ? common : common.parentElement)?.closest('.patch') && range.cloneContents()
-    if (inside) inside.querySelectorAll('.del').forEach((e) => e.remove())
-    const owner = inside && (common instanceof Element ? common : common.parentElement)!.closest<HTMLElement>('.mark')?.dataset.change
-    const quote = tidy(inside ? inside.textContent! : told ? textIn(range) : s.toString())
-    if (!quote) return null
-    // 新添的几行原来的页面上没有，算在整处修改上
-    if (owner && setOf(marks.get(owner)).some((b) => b.opened)) return { quote, rects: regionsToRects(regions.get(owner)!) }
+    const pieces = read(range, el, file)
+    const quote = quoted(pieces)
     /** 横着和竖着的字各成各的行。 */
     const [lines, upended]: Rect[][] = [[], []]
-    const sheets = told ? [...el.querySelectorAll('.told')].map((e) => e.getBoundingClientRect()) : []
-    for (const c of range.getClientRects()) {
-      if (c.width < 1 || c.height < 2) continue
-      const [x, y] = [c.left + c.width / 2, c.top + c.height / 2]
-      if (sheets.some((s) => x > s.left && x < s.right && y > s.top && y < s.bottom)) continue
-      const p = locate({ clientX: c.left + c.width / 2, clientY: c.top + c.height / 2 })
-      if (!p) continue
-      const [pw, ph] = file.sizes[p.page - 1]
-      const r: Rect = { page: p.page, w: c.width / (pw * scale), h: c.height / (ph * scale), x: 0, y: 0 }
-      r.x = p.x - r.w / 2
-      r.y = p.y - r.h / 2
-      const down = vertical(index?.pages[p.page - 1]?.items ?? [], r)
-      if (!down && (r.h > 0.12 || (r.w > 0.97 && r.h > 0.05))) continue
+    const add = (r: Rect, down = false) => {
       const list = down ? upended : lines
       const last = list.at(-1)
       const [a, b, w, h] = down ? (['y', 'x', 'h', 'w'] as const) : (['x', 'y', 'w', 'h'] as const)
@@ -1246,10 +1245,31 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
         last.y = y
       } else list.push(r)
     }
-    // 横排的一页上选了别的字，竖着的编号和标签只是顺带扫过
-    const own = [...lines, ...upended.filter((r) => mostly(index!.pages[r.page - 1].items) % 2)].sort((a, b) => a.page - b.page)
-    const rects = own.length ? own : upended
-    return rects.length ? { quote, rects } : null
+    const whole = new Set<string>()
+    for (const { ranges, on, hidden } of pieces) {
+      const own = on?.closest<HTMLElement>('.mark')?.dataset.change
+      const words = own && pressed.get(own)?.text?.words
+      const picked = words ? [...new Set(ranges.map((r) => (r.startContainer as HTMLElement).dataset.w))].map((w) => words[Number(w)]) : []
+      // 换成新版的一段里选的，回到旧稿上那几个字；新写的字、新添的几行、换上的图原来的页面上没有，算在整处修改上
+      const ids = [...picked.flatMap((w) => (!w.old && w.by ? [w.by] : [])), ...(own && !words && (on!.matches('.crop') || setOf(marks.get(own)).some((b) => b.opened)) ? [own] : [])]
+      if (words || ids.length) {
+        lines.push(...regionsToRects(ids.length ? ids.flatMap((id) => (whole.has(id) ? [] : (whole.add(id), regions.get(id) ?? []))) : rowsOf(picked.flatMap((w) => w.old ?? []))))
+        continue
+      }
+      hidden.forEach((r) => add(r))
+      for (const c of ranges.flatMap((r) => [...r.getClientRects()])) {
+        if (c.width < 1 || c.height < 2) continue
+        const p = locate({ clientX: c.left + c.width / 2, clientY: c.top + c.height / 2 })
+        if (!p) continue
+        const [pw, ph] = file.sizes[p.page - 1]
+        const [w, h] = [c.width / (pw * scale), c.height / (ph * scale)]
+        const r = { page: p.page, x: p.x - w / 2, y: p.y - h / 2, w, h }
+        const down = vertical(index?.pages[p.page - 1]?.items ?? [], r)
+        if (down || (h < 0.12 && (w < 0.97 || h < 0.05))) add(r, down)
+      }
+    }
+    const rects = [...lines, ...upended].sort((a, b) => a.page - b.page)
+    return quote && rects.length ? { quote, rects } : null
   }
 
   const wheel = useRef((_: WheelEvent) => {})

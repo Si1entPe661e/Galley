@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { tr } from '../shared/i18n'
 import { familiar, languageOf } from '../shared/language'
-import { type Area, type Passage, SLOT, type Sentence, passagesOf, spelled, wordy, written } from '../shared/passages'
+import { type Area, type Layout, type Passage, SLOT, type Sentence, layoutOf, spelled, wordy, written } from '../shared/passages'
 import { covers } from '../shared/revise'
 import type { Passaged } from '../shared/types'
 import { turn } from './later'
@@ -156,8 +156,7 @@ export function tellings(language: string, p: Passage): string[] | null {
 }
 
 const cut = new WeakMap<PdfFile, Promise<Passage[]>>()
-interface Parsed {
-  passages: Passage[]
+interface Parsed extends Layout {
   /** 各页上的文字。 */
   items: TextIndex['pages'][number]['items'][]
   index: TextIndex
@@ -185,9 +184,9 @@ export function passagesFor(file: PdfFile): Promise<Passage[]> {
         for (const f of fresh) names.set(f, page.commonObjs.has(f) ? String(page.commonObjs.get(f)?.name ?? '') : '')
         await turn(true)
       }
-      const all = passagesOf(pages.map((p, i) => ({ items: p.level, rules: drawn[i].filter((d) => d.kind === 'rule') })), file.sizes, (f) => names.get(f ?? '') ?? '', portion)
-      made.set(file, { passages: all, items: pages.map((p) => p.level), index, drawn })
-      return all
+      const all = layoutOf(pages.map((p, i) => ({ items: p.level, rules: drawn[i].filter((d) => d.kind === 'rule') })), file.sizes, (f) => names.get(f ?? '') ?? '', portion)
+      made.set(file, { ...all, items: pages.map((p) => p.level), index, drawn })
+      return all.passages
     })()
     cut.set(file, p)
     p.catch(() => cut.delete(file))

@@ -43,6 +43,8 @@ export interface Block {
   ratio: number
   /** 按原来的大小排，占到后面让出来的几行里。 */
   opened?: boolean
+  /** 第一行前面和最后一行后面空着多宽，那里仍是原来的字；一行多高。 */
+  bare: [before: number, after: number, tall: number]
 }
 
 export interface Mark {
@@ -424,7 +426,7 @@ function flowInto(frames: Frame[], list: string[], face: string, look: string, r
     // 截断时文字占满整处
     const used = final && !end ? f.cover : last ? fill(f, el, spans.slice(0, n), last.getBoundingClientRect(), leading, /\btm\b/.test(look)) : []
     if (final && !end && !force) return null
-    out.push({ page: f.page, cover: f.cover.map((l) => ({ ...l, y0: l.y0 - 0.0028, y1: l.y1 + 0.0015 })), used, left: f.left, top: f.top, width: f.width, height: f.height, font, leading, html: { __html: head + list.slice(from, final && !end ? undefined : from + n).join('') }, lang: el.lang, face, look, clipped: final && !end, ratio, opened: !!f.extra || undefined })
+    out.push({ page: f.page, cover: f.cover.map((l) => ({ ...l, y0: l.y0 - 0.0028, y1: l.y1 + 0.0015 })), used, left: f.left, top: f.top, width: f.width, height: f.height, font, leading, html: { __html: head + list.slice(from, final && !end ? undefined : from + n).join('') }, lang: el.lang, face, look, clipped: final && !end, ratio, opened: !!f.extra || undefined, bare: [f.indent, f.rest, f.pitch] })
     from += n
   }
   return out
