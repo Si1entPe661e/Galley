@@ -37,8 +37,8 @@ const UNSEEN = new RegExp(
   ].join('|'),
   'g'
 )
-/** 去掉只管排版的命令，字的位置不变。 */
-export const unset = (tex: string) => tex.replace(UNSEEN, blank)
+/** 去掉只管排版的命令，字的位置不变；fill 是留在那里的。 */
+export const unset = (tex: string, fill = blank) => tex.replace(UNSEEN, fill)
 
 /** 一条脚注，印在页脚，不在这段话里。 */
 export const FOOTNOTE = /\\footnote(?:text)?\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*\}/g

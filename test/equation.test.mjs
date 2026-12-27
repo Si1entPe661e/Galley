@@ -9,21 +9,32 @@ const tex = readFileSync('test/fixtures/equation/main.tex', 'utf8')
 const block = (from, to) => tex.slice(tex.indexOf(from), tex.indexOf(to) + to.length)
 const loss = block('\\begin{align}', '\\end{align}')
 const bound = block('\\[', '\\]')
+const rule = block('We say that', 'in the class.')
 const EDITS = [
   [loss, loss.replace('\\Pr \\{ s(z) > \\lambda \\}', '2\\lambda \\cdot \\Pr \\{ s(z) > \\lambda \\}')],
-  [bound, bound.replace('\\gamma', '\\gamma + \\varepsilon')]
+  [bound, bound.replace('\\gamma', '\\gamma + \\varepsilon')],
+  [rule, `${rule} It may be random.`]
 ]
 
 test('改公式时，旁边的句子不带进图里', { timeout: 120000 * slow }, async () => {
   const ui = await launch({ fixture: 'equation' })
   const { page } = ui
-  try {
-    await page.locator('.pane .textLayer span').first().waitFor()
-    writeFileSync(join(ui.base, 'data/next.json'), JSON.stringify({ edits: EDITS.map(([original, candidate]) => ({ annotations: [], file: 'main.tex', original, candidates: [candidate] })), replies: [] }))
+  const ask = async (edits) => {
+    writeFileSync(join(ui.base, 'data/next.json'), JSON.stringify({ edits: edits.map(([original, candidate]) => ({ annotations: [], file: 'main.tex', original, candidates: [candidate] })), replies: [] }))
     await page.locator('.dock textarea').fill('改一改')
     await page.locator('.dock .primary').click()
+  }
+  try {
+    await page.locator('.pane .textLayer span').first().waitFor()
+    await ask(EDITS)
     await page.locator('.tree .node.current.ready').waitFor()
     for (let i = 0; i < 300 * slow && !(saved(ui).versions[1]?.status === 'ready' && !saved(ui).versions[1].building); i++) await page.waitForTimeout(200)
+    // 列表里公式排好了，长的一段从加了字的地方前面写起
+    const rows = await page.locator('.inspector .rows .row .body').evaluateAll((all) => all.map((r) => [...r.children].map((e) => e.innerText)))
+    assert.equal(rows.length, 3)
+    assert.doesNotMatch(rows.flat().join(), /\\[a-zA-Z[]|\$/)
+    assert.match(rows[2][0], /^….+ function in the class\. It may be random\.$/)
+    assert.equal(rows[2][1], rows[2][0].replace(' It may be random.', ''))
     await page.locator('.toolbar [role=radio]').nth(1).click()
     const shown = () => page.evaluate(() => [...document.querySelectorAll('.pane[data-side="new"] .mark .crop canvas')].map((x) => x.ariaLabel ?? ''))
     let now = []
@@ -38,6 +49,10 @@ test('改公式时，旁边的句子不带进图里', { timeout: 120000 * slow }
     assert.match(now[0], /2.*Pr/)
     assert.doesNotMatch(now[1], /satisfies|learnable/)
     assert.match(now[1], /γ/)
+    // 公式里的命令是这一版才定义的：读到定义以后，列表里照着重写
+    await page.locator('.inspector [role=radio]').nth(1).click()
+    await ask([['The integral is', '\\newcommand{\\lr}{\\mathrm{rate}}With $\\lr = 1$, the integral is']])
+    await page.locator('.inspector .rows .brief', { hasText: /^With rate\s*=\s*1/ }).waitFor()
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()

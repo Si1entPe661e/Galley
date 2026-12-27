@@ -14,7 +14,7 @@ const CALL = /\\([a-zA-Z]+)\*?\s*(?:\[[^\]]*\]\s*)*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]
 /** 公式环境常用自己起的短名字，如 \be … \ee：去掉行内公式还有上下标的，里面有公式。 */
 const INNER = /(?<!\\)\$(?:\\.|[^$\\])*\$|\\\((?:[^\\]|\\[^)])*\\\)|\\(?:verb\*?|lstinline(?:\[[^\]]*\])?|mintinline(?:\[[^\]]*\])?\{[^{}]*\})([^\w\s*{[])[^\n]*?\1|\\(?:url|path|nolinkurl|href|lstinline|texttt|code|email|ensuremath|bibitem|[gG]ls[a-zA-Z]*|[aA]c(?:[slf]?p?|r(?:short|long|full)(?:pl)?)|mintinline\s*\{[^{}]*\}|[a-zA-Z]*(?:[cC]ite|ref|label|graphics|input|include|file)[a-zA-Z]*)\*?\s*(?:\[[^\]]*\]\s*)*\{[^{}]*\}/g
 const SCRIPT = /(?<!\\)[_^](?=[{\\a-zA-Z0-9*])/
-const formulaic = (s: string) => SCRIPT.test(s.replace(INNER, ''))
+export const formulaic = (s: string) => SCRIPT.test(s.replace(INNER, ''))
 
 const sourceOf = (c: Change) => uncommented([c.original, ...c.candidates].join('\n'))
 

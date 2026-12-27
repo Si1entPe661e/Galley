@@ -25,6 +25,11 @@ const FORMS = [
 ]
 /** 要执行才知道结果的，不展开。 */
 const RUNS = /@|\\(?:if|else|fi|or|expandafter|csname|[egx]?def|let|(?:re)?newcommand|(?:begin|end)group|[be]group|aftergroup|futurelet|global|advance|catcode|the|write|read|input|setcounter|newif|(?:Class|Package|Generic)(?:Error|Warning|Info))(?![a-z])|\\begin\{(?!array|cases|[a-zA-Z]*matrix|aligned|gathered|split)/
+/** 单独成行的公式从哪里起、到哪里止；常给它们起短名字，如 \be … \ee。 */
+export const FRAME = /\\(?:begin|end)\{(?:equation|align|alignat|gather|multline|eqnarray|flalign|displaymath)\*?\}/g
+
+/** 前后两个短名字一起定义的。 */
+const PAIR = /\\def\s*\\([a-zA-Z]+)\s*#1\s*\\([a-zA-Z]+)\s*(?=\{)/y
 
 /** 从 i 处的括号起到配对的括号后面；不是括号就没有。 */
 export function closing(s: string, i: number, open = '{', close = '}'): number {
@@ -42,11 +47,21 @@ export function closing(s: string, i: number, open = '{', close = '}'): number {
 export function macrosIn(text: string, out: Macros = {}): Macros {
   const s = uncommented(text)
   const put = (name: string, m: Macro) => {
-    if (RUNS.test(m.body) || m.body.length > 600) delete out[name]
+    if (RUNS.test(m.body.replace(FRAME, '')) || m.body.length > 600) delete out[name]
     else out[name] = m
   }
   for (let i = s.indexOf('\\'); i >= 0; i = s.indexOf('\\', i)) {
     let to = i + 2
+    // \def\be#1\ee{\begin{equation}#1\end{equation}}
+    PAIR.lastIndex = i
+    const pair = PAIR.exec(s)
+    if (pair && closing(s, PAIR.lastIndex) > 0) {
+      const end = closing(s, PAIR.lastIndex)
+      const halves = s.slice(PAIR.lastIndex + 1, end - 1).split('#1')
+      if (halves.length === 2 && halves.every((h) => h.search(FRAME) >= 0)) halves.forEach((body, k) => put(pair[k + 1], { args: 0, body }))
+      i = end
+      continue
+    }
     for (const [k, form] of FORMS.entries()) {
       form.lastIndex = i
       const m = form.exec(s)

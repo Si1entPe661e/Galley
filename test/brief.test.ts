@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { briefOf, digest, excerpt, near, styled } from '../src/renderer/brief'
+import { render } from '../src/renderer/components/TexText'
+import { drawn, use } from '../src/renderer/formula'
+import { macrosIn } from '../src/shared/macros'
+import type { Change } from '../src/shared/types'
+
+const tex = String.raw
+/** 公式都画得出来，公式以外没有源码。 */
+function clean(s: string) {
+  const rest = s.replace(/\$((?:\\.|[^$\\])*)\$/g, (_, m) => (assert.doesNotMatch(drawn(m), /katex-error/, m), ''))
+  assert.doesNotMatch(rest, /\\[a-zA-Z[\]]|[$_^&]/, s)
+  return s
+}
+/** 印出来的字，公式除外。 */
+const shown = (s: string) => render(s).map((x) => (typeof x === 'string' ? x : (x?.props.children ?? ''))).join('')
+
+test('单独成行的公式，各种写法都排成一行', () => {
+  for (const s of [tex`$$ \sum_{i=1}^{n} x_i = 1 $$`, tex`\[ \sum_{i=1}^{n} x_i = 1 \]`, tex`\begin{equation} \label{eq:a} \sum_{i=1}^{n} x_i = 1 \tag{1} \end{equation}`, tex`\begin{align*} \sum_{i=1}^{n} x_i &= 1 \nonumber \end{align*}`, tex`\begin{IEEEeqnarray}{rCl} \sum_{i=1}^{n} x_i &=& 1 \end{IEEEeqnarray}`])
+    assert.equal(clean(excerpt(`The total is ${s} here.`)).replace(/\s+/g, ''), tex`Thetotalis$\sum_{i=1}^{n}x_i=1$here.`, s)
+  // 几行的、分情况的、矩阵，行和列都分得开
+  assert.match(clean(excerpt(tex`\begin{align} a &= 1 \\ &\le 2 \end{align}`)), /^\$a\s+= 1\s+\\quad\s+\\le 2\$$/)
+  assert.match(clean(excerpt(tex`\[ f = \begin{cases} 1, & \text{if $x > 0$} \\ 0, & \text{otherwise} \end{cases} \]`)), /\\\{ 1, \\; \\text\{if \\\(x > 0\\\)\} \\quad 0/)
+  assert.match(clean(excerpt(tex`$$ A = \begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix} $$`)), /\( 1 \\; 0 \\quad 0 \\; 1 \)/)
+})
+
+test('论文给公式的开头、结尾起的短名字也认得', () => {
+  use(macrosIn(tex`\newcommand{\be}{\begin{equation}}\newcommand\ee{\end{equation}}\let\bee\be
+\def\bea#1\eea{\begin{eqnarray}#1\end{eqnarray}}\newcommand{\eqn}[1]{\begin{equation}#1\end{equation}}\def\dd{$$}\newcommand{\vx}{\mathbf{x}}`))
+  for (const s of [tex`\be \vx_1 = 2 \ee`, tex`\bee\label{a} \vx_1 = 2 \ee`, tex`\bea \vx_1 &=& 2 \eea`, tex`\eqn{\vx_1 = 2}`, tex`\dd \vx_1 = 2 \dd`]) assert.match(clean(excerpt(`We set ${s} for now.`)), /^We set \$(?:\\vx|\\mathbf\{x\})_1\s+=\s+2\$ for now\.$/, s)
+  use({})
+})
+
+test('从公式中间截起、截到公式中间的，也不露出源码', () => {
+  assert.equal(clean(excerpt(tex`x_1 = 2 \end{equation} where $z$ is small.`)), tex`$x_1 = 2$ where $z$ is small.`)
+  assert.equal(clean(excerpt(tex`We set \[ x_1 = 2. This holds in every case.`)), tex`We set $x_1 = 2.$ This holds in every case.`)
+  assert.equal(clean(excerpt(tex`&= \frac{a_1}{b} \\`)), tex`$= \frac{a_1}{b}$`)
+  // 还没有写完的，写得出多少是多少
+  clean(excerpt(tex`We set \[ x_1 = \frac{a`))
+  // 画不出来的命令去掉，别的照样排
+  assert.match(clean(excerpt(tex`$\smashoperator[r]{\sum_{i}} x_i$`)), /\\sum_\{i\}/)
+  assert.equal(clean(excerpt(tex`We need \( x_1 \le 2.`)), tex`We need $x_1 \le 2.$`)
+})
+
+test('程序清单里的符号不当成公式和命令', () => {
+  const read = (s: string) => shown(excerpt(s))
+  assert.equal(read(tex`\begin{lstlisting}[language=C] foo_bar = 1 \end{lstlisting}`), 'foo_bar = 1')
+  assert.equal(read(tex`\begin{verbatim} export A=$PWD && ls {a,b} # 5% \end{verbatim}`), 'export A=$PWD && ls {a,b} # 5%')
+  assert.equal(read(tex`Call \verb|a_b$c| now.`), 'Call a_b$c now.')
+})
+
+test('不认识的命令照名字印；定义来了以后重写', () => {
+  use({})
+  const c = { id: 'a', file: 'main.tex', original: 'We stop.', candidates: [tex`We stop at $\lr_{t} = 1$.`], chosen: 0, annotationIds: [] } as unknown as Change
+  assert.match(clean(briefOf(c).now), /\mathrm\{lr\}_\{t\} = 1/)
+  use(macrosIn(tex`\newcommand{\lr}{\mathrm{rate}}`))
+  assert.equal(briefOf(c).now, c.candidates[0])
+  use({})
+})
+
+test('只管大小、位置的参数不写出来，括号里的字留着', () => {
+  assert.equal(excerpt(tex`\begin{wrapfigure}{r}{0.4\textwidth}\vskip -0.2in\resizebox{0.9\linewidth}{!}{\includegraphics[width=2cm]{figs/a_b.pdf}}\caption{Two \emph{and/or} three.}\end{wrapfigure}`), 'Two and/or three.')
+  assert.equal(excerpt(tex`\large\url{https://a.org/b_c}`), 'https://a.org/b_c')
+  assert.equal(excerpt('价格上升，\n数量下降。See\nbelow.'), '价格上升，数量下降。See below.')
+  assert.equal(excerpt(tex`\renewcommand\arraystretch{1.2}\parbox{5cm}{One}\rule{1cm}{2pt} \resizebox{\linewidth}{!}{two} \begin{minipage}{0.5\textwidth}three\end{minipage}`), 'One two three')
+})
+
+test('括号里的长度是要印的字时，照样写出来', () => {
+  use(macrosIn(tex`\newcommand{\new}[1]{\textcolor{blue}{#1}}`))
+  for (const by of [tex`\textbf{#}`, tex`\emph{#}`, tex`\textcolor{red}{#}`, tex`\new{#}`, '{#}', tex`\noindent #`]) {
+    const at = (x: string) => `The layer is ${by.replace('#', x)} thick.`
+    assert.deepEqual(digest(at('5 mm'), at('7 mm')), { was: 'The layer is 5 mm thick.', now: 'The layer is 7 mm thick.' }, by)
+  }
+  assert.equal(excerpt(tex`The \new{train/test} split (\textbf{6 mm} wide).`), 'The train/test split (6 mm wide).')
+  use({})
+})
+
+test('去掉命令以后不多出空格，也不少', () => {
+  assert.equal(excerpt(tex`\textbf{Left}: \textbf{A}ctive \emph{Co}de (\textit{e.g.}, \textsc{One}).`), 'Left: Active Code (e.g., One).')
+  assert.equal(excerpt(tex`(\icon~Code, \textsc{Full} \icon{}, and \textbf{two\label{a}}) \section{Data}We stop\footnote{Not yet.}, or go.\thanks{MIT}`), '(Code, Full, and two) Data We stop Not yet., or go. MIT')
+  assert.equal(excerpt(tex`价格\hl{上升}，\label{a}数量下降。`), '价格上升，数量下降。')
+})
+
+test('图表标题留着字体，引用和不认识的命令不露出来', () => {
+  const title = styled(tex`\textit{Left}: we call it ‘‘\textbf{One}’’ (\icon~Code), see~\ref{fig:a}. It is \hl{5 mm}.`)
+  assert.equal(shown(title), 'Left: we call it ‘‘One’’ (Code), see …. It is 5 mm.')
+  assert.deepEqual(render(title).flatMap((x) => (typeof x === 'object' && x?.props.className ? [[x.props.className, x.props.children]] : [])), [['ti', 'Left'], ['tb', 'One']])
+})
+
+test('只改了图的大小算排版，换了图写文件名', () => {
+  const [one, two, other] = [tex`\includegraphics[width=0.75cm]{figs/logo_a.pdf}`, tex`\includegraphics[width=0.45cm]{figs/logo_a.pdf}`, tex`\includegraphics[width=0.75cm]{figs/logo_b.pdf}`]
+  assert.deepEqual(digest(one, two), { was: 'logo_a.pdf', now: 'Layout' })
+  assert.deepEqual(digest(one, other), { was: 'logo_a.pdf', now: 'logo_b.pdf' })
+  assert.deepEqual(digest(one, ''), { was: 'logo_a.pdf', now: '' })
+  assert.deepEqual(digest(`Words. ${one}`, `Words. ${other}`), { was: 'logo_a.pdf', now: 'logo_b.pdf' })
+  assert.deepEqual(digest(tex`\vspace{1cm}`, ''), { was: '', now: 'Layout' })
+})
+
+test('表格里自定义的命令换成印出来的字', () => {
+  use(macrosIn(tex`\newcommand{\tint}[1]{\cellcolor[HTML]{#1}}\newcommand{\std}[1]{{\small ±#1}}`))
+  const table = (x: string) => tex`\begin{tabular}{lr} Loans & \tint{7FA5E5}${x}\std{0.2} \\ \end{tabular}`
+  assert.deepEqual(digest(table('1.5'), table('1.6')).cells, [['1.5 ±0.2', '1.6 ±0.2']])
+  use({})
+})
+
+test('只有一行表格，颜色的名字带下划线，仍旧写哪一格', () => {
+  for (const row of [tex`Ours & \textcolor{my_red}{#} & 3 \\`, tex`\rowcolor{light_gray} Ours & # & 3 \\`, tex`Ours & \cellcolor{my_blue}# & 3 \\`])
+    assert.deepEqual(digest(row.replace('#', '0.75'), row.replace('#', '0.86')).cells, [['0.75', '0.86']], row)
+  // 公式里的一行
+  assert.equal(digest(tex`\mathbf{x}_1 &= 2 \\`, tex`\mathbf{x}_1 &= 3 \\`).cells, undefined)
+})
+
+const long = 'The first sentence is long enough to fill both of the lines that a row in the list can show at once.'
+test('开头看得到不同的，从头写起', () => {
+  const [was, now] = [`Prices rise slowly. ${long}`, `Prices fall slowly. ${long}`]
+  assert.deepEqual(near(was, now, 60), [was, now])
+  assert.deepEqual(near(long, '', 60), [long, ''])
+  // 同样两句，写得下更多时也从头写起
+  assert.deepEqual(near(long, `${long} More.`, 120), [long, `${long} More.`])
+})
+
+test('不同的地方在后面时，从它前面一点写起，两行都看得到', () => {
+  const [was, now] = near(long, `${long} A new sentence follows.`, 60)
+  assert.equal(was, '…in the list can show at once.')
+  assert.equal(now, `${was} A new sentence follows.`)
+  const [gone, left] = near(`${long} An old sentence goes.`, long, 60)
+  assert.equal(gone, `${left} An old sentence goes.`)
+  const [one, other] = near(`${long} It rose.`, `${long} It fell.`, 60)
+  assert.ok(one.startsWith('…') && one.endsWith('It rose.') && other.endsWith('It fell.') && one.length < 60)
+})
+
+test('没有源码的论文，$ 照原样', () => {
+  const [was, now] = near(`Sales rose from $10 million = 12. ${long} It is $20.`, `Sales rose from $10 million = 12. ${long} It is $21.`, 60, true)
+  assert.deepEqual([was, now], ['…list can show at once. It is $20.', '…list can show at once. It is $21.'])
+  const [a, b] = near('Sales rose from $10 million a year = 12 percent + 14 percent more in the following year = 16 to $20 million.', 'Sales rose from $10 million a year = 12 percent + 14 percent more in the following year = 17 to $20 million.', 60, true)
+  assert.ok(a.startsWith('…') && a.endsWith('= 16 to $20 million.') && b.endsWith('= 17 to $20 million.') && a.split('$').length === 2, a)
+})
+
+test('中文从差异前面几个字写起，一个字算两个字母宽', () => {
+  const zh = '第一句话很长，长到列表里的两行放不下，要往后看才知道这一处到底改了什么。'
+  const [was, now] = near(`${zh}价格上升。`, `${zh}价格下降。`, 60)
+  assert.equal(was.slice(0, -5), now.slice(0, -5))
+  assert.ok(was.startsWith('…') && was.endsWith('价格上升。') && now.endsWith('价格下降。') && was.length < 30, was)
+  assert.deepEqual(near('价格上升。', '价格下降。', 60), ['价格上升。', '价格下降。'])
+})
+
+test('长公式从差异前面的等号截开，截开以后仍旧画得出来', () => {
+  const start = tex`$F(x) = \int_0^1 \left( a_1 + b_1 = c \right) dx + \sum_{i=1}^{n} \alpha_i \beta_i \gamma_i \delta_i + \prod_{j=1}^{m} \alpha_j \beta_j \gamma_j \delta_j + \eta + \theta + \kappa`
+  const [was, now] = near(`${start} = 1$ holds.`, `${start} = 2$ holds.`, 30)
+  assert.ok(was.startsWith('…$') && clean(was).endsWith('= 1$ holds.') && clean(now).endsWith('= 2$ holds.') && was.length < start.length, was)
+  // 前面紧挨着一条长公式
+  const [a, b] = near(`We set ${start}$.`, `We set ${start}$. Then it holds.`, 30)
+  assert.ok(a.startsWith('…$') && clean(b).endsWith('Then it holds.') && b.length < start.length, b)
+})

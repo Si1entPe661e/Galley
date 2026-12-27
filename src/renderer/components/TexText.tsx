@@ -2,6 +2,7 @@ import { type JSX, memo } from 'react'
 import { tr } from '../../shared/i18n'
 import { complex } from '../../shared/looks'
 import { type DiffPart, pieces } from '../../shared/text'
+import { styled } from '../brief'
 import { drawn, written } from '../formula'
 import { LOOKS, SPECIAL, SWITCHES, silent, tidied } from '../spelling'
 
@@ -75,7 +76,7 @@ export function render(text: string, labels?: Map<string, string>, at = hand(), 
 }
 
 /** 表或图的编号和标题。 */
-export const TitleText = memo(({ number, tex }: { number: string; tex: string }) => <>{number && number + tr(' · ', '　', '　')}{render(tex)}</>)
+export const TitleText = memo(({ number, tex }: { number: string; tex: string }) => <>{number && number + tr(' · ', '　', '　')}{render(styled(tex))}</>)
 
 const isBlock = (s: string) => /\\begin\{(?!itemize|enumerate|description|quote|quotation|abstract|center|flush)|\\\[|\$\$|\\(?:includegraphics|toprule)/.test(s.replace(/(?<![\\$])\$(?!\$)(?:\\.|[^$\\])+\$/g, ''))
 

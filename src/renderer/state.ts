@@ -154,7 +154,7 @@ export interface State {
   chatOpen: boolean
   /** 收起期间有新的回复。 */
   chatNews: boolean
-  /** 核对出了几次不一样，据此重画。 */
+  /** 核对出了几次不一样、换了几次命令，据此重画。 */
   checked: number
 }
 
@@ -550,7 +550,10 @@ async function commands(doc: Doc) {
   if (key === commanded) return
   commanded = key
   const own = await window.api.macros(doc.id, v.id).catch(() => ({}))
-  if (commanded === key) use(own)
+  if (commanded !== key) return
+  use(own)
+  // 已经写出来的字也换过来
+  set((s) => ({ checked: s.checked + 1 }))
 }
 
 /** 换成另一篇论文；为空时关掉正在看的。 */
