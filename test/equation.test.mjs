@@ -12,7 +12,7 @@ const bound = block('\\[', '\\]')
 const rule = block('We say that', 'in the class.')
 const EDITS = [
   [loss, loss.replace('\\Pr \\{ s(z) > \\lambda \\}', '2\\lambda \\cdot \\Pr \\{ s(z) > \\lambda \\}')],
-  [bound, bound.replace('\\gamma', '\\gamma + \\varepsilon')],
+  [bound, bound.replace('\\gamma', '\\widehat{\\gamma} + \\frac{1}{\\frac{n_1}{2}}')],
   [rule, `${rule} It may be random.`]
 ]
 
@@ -33,6 +33,26 @@ test('改公式时，旁边的句子不带进图里', { timeout: 120000 * slow }
     const rows = await page.locator('.inspector .rows .row .body').evaluateAll((all) => all.map((r) => [...r.children].map((e) => e.innerText)))
     assert.equal(rows.length, 3)
     assert.doesNotMatch(rows.flat().join(), /\\[a-zA-Z[]|\$/)
+    // 截断的一行只有不定位的字才让得开省略号：上下标用边距挪，各个字、横线和帽子都在 KaTeX 自己排的地方
+    const moved = await page.evaluate(() => {
+      const all = [...document.querySelectorAll('.inspector .rows .katex')]
+      const parts = '.vlist > span, .mord, .katex-rule, svg'
+      const placed = all.flatMap((k) => [...k.querySelectorAll('.vlist > span, svg')]).filter((e) => getComputedStyle(e).position !== 'static').length
+      // 同样的公式放在清单外面，就是 KaTeX 自己的排法
+      const laid = (name) => {
+        const box = document.createElement('div')
+        box.className = name
+        box.style.cssText = 'all: initial; display: block; position: absolute; font: 14px/1.5 sans-serif'
+        box.append(...all.map((k) => { const p = document.createElement('p'); p.append(k.cloneNode(true)); p.firstChild.style.fontSize = '1em'; return p }))
+        document.body.append(box)
+        const at = [...box.children].flatMap((p) => { const o = p.getBoundingClientRect(); return [...p.querySelectorAll(parts)].map((e) => { const { left, top, width, height } = e.getBoundingClientRect(); return [left - o.left, top - o.top, width, height] }) })
+        box.remove()
+        return at
+      }
+      const [own, theirs] = [laid('row'), laid('')]
+      return { placed, hats: all.flatMap((k) => [...k.querySelectorAll('.svg-align svg')]).length, off: Math.max(...own.flatMap((r, i) => r.map((x, k) => Math.abs(x - theirs[i][k])))) }
+    })
+    assert.ok(moved.placed === 0 && moved.hats > 0 && moved.off < 0.6, JSON.stringify(moved))
     assert.match(rows[2][0], /^….+ function in the class\. It may be random\.$/)
     assert.equal(rows[2][1], rows[2][0].replace(' It may be random.', ''))
     await page.locator('.toolbar [role=radio]').nth(1).click()

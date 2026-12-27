@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { asPrinted, drawn, ordinary, use, written } from '../src/renderer/formula'
-import { ahead, hand, render } from '../src/renderer/components/TexText'
+import { Said, ahead, hand, render } from '../src/renderer/components/TexText'
 import { tidied } from '../src/renderer/spelling'
 import { complex, pictured } from '../src/shared/looks'
 import { expand, macrosIn, macrosOf } from '../src/shared/macros'
@@ -199,4 +199,24 @@ test('普通的文字、常见的格式和通用的公式才在原处排；论�
   for (const s of [String.raw`We use \method.`, String.raw`The vector $\vect{x}$ grows.`, String.raw`It takes \qty{12}{\minute}.`, String.raw`The set $\mathbbm{1}$.`, String.raw`{\large Prices} fall.`, String.raw`\textcolor{red}{Prices} fall.`])
     assert.ok(!ordinary(s), s)
   use({})
+})
+
+test('论文改过的、自己起的命令，画得出来就不露出名字', () => {
+  const tex = String.raw
+  use(macrosIn(tex`\renewcommand{\ldots}{\unknownbox{...}}\newcommand{\R}{\mathbb{R}}`))
+  const text = (s: string) => drawn(s).replace(/<[^>]*>/g, '')
+  assert.match(text(tex`x_1, \ldots, x_n \in \R`), /…/)
+  use({})
+  // 缩写再多也画得出来
+  assert.match(text(tex`\AA \BB \CCC \DDD \EEE \FFF \GGG \HHH`), /CCC.*HHH/)
+  for (const s of [tex`\mypar{x} + \left( y`, tex`x} \\right) + \frac{a`, tex`\foo_{x`, tex`\begin{cases} a`]) assert.doesNotMatch(text(s), /\\[a-zA-Z]/, s)
+})
+
+test('答复里的公式排出来，引用不露出名字，别的字照原样', () => {
+  const flat = (x: any): string => (Array.isArray(x) ? x.map(flat).join('') : x?.props ? (x.props.dangerouslySetInnerHTML?.__html.replace(/<[^>]*>/g, '') ?? flat(x.props.children)) : (x ?? ''))
+  const said = (text: string) => flat((Said as any).type({ text })).replace(/\u200b/g, '')
+  assert.equal(said(String.raw`I cited \citep{oak2020} and \cref{sec:a} once.`), 'I cited … and … once.')
+  assert.match(said('The bound $x^2$ costs $5 or $6.'), /^The bound x2 costs \$5 or \$6\.$/)
+  assert.equal(said('Changed `\\cite{a}` only.'), 'Changed `\\cite{a}` only.')
+  assert.equal(said(String.raw`It is 90\% of a\_b, or \$5 of \$6.`), 'It is 90% of a_b, or $5 of $6.')
 })

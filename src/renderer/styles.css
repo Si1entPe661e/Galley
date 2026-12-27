@@ -514,8 +514,6 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .tp { font-size: 0.7em; line-height: 0; vertical-align: super; }
 .tq { font-size: 0.7em; line-height: 0; vertical-align: sub; }
 .patch .bullet { display: none; }
-.patch .command { display: none; }
-.patch .cite { color: var(--label-2); }
 .patch .katex { font-size: 1em; }
 .patch .katex-base { margin-block: -0.5em; }
 .pane.area .patch { pointer-events: none; }
@@ -632,15 +630,12 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .check { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: var(--on); background: var(--tint); opacity: 0; transform: scale(0.6); transition: opacity 0.18s, transform var(--quick) var(--spring); }
 .chosen .check { opacity: 1; transform: none; }
 .tex { font: var(--read)/1.55 var(--serif); -webkit-font-smoothing: antialiased; overflow-wrap: anywhere; white-space: pre-line; }
-.tex.code { font: var(--note)/1.5 var(--mono); white-space: pre-wrap; }
 .fitted { width: 100%; }
 .fitted .shot { width: fit-content; margin: 0 auto; padding: 6px 8px; border-radius: 8px; background: var(--paper); max-width: 100%; }
 .drawing { display: grid; place-items: center; height: 90px; }
 .tex.removed { font-family: var(--sans); font-size: var(--body); color: var(--label-2); }
 .tex mark { color: color-mix(in oklab, var(--tint) 66%, var(--label)); background: none; }
 .tex mark.del { color: var(--label-2); text-decoration: line-through; text-decoration-color: var(--label-3); }
-.tex .cite { color: var(--label-2); font: var(--tiny) var(--sans); background: var(--fill); border-radius: 5px; padding: 1px 5px; display: inline-block; line-height: 1.35; }
-.tex .command { color: var(--label-2); font: var(--note) var(--mono); }
 .option.pending i { display: block; height: 11px; border-radius: 5px; margin: 9px 0; background: linear-gradient(100deg, var(--fill) 35%, var(--fill-2) 50%, var(--fill) 65%) 0 0 / 300% 100%; animation: sweep 1.5s linear infinite; }
 .option.pending i:last-child { width: 58%; }
 @keyframes sweep { from { background-position: 100% 0; } to { background-position: -50% 0; } }
@@ -673,6 +668,10 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .row.on .tick .icon { opacity: 1; }
 .row :is(q, .brief) b { font-weight: 400; color: var(--label); }
 .row .katex { font-size: 1em; }
+.row .katex :is(.vlist, .vlist > span, .op-symbol, .hide-tail, svg) { position: static !important; }
+.row .katex .svg-align > span:not([class]) { width: 100%; }
+.row .katex svg { width: 0; min-width: 100%; }
+.row .katex .vlist > [style*="--top"] { margin-top: var(--top); margin-bottom: calc(-1 * var(--top)); }
 .row q.strike { text-decoration: line-through; }
 .row q.underline { text-decoration: underline; text-underline-offset: 2px; }
 .done .body { opacity: 0.62; }

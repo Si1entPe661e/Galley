@@ -1,5 +1,5 @@
 import { hunks, squash } from './merge'
-import { plainTex, words } from './text'
+import { align, plainTex, words } from './text'
 
 /** 表格环境，以及正文之前有几组花括号参数。 */
 const ENV = /\\begin\s*\{((?:long|tall)?tblr|tabular[xy*]?|longtable|xltabular|supertabular|(?:long)?tabu|NiceTabular[X*]?)\}/g
@@ -77,32 +77,46 @@ const printed = (cell: string) =>
       .join('')
   )
 
-/** 表格各格印出来的字；没有整张表格的，当作其中几行。 */
-export function cellsIn(tex: string): string[] {
+/** 表格的各格；没有整张表格的，当作其中几行，写在某个命令的参数里的，只看那个参数。 */
+function split(tex: string): string[] {
   const s = tex.replace(/(^|[^\\])%[^\n]*/g, '$1')
   const all = tablesIn(s)
-  const body = all.length ? all.map((t) => s.slice(...t.body)).join('\\\\') : s
+  let body = all.map((t) => s.slice(...t.body)).join('\\\\')
+  if (!all.length) {
+    const open: number[] = []
+    for (const m of s.matchAll(/\\[\s\S]|[{}&]/g)) {
+      if (m[0] === '&') break
+      if (m[0] === '{') open.push(m.index)
+      else if (m[0] === '}') open.pop()
+    }
+    const from = open.at(-1)
+    body = from === undefined ? s : s.slice(from + 1, skip(s, from) - 1)
+  }
   const out: string[] = []
   let depth = 0
   let from = 0
-  for (const m of body.matchAll(/\\\\(?:\[[^\]]*\])?|\\[\s\S]|[{}&]/g)) {
+  // 后面几个是 \ctable 里换行的命令
+  for (const m of body.matchAll(/\\\\(?:\[[^\]]*\])?|\\(?:tabularnewline|cr|FL|NN|ML|LL)(?![a-zA-Z])|\\[\s\S]|[{}&]/g)) {
     if (m[0] === '{') depth++
     else if (m[0] === '}') depth--
-    else if (!depth && (m[0] === '&' || m[0].startsWith('\\\\'))) {
+    else if (!depth && /^(?:&|\\\\|\\[a-zA-Z]{2})/.test(m[0])) {
       out.push(body.slice(from, m.index))
       from = m.index + m[0].length
     }
   }
-  return [...out, body.slice(from)].map(printed).filter(Boolean)
+  return [...out, body.slice(from)]
 }
 
-/** 改了哪几格，[原来的, 改成的]；整格加上或去掉的，另一边为空。 */
+/** 表格各格印出来的字。 */
+export const cellsIn = (tex: string) => split(tex).map(printed).filter(Boolean)
+
+/** 改了哪几格，[原来的, 改成的]，都是源码；整格加上或去掉的，另一边为空。 */
 export function editedCells(a: string, b: string): [string, string][] {
-  const [x, y] = [cellsIn(a), cellsIn(b)]
   // 加不加公式符号，印出来差不多
-  const plain = (s: string) => s.replace(/[$\s]/g, '')
-  const out = hunks(x.map(plain), y.map(plain)).flatMap((h): [string, string][] => {
-    const [was, now] = [x.slice(h.i, h.j), y.slice(h.k, h.l)]
+  const cells = (tex: string) => split(tex).map((s) => ({ s: s.trim(), t: printed(s).replace(/[$\s]/g, '') })).filter((c) => c.t)
+  const [x, y] = [cells(a), cells(b)]
+  const out = hunks(x.map((c) => c.t), y.map((c) => c.t)).flatMap((h): [string, string][] => {
+    const [was, now] = [x.slice(h.i, h.j).map((c) => c.s), y.slice(h.k, h.l).map((c) => c.s)]
     // 个数不同时分不清谁换成了谁，只写新的
     return was.length === now.length ? was.map((s, i) => [s, now[i]]) : now.length ? now.map((s) => ['', s]) : was.map((s) => [s, ''])
   })
@@ -117,18 +131,43 @@ export function tabular(tex: string): boolean {
   return all.length ? all.reduce((n, t) => n + t.end - t.start, 0) > 0.5 * tex.trim().length : /(?:^|[^\\])&/.test(tex.replace(/(^|[^\\])%[^\n]*/g, '$1'))
 }
 
-const LABEL = /([\u9644\u7eed]?[\u8868\u56fe\u5716]|tab[a-z]*\.?|fig[a-z]*\.?|abb[a-z]*\.?|exhibit|chart|cuadro)\s*((?:[A-Z]{1,2}[.\-\u2013]?)?\d+(?:[.\-\u2013]\d+)*|[IVXLC]+)\s*[.:\uff1a\u3001|]?\s*$/iu
+/** 一份 PDF 上带编号的各处，如“表 3”“Figure 7.”：编号为止的字，和后面从第几个词起。 */
+export interface Numbered {
+  words: string[]
+  before: (i: number) => string
+  marks: { head: string; at: number }[]
+}
 
-/** 标题在页面上的编号，例如“表 8”；几处对得上又各不相同时没有。printed 是页面上的词，before 取第几个词前面的字。 */
-export function numberOf(title: string, printed: string[], before: (i: number) => string): string {
-  // 公式印出来的样子和源码不同，只比到第一个公式之前
-  const lead = words(plainTex(title.split('$')[0]))
-  const needle = (lead.length ? lead : words(plainTex(title))).map((w) => w.t).slice(0, 40)
-  const found = new Set<string>()
-  if (needle.length)
-    for (let i = printed.indexOf(needle[0]); i >= 0; i = printed.indexOf(needle[0], i + 1)) {
-      const m = needle.every((w, k) => printed[i + k] === w) && LABEL.exec(before(i))
-      if (m) found.add(`${m[1]} ${m[2]}`)
+const NUMBER = String.raw`\s*((?:[A-Z]{1,2}[.\-\u2013]?)?\d+(?:[.\-\u2013]\d+)*|[IVXLC]+)\s*[.:\uff1a\u3001|]?[\s([\uff08]*$`
+const NAMES: Record<string, string> = { table: String.raw`[\u9644\u7eed\u7e8c]?\u8868|tab[a-z]*\.?|exhibit|cuadro`, figure: String.raw`\u9644?[\u56fe\u5716]|fig[a-z]*\.?|abb[a-z]*\.?|exhibit|chart`, algorithm: String.raw`\u6f14?\u7b97\u6cd5|alg[a-z]*\.?` }
+const label = (kind: string) => new RegExp(`(${NAMES[kind] ?? (kind ? String.raw`${kind.slice(0, 4)}[a-z]*\.?` : Object.values(NAMES).join('|'))})${NUMBER}`, 'iu')
+
+/** words 是页面上的词，before 取第几个词前面的字，一直到它为止。 */
+export function numbered(words: string[], before: (i: number) => string): Numbered {
+  const any = label('')
+  const marks = words.flatMap((_, i) => (i && /^(?:[a-z]{0,2}\d+|[ivxlc]+)$/.test(words[i - 1]) ? [{ head: before(i), at: i }] : []))
+  return { words, before, marks: marks.filter((m) => any.test(m.head)) }
+}
+
+const DONE = /[.:;!?。；]["'\u201d\u2019)]*\s*$|\n\s*$/
+
+/** 各个标题在页面上的编号，例如“表 8”。words 是标题印出来的词。几处一样像、或者那里更像另一个标题的，不写。 */
+export function numbersOf(titles: { words: string[]; kind: string }[], page: Numbered): string[] {
+  const scores = titles.map(({ words, kind }) => {
+    const [needle, name, out] = [words.slice(0, 40), label(kind), new Map<string, { as: string; score: number }>()]
+    for (const { head, at } of page.marks) {
+      const m = name.exec(head)
+      const hit = m && align(needle, page.words, at, Math.min(page.words.length, at + 60))
+      if (!hit || hit.start - at > Math.min(3, words.length / 8)) continue
+      // 标题到这里正好说完的，比后面还有话的更像
+      const score = hit.ratio + (words.length <= 40 && hit.end < page.words.length && DONE.test(page.before(hit.end)) ? 0.001 : 0)
+      if (score > (out.get(m[2])?.score ?? 0)) out.set(m[2], { as: `${m[1]} ${m[2]}`, score })
     }
-  return found.size === 1 ? [...found][0] : ''
+    return out
+  })
+  return scores.map((own) => {
+    const [best, next] = [...own].sort((a, b) => b[1].score - a[1].score)
+    if (!best || best[1].score < 0.6 || best[1].score === next?.[1].score) return ''
+    return scores.some((other) => (other.get(best[0])?.as === best[1].as ? other.get(best[0])!.score : 0) > best[1].score) ? '' : best[1].as
+  })
 }

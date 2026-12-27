@@ -85,6 +85,12 @@ export interface Span {
   end: number
 }
 
+/** 一张表或图的标题；kind 是 table、figure、algorithm 一类，认不出时为空。 */
+export interface Titled {
+  tex: string
+  kind: string
+}
+
 export interface Conflict {
   /** 共同来源的文字。 */
   base: string
@@ -521,8 +527,8 @@ export interface Api {
   openDoc(pdf: string): Promise<Doc>
   readObject(docId: string, sha: string): Promise<Uint8Array>
   readSource(docId: string, versionId: string, file: string): Promise<string>
-  /** 这个版本的源码里，各处所在的表或图的标题。 */
-  captions(docId: string, versionId: string, spans: Span[]): Promise<(string | null)[]>
+  /** 这个版本的源码里，各处所在的表或图的标题，和全文的各个标题。 */
+  captions(docId: string, versionId: string, spans: Span[]): Promise<{ of: (Titled | null)[]; all: Titled[] }>
   /** 论文自己定义的命令。 */
   macros(docId: string, versionId: string): Promise<Macros>
   setPlainText(docId: string, pdf: string, text: string): Promise<void>

@@ -15,11 +15,11 @@ export const LOOKS: Record<string, string> = {
 export const SWITCHES: Record<string, string> = { bf: 'tb', bfseries: 'tb', it: 'ti', itshape: 'ti', em: 'ti', sl: 'ti', slshape: 'ti', sc: 'tc', scshape: 'tc', tt: 'tt', ttfamily: 'tt', sf: 'ts', sffamily: 'ts' }
 
 export const SPECIAL: Record<string, string> = {
-  '``': '“', "''": '”', '---': '—', '--': '–', '\\%': '%', '\\&': '&', '\\$': '$', '\\#': '#', '\\_': '_', '\\{': '{', '\\}': '}', '\\ ': ' ', '\\\n': ' ', '\\\\': ' ',
+  '``': '“', "''": '”', '`': '‘', "'": '’', '---': '—', '--': '–', '\\%': '%', '\\&': '&', '\\$': '$', '\\#': '#', '\\_': '_', '\\{': '{', '\\}': '}', '\\ ': ' ', '\\\n': ' ', '\\\\': ' ',
   '\\ldots': '…', '\\dots': '…', '\\textemdash': '—', '\\textendash': '–', '\\S': '§', '\\P': '¶', '\\quad': ' ', '\\qquad': ' ',
   '\\ss': 'ß', '\\o': 'ø', '\\O': 'Ø', '\\ae': 'æ', '\\AE': 'Æ', '\\oe': 'œ', '\\OE': 'Œ', '\\aa': 'å', '\\AA': 'Å', '\\l': 'ł', '\\L': 'Ł', '\\i': 'ı',
   '\\TeX': 'TeX', '\\LaTeX': 'LaTeX', '\\copyright': '©', '\\textregistered': '®', '\\texttrademark': '™', '\\textdegree': '°', '\\textasciitilde': '~', '\\textbackslash': '\\', '\\textbar': '|', '\\textless': '<', '\\textgreater': '>',
-  '\\textquotedblleft': '“', '\\textquotedblright': '”', '\\textquoteleft': '‘', '\\textquoteright': '’', '\\lq': '‘', '\\rq': '’', '\\textquotesingle': "'", '\\textquotedbl': '"', '\\textellipsis': '…', '\\textbullet': '•', '\\textperiodcentered': '·',
+  '\\textquotedblleft': '“', '\\textquotedblright': '”', '\\textquoteleft': '‘', '\\textquoteright': '’', '\\lq': '‘', '\\rq': '’', '\\textquotesingle': "'", '\\textasciigrave': '`', '\\textquotedbl': '"', '\\textellipsis': '…', '\\textbullet': '•', '\\textperiodcentered': '·',
   '\\textunderscore': '_', '\\slash': '/', '\\nobreakspace': ' ', '\\dag': '†', '\\ddag': '‡', '\\pounds': '£', '\\euro': '€', '\\texteuro': '€',
   '\\textmu': 'µ', '\\textohm': 'Ω', '\\texttimes': '×', '\\textpm': '±', '\\textminus': '−', '\\textdollar': '$', '\\textpercent': '%', '\\textasciicircum': '^', '\\textbraceleft': '{', '\\textbraceright': '}', '\\textsection': '§', '\\textparagraph': '¶', '\\textdagger': '†', '\\textdaggerdbl': '‡',
   '\\textrightarrow': '→', '\\textleftarrow': '←', '\\textuparrow': '↑', '\\textdownarrow': '↓', '\\checkmark': '✓'
@@ -62,11 +62,12 @@ export const tidied = (text: string) =>
       .replace(/(\\(?:title|author|part|chapter|(?:sub)*(?:section|paragraph)|caption|footnote(?:text)?)\*?)\s*\[[^\]]*\](?=\s*\{)/g, '$1')
       .replace(ALT, '')
       .replace(/\\isotope\s*(?:\[([^\]]*)\])?(?:\[([^\]]*)\])?\s*\{([^{}]*)\}/g, (_, a = '', z = '', x) => `$^{${a}}_{${z}}\\mathrm{${x}}$`)
-      .replace(/\\item\s*\[([^\]]*)\]/g, '\\item {\\bf $1}')
+      // 自己写了是什么的，前面没有圆点
+      .replace(/\\item\s*\[([^\]]*)\]/g, '\\item* {\\bf $1}')
       .replace(SIGN, accent)
       .replace(LETTER, accent)
       .replace(/\\ding\s*\{(\d+)\}/g, (_, n) => ding(Number(n)))
-      .replace(/``|''|---|--/g, (m) => SPECIAL[m])
+      .replace(/``?|''?|---?/g, (m) => SPECIAL[m])
       .replace(/\{,\}/g, ','),
     KEPT
   )

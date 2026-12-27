@@ -13,13 +13,14 @@ export const KATEX: Record<string, string> = {
 
 let own: Macros = {}
 let inText: Macros = {}
-let inPrint: Macros = {}
+/** 连定义里有图标、整块排版的也在内。 */
+let inFull: Macros = {}
 /** 公式的开头、结尾自己起的短名字，如 \be\ba … \ea\ee。 */
 let frames: Macros = {}
 /** 公式里先换回来再排成一行的：引用、整个的矩阵。 */
 let inner: Macros = {}
-/** KaTeX 自己不认得的那些；像 \dots 这样另外定义过的不在里面。用到时才算。 */
-let foreign: Macros | null = null
+/** 用得上的那些：定义画不出来、KaTeX 自己又认得的，如另外定义过的 \dots，不在里面。用到时才算。 */
+let fit: Macros | null = null
 /** 换过几次，据此重写已经写好的字。 */
 export let edition = 0
 
@@ -28,7 +29,7 @@ const count = (body: string, side: string) => body.split(new RegExp(`\\\\${side}
 /** 换成这篇论文自己定义的命令。 */
 export function use(every: Macros) {
   edition++
-  foreign = null
+  fit = null
   const whole = Object.entries(every).map(([name, m]): [string, Macros[string]] => [name, { ...m, body: expand(m.body, every, [name]) }])
   const pick = (ok: (body: string, name: string) => boolean) => Object.fromEntries(whole.filter(([name, m]) => ok(m.body, name)))
   const shown = pick((body) => body.search(FRAME) >= 0)
@@ -40,15 +41,15 @@ export function use(every: Macros) {
   const known = (name: string) => name === 'item' || name in LOOKS || name in SWITCHES || `\\${name}` in SPECIAL || silent(`\\${name}`) || /cite|ref$/.test(name)
   // 定义里是图标、整块排版的，留着命令本身
   const block = (name: string) => /\\(?:includegraphics|begin)(?![a-zA-Z])/.test(expand(all[name].body, all, [name]))
-  inPrint = Object.fromEntries(Object.entries(every).filter(([name]) => !known(name)))
+  inFull = Object.fromEntries(Object.entries(every).filter(([name]) => !known(name)))
   inText = Object.fromEntries(Object.entries(all).filter(([name]) => !known(name) && !block(name)))
 }
 
-/** 正文里自定义的命令换成它们的定义；公式里的到画的时候才换，只换一次。 */
-export const written = (tex: string) => beyond(expand(tex, inText, [], true), formulas)
+/** 正文里自定义的命令换成它们的定义；公式里的到画的时候才换，只换一次。full 时有图标的也换。 */
+export const written = (tex: string, full = false) => beyond(expand(tex, full ? inFull : inText, [], true), formulas)
 
 /** 照着印出来的字找的时候：公式里的、整块排版的也换。 */
-export const asPrinted = (tex: string) => expand(tex, inPrint)
+export const asPrinted = (tex: string) => expand(tex, inFull)
 
 /** 公式的开头、结尾，自己起的短名字换回原来的环境。 */
 export const framed = (tex: string) => expand(tex, frames)
@@ -103,10 +104,24 @@ function plainly(tex: string): boolean {
   return ok
 }
 
-/** 一条行内公式。 */
-export function drawn(tex: string): string {
-  return attempt(expand(tex, own)) ?? attempt(tex) ?? katex.renderToString(tex, { throwOnError: false, errorColor: 'inherit', output: 'html', strict: false, macros: { ...KATEX } })
+/** 用得上的命令换成定义。 */
+function fitted(tex: string): string {
+  fit ??= Object.fromEntries(Object.entries(own).filter(([name, m]) => unknown(`\\${name}`) || attempt(expand(`\\${name}${'{x}'.repeat(m.args)}`, own))))
+  return expand(tex, fit)
 }
+
+/** 一条行内公式。上下标挪了多少另记成变量：清单里截断时，定位过的字会盖在省略号上，那里改用边距挪。 */
+export function drawn(tex: string): string {
+  let done = attempt(expand(tex, own)) ?? attempt(fitted(tex))
+  if (!done) {
+    const s = drawable(tex)
+    done = s && attempt(s)
+  }
+  return done?.replace(/(style="(?:[^"]*;)?)top:([^;"]+)/g, '$1--top:$2;top:$2') || bareOf(tex).replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)
+}
+
+/** 画不出来的公式只写字母和数字。 */
+export const bareOf = (tex: string) => tex.replace(/\\[a-zA-Z]+|[{}^_~\\]/g, ' ').replace(/\s+/g, ' ').trim()
 
 /** 第一个不认识的命令；别的错写成空的。 */
 const unknown = (tex: string) => {
@@ -117,30 +132,68 @@ const unknown = (tex: string) => {
     return /Undefined control sequence: \\([a-zA-Z]+)/.exec(String(err))?.[1] ?? ''
   }
 }
+
+const only = new Map<string, boolean>()
+/** 用到了只有公式里才写的命令，如 \left、\alpha。 */
+export const mathy = (tex: string) =>
+  [...tex.matchAll(/\\[a-zA-Z]+/g)].some(([name]) => {
+    if (!only.has(name)) only.set(name, /^\\(?:left|right|frac)$/.test(name) || (unknown(name) === null && unknown(`\\text{${name}}`) !== null))
+    return only.get(name)
+  })
+
+/** 截断的公式：缺一半的括号、\left、\begin 补上或去掉。 */
+function mended(tex: string): string {
+  const open: { at: number; close: string }[] = []
+  const out: string[] = []
+  for (const t of tex.match(/\\(?:begin|end)\s*\{[^{}]*\}|\\(?:left|right)(?![a-zA-Z])\s*(?:\\[a-zA-Z]+|\\?[^])?|\\[a-zA-Z]+|\\?[^]/g) ?? []) {
+    const env = /^\\(begin|end)\s*(\{[^{}]*\})/.exec(t)
+    const opens = t === '{' ? '}' : env?.[1] === 'begin' ? `\\end${env[2]}` : /^\\left(?![a-zA-Z])/.test(t) ? '\\right.' : ''
+    if (opens) open.push({ at: out.length, close: opens })
+    else if (t === '}' || env || /^\\right(?![a-zA-Z])/.test(t)) {
+      const close = t === '}' ? t : env ? `\\end${env[2]}` : '\\right.'
+      const k = open.findLastIndex((o) => o.close === close)
+      if (k < 0) {
+        out.push(close === '\\right.' ? t.replace(/^\\right\s*\.?/, '') : ' ')
+        continue
+      }
+      // 夹在里面还没有合上的，先合上
+      out.push(...open.splice(k).slice(1).reverse().map((o) => o.close))
+    }
+    out.push(t)
+  }
+  return out.join('') + open.reverse().map((o) => o.close).join('')
+}
+
 /** 一条公式画得出来的写法：不认识的命令，带参数的只留参数，不带的照名字印；怎么也画不出来的没有。 */
 export function drawable(tex: string): string | null {
-  if (attempt(expand(tex, own)) ?? attempt(tex)) return tex
-  foreign ??= Object.fromEntries(Object.entries(own).filter(([name]) => unknown(`\\${name}`)))
-  let s = expand(tex, foreign)
-  for (let i = 0; i < 12; i++) {
+  if (attempt(expand(tex, own)) ?? attempt(fitted(tex))) return tex
+  let s = fitted(tex)
+  let whole = false
+  for (const seen = new Set<string>(); ; ) {
     const name = unknown(s)
-    if (!name) return name === null ? s : null
+    if (name === null) return s
+    if (!name) {
+      if (whole) return null
+      whole = true
+      s = mended(s)
+      continue
+    }
+    if (seen.has(name)) return null
+    seen.add(name)
     const quiet = silent(`\\${name}`) || Object.hasOwn(SWITCHES, name)
     s = s.replace(new RegExp(`\\\\${name}(?![a-zA-Z])\\*?(?:\\s*\\[[^\\]]*\\])?(?=(\\s*\\{)?)`, 'g'), (_, args?: string) => (quiet || args ? ' ' : `\\mathrm{${name}}`))
   }
-  return null
 }
 
 function attempt(src: string): string | null {
   const known = { ...KATEX }
-  for (let i = 0; i < 6; i++)
+  for (;;)
     try {
       return katex.renderToString(src, { output: 'html', strict: false, macros: { ...known } })
     } catch (err) {
       // 宏包里的缩写，如 \NP、\EXPSPACE，照名字印
       const name = /Undefined control sequence: \\([A-Z]{2,})\b/.exec(String(err))?.[1]
-      if (!name) return null
+      if (!name || known[`\\${name}`]) return null
       known[`\\${name}`] = `\\mathsf{${name}}`
     }
-  return null
 }

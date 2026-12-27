@@ -185,6 +185,8 @@ test('合并：由 Codex 合并，拿不准的在对话框里问，答复后继�
     assert.equal(await page.locator('.tree path.trail').count(), 4)
     // 合并后的每一处仍可换回另一版
     await page.keyboard.press('Escape')
+    // 清单里写的是定下来的字
+    assert.equal(await page.locator('.rows .row').first().locator('q').innerText(), 'Airports shape cities.')
     await page.locator('.rows .row').first().click()
     await page.locator('.change-panel').waitFor()
     assert.deepEqual(await page.locator('.change-panel .option b').allInnerTexts(), ['版本 3', '版本 2'])
@@ -216,6 +218,8 @@ test('按要求合并：写明取舍、改写并另外加一句；停止后回�
     assert.match(source(ui.root, v), /Both versions agree on this point\./)
     assert.match(source(ui.root, v, 'sections/method.tex'), /Results are robust\./)
     assert.equal(v.overall, '首句改写，方法一节加一句')
+    // Codex 另外写的一句，清单里写的是新的字
+    assert.equal(await page.locator('.rows .row').first().locator('q').innerText(), 'Both versions agree on this point.')
 
     await unfold(page)
     await go(page, '版本 3')

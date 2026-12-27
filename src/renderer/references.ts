@@ -172,7 +172,7 @@ export class Printed extends Map<string, string> {
   /** 一个文件的正文，论文自己的命令一段一段地展开。 */
   private code = remembered((file: string) => {
     const s = this.sources[file]
-    return uncommented(s.slice(Math.max(0, s.indexOf('\\begin{document}')))).split(/(\n\s*\n)/).map(written).join('')
+    return uncommented(s.slice(Math.max(0, s.indexOf('\\begin{document}')))).split(/(\n\s*\n)/).map((p) => written(p)).join('')
   })
 
   override has(ref: string) {

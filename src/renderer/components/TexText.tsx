@@ -1,9 +1,8 @@
-import { type JSX, memo } from 'react'
+import { Fragment, type JSX, memo } from 'react'
 import { tr } from '../../shared/i18n'
-import { complex } from '../../shared/looks'
 import { type DiffPart, pieces } from '../../shared/text'
 import { styled } from '../brief'
-import { drawn, written } from '../formula'
+import { drawn, edition, written } from '../formula'
 import { LOOKS, SPECIAL, SWITCHES, silent, tidied } from '../spelling'
 
 /** 读到哪里、字是什么样子；一段话分成几截显示时接着用。 */
@@ -44,7 +43,7 @@ export function render(text: string, labels?: Map<string, string>, at = hand(), 
       if (/\n\s*\n/.test(p)) return p
       if (/^\\[a-zA-Z]+$/.test(all[i - 1] ?? '') && Object.hasOwn(SPECIAL, all[i - 1])) return null
       if (!p.includes('\n')) return ' '
-      if (all[i + 1] === '\\item' || at.ended === 'th') return '\n'
+      if (/^\\item\*?$/.test(all[i + 1] ?? '') || at.ended === 'th') return '\n'
       const after = all.slice(i + 1).find((q) => q.trim() && !quiet(q))?.[0] ?? next
       return CJK.test(at.last ?? '') && CJK.test(after ?? '') ? null : ' '
     }
@@ -53,9 +52,8 @@ export function render(text: string, labels?: Map<string, string>, at = hand(), 
     const say = (s: string) => (at.now.length && s.trim() ? <span key={i} className={at.now.join(' ')}>{s}</span> : s)
     const math = /^\$([^]+)\$$/.exec(p)?.[1] ?? /^\\\(([^]+)\\\)$/.exec(p)?.[1]
     if (math) return <span key={i} dangerouslySetInnerHTML={{ __html: drawn(math) }} />
-    const ref = /^\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^{}]*)\}$/.exec(p)
-    if (ref && labels?.has(p)) return say(labels.get(p)!)
-    if (ref) return <span key={i} className="cite">{ref[1].replace(/\s*,\s*/g, ', ')}</span>
+    // 在原处排字的 sayings 靠这两个标记判断是否要换成新版的图。
+    if (/^\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}$/.test(p)) return labels?.has(p) ? say(labels.get(p)!) : <span key={i} className="cite">…</span>
     const address = /^\\(?:url|nolinkurl|path)\*?\s*\{([^]*)\}$/.exec(p)?.[1]
     if (address !== undefined) return <span key={i} className="tt">{address.replace(/\\([%#_&~{}])/g, '$1')}</span>
     if (p === '~') return ' '
@@ -68,27 +66,39 @@ export function render(text: string, labels?: Map<string, string>, at = hand(), 
       at.now = [...at.now, SWITCHES[name]]
       return null
     }
-    if (name === 'item') return <span key={i} className="bullet">•</span>
+    if (name === 'item') return p.endsWith('*') ? null : <span key={i} className="bullet">•</span>
     if (Object.hasOwn(SPECIAL, p)) return say(SPECIAL[p])
     if (silent(p)) return null
     return name ? <span key={i} className="command">{p}</span> : say(p)
   })
 }
 
+const cache = new Map<string, string>()
+/** 一段源码在方案里写成的字，写好了才比较。 */
+export function inWords(tex: string): string {
+  const id = `${edition} ${tex}`
+  let hit = cache.get(id)
+  if (hit === undefined) {
+    if (cache.size > 200) cache.clear()
+    cache.set(id, (hit = styled(tex, true)))
+  }
+  return hit
+}
+
 /** 表或图的编号和标题。 */
 export const TitleText = memo(({ number, tex }: { number: string; tex: string }) => <>{number && number + tr(' · ', '　', '　')}{render(styled(tex))}</>)
 
-const isBlock = (s: string) => /\\begin\{(?!itemize|enumerate|description|quote|quotation|abstract|center|flush)|\\\[|\$\$|\\(?:includegraphics|toprule)/.test(s.replace(/(?<![\\$])\$(?!\$)(?:\\.|[^$\\])+\$/g, ''))
+const QUOTED = /(`[^`\n]*`|(?<!\\)\$(?![\s\d.,]*\s)(?:\\.|[^$\\\n])+?(?<!\s)\$(?!\d)|\\\((?:[^\\]|\\[^)])+\\\)|~?\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\})/
+/** 一句答复：公式排出来，引用不露出名字，别的字照原样。 */
+export const Said = memo(({ text }: { text: string }) => <>{text.split(QUOTED).map((p, i) => <Fragment key={i}>{p[0] === '`' ? p : i % 2 ? render(p) : p.replace(/\\([%&#_$])/g, '$1')}</Fragment>)}</>)
 
-/** 以可读形式呈现一段 TeX 源码及其差异。 */
-export const TexText = memo(function TexText({ parts, raw, block, labels }: { parts: DiffPart[]; raw: boolean; block?: boolean; labels?: Map<string, string> }) {
-  const text = parts.map((p) => p.text).join('')
-  const code = !raw && ((block && complex(text)) || isBlock(text))
+/** 以可读形式呈现一段 TeX 源码及其差异；raw 时照原样。 */
+export const TexText = memo(function TexText({ parts, raw, labels }: { parts: DiffPart[]; raw: boolean; labels?: Map<string, string> }) {
   const at = hand()
   return (
-    <div className={`tex ${code ? 'code' : ''}`}>
+    <div className="tex">
       {parts.map((p, i) => {
-        const body = raw || code ? p.text : render(p.text, labels, at, ahead(parts[i + 1]?.text))
+        const body = raw ? p.text : render(p.text, labels, at, ahead(parts[i + 1]?.text))
         return p.kind === 'same' ? <span key={i}>{body}</span> : <mark key={i} className={p.kind}>{body}</mark>
       })}
     </div>

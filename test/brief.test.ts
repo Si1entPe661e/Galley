@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { briefOf, digest, excerpt, near, styled } from '../src/renderer/brief'
-import { render } from '../src/renderer/components/TexText'
+import { inWords, render } from '../src/renderer/components/TexText'
 import { drawn, use } from '../src/renderer/formula'
 import { macrosIn } from '../src/shared/macros'
 import type { Change } from '../src/shared/types'
@@ -140,7 +140,7 @@ test('只改了图的大小算排版，换了图写文件名', () => {
 test('表格里自定义的命令换成印出来的字', () => {
   use(macrosIn(tex`\newcommand{\tint}[1]{\cellcolor[HTML]{#1}}\newcommand{\std}[1]{{\small ±#1}}`))
   const table = (x: string) => tex`\begin{tabular}{lr} Loans & \tint{7FA5E5}${x}\std{0.2} \\ \end{tabular}`
-  assert.deepEqual(digest(table('1.5'), table('1.6')).cells, [['1.5 ±0.2', '1.6 ±0.2']])
+  assert.deepEqual(digest(table('1.5'), table('1.6')).cells, [['1.5±0.2', '1.6±0.2']])
   use({})
 })
 
@@ -192,4 +192,65 @@ test('长公式从差异前面的等号截开，截开以后仍旧画得出来',
   // 前面紧挨着一条长公式
   const [a, b] = near(`We set ${start}$.`, `We set ${start}$. Then it holds.`, 30)
   assert.ok(a.startsWith('…$') && clean(b).endsWith('Then it holds.') && b.length < start.length, b)
+})
+
+test('不认识的命令只写参数里印出来的字，不写名字、标签和设置', () => {
+  use({})
+  const read = (s: string) => shown(excerpt(s))
+  // 没有配对的开头、结尾
+  assert.equal(read(tex`the claim follows.\endtheorem`), 'the claim follows.')
+  assert.equal(read(tex`the claim follows. \end{restatable}\begin{mdframed}`), 'the claim follows.')
+  assert.equal(read(tex`\begin{restatable}[Main bound]{theorem}{main} \label{thm:main} Every tree is short.`), '(Main bound) Every tree is short.')
+  // 自己起的命令
+  assert.equal(read(tex`\abstract{We study trees.}`), 'We study trees.')
+  assert.equal(read(tex`\icmltitle{Short \concat trees}`), 'Short trees')
+  assert.equal(read(tex`\scalebox{0.95}{A small tree}`), 'A small tree')
+  assert.equal(read(tex`\Copy{part:a}{A small tree} \vspace{-1.5mm} grows.`), 'A small tree grows.')
+  assert.equal(read(tex`\resizebox{0.5\linewidth}{!}{A small tree}`), 'A small tree')
+  assert.equal(read(tex`A tree \setlength{\tabcolsep}{4pt} grows \looseness=-1 fast.`), 'A tree grows fast.')
+  assert.equal(read(tex`\item[Given:] a tree`), 'Given: a tree')
+  assert.equal(read(tex`On \texorpdfstring{Oak}{oak} trees`), 'On Oak trees')
+  // 图里的字留着，坐标和样式不要
+  assert.equal(read(tex`\node[card, text width=2cm] (oak) at (105,13) {Tall \textbf{trees}}; \draw[->] (oak) -- node[above] {falls} (1,2); \fill (0,0) rectangle (2,1);`), 'Tall trees falls')
+  assert.equal(read(tex`As in \cref{sec:a_b}, \emph{trees}~\citep{ren2020} grow.`), 'As in …, trees … grow.')
+})
+
+test('引号、重音、标点前的空格照印出来的样子', () => {
+  use({})
+  const read = (s: string) => shown(excerpt(s))
+  assert.equal(read("the `short' tree isn't tall"), 'the ‘short’ tree isn’t tall')
+  assert.equal(read(tex`Ren{\'e}e and {\"o} by {\L}ukasz`), 'Renée and ö by Łukasz')
+  assert.equal(read(tex`the tree\footnote{See above.}, by {\sc Oak} , grows \small .`), 'the tree See above., by Oak , grows.')
+  assert.equal(read(tex`the tree \includegraphics[width=1em]{leaf.png}. We cut it.`), 'the tree. We cut it.')
+})
+
+test('列的格式里有括号、\\ctable 的表格，都不露出格式', () => {
+  use({})
+  const read = (s: string) => shown(excerpt(s))
+  assert.equal(read(tex`\begin{tabular}{@{}l*{2}{c}>{\bfseries}r@{}} Oak & 1 & 2 \end{tabular}`).replace(/\s+/g, ' '), 'Oak 1 2')
+  const own = (x: string) => tex`\ctable[caption={Trees}, label=tab:t]{lc}{\tnote{Counted twice.}}{\FL Oak & ${x} \LL}`
+  assert.deepEqual(digest(own('12'), own('13')).cells, [['12', '13']])
+})
+
+test('标题或注很长的表格，仍旧写哪一格', () => {
+  use({})
+  const table = (x: string, note = 'counted once') => tex`\begin{table} \caption{${'Trees and how fast they grow in every forest we have seen so far. '.repeat(4)}} \begin{tabular}{lr} Oak & ${x} \\ \end{tabular} Note: ${note}. \end{table}`
+  assert.deepEqual(digest(table(tex`21.20\%`), table(tex`21.25\%`)).cells?.map((p) => p.map(shown)), [['21.20%', '21.25%']])
+  // 改的是注时写注
+  const { cells, now } = digest(table('1'), table('1', 'counted twice'))
+  assert.equal(cells, undefined)
+  assert.match(now, /counted twice/)
+})
+
+test('面板里读得到印出来的字：引用留着，另起的段分开', () => {
+  use({})
+  assert.equal(inWords(tex`\begin{theorem} \label{t} Every tree is short. \end{theorem} \begin{proof} See \cref{t}. \end{proof}`), tex`Every tree is short.${'\n\n'}See \cref{t}.`)
+  assert.equal(inWords(tex`One tree.${'\n\n'}\unknowncommand{Two} trees.`).replace(/[{}]/g, ''), `One tree.${'\n\n'}Two trees.`)
+  assert.equal(shown(inWords(tex`Use \crefrange{eq:a}{eq:b} and \ref {eq:c}.`)), 'Use … and ….')
+  assert.match(inWords(tex`\begin{itemize}\item One \item Two\end{itemize} After.`), /\\item One\s+\\item Two\s*\n\nAfter\./)
+})
+
+test('只换了公式编号的，写编号', () => {
+  use({})
+  assert.deepEqual(digest(tex`\[ a = b \]`, tex`\[ a = b \tag{$\star$} \]`), { was: '', now: tex`($\star$)` })
 })

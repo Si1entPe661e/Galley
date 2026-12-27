@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promi
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { beside, interrupted, locale, many, series, shown, tr, unnamed } from '../shared/i18n'
-import { type Annotation, type Built, type Change, type Compared, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Numbers, type Progress, type Rect, type Reply, type Settings, type Span, type Trashed, type Version } from '../shared/types'
+import { type Annotation, type Built, type Change, type Compared, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Numbers, type Progress, type Rect, type Reply, type Settings, type Span, type Titled, type Trashed, type Version } from '../shared/types'
 import { flattened } from '../shared/layers'
 import { common, compareSources, hunks, lineage, squash, tips } from '../shared/merge'
 import { textRects } from '../shared/sticky'
@@ -1067,15 +1067,15 @@ export class Docs extends EventEmitter {
 
   private titles: { key: string; captions: Captions } | null = null
 
-  async captions(id: string, versionId: string, spans: Span[]): Promise<(string | null)[]> {
+  async captions(id: string, versionId: string, spans: Span[]): Promise<{ of: (Titled | null)[]; all: Titled[] }> {
     const e = this.entry(id)
     const v = this.version(e, versionId)
-    if (!e.doc.main) return spans.map(() => null)
+    if (!e.doc.main) return { of: spans.map(() => null), all: [] }
     // 同一个版本接连问好几次，读一遍源码就够
     const key = `${e.doc.main} ${Object.values(v.sources).join()}`
     if (this.titles?.key !== key) this.titles = { key, captions: new Captions(e.doc.main, await e.store.texts(v)) }
     const { captions } = this.titles
-    return spans.map((s) => captions.of(s))
+    return { of: spans.map((s) => captions.of(s)), all: captions.all }
   }
 
   private defined: { key: string; macros: Macros } | null = null

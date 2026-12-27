@@ -15,7 +15,7 @@ import { PLAIN, defines } from '../../shared/looks'
 import { Grip } from './Grip'
 import { GroupBody, Grouping, Groups } from './Groups'
 import { Legend, LineKey } from './LineKey'
-import { TexText, TitleText, render } from './TexText'
+import { Said, TexText, TitleText, inWords, render } from './TexText'
 import { Who } from './Who'
 import { GrowText, IconButton, Segmented, Spinner } from './controls'
 import { leave } from './panes'
@@ -189,7 +189,7 @@ function Clock({ since }: { since: number }) {
 const latest = (drafts: Record<string, string>, v: Version) =>
   [...new Map(Object.entries(drafts).map(([k, t]) => [k.split('#')[0], [k, t] as [string, string]])).values()].filter(([, t]) => t.trim() && !v.changes.some((c) => c.candidates.some((x) => x.includes(t.trim()))))
 
-const Draft = ({ text, raw }: { text: string; raw: boolean }) => <TexText parts={[{ kind: 'same', text }]} raw={raw} />
+const Draft = ({ text, raw }: { text: string; raw: boolean }) => <TexText parts={[{ kind: 'same', text: raw ? text : inWords(text) }]} raw={raw} />
 
 function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
   const grouping = useApp(groupingOf)
@@ -244,8 +244,10 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
   const room = useApp((s) => Math.floor(((s.settings?.layout?.inspector ?? LAYOUT.inspector) - 60) / 3.2) - 14)
   const titles = useTitles(doc, v, v.changes)
   const title = (c: Change) => {
-    const names = v.merged || several ? namesOf(doc, v, c)?.candidates.filter((n) => n !== null) : []
-    return beside(askedOf(v, c.annotationIds)) || c.note || series(names ?? [])
+    const from = v.merged || several ? namesOf(doc, v, c) : null
+    // 合并时定下来的，只写用了哪一版的；Codex 另外写的不是哪一版的
+    const names = !from ? [] : !v.merged ? from.candidates : c.conflict ? [from.original, ...from.candidates] : [from.candidates[c.chosen]]
+    return beside(askedOf(v, c.annotationIds)) || c.note || series(names.filter((n) => !!n) as string[])
   }
   // 针对全文的答复
   const about = v.replies.filter((r) => !r.annotationId)
@@ -256,7 +258,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
       {v.changes.map((c) => {
         const place = titles(c)
         const count = c.candidates.length > 1 && !c.conflict && !c.by
-        const brief = { c, cut: !!cutOf(c), checked, room: count ? room - 9 : room }
+        const brief = { c, cut: !!cutOf(c), checked, fresh: !!v.merged && !c.conflict, room: count ? room - 9 : room }
         return <li key={c.id}>
           <button
             className={`row ${open?.change === c.id ? 'open' : ''} ${hover === c.id ? 'hover' : ''}`}
@@ -284,7 +286,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
               <Who ids={[a?.author]} />
               <span className="body">
                 <strong>{a?.comment}</strong>
-                <span>{shown(r.text)}</span>
+                <span><Said text={shown(r.text)} /></span>
               </span>
             </button>
           </li>
@@ -295,13 +297,13 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
   )
 }
 
-/** 改了什么。标题或批注已经在上面时只写一行：有批注的写原来是什么，没有的写改成了什么。 */
-const Brief = memo(function Brief({ c, room, under, number, tex }: { c: Change; cut: boolean; checked: number; room: number; under?: 'ask' | 'title' } & Partial<Title>) {
+/** 改了什么。标题或批注已经在上面时只写一行：有批注的写原来是什么，没有的、合并好的写改成了什么。 */
+const Brief = memo(function Brief({ c, room, under, fresh, number, tex }: { c: Change; cut: boolean; checked: number; room: number; under?: 'ask' | 'title'; fresh?: boolean } & Partial<Title>) {
   const { cells, ...all } = briefOf(c)
   const [was, now] = near(all.was, all.now, room, c.file === PLAIN)
   // 没有源码的论文，文字照原样
   const text = c.file === PLAIN ? (s: string) => s : render
-  if (under === 'ask') return <q>{cells && tex ? <TitleText number={number!} tex={tex} /> : cells ? <Cells list={cells} /> : <>{number && number + tr(' · ', '　', '　')}{text(was || now)}</>}</q>
+  if (under === 'ask') return <q>{cells && tex && !fresh ? <TitleText number={number!} tex={tex} /> : cells ? <Cells list={cells} /> : <>{number && number + tr(' · ', '　', '　')}{text((fresh && now) || was || now)}</>}</q>
   if (cells) return under ? <q><Cells list={cells} /></q> : <span className="brief"><Cells list={cells} /></span>
   if (!now) return <q className={defines(c) ? '' : 'strike'}>{text(was)}</q>
   return under ? <q>{text(now)}</q> : <><span className="brief">{text(now)}</span>{was && <q>{text(was)}</q>}</>
