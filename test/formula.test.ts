@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { drawn, use, written } from '../src/renderer/formula'
+import { drawn, ordinary, use, written } from '../src/renderer/formula'
 import { ahead, hand, render } from '../src/renderer/components/TexText'
 import { tidied } from '../src/renderer/spelling'
 import { complex, pictured } from '../src/shared/looks'
@@ -184,4 +184,13 @@ test('网址、缩写和代码里的符号，不当作公式和表格', () => {
 test('设置的长度不是正文，不印出来', () => {
   assert.equal(tidied('\\setlength{\\parskip}{3pt plus 1pt minus 1pt}Prices fall.\\addtolength\\parindent{2em}').trim(), 'Prices fall.')
   assert.equal(plainTex('\\setcounter{page}{3} Prices fall.').trim(), 'Prices fall.')
+})
+
+test('普通的文字、常见的格式和通用的公式才在原处排；论文自己定义的、认不得的都看新的 PDF', () => {
+  use(macrosIn(String.raw`\newcommand{\method}{\textsc{Galley}}\newcommand{\vect}[1]{\mathbf{#1}}`))
+  for (const s of ['Prices fall.', String.raw`Prices \textbf{fall} by 3\% --- see \citet[p.~3]{a} and Table~\ref{t}.`, String.raw`{\it Prices} fall for G\"odel.\footnote{\method}`, String.raw`The mean $\bar{x}_i \le \frac{1}{n}$ falls.`])
+    assert.ok(ordinary(s), s)
+  for (const s of [String.raw`We use \method.`, String.raw`The vector $\vect{x}$ grows.`, String.raw`It takes \qty{12}{\minute}.`, String.raw`The set $\mathbbm{1}$.`, String.raw`{\large Prices} fall.`, String.raw`\textcolor{red}{Prices} fall.`])
+    assert.ok(!ordinary(s), s)
+  use({})
 })

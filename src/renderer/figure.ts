@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { pictured } from '../shared/looks'
-import { lcs } from '../shared/text'
-import type { Change, Doc, Version } from '../shared/types'
+import { called, pictured, staged } from '../shared/looks'
+import { matched, rejoined, uncommented } from '../shared/text'
+import type { Change, Doc, Rect, Version } from '../shared/types'
+import { unfolded } from './formula'
 import { placed } from './locate'
-import { type PdfFile, type Region, type TextIndex, enclose, inkOf, openPdf } from './pdf'
+import { type Pair, paired, poured, restyled } from './paragraph'
+import { type PdfFile, type Region, type TextIndex, enclose, inkOf, openPdf, regionsToRects } from './pdf'
 import { attempt, basis, get, partway, versionOf } from './state'
 import type { Room } from './told'
 
@@ -19,6 +21,16 @@ export interface Figure {
   added: Region[]
   /** 旧版面上各块左右各能再占多少：两旁空着时可以用到正文边缘。单位 pt。 */
   room: [left: number, right: number][]
+  /** 换的是整段文字：它在新版上的句子、旧的每块里放新的哪几行、新旧各段怎样对上。 */
+  text?: { own: Region[]; share: Region[][]; pair: Pair; styled: Set<number>; words: Word[] }
+}
+/** 新版上的一个词，连同它后面的标点和空白；old 是它在旧稿上的位置，by 是哪一处写的。 */
+export interface Word {
+  text: string
+  /** 行末断开的，两行各占一处。 */
+  at: Rect[]
+  old?: Rect[]
+  by?: string
 }
 
 async function roomOf(file: PdfFile, r: Region): Promise<[number, number]> {
@@ -41,12 +53,17 @@ async function roomOf(file: PdfFile, r: Region): Promise<[number, number]> {
 /** 图片里变动的字多到这个程度就不再标出。 */
 const MOST = 0.85
 
-async function marksOf(a: TextIndex, ra: Region[], b: TextIndex, rb: Region[]): Promise<Pick<Figure, 'gone' | 'added'>> {
-  const x = ra.flatMap((r) => a.inside(r))
-  const y = rb.flatMap((r) => b.inside(r))
-  if (!x.length || !y.length || x.length * y.length > 2e7) return { gone: [], added: [] }
-  const pair = lcs(x.map((i) => a.words[i]), y.map((i) => b.words[i]))
-  const kept = new Set(pair.filter((j) => j >= 0))
+async function marksOf(old: PdfFile, ra: Region[], fresh: PdfFile, rb: Region[], known?: Pair): Promise<Pick<Figure, 'gone' | 'added'> & { styled: Set<number> }> {
+  const [a, b] = [await old.index, await fresh.index]
+  const x = known?.x ?? ra.flatMap((r) => a.inside(r))
+  const y = known?.y ?? rb.flatMap((r) => b.inside(r))
+  if (!x.length || !y.length || x.length * y.length > 2e7) return { gone: [], added: [], styled: new Set() }
+  const [xs, ys] = [x.map((i) => a.words[i]), y.map((i) => b.words[i])]
+  const pair = known?.pair ?? matched(xs, ys)
+  const [sx, sy] = rejoined(xs, ys, pair)
+  // 字没有变、换了字体或大小的，也算改过
+  const styled = await restyled(old, x, fresh, y, pair).catch(() => new Set<number>())
+  const kept = new Set(pair.filter((j) => j >= 0 && !styled.has(j)))
   const runs = (index: TextIndex, list: number[], same: (k: number) => boolean, all: Region[]) => {
     const out: Region[] = []
     let n = 0
@@ -60,13 +77,30 @@ async function marksOf(a: TextIndex, ra: Region[], b: TextIndex, rb: Region[]): 
     }
     return n > list.length * MOST ? [] : out
   }
-  return { gone: runs(a, x, (k) => pair[k] >= 0, ra), added: runs(b, y, (k) => kept.has(k), rb) }
+  return { gone: runs(a, x, (k) => kept.has(pair[k]) || sx.has(k), ra), added: runs(b, y, (k) => kept.has(k) || sy.has(k), rb), styled }
 }
+
+async function wordsIn(old: PdfFile, fresh: PdfFile, { x, y, pair, by }: Pair): Promise<Word[]> {
+  const [a, b] = [await old.index, await fresh.index]
+  const home = new Map(pair.flatMap((j, i): [number, number][] => (j >= 0 ? [[j, x[i]]] : [])))
+  return y.flatMap((k, j) => {
+    const [from, end] = [b.edge(k), b.edge(k, true)]
+    const next = y[j + 1] === k + 1 ? b.edge(k + 1) : null
+    const text = b.pages[from.page].text.slice(from.c, next?.page === from.page ? next.c : end.c + (/^[^\s\p{L}\p{N}]*/u.exec(b.pages[end.page].text.slice(end.c, end.c + 4))?.[0].length ?? 0)).replace(/\s+/g, ' ')
+    const at = regionsToRects(b.strip(from, end))
+    const i = home.get(j)
+    return at.length ? [{ text, at, old: i === undefined ? undefined : regionsToRects(a.strip(a.edge(i), a.edge(i, true))), by: by.get(j) }] : []
+  })
+}
+
+/** 用了论文自己定义的排版命令，展开以后仍是一段话。 */
+export const wordy = (c: Change) => called(c) && ![c.original, ...c.candidates].some((s) => staged(unfolded(uncommented(s))))
 
 const figures = new Map<string, Promise<Figure | null>>()
 const ready = new Map<string, Figure>()
 
-const nameOf = (doc: Doc, v: Version, c: Change) => `${basis(doc, versionOf(doc, v.parentId)!).pdf} ${versionOf(doc, v.parentId)?.synctex} ${v.pdf} ${v.synctex} ${c.id} ${c.chosen}`
+/** 哪一处、哪个方案，新旧各是哪份 PDF。 */
+export const nameOf = (doc: Doc, v: Version, c: Change) => `${basis(doc, versionOf(doc, v.parentId)!).pdf} ${versionOf(doc, v.parentId)?.synctex} ${v.pdf} ${v.synctex} ${c.id} ${c.chosen}`
 
 /** 已经截好的图。 */
 export const figureAt = (doc: Doc, v: Version, c: Change) => ready.get(nameOf(doc, v, c))
@@ -81,9 +115,18 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
     const mine = (p = (async () => {
       const [old, fresh] = await Promise.all([openPdf(doc.id, base), openPdf(doc.id, v.pdf!)])
       let [before, after] = [await placed(doc, v, c, old, 'old', false), await placed(doc, v, c, fresh, 'new', false)]
-      if (!pictured(c)) [before, after] = await Promise.all([enclose(old, before, true), enclose(fresh, after, true)])
       if (!before.length || !after.length) return null
-      const figure = { old, before, fresh, after, room: await Promise.all(before.map((r) => roomOf(old, r))), ...(await marksOf(await old.index, before, await fresh.index, after)) }
+      const pair = pictured(c) && !wordy(c) ? null : await paired(doc, v, c, old, fresh).catch(() => null)
+      if (pair) {
+        const { share, ...both } = await poured(pair, old, fresh)
+        const { styled, ...marks } = await marksOf(old, both.before, fresh, both.after, pair)
+        const figure: Figure = { old, fresh, ...both, ...marks, room: both.before.map(() => [0, 0]), text: { own: after, share, pair, styled, words: await wordsIn(old, fresh, pair) } }
+        ready.set(id, figure)
+        return figure
+      }
+      if (!pictured(c)) [before, after] = await Promise.all([enclose(old, before, true), enclose(fresh, after, true)])
+      const { styled: _, ...marks } = await marksOf(old, before, fresh, after)
+      const figure = { old, before, fresh, after, room: await Promise.all(before.map((r) => roomOf(old, r))), ...marks }
       ready.set(id, figure)
       return figure
     })())
@@ -91,7 +134,8 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
     const drop = () => void (figures.get(id) === mine && (figures.delete(id), ready.delete(id)))
     // 位置可能要等 SyncTeX 生成后才找得到
     p.then((f) => f || drop(), drop)
-    if (figures.size > 400) {
+    // 一次改很多处时，眼前要用的不能互相挤掉
+    if (figures.size > 1200) {
       const old = figures.keys().next().value!
       figures.delete(old)
       ready.delete(old)
@@ -194,7 +238,8 @@ export function lacking(figure: Figure, k: number): number {
   const need = regions.map((r) => sizeOf(figure.fresh, r))
   const all = need.reduce((n, s) => n + s.h, 0) * Math.min(1, widest(figure, k) / Math.max(1, ...need.map((s) => s.w)))
   const has = sizeOf(figure.old, figure.before[k]).h
-  return all * 0.88 > has ? all - has : 0
+  // 整段文字不缩小
+  return all * (figure.text ? 1 : 0.88) > has + (figure.text ? 0.5 : 0) ? all - has : 0
 }
 
 const shares = new WeakMap<Figure, Region[][]>()
@@ -202,6 +247,7 @@ const shares = new WeakMap<Figure, Region[][]>()
 /** 新旧块数不同时，新的依次分到旧的各块里，高矮尽量相称；第一块里总有东西。 */
 function shared(figure: Figure): Region[][] {
   const { old, before, fresh, after } = figure
+  if (figure.text) return figure.text.share
   if (before.length === after.length) return after.map((r) => [r])
   const known = shares.get(figure)
   if (known) return known
@@ -239,6 +285,47 @@ export function spread(figure: Figure, k: number, tall = 0): Region {
   const more = Math.max(0, wide - (l.x1 - l.x0))
   const own = figure.room[k][0] === figure.room[k][1] ? more / 2 : 0
   return { page, lines: [{ ...l, x0: l.x0 - own, x1: l.x1 + more - own }] }
+}
+
+/** 新版上的几行，跟着第 k 块换上的图落在页面的哪里；box 是这一块现在占的地方。 */
+export function landed(figure: Figure, k: number, tall: number, { page, lines: [box] }: Region, [pw, ph]: [number, number], own: Region[]): Region[] {
+  const { regions, fit } = fitting(figure, k, tall)
+  const out: Region = { page, lines: [] }
+  let top = box.y0
+  for (const { page: n, lines: [r] } of regions) {
+    const [w, h] = figure.fresh.sizes[n - 1]
+    const at = (l: Region['lines'][number]) => ({ x0: box.x0 + ((l.x0 - r.x0) * w * fit) / pw, x1: box.x0 + ((l.x1 - r.x0) * w * fit) / pw, y0: top + ((l.y0 - r.y0) * h * fit) / ph, y1: top + ((l.y1 - r.y0) * h * fit) / ph })
+    const mid = (l: Region['lines'][number]) => (l.y0 + l.y1) / 2
+    out.lines.push(...own.filter((o) => o.page === n).flatMap((o) => o.lines).filter((l) => mid(l) > r.y0 && mid(l) < r.y1 && l.x1 > r.x0 && l.x0 < r.x1).map(at))
+    top += ((r.y1 - r.y0) * h * fit) / ph
+  }
+  return out.lines.length ? [out] : []
+}
+
+/** 这几行里有没有这个字。 */
+export const covers = (rs: Region[], o: Rect) => rs.some((r) => r.page === o.page && r.lines.some((l) => o.x + o.w / 2 > l.x0 && o.x + o.w / 2 < l.x1 && o.y + o.h / 2 > l.y0 && o.y + o.h / 2 < l.y1))
+/** 一行一行地并起来。 */
+export function rowsOf(rects: Rect[]): Region[] {
+  const out: Region[] = []
+  for (const r of rects) {
+    const last = out.at(-1)
+    const l = last?.page === r.page ? last.lines.at(-1) : undefined
+    const line = { x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y + r.h }
+    if (l && Math.min(l.y1, line.y1) - Math.max(l.y0, line.y0) > 0.4 * Math.min(l.y1 - l.y0, r.h) && line.x0 > l.x0 - 0.01) Object.assign(l, { x1: Math.max(l.x1, line.x1), y0: Math.min(l.y0, line.y0), y1: Math.max(l.y1, line.y1) })
+    else if (l && line.y0 > l.y0 && line.y0 - l.y1 < 2 * r.h) last!.lines.push(line)
+    else out.push({ page: r.page, lines: [line] })
+  }
+  return out
+}
+/** 旧稿上的几行，新版的这一段里是哪几行；写的字换掉了的，算在那处修改上。 */
+export function carried({ text }: Figure, rs: Region[], ids: string[]): Region[] {
+  const list = text!.words.filter((w) => w.old?.some((o) => covers(rs, o)) || (w.by && ids.includes(w.by)))
+  if (list.length || !rs.length) return rowsOf(list.flatMap((w) => w.at))
+  // 那几个字都删掉了：标在挨着的那个词上
+  const [{ page, lines: [l] }] = rs
+  const far = (w: Word) => Math.min(...(w.old ?? []).map((o) => (o.page === page ? 0 : 9) + 3 * Math.abs(o.y - l.y0) + Math.abs(o.x + o.w - l.x0)))
+  const near = text!.words.filter((w) => w.old?.length).sort((a, b) => far(a) - far(b))[0]
+  return near ? rowsOf(near.at) : []
 }
 
 export { called, defines, pictured } from '../shared/looks'

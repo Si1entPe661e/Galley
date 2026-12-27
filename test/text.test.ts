@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { align, applyEdits, counterpart, diff, joinAccents, locate, once, plainTex, restoreEscapes, words, settle } from '../src/shared/text'
+import { align, applyEdits, counterpart, diff, joinAccents, locate, matched, once, plainTex, rejoined, restoreEscapes, settle, words } from '../src/shared/text'
 import { spans } from '../src/shared/notes'
 
 const toks = (s: string) => words(s).map((w) => w.t)
@@ -145,4 +145,21 @@ test('分组的序号：三个以上相连的写成一段', () => {
   assert.equal(spans([1, 2]), '1, 2')
   assert.equal(spans([1, 2, 3, 5, 7, 8]), '1–3, 5, 7, 8')
   assert.equal(spans([2, 9, 10, 11, 12]), '2, 9–12')
+})
+
+test('加在句首的一句连成一片，不和后面相同的字对错', () => {
+  const [a, b] = ['the remainder is small', 'we write it for the function the remainder is small'].map((x) => x.split(' '))
+  assert.deepEqual(matched(a, b), [6, 7, 8, 9])
+  // 别处不动
+  assert.deepEqual(matched(['a', 'b', 'c'], ['a', 'x', 'b', 'c', 'y']), [0, 2, 3])
+})
+
+test('带连字符的词断在行末，不算改过', () => {
+  const same = (x: string, y: string) => {
+    const [a, b] = [x.split(' '), y.split(' ')]
+    return rejoined(a, b, matched(a, b)).map((s) => [...s])
+  }
+  assert.deepEqual(same('relative to maxscore it saves', 'relative to max score it saves'), [[2], [2, 3]])
+  assert.deepEqual(same('the high est gain', 'as noted the highest gain'), [[1, 2], [3]])
+  assert.deepEqual(same('a low score', 'a max score'), [[], []])
 })

@@ -1,6 +1,7 @@
 import katex from 'katex'
 import { type Macros, closing, expand } from '../shared/macros'
-import { LOOKS, SPECIAL, SWITCHES, beyond, silent } from './spelling'
+import { ADDRESS, ALT, FOOTNOTE, MATH, uncommented } from '../shared/text'
+import { LETTER, LOOKS, SIGN, SPECIAL, SWITCHES, beyond, silent } from './spelling'
 
 /** 宏包里常用、KaTeX 没有的命令。 */
 export const KATEX: Record<string, string> = {
@@ -35,6 +36,41 @@ function formulas(s: string): string {
   const from = at + 11 + /^\s*/.exec(s.slice(at + 11))![0].length
   const end = closing(s, from)
   return end < 0 ? s : `${s.slice(0, at)}\\(${s.slice(from + 1, end - 1)}\\)${formulas(s.slice(end))}`
+}
+
+/** 除了字体，不改变别的样子的命令。 */
+const USUAL = new Set(['label', 'item', 'par', 'textnormal', 'textrm', 'mbox', 'caption', 'title', 'nobreak', 'allowbreak'])
+const usual = (name: string) => USUAL.has(name) || Object.hasOwn(LOOKS, name) || Object.hasOwn(SWITCHES, name) || Object.hasOwn(SPECIAL, `\\${name}`)
+const REFERENCE = /\\(?!href|hyperref)[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g
+
+/** 只有普通的文字、常见的格式和通用的公式：在原处照着排，和 TeX 排的一样。别的都要看新排好的 PDF。 */
+export function ordinary(tex: string): boolean {
+  const mine = (s: string) => [...s.matchAll(/\\([a-zA-Z]+)/g)].some((m) => Object.hasOwn(own, m[1]))
+  let fine = true
+  const text = uncommented(tex).replace(FOOTNOTE, '').replace(ALT, '').replace(ADDRESS, '').replace(REFERENCE, '').replace(MATH, (m) => {
+    const body = /^\$([^$]+)\$$/.exec(m)?.[1] ?? /^\\\(([^]+)\\\)$/.exec(m)?.[1]
+    fine &&= !!body && !mine(body) && plainly(body)
+    return ''
+  })
+  if (!fine) return false
+  const bare = text.replace(SIGN, '').replace(LETTER, '')
+  return [...bare.matchAll(/\\([a-zA-Z]+)|\\([^a-zA-Z])/g)].every(([all, name]) => (name ? usual(name) && !Object.hasOwn(own, name) : Object.hasOwn(SPECIAL, all) || silent(all)))
+}
+const known = new Map<string, boolean>()
+/** 不靠任何定义就排得出来。 */
+function plainly(tex: string): boolean {
+  let ok = known.get(tex)
+  if (ok === undefined) {
+    try {
+      katex.renderToString(tex, { output: 'html', strict: false })
+      ok = true
+    } catch {
+      ok = false
+    }
+    if (known.size > 2000) known.clear()
+    known.set(tex, ok)
+  }
+  return ok
 }
 
 /** 一条行内公式。 */

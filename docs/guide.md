@@ -112,10 +112,13 @@ Blue boxes are rewrites and additions, red boxes are deletions, and gray boxes a
 | --- | --- |
 | Deleted | The old words, struck through |
 | Replaced or added | New words in color, old words struck through. If both don't fit, only the new ones are shown |
-| Formatting only | Dotted underline |
+| Wording with commands from your paper or from packages | The whole paragraph as it's printed in the new PDF, with the new words highlighted. The old words are in Before |
+| Formatting only | The new look. A dotted underline where it's hard to spot |
 | Equation, table or figure | Replaced with the new one. If it had to shrink to fit, or in Before, point at it to see it at full size |
 
-After usually keeps the old page and puts each edit in its place. That doesn't work when the layout of the whole paper changes, for example new headers and footers, or one column turned into two. In that case, and when most of the changes are whole tables, After shows the newly typeset PDF, with boxes around the changes and new words highlighted. Changes to the page layout have no box of their own. They're in the list on the right as Columns, Headers and footers, Margins and so on, and Side by Side is the easiest way to see what they did.
+After usually keeps the old page and puts each edit in its place. Until the new PDF is ready, Galley sets the words itself. Then it checks them against the PDF, and where the two differ, the paragraph from the PDF takes their place.
+
+The old page can't hold the edits when the layout of the whole paper changes, for example new headers and footers, or one column turned into two. In that case, and when most of the changes are whole tables, After shows the newly typeset PDF, with boxes around the changes and new words highlighted. Changes to the page layout have no box of their own. They're in the list on the right as Columns, Headers and footers, Margins and so on, and Side by Side is the easiest way to see what they did.
 
 The list on the right names a change in a table or figure by its number and caption, such as "Table 8 · Sample by opening cohort", and shows which cells changed. A change that came from a comment shows the comment first. Click a change to go to it.
 

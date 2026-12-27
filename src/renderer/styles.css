@@ -365,7 +365,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
 .textLayer .markedContent { display: contents; }
 /* 和标出来以后一个颜色 */
-:is(.textLayer, .patch) ::selection { background: light-dark(rgb(var(--ink-c) / var(--ink-a)), rgb(var(--ink-c) / 0.3)); }
+:is(.textLayer, .patch, .print) ::selection { background: light-dark(rgb(var(--ink-c) / var(--ink-a)), rgb(var(--ink-c) / 0.3)); }
 .textLayer ::selection { color: transparent; }
 .textLayer br::selection { background: transparent; }
 .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; -webkit-user-select: none; user-select: none; }
@@ -553,6 +553,11 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .swept { position: fixed; z-index: 1; border-radius: 3px; pointer-events: none; background: color-mix(in srgb, var(--blue) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 60%, transparent); }
 .crop { position: absolute; display: grid; place-items: center; pointer-events: none; }
 .crop.flush { justify-items: start; }
+.crop.prose { place-items: start; }
+.print { position: absolute; z-index: 2; inset: 0; pointer-events: auto; -webkit-user-select: text; user-select: text; cursor: text; }
+.print span { position: absolute; color: transparent; white-space: pre; line-height: 1; transform-origin: 0 0; font-family: Times, serif; }
+.pane.area .print { pointer-events: none; }
+.pane.pointing .print { cursor: pointer; }
 .crop:not(:empty) { background: var(--paper); }
 .piece { position: relative; width: fit-content; }
 .piece > div { overflow: hidden; }

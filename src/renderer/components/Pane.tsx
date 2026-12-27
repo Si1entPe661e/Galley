@@ -6,7 +6,7 @@ import { above, flattened, inside } from '../../shared/layers'
 import { plainTex, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
 import { type Tone, colour, useTone } from '../dark'
-import { figureAt, figureOf, pictured, spread, useGrowth } from '../figure'
+import { type Figure, carried, figureAt, figureOf, landed, pictured, rowsOf, spread, useGrowth, variant } from '../figure'
 import { GAP, flowOf, starts } from '../flow'
 import { gradually, turn } from '../later'
 import { union } from '../aim'
@@ -15,7 +15,8 @@ import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, o
 import { PLAIN, holding, placed, placedAt } from '../locate'
 import { spelled } from '../../shared/passages'
 import { type Bent, back, down as sink, moved, up as rise } from '../../shared/warp'
-import { type Block, type Mark, addedIn, borrow, cramped, labelsOf, markAt, marked, typeset } from '../marks'
+import { type Block, type Mark, addedIn, borrow, cramped, labelsOf, markAt, marked, none, typeset } from '../marks'
+import { pressedAt, useProofs } from '../proof'
 import { LineKey, lineStyle } from './LineKey'
 import { followed, stickAt } from '../sticky'
 import { type Side, attempt, basis, comparable, comparisonOf, drafting, editing, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, revealChange, set, slidingOf, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
@@ -562,7 +563,7 @@ function Added({ doc, v, c, file, regions, page, size: [w, h], place }: { doc: D
     .map((l, i) => <rect key={i} className="fresh" x={l.x0 * w - 0.6} y={l.y0 * h - 0.4} width={(l.x1 - l.x0) * w + 1.2} height={(l.y1 - l.y0) * h + 1.2} rx={1} style={{ '--tint': tintOf(c) } as any} />)
 }
 
-const TEXT = '.textLayer span, .patch'
+const TEXT = '.textLayer span, .patch, .print span'
 
 /** 这一点上的字；没有正好点在字上时，算到同一行 reach 以内的那一头。原文和译文不混着选，like 是从哪里选起的。 */
 function caretAt({ clientX: x, clientY: y }: MouseEvent, reach: number, like?: Node): [Node, number] | null {
@@ -580,6 +581,7 @@ function caretAt({ clientX: x, clientY: y }: MouseEvent, reach: number, like?: N
 /** 没有打开翻译时，一切都在原来的地方。 */
 const same = <T,>(x: T) => x
 const VISIBLE: Region['lines'] = []
+const NOWHERE: Region[] = []
 
 /** side 是放在哪一侧，view 是看修改前还是修改后；form 是译文放在哪里，into 是译成什么。 */
 export function Pane({ side, split, view = side, form = null, into }: { side: Side; split: boolean; view?: Side; form?: Form | null; into?: string | null }) {
@@ -632,7 +634,27 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   /** 从新排好的 PDF 上又读到了几次引用的编号。 */
   const [learnt, setLearnt] = useState(0)
   const [regions, sure] = useRegions(doc, v, stacked ? stacked.map((x) => x.at) : changes, file, shows, fresh && patched, here)
-  const marks = useMarks(fresh || (split && !after) ? NONE : stacked ? stacked.map((x) => ({ ...x.look, over: x.over })) : changes, file, regions, here, !after, learnt)
+  const quiet = fresh || (split && !after)
+  const drawnMarks = useMarks(quiet ? NONE : stacked ? stacked.map((x) => ({ ...x.look, over: x.over })) : changes, file, regions, here, !after, learnt)
+  // 原处排的和新版核对过，拿不准、对不上的整段换掉
+  const proofs = useProofs(doc, v, changes, drawnMarks, regions, file, here, !quiet && !patched && !stacked, !after, () => setLearnt((n) => n + 1))
+  const marks = useMemo(() => {
+    const out = new Map<string, Mark>()
+    for (const [id, m] of drawnMarks) {
+      const seen = proofs.get(id)
+      out.set(id, seen === 'crop' ? { ...none, crop: true, dots: m.dots } : seen === null ? none : seen === 'same' ? { ...none, dots: m.dots } : m.blocks.length && m.dots.length ? { ...m, dots: NOWHERE } : m)
+    }
+    return out
+  }, [drawnMarks, proofs])
+  /** 整段换掉的各处。 */
+  const pressed = useMemo(() => {
+    const out = new Map<string, Figure>()
+    if (after) for (const c of changes) {
+      const figure = proofs.get(c.id) === 'crop' && pressedAt(doc, v, c)
+      if (figure) out.set(c.id, figure)
+    }
+    return out
+  }, [after, doc, v, changes, proofs])
   const places = useRef(regions)
   places.current = regions
   const [patches] = useRegions(doc, shown, layers, file, 'old', true, here)
@@ -709,8 +731,14 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       const o = list.find((x) => x !== c && holds(x) && area(regions.get(x.id)!) > area(regions.get(c.id)!))
       if (o) out.set(c.id, o.id)
     }
+    // 同一段里的几处一起换
+    const middle = (l: Region['lines'][number], page: number, rs: Region[]) => rs.some((r) => r.page === page && r.lines.some((b) => (l.x0 + l.x1) / 2 > b.x0 && (l.x0 + l.x1) / 2 < b.x1 && (l.y0 + l.y1) / 2 > b.y0 && (l.y0 + l.y1) / 2 < b.y1))
+    for (const [id, { before }] of pressed) {
+      if (out.has(id)) continue
+      for (const c of changes) if (c.id !== id && !out.has(c.id) && regions.get(c.id)?.length && regions.get(c.id)!.every((r) => r.lines.every((l) => middle(l, r.page, before)))) out.set(c.id, id)
+    }
     return out
-  }, [after, changes, regions, marks])
+  }, [after, changes, regions, marks, pressed])
 
   const crops = useMemo(() => changes.filter((c) => marks.get(c.id)?.crop && regions.get(c.id)?.length && !outer.has(c.id)), [outer])
   const growth = useGrowth(doc, v, crops)
@@ -730,7 +758,27 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   const block = told?.block ?? same
   const swapped = (rs?: Region[]) => !!rs && !!told?.gone(rs)
   const seated = useMemo(() => (told ? new Map([...regions].map(([id, rs]) => [id, told.view(rs, id)])) : regions), [told, regions])
-  const noted = useMemo(() => (told ? notes.map((x) => ({ ...x, regions: x.a.kind === 'text' ? told.view(x.regions) : told.shift(x.regions) })) : notes), [told, notes])
+  /** 换成新版的那一段里，新版上的几行现在画在哪里。 */
+  const settledAt = (id: string, figure: Figure, own: Region[]) =>
+    figure.before.flatMap((b, k) => landed(figure, k, taller(id, k), shift([b])[0], sizes[b.page - 1], own))
+  /** 只改了样子的：字体、大小没变，看不出是哪几个字的，用点线标出来。 */
+  const dotted = (id: string, dots: Region[] = []) => {
+    const figure = pressed.get(id)
+    if (!figure) return shift(dots)
+    const seen = figure.added.some((r) => figure.text!.own.some((o) => o.page === r.page && o.lines.some((a) => r.lines.some((b) => Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.5 * (b.y1 - b.y0) && Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0)))))
+    return seen ? [] : settledAt(id, figure, carried(figure, dots, []))
+  }
+  /** 旧稿上的几行正好在换掉的一段里时，跟到新的字上。 */
+  const through = (rs: Region[]): Region[] | null => {
+    if (!pressed.size || !rs.length || swapped(rs)) return null
+    for (const [id, figure] of pressed) {
+      if (outer.has(id) || !rs.every((r) => r.lines.every((l) => figure.before.some((b) => b.page === r.page && l.y0 + l.y1 > 2 * b.lines[0].y0 && l.y0 + l.y1 < 2 * b.lines[0].y1 && l.x0 + l.x1 > 2 * b.lines[0].x0 && l.x0 + l.x1 < 2 * b.lines[0].x1)))) continue
+      const ids = changes.filter((c) => (c.id === id || outer.get(c.id) === id) && regions.get(c.id)?.some((g) => rs.some((r) => g.page === r.page && g.lines.some((l) => r.lines.some((k) => Math.min(l.y1, k.y1) - Math.max(l.y0, k.y0) > 0.4 * (k.y1 - k.y0) && Math.min(l.x1, k.x1) - Math.max(l.x0, k.x0) > 0.004))))).map((c) => c.id)
+      return settledAt(id, figure, carried(figure, rs, ids))
+    }
+    return null
+  }
+  const noted = useMemo(() => (told || pressed.size ? notes.map((x) => ({ ...x, regions: (x.a.kind === 'text' && through(x.regions)) || (told ? (x.a.kind === 'text' ? told.view(x.regions) : told.shift(x.regions)) : x.regions) })) : notes), [told, notes, pressed, outer, growth, sizes])
 
   const numbers = useMemo(() => numbersOf(doc, v), [doc, v])
   const names = useMemo(() => groupsOf(doc, v), [doc, v])
@@ -934,7 +982,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     const picked = grouping && note()
     if (picked) return { note: picked }
     // 一处在另一处里面时，取小的
-    const over = [...seated].filter(([id, rs]) => [...rs, ...framed(id)].some((r) => hits(r, p.page, p.x, p.y)))
+    const over = [...seated].filter(([id, rs]) => [...(pressed.has(outer.get(id) ?? id) ? [] : rs), ...framed(id)].some((r) => hits(r, p.page, p.x, p.y)))
     if (over.length) return { change: over.map(([id, rs]) => ({ id, size: area(rs) })).sort((a, b) => a.size - b.size)[0].id }
     const a = note()
     return a ? { note: a } : null
@@ -1109,8 +1157,18 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return null
     const spoken = told && readTold(range)
     if (spoken) return spoken
-    // 在改写处选中时，只取新文字
     const common = range.commonAncestorContainer
+    // 换成新版的一段里选的，回到旧稿上那几个字；新写的字算在那处修改上
+    const print = (range.startContainer.parentElement ?? el).closest<HTMLElement>('.print')?.closest<HTMLElement>('.mark')
+    const figure = print && pressed.get(print.dataset.change!)
+    if (figure) {
+      const picked = [...new Set([...print.querySelectorAll<HTMLElement>('.print span')].filter((s) => range.intersectsNode(s) && !(s.contains(range.endContainer) && !range.endOffset) && !(s.contains(range.startContainer) && range.startOffset >= s.textContent!.trimEnd().length)).map((s) => figure.text!.words[Number(s.dataset.w)]))]
+      const ids = [...new Set(picked.flatMap((w) => (!w.old && w.by ? [w.by] : [])))]
+      const rects = regionsToRects(ids.length ? ids.flatMap((id) => regions.get(id) ?? []) : rowsOf(picked.flatMap((w) => w.old ?? [])))
+      const quote = tidy(picked.map((w) => w.text).join(''))
+      return quote && rects.length ? { quote, rects } : null
+    }
+    // 在改写处选中时，只取新文字
     const inside = (common instanceof Element ? common : common.parentElement)?.closest('.patch') && range.cloneContents()
     if (inside) inside.querySelectorAll('.del').forEach((e) => e.remove())
     const owner = inside && (common instanceof Element ? common : common.parentElement)!.closest<HTMLElement>('.mark')?.dataset.change
@@ -1194,7 +1252,17 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
 
   /** 修改框：重排过的地方围住新文字，其余围住原文。 */
   const framed = (id: string): Region[] => {
-    if (outer.has(id)) return []
+    const own = outer.get(id) ?? id
+    const whole = pressed.get(own)
+    if (whole && !swapped(regions.get(own))) {
+      const at = id === own ? v : variant(doc, v, changes.find((c) => c.id === id)!, changes.find((c) => c.id === id)!.chosen)
+      const c = at?.changes.find((x) => x.id === id)
+      const rs = settledAt(own, whole, id === own ? whole.text!.own : ((at && c && placedAt(doc, at, c, whole.fresh, 'new', false)) || []))
+      // 整句删掉的，标在原来那里挨着的词上
+      const near = rs.length || id === own ? rs : settledAt(own, whole, carried(whole, regions.get(id) ?? [], []))
+      return near.length ? near : shift(whole.before).map((r, k) => grown(r, taller(own, k), sizes[r.page - 1][1]))
+    }
+    if (outer.has(id) && !whole) return []
     if (swapped(regions.get(id))) return seated.get(id)!
     const mark = after ? marks.get(id) : null
     const blocks = setOf(mark ?? undefined)
@@ -1210,11 +1278,13 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     if (!edge) return []
     const [w, h] = sizes[n - 1].map((s) => s * scale)
     return [
-      ...(clean ? [] : margins(changes, seated, file, n, faces, scale)).map((m) => ({ x: m.left ? edge.left * w - 8 - m.at - m.wide : edge.right * w + 8 + m.at, y: m.y * h - 10, width: m.wide, height: 20 })),
+      ...(clean ? [] : margins(changes, seats, file, n, faces, scale)).map((m) => ({ x: m.left ? edge.left * w - 8 - m.at - m.wide : edge.right * w + 8 + m.at, y: m.y * h - 10, width: m.wide, height: 20 })),
       ...noted.flatMap(({ a, regions: [r] }) => (a.kind !== 'note' && r?.page === n && numbers.has(a.id) ? [{ x: edge.left * w - (faces.has(a.author ?? '') ? 62 : 40), y: r.lines[0].y0 * h, width: faces.has(a.author ?? '') ? 50 : 28, height: 14 }] : []))
     ]
   }
 
+  /** 各处修改现在的位置，页边的记号跟着它。 */
+  const seats = pressed.size ? new Map([...seated].map(([id, rs]) => [id, pressed.has(outer.get(id) ?? id) ? framed(id) : rs])) : seated
   const scrollTop = () => scroller.current?.scrollTop ?? 0
   const opened = open?.side === side ? changes.find((c) => c.id === open.change) : undefined
   /** 一处修改现在画在哪里。 */
@@ -1222,7 +1292,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   const openedAt = opened && drawnAt(opened.id)
   const peeked = fresh || open?.change === peek ? undefined : changes.find((c) => c.id === peek && !swapped(regions.get(c.id)) && c.candidates[c.chosen]?.trim() && (pictured(c) || cramped(setOf(marks.get(c.id)))))
   const peekAt = peeked && drawnAt(peeked.id)
-  const drafted = useMemo(() => (draft ? (draft.kind === 'text' ? seat : shift)(rectsToRegions(draft.rects)) : []), [draft?.rects, draft?.kind, seat])
+  const drafted = useMemo(() => (draft ? ((draft.kind === 'text' && through(rectsToRegions(draft.rects))) || (draft.kind === 'text' ? seat : shift)(rectsToRegions(draft.rects))) : []), [draft?.rects, draft?.kind, seat, pressed, growth])
   const formulas = useCallback((n: number) => printed(file!, n, scale, tone), [file, scale, tone])
   const busy = v.status === 'writing' || v.status === 'compiling'
 
@@ -1271,11 +1341,11 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
                     {after &&
                       changes.map((c) => {
                         const m = marks.get(c.id)
-                        if (!m || !regions.get(c.id)?.some((r) => r.page === n) || swapped(regions.get(c.id))) return null
+                        if (!m || !(pressed.get(c.id)?.before ?? regions.get(c.id))?.some((r) => r.page === n) || swapped(regions.get(c.id)) || pressed.has(outer.get(c.id) ?? '')) return null
                         return (
                           <div key={c.id} className="mark" data-change={c.id} style={{ '--tint': tintOf(c) } as any}>
                             {!beneath(c) && <Typeset blocks={told ? setOf(m).map(block) : m.blocks} page={n} scale={scale} size={size} />}
-                            {m.crop && !outer.has(c.id) && regions.get(c.id)!.map((r, k) => r.page === n && <Swap key={k} doc={doc} v={v} c={c} inner={changes.filter((x) => outer.get(x.id) === c.id)} k={k} scale={scale} size={size} place={told ? shift : undefined} tall={taller(c.id, k)} ready={bump} />)}
+                            {m.crop && !outer.has(c.id) && (pressed.get(c.id)?.before ?? regions.get(c.id)!).map((r, k) => r.page === n && <Swap key={k} doc={doc} v={v} c={c} inner={changes.filter((x) => outer.get(x.id) === c.id)} k={k} scale={scale} size={size} place={told ? shift : undefined} tall={taller(c.id, k)} ready={bump} />)}
                           </div>
                         )
                       })}
@@ -1290,22 +1360,22 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
                       {seat(flawed).filter((r) => r.page === n).flatMap((r) => r.lines).map((l, k) => <rect key={k} className="flawed" x={l.x0 * size[0] - 2} y={l.y0 * size[1] - 1.5} width={(l.x1 - l.x0) * size[0] + 4} height={(l.y1 - l.y0) * size[1] + 3} rx={3} />)}
                       {lasso && <Highlight regions={shift(rectsToRegions([lasso]))} page={n} size={size} soft={false} area ink={penNow().ink} />}
                     </svg>
-                    <Numbers notes={noted} numbers={numbers} names={names} faded={leftOut} faces={faces} index={index} page={n} size={size} scale={scale} badges={clean ? [] : margins(changes, seated, file, n, faces, scale)} />
+                    <Numbers notes={noted} numbers={numbers} names={names} faded={leftOut} faces={faces} index={index} page={n} size={size} scale={scale} badges={clean ? [] : margins(changes, seats, file, n, faces, scale)} />
                     <svg ref={awake} className={`boxes ${after ? 'after' : ''} ${comparing ? 'by-line' : ''}`} viewBox={`0 0 ${size[0]} ${size[1]}`}>
                       {laid && changes.map((c) => regions.get(c.id)?.some((r) => r.page === n) && !swapped(regions.get(c.id)) && <Added key={`a${c.id}`} doc={doc} v={v} c={c} file={file} regions={regions.get(c.id)!} page={n} size={size} place={shift} />)}
                       {after &&
                         changes.map((c) => {
-                          const m = swapped(regions.get(c.id)) ? undefined : marks.get(c.id)
-                          const on = (list?: Region[]) => shift(list ?? []).filter((r) => r.page === n).flatMap((r) => r.lines)
+                          const m = swapped(regions.get(c.id)) || pressed.has(outer.get(c.id) ?? '') ? undefined : marks.get(c.id)
+                          const on = (list: Region[]) => list.filter((r) => r.page === n).flatMap((r) => r.lines)
                           return (
                             <g key={`m${c.id}`} data-mark={c.id} style={{ '--tint': tintOf(c) } as any}>
-                              {on(m?.cuts).map((l, i) => (
+                              {on(shift(m?.cuts ?? [])).map((l, i) => (
                                 <Fragment key={i}>
                                   <rect className="fade" x={l.x0 * size[0]} y={l.y0 * size[1]} width={(l.x1 - l.x0) * size[0]} height={(l.y1 - l.y0) * size[1]} />
                                   <line className="cut" {...strike(l, size)} />
                                 </Fragment>
                               ))}
-                              {on(m?.dots).map((l, i) => (
+                              {on(dotted(c.id, m?.dots)).map((l, i) => (
                                 <line key={`d${i}`} className="dots" x1={l.x0 * size[0]} x2={l.x1 * size[0]} y1={l.y1 * size[1]} y2={l.y1 * size[1]} />
                               ))}
                             </g>
@@ -1313,7 +1383,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
                         })}
                       {after &&
                         changes.map((c) =>
-                          marks.get(c.id)?.blocks.length && !swapped(regions.get(c.id))
+                          marks.get(c.id)?.blocks.length && !swapped(regions.get(c.id)) && !pressed.has(outer.get(c.id) ?? '')
                             ? seated
                                 .get(c.id)
                                 ?.filter((r) => r.page === n)
@@ -1358,7 +1428,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
                       }}
                     />
                     {!clean &&
-                      margins(changes, seated, file, n, faces, scale).map(({ c, y, left, badge, people, at }) => {
+                      margins(changes, seats, file, n, faces, scale).map(({ c, y, left, badge, people, at }) => {
                         const from = (d: number) => ({ [left ? 'right' : 'left']: `calc(${(left ? 1 - file.edges[n - 1].left : file.edges[n - 1].right) * 100}% + ${8 + at + d}px)`, top: `${y * 100}%` })
                         return (
                           <Fragment key={c.id}>

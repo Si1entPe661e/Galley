@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- After shows a change the way TeX prints it. Plain wording is still edited in place, with the old words crossed out. When a sentence uses a command from your paper, a package or a special symbol, its paragraph comes from the new PDF once that is ready, with the new words highlighted
+- Colors, capitals and larger sizes show in After too. Before, there was only a dotted line under the old words
+
 ## 0.7.3 - 2026-12-27
 
 - The Translate button is always there, also when a paper is in your native language or you haven't chosen one. Papers in your own language are translated into English

@@ -25,7 +25,7 @@ function picked(): Swept | null {
   const boxes = [...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1)
   if (!boxes.length) return null
   // 前后各带一段，一个词才知道是哪个意思
-  const block = el.closest('.textLayer, .patch, p, li, pre') ?? el
+  const block = el.closest('.textLayer, .patch, .print, p, li, pre') ?? el
   const [before, after] = [document.createRange(), document.createRange()]
   before.selectNodeContents(block)
   before.setEnd(range.startContainer, range.startOffset)

@@ -256,6 +256,14 @@ export class TextIndex {
     return out
   }
 
+  /** 第 i 个词的每个字印在哪一截里。 */
+  bits(i: number): { c: string; item: Item }[] {
+    const p = this.pages[this.page[i]]
+    const out: { c: string; item: Item }[] = []
+    for (let k = this.from[i]; k < this.to[i]; k++) if (p.item[k] >= 0) out.push({ c: p.text[k], item: p.items[p.item[k]] })
+    return out
+  }
+
   private rare: Map<string, number> | null = null
 
   /** 由只出现一次的词串估计在哪一页，不必逐词比对全文。 */
@@ -613,6 +621,10 @@ const ENDED = /[.!?。！？][\s}'"”’]*(?:\\(?:end|label)\{[^{}]*\}[\s}]*)*$
 
 /** 字体原名对应本机的哪一款。 */
 const faceFor = (name: string) => FACES.find(([re]) => re.test(name))?.[1] ?? TIMES
+/** 看字体的原名：粗不粗、斜不斜、是不是等宽或小型大写。 */
+export const manner = (name: string) => [BOLD, SLANT, MONO, CAPS].map((re) => (re.test(name) ? 1 : 0)).join('')
+const MONO = /mono|courier|typewriter|consolas|menlo|inconsolata|^(?:CMTT|SFTT|LMMono|cmtt)|[tp]xtt/i
+const CAPS = /caps|^(?:CMCSC|SFCC|LMRomanCaps)|smallcap|-SC$/i
 const BOLD = /bold|black|heavy|medi|semib|^(?:CMBX|SFBX|CMSSBX)|-Bd|-B$|^Lin\w+T[BZ]/i
 const SLANT = /ital|obliq|slant|^(?:CMTI|CMSL|SFTI|SFSL)|-It$|^Lin\w+T[BZ]?[IO]$/i
 
@@ -626,6 +638,27 @@ function centred(file: PdfFile, index: TextIndex, { page, lines }: Region): [num
   const beside = (l: Line) => index.pages[page - 1].items.some((it) => it.str.trim() && it.x + it.w < l.x0 + 0.002 && it.x > left - 0.01 && Math.min(it.y + it.h, l.y1) - Math.max(it.y, l.y0) > 0.5 * (l.y1 - l.y0))
   const even = lines.every((l) => Math.abs((l.x0 + l.x1) / 2 - middle) < 0.012 && !beside(l))
   return even && lines.at(-1)!.x0 - left > 0.012 && right - lines.at(-1)!.x1 > 0.012 ? [left, right] : null
+}
+
+const named = new WeakMap<PdfFile, Map<number, Promise<Map<string, string>>>>()
+/** 一页上各个字体代号的原名。 */
+export function fontsOn(file: PdfFile, n: number): Promise<Map<string, string>> {
+  const pages = named.get(file) ?? new Map<number, Promise<Map<string, string>>>()
+  named.set(file, pages)
+  let p = pages.get(n)
+  if (!p) {
+    p = (async () => {
+      const page = await file.doc.getPage(n)
+      await page.getOperatorList()
+      const out = new Map<string, string>()
+      for (const { font } of (await file.index).pages[n - 1].items)
+        if (font && !out.has(font) && page.commonObjs.has(font)) out.set(font, String(page.commonObjs.get(font)?.name ?? '').replace(/^[A-Z]{6}\+/, ''))
+      return out
+    })()
+    pages.set(n, p)
+    p.catch(() => pages.delete(n))
+  }
+  return p
 }
 
 const fonts = new Map<string, Promise<unknown>>()
@@ -645,13 +678,12 @@ export async function typeOf(file: PdfFile, regions: Region[]): Promise<{ face: 
   const count = new Map<string, number>()
   let text = ''
   for (const { page: n, lines } of regions) {
-    const page = await file.doc.getPage(n)
-    await page.getOperatorList()
+    const names = await fontsOn(file, n)
     for (const it of index.pages[n - 1].items) {
       const [x, y] = [it.x + it.w / 2, it.y + it.h / 2]
       const letters = it.str.match(/[A-Za-z]/g)?.length
-      if (!letters || !it.font || !page.commonObjs.has(it.font) || !lines.some((l) => x >= l.x0 && x <= l.x1 && y >= l.y0 && y <= l.y1)) continue
-      const name = String(page.commonObjs.get(it.font)?.name ?? '').replace(/^[A-Z]{6}\+/, '')
+      const name = names.get(it.font ?? '')
+      if (!letters || name === undefined || !lines.some((l) => x >= l.x0 && x <= l.x1 && y >= l.y0 && y <= l.y1)) continue
       count.set(name, (count.get(name) ?? 0) + letters)
       text += it.str
     }

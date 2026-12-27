@@ -13,8 +13,8 @@ import { passagesFor } from './translation'
 // “修改后”沿用旧稿的版面，只在原处标出改动：
 //   删除        原字保留，划掉
 //   替换、新增  在框内重排，删去的字划掉，新的字着色；放不下时只排新文字
-//   只改格式    点状下划线
 //   公式、图表  框内换成新版的样子
+// 原处排的字和新版对不上、或者拿不准的，整段换成新版的样子，见 proof.ts。
 
 /** 框内重排的一段，长度单位为 pt。 */
 export interface Block {
@@ -43,6 +43,7 @@ export interface Block {
 
 export interface Mark {
   cuts: Region[]
+  /** 只改了样子的地方；排得出来时在 blocks 里已经看得见。 */
   dots: Region[]
   blocks: Block[]
   /** 换成重新排好的样子。 */
@@ -51,7 +52,7 @@ export interface Mark {
   opened?: { blocks: Block[]; room: Room }
 }
 
-const none: Mark = { cuts: [], dots: [], blocks: [], crop: false }
+export const none: Mark = { cuts: [], dots: [], blocks: [], crop: false }
 const HAN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
 
 /** 手动换行；公式里的不算。 */
@@ -99,6 +100,7 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
     const opened = tight ? await open(parts, raw, regions, file, type, heading(c.original)).catch(() => null) : null
     return { ...none, blocks, opened: opened ? { ...opened, blocks: over(opened.blocks) } : undefined }
   }
+  let same: Region[] = []
   const changed = parts.filter((p) => p.kind !== 'same' && (raw ? p.text.trim() : visible(p.text)))
   if (!c.over && changed.every((p) => p.kind === 'del')) {
     const spots = inPlace(await file.index, c.original, raw, parts, regions, changed.length > 0)
@@ -106,6 +108,7 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
     const shown = !changed.length && (pictured(c) ? slight(c.original) !== slight(text) : restyled(parts))
     if (!changed.length && !shown) return { ...none, dots: spots ?? regions }
     if (spots && changed.length) return { ...none, cuts: spots }
+    if (!changed.length) same = spots ?? regions
   }
   if (pictured(c)) return { ...none, crop: true }
   if (raw) return set(settle(parts), regions, { face: file.face, look: '' })
@@ -115,7 +118,7 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
   if (!c.over && regions.flatMap((r) => index.inside(r)).length > 2 * words(c.original).length + 15) return { ...none, dots: regions }
   learn(file, index, was, regions[0].page)
   const [wide, type] = await Promise.all([c.over ? regions : widen(file, regions), typeOf(file, regions)])
-  return set(settle(diff(patched(was, now), patched(now, was))), wide, type)
+  return { ...(await set(settle(diff(patched(was, now), patched(now, was))), wide, type)), dots: same }
 }
 
 const CITED = /\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/
@@ -192,6 +195,31 @@ export const labelsOf = (file: PdfFile): Map<string, string> => {
   if (!m) printed.set(file, (m = new Map()))
   return m
 }
+
+/** 排在原处的一截：印着的字，或者中间隔着的公式（大约几个字）。 */
+export type Said = { text: string; styled: boolean } | { gap: number }
+
+/** 选中的方案在原处排成了哪些字；有认不出来的命令或引用时为空。 */
+export function sayings(c: Change, file: PdfFile): Said[] | null {
+  const [was, now] = [legible(c.original), legible(c.candidates[c.chosen] ?? '')]
+  const out: Said[] = []
+  for (const node of render(patched(now, was), labelsOf(file))) {
+    if (node === null) continue
+    if (typeof node === 'string') {
+      out.push({ text: node, styled: false })
+      continue
+    }
+    const { className = '', children = '', dangerouslySetInnerHTML: inner } = node.props as { className?: string; children?: string; dangerouslySetInnerHTML?: { __html: string } }
+    if (/\b(?:cite|command)\b/.test(className)) return null
+    if (inner || node.type === 'sup' || className === 'bullet') out.push({ gap: inner ? inner.__html.replace(/<[^>]*>/g, '').length : 3 })
+    else out.push({ text: children, styled: /\bt[bitcs]\b/.test(className) })
+  }
+  return out
+}
+
+const notesOf = (s: string) => uncommented(s).match(FOOTNOTE)?.length ?? 0
+/** 字改了，不只是样子；多了或少了一条脚注也算。 */
+export const reworded = (c: Change) => diff(c.original, c.candidates[c.chosen] ?? '').some((p) => p.kind !== 'same' && visible(p.text)) || notesOf(c.original) !== notesOf(c.candidates[c.chosen] ?? '')
 
 const REFERENCE = /\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g
 const PAIRS: Record<string, string> = { '[': ']', '(': ')', '（': '）', '［': '］' }
@@ -410,6 +438,8 @@ function prepare(parts: DiffPart[], raw: boolean, file: PdfFile, look: string): 
   }
   bench.className = `patch bench ${look}`
   bench.lang = HAN.test(parts.map((p) => p.text).join('')) ? 'zh' : 'en'
+  // 只删了空白的，没有什么可划
+  parts = parts.filter((p) => p.kind !== 'del' || p.text.trim())
   const full = tokens(parts, raw, labels)
   return { full, clean: parts.some((p) => p.kind === 'del') ? tokens(parts.filter((p) => p.kind !== 'del'), raw, labels) : full }
 }

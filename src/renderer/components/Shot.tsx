@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Change, Doc, Version } from '../../shared/types'
 import { colour, useTone } from '../dark'
 import { type Figure, fitting, sizeOf, useFigure } from '../figure'
@@ -91,11 +91,35 @@ export function Swap({ doc, v, c, inner, k, scale, size: [pw, ph], place, tall =
   const { regions, fit } = fitting(figure, k, tall)
   const [left, right] = figure.room[k]
   return (
-    <div className={`crop ${left < right ? 'flush' : ''}`} style={{ left: `${l.x0 * 100}%`, top: `${l.y0 * 100}%`, width: (l.x1 - l.x0) * pw * scale, height: ((l.y1 - l.y0) * ph + tall) * scale }}>
-      <Shot file={figure.fresh} regions={regions} marks={figure.added} tone="add" scale={scale * fit} over={(r) => inner.map((x) => <Inner key={x.id} doc={doc} v={v} c={x} region={r} />)} />
+    <div className={`crop ${figure.text ? 'prose' : left < right ? 'flush' : ''}`} style={{ left: `${l.x0 * 100}%`, top: `${l.y0 * 100}%`, width: (l.x1 - l.x0) * pw * scale, height: ((l.y1 - l.y0) * ph + tall) * scale }}>
+      <Shot file={figure.fresh} regions={regions} marks={figure.added} tone="add" scale={scale * fit} over={(r) => (figure.text ? <Printed figure={figure} region={r} scale={scale * fit} /> : inner.map((x) => <Inner key={x.id} doc={doc} v={v} c={x} region={r} />))} />
     </div>
   )
 }
+
+const ruler = document.createElement('canvas').getContext('2d')!
+/** 换上的一段里看不见的字，用来选中。 */
+const Printed = memo(({ figure, region: { page, lines: [l] }, scale }: { figure: Figure; region: Region; scale: number }) => {
+  const [pw, ph] = figure.fresh.sizes[page - 1]
+  ruler.font = '100px Times'
+  return (
+    <div className="print">
+      {figure.text!.words.map(({ text, at }, i) => {
+        const wide = at.reduce((n, r) => n + r.w, 0)
+        let from = 0
+        return at.map((r, k) => {
+          // 断开的词，按两行各占的宽分字
+          const to = k === at.length - 1 ? text.length : from + Math.max(1, Math.round((text.trimEnd().length * r.w) / wide))
+          const part = text.slice(from, (from = to))
+          if (r.page !== page || r.y + r.h / 2 < l.y0 || r.y + r.h / 2 > l.y1 || r.x + r.w / 2 < l.x0 || r.x + r.w / 2 > l.x1) return null
+          const [w, h] = [r.w * pw * scale, r.h * ph * scale]
+          const own = (ruler.measureText(part.trimEnd()).width * h) / 100
+          return <span key={`${i} ${k}`} data-w={i} style={{ left: (r.x - l.x0) * pw * scale, top: (r.y - l.y0) * ph * scale, fontSize: h, transform: `scaleX(${own ? w / own : 1})` }}>{part}</span>
+        })
+      })}
+    </div>
+  )
+})
 
 /** 在另一处里面的修改：图已经包含它，只画出框。 */
 function Inner({ doc, v, c, region }: { doc: Doc; v: Version; c: Change; region: Region }) {

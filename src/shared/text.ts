@@ -355,3 +355,39 @@ export function lcs(a: string[], b: string[]): number[] {
   }
   return out
 }
+
+/** 同 lcs，只是新加的字尽量连成一片：两处新字之间夹着的几个字，在后面那处的末尾也有一样的，就对到那里去。 */
+export function matched(a: string[], b: string[]): number[] {
+  const out = lcs(a, b)
+  for (let i = 0; i < out.length; ) {
+    if (out[i] < 0) {
+      i++
+      continue
+    }
+    let e = i
+    while (e + 1 < out.length && out[e + 1] === out[e] + 1) e++
+    const last = out.slice(0, i).findLast((j) => j >= 0) ?? -1
+    const next = out.slice(e + 1).find((j) => j >= 0) ?? -1
+    const n = e - i + 1
+    if (out[i] > last + 1 && next - n > out[e] && b.slice(next - n, next).every((w, k) => w === b[out[i] + k])) for (let k = 0; k < n; k++) out[i + k] = next - n + k
+    i = e + 1
+  }
+  return out
+}
+
+/** 带连字符的词断在行末，就成了一个词：两边各有哪几个其实没有变。 */
+export function rejoined(a: string[], b: string[], pair: number[]): [Set<number>, Set<number>] {
+  const back = new Array<number>(b.length).fill(-1)
+  pair.forEach((j, i) => j >= 0 && (back[j] = i))
+  const out: [Set<number>, Set<number>] = [new Set(), new Set()]
+  const find = (p: string[], q: string[], to: number[], from: number[], [one, two]: Set<number>[]) => {
+    let j = 0
+    p.forEach((w, i) => {
+      if (to[i] >= 0) return void (j = to[i] + 1)
+      for (let k = j; k + 1 < q.length && from[k] < 0 && from[k + 1] < 0; k++) if (q[k] + q[k + 1] === w) return void (one.add(i), two.add(k).add(k + 1), (j = k + 2))
+    })
+  }
+  find(a, b, pair, back, out)
+  find(b, a, back, pair, [out[1], out[0]])
+  return out
+}

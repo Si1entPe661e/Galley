@@ -9,6 +9,7 @@ Object.assign(globalThis, { Worker: class {}, document: shell, window: new Proxy
 const { TextIndex } = await import('../src/renderer/pdf')
 const { locateChange } = await import('../src/renderer/locate')
 const { addedIn } = await import('../src/renderer/marks')
+const { agrees } = await import('../src/renderer/proof')
 
 const [W, H] = [600, 800]
 /** 印好的几页，每行 [文字, x, 基线]，字宽一律半个字号，汉字是一个字号。 */
@@ -217,4 +218,17 @@ test('一行以分式开头，分子不另算一行', async () => {
   const items = [at('Plot of the functions in both of the cases, where the first is given by the sum of', 60, 100, 10), at('8640', 62, 107.6, 7), at('n', 68, 117, 7), at('t and the second one by its limit.', 78, 112, 10)]
   const it = await TextIndex.build({ getPage: async () => ({ view: [0, 0, W, H], getTextContent: async () => ({ items }) }) } as any, [[W, H]])
   assert.deepEqual(found(it, 'Plot of the functions in both of the cases, where the first is given by the sum of $\\frac{8640}{n}t$ and the second one by its limit.').map(([x0, , y]) => [x0, y]), [[60, 92], [62, 104]])
+})
+
+test('原处排的和新 PDF 逐字核对：字、粗斜都要一样，公式只看大概多长', () => {
+  const print = (...runs: [string, string][]) => runs.flatMap(([text, font]) => [...text.replace(/\W/g, '').toLowerCase()].map((c) => ({ c, font })))
+  const plain = (text: string) => ({ text, styled: false })
+  const there = print(['It is known that ', 'R'], ['prices fall', 'B'], [' by ', 'R'], ['x2', 'M'], [' each year. Then', 'R'])
+  assert.ok(agrees([{ text: 'prices fall', styled: true }, plain(' by '), { gap: 2 }, plain(' each year.')], there))
+  assert.ok(!agrees([plain('prices fall by '), { gap: 2 }, plain(' each year.')], there), '新版是粗的')
+  assert.ok(!agrees([{ text: 'prices fall', styled: true }, plain(' by '), { gap: 2 }, plain(' each month.')], there), '字不一样')
+  assert.ok(!agrees([{ text: 'prices fall', styled: true }, plain(' by each year.')], there), '少了一条公式')
+  // 认不出时很快就停
+  const many = Array.from({ length: 60 }, () => [plain('a'), { gap: 1 }]).flat()
+  assert.ok(!agrees([...many, plain('b')], print(['a'.repeat(400), 'R'])))
 })

@@ -68,8 +68,11 @@ export function partsOf(c: Change): (keyof typeof PARTS)[] {
 /** 整段是一个标题。 */
 export const heading = (tex: string) => /^\s*\\(?:part|chapter|(?:sub)*(?:section|paragraph))\*?\s*[[{]/.test(tex)
 
+/** 不是一段话：图、表格、列表、单独成行的公式。 */
+export const staged = (s: string) => LIST.test(s) || complex(s)
+
 /** 看排好的样子才看得懂的修改。 */
-export const pictured = (c: Change) => c.file !== PLAIN && !defines(c) && [c.original, ...c.candidates].map(uncommented).some((s) => LIST.test(s) || complex(s))
+export const pictured = (c: Change) => c.file !== PLAIN && !defines(c) && [c.original, ...c.candidates].map(uncommented).some(staged)
 
 /** 旧稿的版面装不下这些改动，要看重新排好的：改了全文的版式，或者大半是整张的表格。 */
 export function relaid(changes: Change[]): boolean {

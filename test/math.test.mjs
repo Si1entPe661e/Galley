@@ -17,7 +17,13 @@ const seen = (page, i, side) =>
         const b = e.getBoundingClientRect()
         return { x0: (b.left - edge.left) / edge.width, x1: (b.right - edge.left) / edge.width, y0: (b.top - edge.top) / edge.height, y1: (b.bottom - edge.top) / edge.height }
       }
-      const boxes = [...host.querySelectorAll(`.boxes path[data-change="${id}"]:not(.rest)`)].map(rect)
+      const frames = [...host.querySelectorAll(`.boxes path[data-change="${id}"]:not(.rest)`)]
+      const boxes = frames.map(rect)
+      // 换成新版整段的，读框里那几个字
+      const printed = [...host.querySelectorAll('.print span')].filter((e) => {
+        const b = e.getBoundingClientRect()
+        return frames.some((f) => f.isPointInFill(new DOMPoint(b.left + b.width / 2, b.top + b.height / 2).matrixTransform(f.getScreenCTM().inverse())))
+      })
       if (!boxes.length) return []
       const text = (e) => {
         const copy = e.cloneNode(true)
@@ -27,7 +33,7 @@ const seen = (page, i, side) =>
       return [{
         page: Number(host.dataset.page),
         boxes,
-        text: [...host.querySelectorAll(`.mark[data-change="${id}"] .patch`)].map(text).join(' '),
+        text: [...host.querySelectorAll(`.mark[data-change="${id}"] .patch`)].map(text).join(' ') || printed.map((e) => e.textContent).join(''),
         size: parseFloat(getComputedStyle(host.querySelector(`.mark[data-change="${id}"] .patch`) ?? host).fontSize),
         look: host.querySelector(`.mark[data-change="${id}"] .patch`)?.className ?? '',
         raw: host.querySelectorAll('.patch .katex-error').length,
@@ -48,7 +54,8 @@ test('公式多、有图、有脚注的论文：每处都框得准，换上的�
     ['The equation holds for any sample size.', 'The equation holds for any sample size.\n\\[ \\sigma^2 = \\frac{1}{n} \\sum_{i=1}^{n} (x_i - \\bar{x})^2 \\]\nThis gives the spread.'],
     ['\\includegraphics[width=0.8\\linewidth]{wide.pdf}', '\\includegraphics[width=0.5\\linewidth]{wide.pdf}'],
     ['Orderings that visit the longest sequences first settle on a stable estimate well before the remaining sequences have been read, and the gap between the two schedules closes only after every sequence in the sample has been visited at least once.', 'Orderings that visit the longest sequences first settle on a steady estimate well before the remaining sequences have been read, and the gap between the two schedules closes only after every sequence in the sample has been visited at least once.'],
-    ['Its variance falls as the sequence grows.', 'Its variance falls as the sequence grows, and it does so at the same rate under both schedules once the longest sequences have been visited and the remaining ones are read in any order at all.']
+    ['Its variance falls as the sequence grows.', 'Its variance falls as the sequence grows, and it does so at the same rate under both schedules once the longest sequences have been visited and the remaining ones are read in any order at all.'],
+    ['The gap $x - y$ closes slowly.', 'The gap $\\widehat{x}$ closes rather slowly.']
   ]
   try {
     await page.locator('.pane .textLayer span').first().waitFor()
@@ -76,11 +83,11 @@ test('公式多、有图、有脚注的论文：每处都框得准，换上的�
       return now
     }
 
-    /** 没有改的一句现在在哪里。 */
+    /** 后面没有改的一段现在在哪里。 */
     const after = () => page.evaluate(() => {
       const host = document.querySelector('.page')
       const edge = host.getBoundingClientRect()
-      const at = [...host.querySelectorAll('.textLayer span')].find((s) => /^\s*The remainder/.test(s.textContent) || /remainder is/.test(s.textContent)).getBoundingClientRect()
+      const at = [...host.querySelectorAll('.textLayer span')].find((s) => /The three conditions/.test(s.textContent)).getBoundingClientRect()
       return { top: (at.top - edge.top) / edge.width, bottom: (at.bottom - edge.top) / edge.width, wide: edge.width / edge.height }
     })
     await view(page, 0)
@@ -97,16 +104,16 @@ test('公式多、有图、有脚注的论文：每处都框得准，换上的�
     assert.ok(note.boxes[0].y0 > 0.85 && note.boxes[0].y1 < 0.95, JSON.stringify(note.boxes))
 
     await view(page, 1)
-    // 自定义的命令画成公式，不露出源码
+    // 自定义的命令照新版印，不露出源码
     const [formula] = await settled('new', 1, (x) => x[0].text)
     assert.doesNotMatch(formula.text, /\\|risk|vect|method/)
     assert.match(formula.text, /Galley/)
     assert.equal(formula.raw, 0)
-    // 帽子有它该有的高度；删掉的公式也划掉
+    // 通用的公式在原处排：帽子有它该有的高度；删掉的公式也划掉
     const signs = await page.evaluate((id) => {
       const own = document.querySelector(`.pane[data-side="new"] .mark[data-change="${id}"] .patch`)
       return { hat: own.querySelector('.add .katex svg')?.getBoundingClientRect().height ?? 0, struck: getComputedStyle(own.querySelector('.del .katex')).backgroundImage }
-    }, await page.evaluate(() => window.ids[1]))
+    }, await settled('new', 9, (x) => x[0].text).then(() => page.evaluate(() => window.ids[9])))
     assert.ok(signs.hat > 1, JSON.stringify(signs))
     assert.match(signs.struck, /gradient/)
     // 标题仍是粗体，写长了就用右边的空白；居中的仍居中
@@ -119,10 +126,10 @@ test('公式多、有图、有脚注的论文：每处都框得准，换上的�
     // 新加的公式照原来的大小放，下面的内容让出地方
     const [added] = await settled('new', 5, (x) => x[0].drawn.length && x[0].drawn[0].y1 - x[0].drawn[0].y0 > 0.07)
     assert.ok(added.drawn[0].y1 - added.drawn[0].y0 > 0.07, JSON.stringify(added.drawn))
-    // 写长了的一句照原来的大小排，跟在后面的那句往下移，选得到的字也跟着
+    // 写长了的一句照原来的大小排，后面那段往下移，选得到的字也跟着
     await ui.shot('math-after')
     const [grown] = await settled('new', 8, (x) => x[0].text && x[0].boxes.at(-1).y1 - x[0].boxes[0].y0 > 0.035)
-    assert.ok(grown.size > 10.8, `${grown.size}`)
+    assert.match(grown.text, /in any order at all/)
     const now = await after()
     assert.ok(now.top - was.top > 0.02, JSON.stringify([was, now]))
     assert.ok(now.top * now.wide > grown.boxes.at(-1).y1 - 0.02, JSON.stringify([now, grown.boxes]))
