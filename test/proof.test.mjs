@@ -270,3 +270,46 @@ test('日期和作者放得下，旧的照样划掉；图注变长，不把旁�
     await ui.close()
   }
 })
+
+test('前面多了一节，后面的编号都变：旧稿上看时，句子、原文和方案都用旧稿的编号；删除线没有写批注，标题写改成了什么', { timeout: 150000 * slow }, async () => {
+  const ui = await launch({ language: 'zh' })
+  const { page } = ui
+  try {
+    await page.locator('.pane .textLayer span').first().waitFor()
+    await page.locator('.tools [aria-label="删除线"]').click()
+    await ui.select('reports the results')
+    await page.locator('.composer').waitFor()
+    await page.locator('.page').first().click({ position: { x: 5, y: 5 } })
+    await page.locator('.composer').waitFor({ state: 'detached' })
+    const [heading, sentence] = ['\\section{Empirical design}\\label{sec:method}', 'Section~\\ref{sec:results} reports the results.']
+    writeFileSync(join(ui.base, 'data/next.json'), JSON.stringify({ edits: [
+      { annotations: [1], file: 'sections/intro.tex', original: sentence, candidates: ['Section~\\ref{sec:results} presents the results.', 'The results are in Section~\\ref{sec:results}.'] },
+      { annotations: [], file: 'sections/method.tex', original: heading, candidates: [`\\section{Background}\nThe runway opened in the spring.\n\n${heading}`] }
+    ], replies: [] }))
+    await page.locator('.dock .primary').click()
+    let v
+    for (let i = 0; i < 300 * slow; i++) {
+      v = (() => { try { return saved(ui).versions[1] } catch {} })()
+      if (v?.status === 'ready' && !v.building) break
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    assert.equal(v?.buildError, undefined)
+    assert.ok(v.numbers && saved(ui).versions[0].numbers, '两份 PDF 的编号都存着')
+    await view(page, 1)
+    const { id } = v.changes.find((c) => c.original.trim() === sentence)
+    await until(page, id, (x) => /presents/.test(x.set) && !x.swapped, '原处排的')
+    // 和新版对过以后也还在原处
+    await new Promise((r) => setTimeout(r, 2500))
+    const now = await seen(page, id)
+    assert.deepEqual([now.swapped, /presents/.test(now.set), /Section 4/.test(now.set)], [0, true, false], JSON.stringify(now))
+    await page.locator('.rows .row').filter({ hasText: 'presents' }).click()
+    const panel = page.locator('.change-panel')
+    await panel.waitFor()
+    await page.waitForFunction(() => !/…/.test(document.querySelector('.change-panel .options').innerText))
+    assert.deepEqual((await panel.locator('.option .tex').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim()), ['Section 3 reports the results.', 'Section 3 presents the results.', 'The results are in Section 3.'])
+    assert.match(await panel.locator('header p').innerText(), /presents the results/)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})

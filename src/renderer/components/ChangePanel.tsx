@@ -6,29 +6,32 @@ import { authorsOf } from '../../shared/people'
 import { diff } from '../../shared/text'
 import type { Change, Doc, Version } from '../../shared/types'
 import { useTitles } from '../captions'
+import { briefOf } from '../brief'
 import { Icon } from '../icon'
-import { defines, pictured, useFigure, usePreviews, waiting } from '../figure'
+import { defines, pictured, useFigure, usePreviews, variant, waiting } from '../figure'
 import { PLAIN } from '../locate'
-import { labelsOf, learn, legible } from '../marks'
+import { legible } from '../marks'
 import { awake } from '../motion'
-import type { PdfFile } from '../pdf'
 import { cutOf, dropped } from '../sound'
-import { attempt, comparisonOf, get, namesOf, partway, set, sourcesOf, stepChange, tintOf, useApp } from '../state'
+import { attempt, basis, comparisonOf, get, namesOf, partway, set, sourcesOf, stepChange, tintOf, useApp, versionOf } from '../state'
 import { IconButton, Spinner, Stepper } from './controls'
 import { VersionName } from './LineKey'
 import { panes } from './panes'
+import { PrintedText } from './PrintedText'
 import { Fitted } from './Shot'
-import { TexText, TitleText } from './TexText'
+import { TitleText } from './TexText'
 import { Who } from './Who'
 
-export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { file: PdfFile; doc: Doc; version: Version; change: Change; wide: boolean; maxHeight: number }) {
+/** fresh 是这一处在页面上看到的是新排好的样子。 */
+export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { fresh: boolean; doc: Doc; version: Version; change: Change; wide: boolean; maxHeight: number }) {
   const at = version.changes.indexOf(change)
   // 比较或合起来看时只看，不改
   const { comparing, whole } = useApp(useShallow((s) => ({ comparing: !!comparisonOf(s), whole: !!s.compare?.whole })))
   // 还没有全部改完时也只看
   const fixed = comparing || whole || partway(version)
   const names = namesOf(doc, version, change)
-  const from = comparing ? sourcesOf(version, change) : null
+  const sources = sourcesOf(version, change)
+  const from = comparing ? sources : null
   const title = (ids: string[]) => <span className="versions-of">{ids.map((id) => <VersionName key={id} id={id} />)}</span>
   const [count, setCount] = useState(3)
   const [note, setNote] = useState('')
@@ -37,6 +40,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
 
   const comment = beside(askedOf(version, change.annotationIds)) || change.note
   const place = useTitles(doc, version, [change])(change)
+  const { was, now } = briefOf(change)
   // 命令的定义照原样显示
   const raw = change.file === PLAIN || defines(change)
   const read = raw ? (s: string) => s : legible
@@ -56,16 +60,10 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
   useEffect(() => {
     if (early) void attempt(window.api.preview(doc.id, version.id, change.id, change.chosen))
   }, [early, change.id])
-  const [labels, setLabels] = useState(() => labelsOf(file))
-  useEffect(() => {
-    let live = true
-    if (!raw)
-      void file.index.then((index) => {
-        learn(file, index, legible(change.original))
-        if (live) setLabels(new Map(labelsOf(file)))
-      })
-    return () => void (live = false)
-  }, [file, change.id])
+  // 编号跟着页面：旧稿上看的，新写的字也用旧稿的编号，旧稿上没有的才用自己那一版的
+  const pdfOf = (id?: string | null) => { const v = id ? versionOf(doc, id) : undefined; return v && basis(doc, v).pdf }
+  const old = pdfOf(version.parentId)
+  const of = (i: number) => [variant(doc, version, change, i)?.pdf, version.pdf, ...(sources?.candidates[i] ?? []).map(pdfOf)]
 
   const choose = (i: number) => void (fixed || attempt(window.api.choose(doc.id, version.id, change.id, i)))
   const roll = () => {
@@ -98,7 +96,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
     <section className={`change-panel glass ${fixed ? 'plain' : ''}`} style={{ '--tint': tintOf(change), maxHeight } as any} aria-label={tr('Options', '修改方案', '修改方案')}>
       <header>
         <Who ids={authorsOf(change)} />
-        <p>{comment || (place ? <TitleText {...place} /> : version.overall)}</p>
+        <p>{comment || (place ? <TitleText {...place} /> : version.overall || (raw ? now || was : <TitleText number="" tex={now || was} />))}</p>
         <nav>
           <IconButton command="changeBack" icon="chevron.left" label={tr('Previous', '上一处', '上一處')} size={0.7} onClick={() => stepChange(-1)} />
           <span>{at + 1}/{version.changes.length}</span>
@@ -109,7 +107,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
       <div ref={awake} className="options">
         <button className={`option original ${change.chosen < 0 ? 'chosen' : ''}`} aria-pressed={change.chosen < 0} onClick={() => choose(-1)}>
           <b>{from ? title(from.original) : (names?.original ?? tr('Original', '原文', '原文'))}<Check /></b>
-          <Look doc={doc} version={version} change={change} i={-1} on={drawn}><TexText parts={original} raw={raw} block={drawn} labels={labels} /></Look>
+          <Look doc={doc} version={version} change={change} i={-1} on={drawn}><PrintedText docId={doc.id} pdfs={[old, version.pdf]} parts={original} raw={raw} block={drawn} /></Look>
         </button>
         <div className={grid ? 'grid' : 'list'}>
           {parts.map((p, i) => (
@@ -122,7 +120,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
               onMouseLeave={() => setPeek(null)}
             >
               <b>{from ? title(from.candidates[i]) : (names?.candidates[i] ?? (whole ? tr('After', '修改后', '修改後') : i + 1))}<Check /></b>
-              {!dropped({ ...change, chosen: i }) && !cut ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><TexText parts={p.filter((x) => x.kind !== 'del')} raw={raw} block={drawn} labels={labels} /></Look> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
+              {!dropped({ ...change, chosen: i }) && !cut ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><PrintedText docId={doc.id} pdfs={fresh ? [...of(i), old] : [old, ...of(i)]} parts={p.filter((x) => x.kind !== 'del')} raw={raw} block={drawn} /></Look> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
             </button>
           ))}
           {Array.from({ length: change.rolling }, (_, i) => (
@@ -154,7 +152,7 @@ function Look({ doc, version, change, i, on, children }: { doc: Doc; version: Ve
   if (!on) return children
   if (figure) return i < 0 ? <Fitted file={figure.old} regions={figure.before} marks={figure.gone} tone="del" /> : <Fitted file={figure.fresh} regions={figure.after} marks={figure.added} tone="add" />
   // 正在排的先占住位置
-  return version.building || partway(version) || (i >= 0 && waiting(version, change, i)) ? <div className="drawing"><Spinner /></div> : children
+  return figure === undefined || version.building || partway(version) || (i >= 0 && waiting(version, change, i)) ? <div className="drawing"><Spinner /></div> : children
 }
 
 const Check = () => <span className="check"><Icon name="checkmark" size={0.6} /></span>

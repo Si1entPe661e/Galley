@@ -297,18 +297,18 @@ export function variant(doc: Doc, v: Version, c: Change, i: number): Version | n
 /** 第 i 个方案还要等排版。 */
 export const waiting = (v: Version, c: Change, i: number) => !get().compare && v.status === 'ready' && !!v.pdf && !!c.candidates[i]?.trim() && i !== c.chosen && !(choices(v, c, i).join() in v.builds)
 
-/** 第 i 个方案的图片；重新排版期间保留原来的。 */
-export function useFigure(doc: Doc, v: Version, c: Change, i: number, on = true): Figure | null {
-  const [figure, setFigure] = useState<Figure | null>(null)
+/** 第 i 个方案的图片；重新排版期间保留原来的。没有时为 null，还没有截好时没有值。 */
+export function useFigure(doc: Doc, v: Version, c: Change, i: number, on = true): Figure | null | undefined {
+  const [{ of, figure }, setFigure] = useState<{ of: string; figure: Figure | null }>({ of: '', figure: null })
   const at = on && i >= 0 ? variant(doc, v, c, i) : null
   const key = at ? `${at.pdf} ${at.synctex} ${versionOf(doc, v.parentId)?.synctex} ${c.id} ${i}` : ''
   useEffect(() => {
     if (!at) return
     let live = true
-    void figureOf(doc, at, at.changes.find((x) => x.id === c.id)!).then((f) => live && setFigure(f), () => {})
+    void figureOf(doc, at, at.changes.find((x) => x.id === c.id)!).catch(() => null).then((figure) => live && setFigure({ of: key, figure }))
     return () => void (live = false)
   }, [key])
-  return figure
+  return figure ?? (!key || of === key ? null : undefined)
 }
 
 /** 一处换上的图，第 k 块要在下面让出地方。 */

@@ -7,7 +7,7 @@ import type { Annotation, Doc, Version } from '../shared/types'
 // 只带过来一边有而另一边没有见过的，不取舍文字：两边都改了同一样东西时留这边的，那边的整份在备份里。
 
 /** 当下的状态，和可以重新算出来的。stays 只会从有到没有，见 steps.ts 里的 settle。 */
-const DERIVED = new Set(['seen', 'rolling', 'undo', 'redo', 'building', 'proofs', 'pdf', 'synctex', 'inputs', 'builds', 'knownErrors', 'buildError', 'late', 'stays'])
+const DERIVED = new Set(['seen', 'rolling', 'undo', 'redo', 'building', 'proofs', 'pdf', 'synctex', 'inputs', 'numbers', 'builds', 'knownErrors', 'buildError', 'late', 'stays'])
 /** 做过的事是不是一样；次序和空着的字段不算。 */
 const same = (...pair: unknown[]) => {
   const [a, b] = pair.map((x) => x && JSON.parse(JSON.stringify(x, (key, value) => (DERIVED.has(key) ? undefined : value))))

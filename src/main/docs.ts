@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promi
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { beside, interrupted, locale, many, series, shown, tr, unnamed } from '../shared/i18n'
-import { type Annotation, type Built, type Change, type Compared, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Progress, type Rect, type Reply, type Settings, type Span, type Trashed, type Version } from '../shared/types'
+import { type Annotation, type Built, type Change, type Compared, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Numbers, type Progress, type Rect, type Reply, type Settings, type Span, type Trashed, type Version } from '../shared/types'
 import { flattened } from '../shared/layers'
 import { common, compareSources, hunks, lineage, squash, tips } from '../shared/merge'
 import { textRects } from '../shared/sticky'
@@ -56,7 +56,7 @@ interface Entry {
   /** 正在边写边排的版本。 */
   presses: Map<string, Press>
   /** 先排出来的 PDF，以及排它时的源文件。 */
-  proofs: Map<string, { version: string; at: string; synctex: string | null; texts: Record<string, string>; files: Map<string, string>; key: string; up: number }>
+  proofs: Map<string, { version: string; at: string; synctex: string | null; numbers: Numbers | null; texts: Record<string, string>; files: Map<string, string>; key: string; up: number }>
   /** 版本 → 批注与分组每次改动前的样子，和撤销掉的。 */
   history: Map<string, { past: Notes[]; future: Notes[] }>
 }
@@ -902,6 +902,7 @@ export class Docs extends EventEmitter {
       // 编译的时候，文件夹里的已经写完、换上了
       if (v.pdf === pdf) Object.assign(v, { buildError: failure(r, known) }, made && { pdf: made })
     }
+    v.numbers = (await this.numbered(e, v.pdf, r)) ?? v.numbers
     v.knownErrors = r.errors.map(bare)
     if (v.changes.length && v.pdf) v.builds[key(v)] = built(v)
     // 没有编译出新的东西就不存：几台 Mac 都编译不成时，会轮流存下去
@@ -938,7 +939,13 @@ export class Docs extends EventEmitter {
   /** 收下编译的结果；was 是在这以前排了哪几章。 */
   private async stow(e: Entry, r: BuildResult, texts: Record<string, string>, was?: string[]): Promise<Built> {
     await this.learn(e, r)
-    return { pdf: r.pdf ? await e.store.put(r.pdf) : null, synctex: r.synctex ? await e.store.put(r.synctex) : null, inputs: parts(texts, r, was) }
+    const pdf = r.pdf ? await e.store.put(r.pdf) : null
+    return { pdf, synctex: r.synctex ? await e.store.put(r.synctex) : null, inputs: parts(texts, r, was), numbers: await this.numbered(e, pdf, r) }
+  }
+
+  /** 存下 PDF 上的编号，记着是哪一份 PDF 的：旧版换了 PDF，不会跟着换它。 */
+  private async numbered({ store }: Entry, pdf: string | null, r: BuildResult): Promise<string | undefined> {
+    return pdf && r.pdf && r.numbers ? store.put(JSON.stringify({ pdf, ...r.numbers })) : undefined
   }
 
   /** 选用的方案排出来以后要说的。记下的 knownErrors 不一定全，以前记的也没有命令名，拿它比以前再看一次上级。 */
@@ -1775,7 +1782,7 @@ export class Docs extends EventEmitter {
     await writeFile(at, sheet.pdf)
     if (sheet.synctex) await writeFile(`${at}.synctex`, sheet.synctex)
     if (!e.presses.has(v.id)) return void this.discard(e, pdf, at)
-    e.proofs.set(pdf, { version: v.id, at, synctex: sheet.synctex ? `${at}.synctex` : null, texts: sheet.texts, files: new Map(sheet.with.map((c) => [c.id, c.file])), key: sheet.key, up: sheet.up })
+    e.proofs.set(pdf, { version: v.id, at, synctex: sheet.synctex ? `${at}.synctex` : null, numbers: sheet.numbers, texts: sheet.texts, files: new Map(sheet.with.map((c) => [c.id, c.file])), key: sheet.key, up: sheet.up })
     v.proofs = [...(v.proofs ?? []).filter((p) => p.pdf !== pdf), { pdf, synctex: sheet.synctex && pdf, ids: sheet.with.map((c) => c.id), only: sheet.only }]
     this.trim(e, v)
     this.commit(e)
@@ -2214,16 +2221,34 @@ export class Docs extends EventEmitter {
       return sourceToPdf({ sha: sha256(pdf + proof.synctex), pdfFile: proof.at, synctexFile: proof.synctex, buildKey: proof.key, root: e.doc.root, up: proof.up, main: e.doc.main! }, file, at(start), at(end), size)
     }
     // 还没有选用的方案也排过，要用它自己的源码和 SyncTeX
-    const other = pdf && pdf !== v.pdf ? Object.entries(v.builds).find(([, b]) => b.pdf === pdf) : undefined
-    if (other) {
-      const chosen = other[0].split(',').map(Number)
-      const changes = v.changes.map((c, i) => ({ ...c, chosen: chosen[i] }))
-      v = { ...v, ...other[1], sources: await e.store.putAll(this.applied(await this.origin(e, v), changes)) }
-    }
+    const other = pdf && pdf !== v.pdf ? await this.other(e, v, pdf) : undefined
+    if (other) v = { ...v, ...other.build, sources: await e.store.putAll(other.texts) }
     if (!v.pdf || !v.synctex || !v.sources[file]) return []
     const text = await e.store.text(v.sources[file])
     const line = (o: number) => text.slice(0, o).split('\n').length
     return sourceToPdf(await this.sync(e, v), file, line(start), line(end), size)
+  }
+
+  /** 选了别的方案时排的那份，和它的源码。 */
+  private async other(e: Entry, v: Version, pdf: string): Promise<{ build: Built; texts: Record<string, string> } | undefined> {
+    const hit = Object.entries(v.builds).find(([, b]) => b.pdf === pdf)
+    if (!hit) return
+    const chosen = hit[0].split(',').map(Number)
+    return { build: hit[1], texts: this.applied(await this.origin(e, v), v.changes.map((c, i) => ({ ...c, chosen: chosen[i] }))) }
+  }
+
+  async numbers(id: string, pdf: string): Promise<{ texts: Record<string, string>; numbers: Numbers | null }> {
+    const e = this.entry(id)
+    const written = (texts: Record<string, string>) => Object.fromEntries(Object.entries(texts).filter(([p]) => /\.(tex|ltx|tikz)$/i.test(p)))
+    const proof = e.proofs.get(pdf)
+    if (proof) return { texts: written(proof.texts), numbers: proof.numbers }
+    const v = all(e.doc).find((x) => x.pdf === pdf) ?? all(e.doc).find((x) => Object.values(x.builds).some((b) => b.pdf === pdf))
+    if (!v) return { texts: {}, numbers: null }
+    const other = v.pdf === pdf ? undefined : await this.other(e, v, pdf)
+    const texts = this.used(e, [v], other?.texts ?? (await e.store.texts(v)))
+    const { numbers } = other?.build ?? v
+    const kept = numbers ? await e.store.text(numbers).then(JSON.parse, () => null) : null
+    return { texts: written(texts), numbers: kept?.pdf === pdf ? kept : null }
   }
 
   // 写回与导出
@@ -2423,7 +2448,7 @@ const laid = (doc: Doc, v: Version) => (doc.main && v.inputs?.includes(doc.main)
 const part = (doc: Doc, v: Version, p: string) =>
   p === doc.main || !/\.(tex|ltx|tikz)$/i.test(p) || (laid(doc, v)?.includes(p) ?? (!doc.inputs || doc.inputs.includes(p) || !(p in doc.versions[0].sources) || doc.versions.some((x) => x.origin === 'edit' && x.changes.some((c) => c.file === p))))
 
-const built = ({ pdf, synctex, inputs, buildError }: Built): Built => ({ pdf, synctex, inputs, buildError })
+const built = ({ pdf, synctex, inputs, numbers, buildError }: Built): Built => ({ pdf, synctex, inputs, numbers, buildError })
 
 /** 没有 PDF 时说为什么；有的话，只说 known 里没有的错误。 */
 const failure = (r: BuildResult, known: string[]) => unseen(r.errors, known)[0] ?? (r.pdf ? undefined : (r.errors[0] ?? tr('Couldn’t compile', '编译失败', '編譯失敗')))

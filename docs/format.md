@@ -13,7 +13,7 @@ Read this before you change `Doc` in `src/shared/types.ts`, or any type used in 
 | | |
 | --- | --- |
 | `main-3b1eb1.json` | The record of one PDF: its `Doc`. The name ends in the first six digits of the SHA-256 of the PDF's path. If the PDF's name is longer than 230 characters, only the first 200 are used |
-| `objects/` | TeX files, PDFs, SyncTeX and pictures. Each is named by the SHA-256 of its contents and never changes |
+| `objects/` | TeX files, PDFs, SyncTeX, the numbers in a PDF and pictures. Each is named by the SHA-256 of its contents and never changes |
 | `backup/main-3b1eb1/` | Earlier copies of the record |
 | `.gitignore` | Keeps the folder out of Git. If you edit it, Galley leaves it as you had it |
 
@@ -38,7 +38,7 @@ A record starts with two numbers.
 | 1 | 0.5.4 to 0.6.4 | 0.5.8: `pen`, `ink`. 0.5.9: `groups`, `asked`. 0.5.12: `inputs`, `pace`, `late`, `proofs`. 0.6.0: `trash`. 0.6.2: `wrote`, `starts`, `round`, `spot`, `undo`, `redo`, and `note` as a `kind` |
 | 2 | 0.7.0 | `format`, `needs`, `people`, `author`, `saves`, and `inputs` on the versions and `builds` where `\includeonly` leaves chapters out |
 | 3 | 0.7.1 | `stays` and `back` on versions |
-| 4 | 0.7.5 | `buildError` on `builds` |
+| 4 | 0.7.5 | `numbers` on versions and `builds`, and `buildError` on `builds` |
 
 Records in format 1 have neither number, and the releases that write them don't check for one.
 
@@ -69,7 +69,7 @@ The rules below are what older releases can live with.
 
 **`sources` is for text.** It maps paths to objects in UTF-8. A byte that isn't UTF-8 is kept as one character, U+EE00 plus the byte, and `disk.ts` turns it back when the file is written. If most of a file is in another encoding, such as Latin-1 or GBK, that goes for every byte above 0x7F. Text Galley adds to such a file has its accents written the TeX way, `{\'e}` for é. Figures would need a field of their own.
 
-**Some places don't last.** `proofs`, `building`, `rolling`, `undo` and `redo` start over when a paper is opened, and `Rect`, `Conflict` and `Trashed` are built again when things change. Don't keep anything there that has to survive. A field that a version and an entry in its `builds` both have, such as `inputs`, has to describe the PDF: 0.6.4 and earlier copy one over the other when someone picks another option.
+**Some places don't last.** `proofs`, `building`, `rolling`, `undo` and `redo` start over when a paper is opened, and `Rect`, `Conflict` and `Trashed` are built again when things change. Don't keep anything there that has to survive. A field that a version and an entry in its `builds` both have, such as `inputs`, has to describe the PDF: 0.6.4 and earlier copy one over the other when someone picks another option. 0.7.0 to 0.7.4 copy only the fields they know, so the object `numbers` points to says which PDF it belongs to.
 
 ## Versions edited in place
 

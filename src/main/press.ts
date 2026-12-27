@@ -1,7 +1,7 @@
 import { availableParallelism } from 'node:os'
 import { basename } from 'node:path'
 import { pictured } from '../shared/looks'
-import type { Change, Engine } from '../shared/types'
+import type { Change, Engine, Numbers } from '../shared/types'
 import { type Labels, type Spot, excerpt, labelsIn } from './excerpt'
 import { type BuildResult, climb, compile, leftovers, patience, unseen } from './tex'
 
@@ -17,6 +17,7 @@ const sum = (texts: Record<string, string>) => JSON.stringify(texts)
 export interface Sheet {
   pdf: Buffer
   synctex: Buffer | null
+  numbers: Numbers | null
   /** 排的时候有哪几处修改。 */
   with: Change[]
   /** 看得到哪几处；全文的没有这一项。 */
@@ -218,7 +219,7 @@ export class Press {
     this.misses = 0
     // 没有读到的文件，排出来的不是它
     const good = mine.filter((c) => !this.faults.has(c.file) && (c.file === this.job.main || !r.inputs.length || (r.inputs.includes(c.file) && !r.left.includes(c.file))))
-    if (good.length && r.pdf) await this.job.show({ pdf: r.pdf, synctex: r.synctex, with: all, only: good.map((c) => c.id), texts, key: `${this.job.id}-draft`, up: this.up })
+    if (good.length && r.pdf) await this.job.show({ pdf: r.pdf, synctex: r.synctex, numbers: r.numbers, with: all, only: good.map((c) => c.id), texts, key: `${this.job.id}-draft`, up: this.up })
   }
 
   private blame(file: string, error: string) {
@@ -253,7 +254,7 @@ export class Press {
       return false
     }
     const fresh = unseen(r.errors, known)
-    if (r.pdf && !fresh.length) await this.job.show({ pdf: r.pdf, synctex: r.synctex, with: now, texts, key: id, up: this.up })
+    if (r.pdf && !fresh.length) await this.job.show({ pdf: r.pdf, synctex: r.synctex, numbers: r.numbers, with: now, texts, key: id, up: this.up })
     // 歇一会儿，给别的程序留出余地
     if (this.changes === now) return false
     await new Promise((r2) => setTimeout(r2, Math.min(r.took, 20000)))

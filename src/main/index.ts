@@ -339,7 +339,7 @@ async function installUpdate() {
 }
 
 /** 只是读取，次数又多，出错才记。 */
-const QUIET = /^(pickMenu$|get|read|list|translate|captions$|macros$|checkSetup$|sourceRects$|markSeen$|browse$|look$)/
+const QUIET = /^(pickMenu$|get|read|list|translate|captions$|macros$|checkSetup$|numbers$|sourceRects$|markSeen$|browse$|look$)/
 
 const handlers: Record<string, (...a: any[]) => unknown> = {
   openFolderDialog: pickFolder,
@@ -453,6 +453,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   preview: (id, v, c, i) => docs.preview(id, v, c, i),
   markSeen: (id, v, c) => docs.markSeen(id, v, c),
   reroll: (id, v, c, n, note) => docs.reroll(id, v, c, n, note),
+  numbers: (id, pdf) => docs.numbers(id, pdf),
   sourceRects: (id, v, f, s, e, size, pdf) => docs.sourceRects(id, v, f, s, e, size, pdf),
   setMain: (id, m) => docs.setMain(id, m),
   listTex: (id) => docs.listTex(id),

@@ -3,11 +3,12 @@ import { chmod, copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, r
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { many, tr } from '../shared/i18n'
-import { ENGINES, type Engine, type Rect } from '../shared/types'
+import { ENGINES, type Engine, type Numbers, type Rect } from '../shared/types'
 import { encode, readTex } from './disk'
 import { handy, run, which } from './env'
 import { CACHE, OLD_CACHE } from './home'
 import { log } from './log'
+import { numbersIn } from './numbers'
 import { type Sync, parse, view } from './synctex'
 
 const AUX =
@@ -422,6 +423,8 @@ async function fill(dir: string, sources: Record<string, string>): Promise<void>
 export interface BuildResult {
   pdf: Buffer | null
   synctex: Buffer | null
+  /** PDF 上各个标签与文献的编号。 */
+  numbers: Numbers | null
   errors: string[]
   /** 编译时读到的源文件，相对文件夹的路径。 */
   inputs: string[]
@@ -536,7 +539,7 @@ async function build(
   sources: Record<string, string>,
   { limit = patience(), signal, once, mirrored, up = climb(main, sources), aux = {} }: BuildOptions
 ): Promise<BuildResult> {
-  const none = { pdf: null, synctex: null, errors: [], inputs: [], left: [], cut: true, late: false, took: 0 }
+  const none = { pdf: null, synctex: null, numbers: null, errors: [], inputs: [], left: [], cut: true, late: false, took: 0 }
   if (signal?.aborted) return none
   const dir = mirrorOf(key, root, up)
   // 记录坏了才会有完整路径，或者爬到编译目录外面去的，都不要
@@ -604,6 +607,8 @@ async function build(
     // 中途停掉时可能只写了一半
     pdf: !late && pdf && whole(pdf) ? pdf : null,
     synctex: await readFile(syncFile).catch(() => null),
+    // 只排一遍的，印的是上次留下的编号
+    numbers: numbersIn(once ? aux : await remains(cwd, stem)),
     errors,
     ...(await inputsOf(stem, cwd, dir, up)),
     cut: late || /Emergency stop\.|==> Fatal error occurred|TeX capacity exceeded|That makes 100 errors/.test(said),

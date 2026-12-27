@@ -15,8 +15,9 @@ import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, Unreadable
 import { PLAIN, holding, placed, placedAt, touching } from '../locate'
 import { spelled } from '../../shared/passages'
 import { type Bent, back, down as sink, moved, up as rise } from '../../shared/warp'
-import { type Block, type Mark, addedIn, borrow, cramped, labelsOf, markAt, marked, none, typeset } from '../marks'
+import { type Block, type Mark, addedIn, borrow, cramped, markAt, marked, none, typeset } from '../marks'
 import { pressedAt, useProofs } from '../proof'
+import { labelsOf, learn, learned, stale } from '../references'
 import { LineKey, lineStyle } from './LineKey'
 import { cutOf, fall, fell } from '../sound'
 import { resettle } from '../resettle'
@@ -553,7 +554,8 @@ const FLAWED = words('This paper look at what happens to the housing prices when
 
 /** 上级版本没有自己的 PDF 时，它的改动直接排成正文。 */
 function Patch({ c, regions, file, page, scale, size, place }: { c: Change; regions: Region[]; file: PdfFile; page: number; scale: number; size: [number, number]; place: (b: Block) => Block }) {
-  const blocks = useMemo(() => typeset([{ kind: 'same', text: c.candidates[c.chosen] }], c.file === PLAIN, regions, file), [c.id, c.chosen, regions, file])
+  const labels = labelsOf(file)
+  const blocks = useMemo(() => (learned(file) ? typeset([{ kind: 'same', text: c.candidates[c.chosen] }], c.file === PLAIN, regions, file) : []), [c.id, c.chosen, regions, file, labels])
   return <Typeset blocks={blocks.map(place)} page={page} scale={scale} size={size} />
 }
 
@@ -643,6 +645,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   }, [doc, v, changes, !fresh || patched])
   /** 从新排好的 PDF 上又读到了几次引用的编号。 */
   const [learnt, setLearnt] = useState(0)
+  useEffect(() => void (file && learn(file).then(() => setLearnt((n) => n + 1))), [file, !!file && stale(file)])
   const [regions, sure] = useRegions(doc, v, stacked ? stacked.map((x) => x.at) : changes, file, shows, fresh && patched, here)
   const quiet = fresh || (split && !after)
   const drawnMarks = useMarks(quiet ? NONE : stacked ? stacked.map((x) => ({ ...x.look, over: x.over })) : changes, file, regions, here, !after, learnt)
@@ -1499,7 +1502,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
           })() : null}
           {opened && openedAt
             ? popover(opened.id, openedAt, Math.min(pictured(opened) ? 680 : opened.candidates.length + opened.rolling > 1 && !split ? 760 : 460, box.w - 24 - rail), (h) => (
-                <ChangePanel file={file} doc={doc} version={v} change={opened} wide={!split && box.w > 700} maxHeight={h} />
+                <ChangePanel fresh={fresh || !!marks.get(opened.id)?.crop} doc={doc} version={v} change={opened} wide={!split && box.w > 700} maxHeight={h} />
               ))
             : null}
           {draft?.side === side && draft.rects.length ? popover(draft.id ?? `${draft.quote} ${draft.rects[0].page} ${draft.rects[0].y}`, drafted, 340, () => <Composer draft={draft} file={file} />, 200) : null}

@@ -9,6 +9,7 @@ import { PLAIN, placed } from './locate'
 import { type Mark, type Said, borrow, reworded, runsOf, sayings, tight } from './marks'
 import { flat, moved, stylesOf } from './paragraph'
 import { type PdfFile, type Region, fontsOn, typeOf } from './pdf'
+import { learn } from './references'
 import { cutOf, fall } from './sound'
 import { set } from './state'
 
@@ -143,10 +144,15 @@ async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, 
     }
     return 'keep'
   }
+  /** 引用都认得，新版上这几行印的就是这些字。编号两边可以不同，照新版上的来比。 */
+  const matches = async (at: Region[]) => {
+    await learn(figure!.fresh)
+    return !sayings(c, old).includes(null) && agrees(sayings(c, figure!.fresh), await lettersOf(figure!.fresh, at))
+  }
   if (!figure?.text) {
     if (!figure || !mark.blocks.length) return 'keep'
     // 找不到整段的（如作者、单位）：字都排得出来，也没有分成更多截，就留着
-    const fine = plain || (agrees(sayings(c, old), await lettersOf(figure.fresh, figure.after)) && (await piecesIn(figure.fresh, figure.after)) <= mark.blocks.reduce((n, b) => n + b.used.length, 0))
+    const fine = plain || ((await matches(figure.after)) && (await piecesIn(figure.fresh, figure.after)) <= mark.blocks.reduce((n, b) => n + b.used.length, 0))
     if (fine && !stuck) return 'keep'
     // 自己占着整行的，才换得了
     return better(clipped || !fine) && (await alone(figure.old, figure.before)) && (await alone(figure.fresh, figure.after)) && !(await strayed(figure, [c])) ? 'crop' : give()
@@ -171,7 +177,7 @@ async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, 
   const said = sayings(c, old)
   // 没有文献库时，新版上的引用只印成问号；原处排的还留着旧稿上的编号
   if (!said.includes(null) && !text.includes('?') && figure.text.words.some((w) => w.text.includes('?') && w.at.some((r) => covers(own, r)))) return 'keep'
-  if (!agrees(said, await lettersOf(figure.fresh, own))) return 'crop'
+  if (!(await matches(own))) return 'crop'
   // 旧稿的框偏高时，字号会估大
   const index = await figure.fresh.index
   const sizes = (await stylesOf(figure.fresh, own.flatMap((r) => index.inside(r)))).map((s) => s.size).sort((a, b) => a - b)

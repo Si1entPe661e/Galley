@@ -1,4 +1,4 @@
-import { type DiffPart, FOOTNOTE, diff, footed, joinAccents, lcs, normalize, pieces, plainTex, settle, uncommented, words } from '../shared/text'
+import { type DiffPart, FOOTNOTE, diff, footed, lcs, normalize, pieces, plainTex, settle, uncommented, words } from '../shared/text'
 import { heading } from '../shared/looks'
 import type { Change } from '../shared/types'
 import { ahead, hand, render } from './components/TexText'
@@ -6,6 +6,7 @@ import { pictured } from './figure'
 import { written } from './formula'
 import { PLAIN } from './locate'
 import { type PdfFile, type Region, type Run, type Spot, type TextIndex, between, inked, ready, snug, typeOf, widen } from './pdf'
+import { REFERENCE, labelsOf, learn, lend } from './references'
 import { cutOf } from './sound'
 import { tidied } from './spelling'
 import type { Room } from './told'
@@ -126,7 +127,7 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
   const index = await file.index
   // 位置只由源码估出来，那里印着的字比原文多得多：不能把别的话盖住
   if (!c.over && regions.flatMap((r) => index.inside(r)).length > 2 * words(c.original).length + 15) return { ...none, dots: regions }
-  learn(file, index, was, regions[0].page)
+  await learn(file)
   const [wide, type] = await Promise.all([c.over ? regions : widen(file, regions), typeOf(file, regions, runsOf(saying(patched(was, now), file)))])
   const missing = [...`${was}\n${now}`.matchAll(REFERENCE)].flatMap(([r]) => (labelsOf(file).has(r) ? [] : [r]))
   return { ...(await set(settle(diff(patched(was, now), patched(now, was))), wide, type)), dots: same, missing }
@@ -231,14 +232,6 @@ export async function addedIn(c: Change, file: PdfFile, regions: Region[]): Prom
   return inPlace(await file.index, text, c.file === PLAIN, parts, regions, true) ?? []
 }
 
-const printed = new WeakMap<PdfFile, Map<string, string>>()
-/** 交叉引用与引文在这份 PDF 上印成了什么。 */
-export const labelsOf = (file: PdfFile): Map<string, string> => {
-  let m = printed.get(file)
-  if (!m) printed.set(file, (m = new Map()))
-  return m
-}
-
 /** 排在原处的一截：印着的字，中间隔着的公式（大约几个字），或者认不出来的命令和引用。 */
 export type Said = Run | { gap: number } | null
 
@@ -262,54 +255,14 @@ const notesOf = (s: string) => uncommented(s).match(FOOTNOTE)?.length ?? 0
 /** 字改了，不只是样子；多了或少了一条脚注也算。 */
 export const reworded = (c: Change) => diff(c.original, c.candidates[c.chosen] ?? '').some((p) => p.kind !== 'same' && visible(p.text)) || notesOf(c.original) !== notesOf(c.candidates[c.chosen] ?? '')
 
-const REFERENCE = /\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g
-const PAIRS: Record<string, string> = { '[': ']', '(': ')', '（': '）', '［': '］' }
-
-/** 比对源码与页面上的同一段，读出夹在前后两个词之间的编号。 */
-export function learn(file: PdfFile, index: TextIndex, original: string, near?: number) {
-  const labels = labelsOf(file)
-  const refs = [...original.matchAll(REFERENCE)].filter((m) => !labels.has(m[0]))
-  if (!refs.length) return
-  const own = words(plainTex(original))
-  const hit = index.span(own.map((w) => w.t), near)
-  if (!hit) return
-  const pair = lcs(own.map((w) => w.t), index.words.slice(hit.start, hit.end)).map((j) => (j < 0 ? -1 : j + hit.start))
-  const bare = (s: string) => s.replace(/\\[,;:! ]|[\s~{}]/g, '')
-  for (const m of refs) {
-    const end = m.index + m[0].length
-    const p = own.findLastIndex((w) => w.e <= m.index)
-    if (p < 0 || pair[p] < 0) continue
-    const next = own[p + 1]
-    const [from, to] = [index.edge(pair[p], true), next && pair[p + 1] >= 0 ? index.edge(pair[p + 1]) : null]
-    const lead = bare(original.slice(own[p].e, m.index))
-    // 同一处并列着别的引用或公式时，分不清哪些字属于谁
-    if (/[\\$]/.test(lead) || (next && /[\\$]/.test(bare(original.slice(end, next.s))))) continue
-    let text = index.pages[from.page].text.slice(from.c, to && to.page === from.page ? to.c : from.c + 420).replace(/\s+/g, ' ').trim()
-    if (lead && text.startsWith(lead)) text = text.slice(lead.length).trim()
-    const close = PAIRS[text[0]]
-    if (close && text.includes(close)) text = text.slice(0, text.indexOf(close) + 1)
-    else if (to?.page === from.page) {
-      const tail = bare(original.slice(end, next.s))
-      if (tail && text.endsWith(tail)) text = text.slice(0, -tail.length).trim()
-    } else text = /^[\p{L}\p{N}.]*[\p{L}\p{N}]/u.exec(text)?.[0] ?? ''
-    if (/ref[a-zA-Z]*\*?$/.test(m[0].replace(/[[{][^]*$/, ''))) text = text.replace(/[\s,;:'"`\u2018-\u201d]+$/, '')
-    if (/[\p{L}\p{N}]/u.test(text) && text.length < 400) labels.set(m[0], joinAccents(text))
-  }
-}
-
-/** 新加的引用原来的 PDF 上没有，照新排好的那份读；读到了新的，这一处要重新排。 */
+/** 新加的引用原来的 PDF 上没有，照新排好的那份读；读到了，这一处要重新排。 */
 export async function borrow(c: Change, file: PdfFile, fresh: PdfFile, regions: Region[]): Promise<boolean> {
-  const [own, theirs] = [labelsOf(file), labelsOf(fresh)]
-  const text = legible(c.candidates[c.chosen] ?? '')
   if (c.file === PLAIN) return false
-  const refs = [...text.matchAll(REFERENCE)].map((m) => m[0]).filter((r) => !own.has(r))
-  if (refs.length) learn(fresh, await fresh.index, text)
-  const found = refs.filter((r) => theirs.has(r))
-  for (const r of found) own.set(r, theirs.get(r)!)
-  // 编号也可能是别处的修改先读到的
-  const late = !!made.get(regions)?.get(looks(c))?.missing?.some((r) => own.has(r))
-  if (found.length || late) made.get(regions)?.delete(looks(c))
-  return found.length > 0 || late
+  await lend(legible(c.candidates[c.chosen] ?? '').match(REFERENCE) ?? [], fresh, file)
+  // 也可能是别处的修改先读到的
+  const late = !!made.get(regions)?.get(looks(c))?.missing?.some((r) => labelsOf(file).has(r))
+  if (late) made.get(regions)?.delete(looks(c))
+  return late
 }
 
 let bench: HTMLElement | null = null

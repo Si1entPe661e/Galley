@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 const METHODS = [
   'openFolderDialog', 'folderMenu', 'restore', 'checkSetup', 'openPrivacy', 'startTour', 'browse', 'openFile', 'showFile', 'fileMenu', 'openDoc', 'readObject', 'readSource', 'captions', 'macros', 'setPlainText',
   'addAnnotation', 'updateAnnotation', 'removeAnnotation', 'saveGroup', 'removeGroup', 'stepNotes', 'look', 'catchUp', 'submit', 'retry', 'stop', 'revert', 'selectVersion',
-  'renameVersion', 'versionMenu', 'deleteVersion', 'foldVersions', 'nameRound', 'roundMenu', 'restoreVersion', 'emptyTrash', 'exportMenu', 'exportPdf', 'writeBack', 'saveAs', 'compare', 'mergeVersions', 'settleMerge', 'choose', 'preview', 'markSeen', 'reroll', 'sourceRects', 'setMain',
+  'renameVersion', 'versionMenu', 'deleteVersion', 'foldVersions', 'nameRound', 'roundMenu', 'restoreVersion', 'emptyTrash', 'exportMenu', 'exportPdf', 'writeBack', 'saveAs', 'compare', 'mergeVersions', 'settleMerge', 'choose', 'preview', 'markSeen', 'reroll', 'numbers', 'sourceRects', 'setMain',
   'listTex', 'setEngine', 'chatOpen', 'chatSend', 'chatStop', 'chatNew', 'chatMenu', 'chatAnswer', 'openLink', 'listSkills', 'setSkill', 'listFiles', 'getProgress', 'getCodex', 'signIn', 'cancelSignIn', 'signOut', 'getSettings', 'setSettings', 'setStore', 'pickMenu', 'readingMenu', 'translate', 'translateText', 'getUsage', 'clearCache', 'clearTranslations', 'readLogs', 'showLogs', 'clearLogs', 'getUpdate', 'checkUpdate', 'installUpdate', 'finished'
 ]
 

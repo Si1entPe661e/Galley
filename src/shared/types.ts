@@ -144,6 +144,8 @@ export interface Version {
   synctex: string | null
   /** 论文只排其中几章时，它的 PDF 里有哪些 TeX 文件；整篇都排的，或者还不知道时没有。 */
   inputs?: string[]
+  /** PDF 上的编号，见 Numbers；0.7.4 及以前排的没有。 */
+  numbers?: string
   building: boolean
   buildError?: string
   /** 上次编译太久被停掉，不自动再试。 */
@@ -174,8 +176,17 @@ export interface Built {
   pdf: string | null
   synctex: string | null
   inputs?: string[]
+  numbers?: string
   /** 编译时新出现的错误；有 PDF 也可能有。 */
   buildError?: string
+}
+
+/** 一份 PDF 上各个标签与文献的编号，内容是 TeX 写在 .aux 里的样子。 */
+export interface Numbers {
+  /** kind 是图、表还是定理，page 是在哪一页。 */
+  refs: Record<string, { n: string; kind?: string; page?: string }>
+  /** by 是作者的简称。 */
+  cites: Record<string, { n: string; by?: string; year?: string }>
 }
 
 /** 还没有全部改完时，先排出来的一份。 */
@@ -562,6 +573,8 @@ export interface Api {
   preview(docId: string, versionId: string, changeId: string, index: number): Promise<void>
   markSeen(docId: string, versionId: string, changeId: string): Promise<void>
   reroll(docId: string, versionId: string, changeId: string, count: number, note: string): Promise<void>
+  /** 一份 PDF 是由哪些 TeX 源码排的，和上面的编号。 */
+  numbers(docId: string, pdf: string): Promise<{ texts: Record<string, string>; numbers: Numbers | null }>
   sourceRects(docId: string, versionId: string, file: string, start: number, end: number, size: [number, number], pdf: string): Promise<Rect[]>
   setMain(docId: string, main: string): Promise<void>
   listTex(docId: string): Promise<string[]>

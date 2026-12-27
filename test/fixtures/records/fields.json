@@ -39,6 +39,7 @@
     "pdf": "string | null",
     "synctex": "string | null",
     "inputs": "string[] (optional)",
+    "numbers": "string (optional)",
     "building": "boolean",
     "buildError": "string (optional)",
     "late": "boolean (optional)",
@@ -118,6 +119,7 @@
     "pdf": "string | null",
     "synctex": "string | null",
     "inputs": "string[] (optional)",
+    "numbers": "string (optional)",
     "buildError": "string (optional)"
   },
   "Proof": {

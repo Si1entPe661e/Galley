@@ -5,9 +5,9 @@ import { type Rewrite, revise } from '../../shared/revise'
 import { type Bent } from '../../shared/warp'
 import { useTone } from '../dark'
 import { PLAIN } from '../locate'
-import { labelsOf, learn } from '../marks'
 import { still } from '../motion'
 import type { PdfFile, Region } from '../pdf'
+import { labelsOf, learn, learned } from '../references'
 import { RTL, type Room, type Sheet, type Told, formulaAt, layOut, tagOf } from '../told'
 import { passagesAt, passagesFor, stuck, tellings, useTold, want } from '../translation'
 
@@ -52,17 +52,16 @@ export function useTelling(file: PdfFile | null, form: Form | null, language: st
   const count = useTold()
   const [, ready] = useState<PdfFile | null>(null)
   const wanted = !!form || rooms.length > 0
-  const parsed = wanted ? passagesAt(file) : null
+  // 编号先读出来，标记那边可能还没有轮到
+  const parsed = wanted && file && learned(file) ? passagesAt(file) : null
   useEffect(() => {
     if (!wanted || !file || parsed) return
     let live = true
-    void passagesFor(file).then(() => live && ready(file), () => {})
+    void Promise.all([passagesFor(file), learn(file)]).then(() => live && ready(file), () => {})
     return () => void (live = false)
   }, [wanted, file, parsed])
   const passages = useMemo(() => {
     if (!parsed || !file) return null
-    // 编号先读出来，标记那边可能还没有轮到
-    for (const r of rewrites) if (!r.raw) learn(file, parsed.index, r.was, r.at[0].page)
     return revise(parsed.passages, rewrites, labelsOf(file))
   }, [parsed, keyOf(rewrites)])
   const last = useRef<{ file: PdfFile; key: string; bent: Bent[]; sizes: Told['sizes'] } | null>(null)

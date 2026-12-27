@@ -4,14 +4,15 @@ import { type DiffPart, diff } from '../../shared/text'
 import type { Answer, Change, Doc, Version } from '../../shared/types'
 import { Icon } from '../icon'
 import { PLAIN } from '../locate'
-import { answerOf, attempt, keepAnswer, namesOf, revealChange, set } from '../state'
-import { TexText } from './TexText'
+import { answerOf, attempt, basis, keepAnswer, namesOf, revealChange, set, sourcesOf, versionOf } from '../state'
+import { PrintedText } from './PrintedText'
 import { GrowText } from './controls'
 
 interface Way {
   index: number
   name: string
   text: string
+  pdfs: (string | null)[]
   parts: DiffPart[]
 }
 
@@ -56,7 +57,7 @@ export function Conflicts({ doc, v }: { doc: Doc; v: Version }) {
               {ways.get(c.id)!.map((w) => (
                 <button key={w.index} role="radio" aria-checked={picks[c.id] === w.index} className={`way ${picks[c.id] === w.index ? 'chosen' : ''}`} onClick={() => write({ picks: { ...picks, [c.id]: w.index } })}>
                   <b>{w.name}<span className="check"><Icon name="checkmark" size={0.6} /></span></b>
-                  {w.text.trim() ? <TexText parts={w.parts} raw={c.file === PLAIN} /> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
+                  {w.text.trim() ? <PrintedText docId={doc.id} pdfs={w.pdfs} parts={w.parts} raw={c.file === PLAIN} /> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
                 </button>
               ))}
             </div>
@@ -73,11 +74,14 @@ export function Conflicts({ doc, v }: { doc: Doc; v: Version }) {
 
 function waysOf(doc: Doc, v: Version, c: Change): Way[] {
   const names = namesOf(doc, v, c)!
+  const { original, candidates } = sourcesOf(v, c)!
   const base = c.conflict!.base
   return [c.original, ...c.candidates].map((text, i) => ({
     index: i - 1,
     name: i ? (names.candidates[i - 1] ?? String(i)) : names.original,
     text,
+    // 先照自己那一版的编号
+    pdfs: [...(i ? candidates[i - 1] : original), ...original, ...candidates.flat()].map((id) => basis(doc, versionOf(doc, id)!).pdf),
     parts: base ? diff(base, text).filter((p) => p.kind !== 'del') : [{ kind: 'same', text }]
   }))
 }

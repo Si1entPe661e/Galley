@@ -232,6 +232,33 @@ test('存着的 PDF 文件不见了：看到时重排，记录里还记着它', 
   assert.equal(p.saved().versions[1].pdf, pdf)
 })
 
+test('每份 PDF 上的编号跟着它存：选了别的方案时是那一份的，旧版换过 PDF 的不算', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  delete (docs as any).rebuild
+  let n = 0
+  fake(docs, () => ({ edits: [{ file: 'main.tex', original: 'slowly', annotations: [1], candidates: ['fast', 'well'] }], replies: [] }), async () => {
+    n++
+    return { pdf: Buffer.from(`%PDF ${n} %%EOF`), synctex: null, numbers: { refs: { a: { n: String(n) } }, cites: {} }, errors: [], inputs: [], took: 1 }
+  })
+  await docs.addAnnotation(doc.id, doc.versions[0].id, note('faster'))
+  await docs.submit(doc.id, doc.versions[0].id, '')
+  const v = doc.versions[1]
+  await until(() => v.status === 'ready' && !v.building)
+  const [first, at] = [v.pdf!, async (pdf: string) => (await docs.numbers(doc.id, pdf)).numbers?.refs.a.n]
+  assert.equal(await at(first), '1')
+  await docs.choose(doc.id, v.id, v.changes[0].id, 1)
+  await until(() => v.pdf !== first && !v.building)
+  assert.deepEqual([await at(first), await at(v.pdf!)], ['1', '2'])
+  assert.equal((await docs.numbers(doc.id, first)).texts['main.tex'], TEX.replace('slowly', 'fast'))
+  assert.equal((await docs.numbers(doc.id, v.pdf!)).texts['main.tex'], TEX.replace('slowly', 'well'))
+  // 0.7.4 及以前换 PDF 时不知道有这一项
+  v.pdf = await storeOf(docs, doc.id).put('%PDF other %%EOF')
+  assert.equal(await at(v.pdf), undefined)
+  await docs.flush()
+})
+
 test('已经做完的版本点了停止，还在；找不到上级的删不了，也不会删掉一半', async () => {
   const p = paper()
   const { docs, open } = p.mac('ann', 'Ann')

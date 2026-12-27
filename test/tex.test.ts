@@ -40,6 +40,7 @@ test('英文论文：镜像编译、SyncTeX 双向，不在原文件夹留下产
   assert.deepEqual(r.errors, [])
   assert.ok(r.pdf && r.synctex)
   assert.deepEqual(readdirSync(dir, { recursive: true }).sort(), before)
+  assert.deepEqual([r.numbers?.refs['fig:event'], r.numbers?.cites.nelson2004], [{ n: '1', page: '2', kind: 'figure' }, { n: '2', year: '2004', by: 'Nelson' }])
   const a = join(dir, 'o.pdf')
   const b = join(dir, 'o.gz')
   writeFileSync(a, r.pdf)

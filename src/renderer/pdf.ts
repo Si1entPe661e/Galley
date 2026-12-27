@@ -806,6 +806,7 @@ export class TextIndex {
 }
 
 export interface PdfFile {
+  docId: string
   sha: string
   doc: PDFDocumentProxy
   sizes: [number, number][]
@@ -1036,7 +1037,7 @@ export function openPdf(docId: string, sha: string): Promise<PdfFile> {
   }
   p = (async () => {
     const { doc, sizes } = await load(docId, sha)
-    const file: PdfFile = { sha, doc, sizes, face: TIMES, edges: [], index: null! }
+    const file: PdfFile = { docId, sha, doc, sizes, face: TIMES, edges: [], index: null! }
     file.index = TextIndex.build(doc, sizes).then(async (index) => {
       const half = divided(index.pages.map((p) => p.items))
       file.edges = index.pages.map(({ items }, i) => {
