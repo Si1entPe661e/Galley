@@ -5,7 +5,7 @@ import { askedOf, inOrder, openGroups } from '../../shared/notes'
 import { quoted } from '../../shared/sticky'
 import { authorsOf } from '../../shared/people'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
-import { LAYOUT, attempt, changed, closeChat, comparable, comparisonOf, covered, get, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, scopesOf, set, startGroup, stayable, stepsIn, submit, tipOf, toggleGrouped, tintOf, useApp, versionOf, wholeName } from '../state'
+import { LAYOUT, attempt, changed, closeChat, comparable, comparisonOf, covered, get, giveBack, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, scopesOf, set, startGroup, stayable, stepsIn, submit, tipOf, toggleGrouped, tintOf, useApp, versionOf, wholeName } from '../state'
 import { briefOf, excerpt, near } from '../brief'
 import { type Title, useTitles } from '../captions'
 import { Icon } from '../icon'
@@ -65,7 +65,7 @@ export function Inspector() {
         {view === 'changes' && <Changes key={`${v.id} ${mix}`} doc={doc} v={v} />}
         {growing && drafts && <ul className="rows">{latest(drafts, v).map(([k, t]) => [k, doc.main ? excerpt(t) : t]).map(([k, t]) => t && <li key={k} className="draft"><q>{doc.main ? render(t) : t}</q></li>)}</ul>}
         {view === 'notes' && <Notes key={v.id} doc={doc} v={v} list={v.annotations} />}
-        {view === 'request' && <ul className="rows">{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} groups={names.get(a.id)} waiting={busy && drafts?.[a.id] === undefined} draft={drafts?.[a.id]} raw={!doc.main} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{(v.merged || !v.request.length) && v.overall && <li className="ask">{v.overall}</li>}{(v.merged || !v.request.length) && drafts && Object.entries(drafts).map(([k, t]) => t.trim() && <li key={k} className="draft"><Draft text={t} raw={!doc.main} /></li>)}</ul>}
+        {view === 'request' && <ul className="rows">{v.overall && <li className="ask">{v.overall}</li>}{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} groups={names.get(a.id)} waiting={busy && drafts?.[a.id] === undefined} draft={drafts?.[a.id]} raw={!doc.main} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{(v.merged || !v.request.length) && drafts && Object.entries(drafts).map(([k, t]) => t.trim() && <li key={k} className="draft"><Draft text={t} raw={!doc.main} /></li>)}</ul>}
       </div>
       {busy && (
         <div ref={leaving} className="dock run unroll">
@@ -162,7 +162,7 @@ function Scope() {
 
 /** 停止后批注回到待提交，整体要求也放回输入框。 */
 function stop(doc: Doc, v: Version) {
-  if (!v.merged && v.overall && !get().overall) set({ overall: v.overall })
+  if (!v.merged) giveBack(v.overall)
   void attempt(window.api.stop(doc.id, v.id))
 }
 
@@ -249,7 +249,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
   }
   return (
     <ul ref={awake} className="rows">
-      {v.overall && v.changes.some((c) => !title(c)) && <li className="ask">{v.overall}</li>}
+      {v.overall && <li className="ask">{v.overall}</li>}
       {v.changes.map((c) => {
         const place = titles(c)
         const count = c.candidates.length > 1 && !c.conflict && !c.by

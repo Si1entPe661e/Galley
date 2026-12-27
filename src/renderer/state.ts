@@ -9,7 +9,7 @@ import { ownTongue, targetOf } from '../shared/language'
 import { relaid } from '../shared/looks'
 import { cutOf, fell } from './sound'
 import { groupName, inOrder, openGroups } from '../shared/notes'
-import { type Annotation, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Compared, type Deletion, type Doc, type Folder, type Group, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Reading, type Rect, type Settings, type Update, type Version } from '../shared/types'
+import { type Annotation, type Answer, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Compared, type Deletion, type Doc, type Folder, type Group, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Reading, type Rect, type Settings, type Update, type Version } from '../shared/types'
 
 declare global {
   interface Window {
@@ -232,22 +232,29 @@ export const drafting = { commit: async () => true, saving: new Set<Promise<unkn
 /** 换论文时写到一半的组，回来还在。 */
 const unsent = new Map<string, GroupDraft | null>()
 
-/** 各篇论文还没有提交的整体要求，边写边存在这台电脑上，退出以后还在。 */
-let words: Record<string, string> | undefined
+/** 各篇论文还没有提交的整体要求、各个合并里还没有交的答复，边写边存在这台电脑上，退出以后还在。 */
+const words: { overall?: Record<string, string>; answers?: Record<string, Answer> } = {}
 let late: ReturnType<typeof setTimeout> | undefined
-const wordsOf = (id: string) => (words ??= get().settings?.overall ?? {})[id] ?? ''
+const wordsOf = (id: string) => (words.overall ??= get().settings?.overall ?? {})[id] ?? ''
+export const answerOf = (id: string): Answer | undefined => (words.answers ??= get().settings?.answers ?? {})[id]
+/** 换掉其中一项；没有写什么的不留。 */
+const kept = <T>(id: string, { [id]: _, ...rest }: Record<string, T>, now?: T | ''): Record<string, T> => (now ? { ...rest, [id]: now } : rest)
+const soon = () => (clearTimeout(late), (late = setTimeout(saveWords, 500)))
 function keepWords(id: string, text: string) {
   if (wordsOf(id) === text) return
-  const { [id]: _, ...rest } = words!
-  words = text.trim() ? { ...rest, [id]: text } : rest
-  clearTimeout(late)
-  late = setTimeout(saveWords, 500)
+  words.overall = kept(id, words.overall!, text.trim() && text)
+  soon()
+}
+export function keepAnswer(id: string, now?: Answer) {
+  if (!answerOf(id) && !now) return
+  words.answers = kept(id, words.answers!, now && (now.note.trim() || Object.keys(now.picks).length) ? now : undefined)
+  soon()
 }
 export async function saveWords() {
   if (!late) return
   clearTimeout(late)
   late = undefined
-  await attempt(window.api.setSettings({ overall: words }))
+  await attempt(window.api.setSettings(words))
 }
 
 export const attempt = async <T>(p: Promise<T>): Promise<T | undefined> => {
@@ -287,10 +294,22 @@ export function editing(v: Version, a: Annotation): Pick<Draft, 'id' | 'from' | 
   return { id: a.id, from: a, pen: a.pen ?? 'highlight', ink: a.ink ?? 'yellow', comment: a.comment, groups, was: groups }
 }
 
+/** 只是删掉，没有别的要求。 */
+export function cutting(d: Draft): boolean {
+  const v = versionOf(get().doc)
+  return d.pen === 'strike' && !d.comment.trim() && !(v && openGroups(v).some((g) => g.comment && d.groups.includes(g.id)))
+}
+
+/** 这一条要几个方案：删掉只有一种删法，不用也不改上次选的数。 */
+export const drawsOf = (d: Draft) => (cutting(d) ? 1 : get().draws)
+
+/** 打开已有的一条，接着上次选的数。 */
+export const reopened = (draft: Draft, { draws }: Annotation): Partial<State> => ({ draft, ...(!cutting(draft) && { draws }) })
+
 /** 正在写的这条和打开时不一样；新的要写了字、是删除线，或特意选了组。 */
 export function changed(d: Draft): boolean {
   const old = d.from
-  const same = old ? old.comment === d.comment.trim() && old.draws === get().draws && (old.pen ?? 'highlight') === d.pen && (old.ink ?? 'yellow') === d.ink : !d.comment.trim() && d.pen !== 'strike'
+  const same = old ? old.comment === d.comment.trim() && (cutting(d) || old.draws === get().draws) && (old.pen ?? 'highlight') === d.pen && (old.ink ?? 'yellow') === d.ink : !d.comment.trim() && d.pen !== 'strike'
   return !same || d.groups.join() !== d.was.join()
 }
 
@@ -627,6 +646,8 @@ export function receiveDoc(next: Doc) {
   const along = headOf(next, saved.current) === headOf(next, next.current)
   // 在一个版本的历史里来回看：看的是改完的样子，并排的仍旧并排
   const back = moved && along && versionOf(saved, next.current) ? { mode: mode === 'old' ? ('new' as Mode) : mode } : null
+  const open = keepOpen(saved, next)
+  const stays = moved && (!!open || copied(saved, next))
   const usable = (id: string) => versionOf(next, id)?.status === 'ready'
   const same = !compare?.whole || spanOf(next, compare.whole)?.join() === compare.ids.join()
   const c = !moved && same && compare?.ids.every(usable) ? compare : null
@@ -642,7 +663,7 @@ export function receiveDoc(next: Doc) {
     // 刚有第二次修改，历史窗口不自己冒出来
     ...(along && stepsIn(saved, saved.current).length < 2 && stepsIn(next, next.current).length > 1 && { history: false }),
     ...(moved && { note: null }),
-    ...(moved || (compare && !c) ? { ...fresh(next), ...back, draft: null, open: keepOpen(saved, next) } : renewed(next))
+    ...(moved || (compare && !c) ? { ...(!stays && { ...fresh(next), ...back }), draft: null, open } : renewed(next))
   })
   // 正在比较的版本在别处又改过：按新的内容再比
   if (c && !c.whole && picked.join() !== get().picked.join()) void startCompare()
@@ -658,7 +679,7 @@ function renewed(next: Doc): Partial<State> {
   if (draft?.from && !changed(draft)) {
     const v = versionOf(next)
     const a = v?.annotations.find((x) => x.id === draft.id)
-    Object.assign(out, a ? { draft: { ...draft, ...editing(v!, a) }, draws: a.draws } : { draft: null })
+    Object.assign(out, a ? reopened({ ...draft, ...editing(v!, a) }, a) : { draft: null })
   }
   if (group?.from && !regrouped(group)) {
     const v = versionOf(next, group.version)
@@ -762,9 +783,15 @@ export function stayable(s: State): boolean {
 /** 页面上打开了别的，历史窗口先让开，收起以后还在原处。 */
 export const covered = (s: State): boolean => !!(s.open || s.draft || s.chatOpen)
 
+/** 收回来的整体要求放回输入框；里面已经写着别的，就排在它前面。 */
+export function giveBack(text: string) {
+  const { overall } = get()
+  if (!overall.includes(text)) set({ overall: overall.trim() ? `${text}\n${overall}` : text })
+}
+
 /** 恢复到这一次。没有改成的那次不留，它的整体要求放回输入框。 */
 export async function revertTo(id: string) {
-  const { saved, overall } = get()
+  const { saved } = get()
   const last = saved && versionOf(saved, tipOf(saved, id))
   if (!saved || !(await drafting.commit())) return
   // 写到一半的组也存下，和批注一起跟过去
@@ -774,7 +801,7 @@ export async function revertTo(id: string) {
     await keepGroup(saved.id, group)
   }
   own()
-  if (last?.status === 'failed' && last.overall && !overall) set({ overall: last.overall })
+  if (last?.status === 'failed') giveBack(last.overall)
   await attempt(window.api.revert(saved.id, id))
 }
 
@@ -1014,6 +1041,12 @@ function keepOpen(a: Doc, b: Doc): State['open'] {
   if (!open) return null
   const v = versionOf(b)
   return versionOf(a)?.parentId === v?.parentId && v?.changes.some((c) => c.id === open.change) ? open : null
+}
+
+/** b 刚为换方案另存出来，改的还是那几处。 */
+function copied(a: Doc, b: Doc): boolean {
+  const ids = (v?: Version) => v && [v.parentId, ...v.changes.map((c) => c.id)].join()
+  return !versionOf(a, b.current) && !!versionOf(b)!.changes.length && ids(versionOf(a)) === ids(versionOf(b))
 }
 
 export const pendingOf = (v?: Version): Annotation[] => v?.annotations.filter((a) => !a.submitted) ?? []

@@ -21,6 +21,38 @@ test('停止后批注回到待提交', { timeout: 60000 * slow }, async () => {
   }
 })
 
+test('整体要求：和批注一起交的，修改时、改好以后都写在最上面；停止以后回到框里，不盖住新写的', { timeout: 60000 * slow }, async () => {
+  const ui = await launch({ env: { FAKE_HOLD: '1' } })
+  const { page } = ui
+  const box = page.locator('.dock textarea')
+  const first = () => page.locator('.inspector .rows > li').first().innerText()
+  const submit = async () => {
+    await page.locator('.dock .primary').click()
+    await page.locator('.dock.run').waitFor()
+  }
+  try {
+    await ui.note('The main challenge', 'randomly assigned', '更有力')
+    await box.fill('全文更简短')
+    await submit()
+    assert.equal(await first(), '全文更简短')
+    // 修改时回到原稿，又写了一句
+    await page.locator('.tree li > button:first-child').first().click()
+    await box.fill('保留引用')
+    await page.locator('.tree li > button:first-child').nth(1).click()
+    await page.locator('.dock.run [aria-label="停止"]').click()
+    await page.waitForFunction(() => document.querySelectorAll('.tree li').length === 1)
+    assert.equal(await box.inputValue(), '全文更简短\n保留引用')
+    await submit()
+    writeFileSync(join(ui.base, 'data/go'), '')
+    await ready(page, 2)
+    assert.equal(await first(), '全文更简短\n保留引用')
+    assert.equal(await page.locator('.inspector .rows .row').count(), 1)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
 test('失败可见，重启后批注与版本仍在，外部改动收为新版本', { timeout: 60000 * slow }, async () => {
   const ui = await launch({ env: { FAKE_FAIL: '1' } })
   try {

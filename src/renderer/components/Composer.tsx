@@ -8,7 +8,7 @@ import type { Annotation, Doc, NewAnnotation, Rect, Version } from '../../shared
 import { Icon } from '../icon'
 import { holding, locateChange, touching } from '../locate'
 import { type PdfFile, type Region, cropPng, openPdf, rectsToRegions, regionsToRects } from '../pdf'
-import { type Draft, type Side, askInto, attempt, basis, changed, comparable, comparisonOf, contentOf, drafting, get, laidOut, removeNote, revealNote, set, startGroup, useApp, versionOf, writtenIn } from '../state'
+import { type Draft, type Side, askInto, attempt, basis, changed, comparable, comparisonOf, contentOf, cutting, drafting, drawsOf, get, laidOut, removeNote, revealNote, set, startGroup, useApp, versionOf, writtenIn } from '../state'
 import { followed, sight, stickAt } from '../sticky'
 import { RTL, tagOf } from '../told'
 import { around } from '../translation'
@@ -71,9 +71,10 @@ export function saveDraft(draft: Draft, file: PdfFile): Promise<string | undefin
 }
 
 async function put(draft: Draft, file: PdfFile): Promise<string | undefined> {
-  const { doc, draws } = get()
+  const { doc } = get()
   const v = versionOf(doc)
   if (!doc || !v) return
+  const draws = drawsOf(draft)
   set({ draft: null })
   const { from } = draft
   const comment = draft.comment.trim()
@@ -140,7 +141,6 @@ const MODIFIERS = ['Meta', 'Shift', 'Control', 'Alt', 'CapsLock', 'Fn']
 
 export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
   sheet = file
-  const draws = get().draws
   const groups = openGroups(versionOf(get().doc)!)
   const toggle = (id: string) => {
     const next = draft.groups.includes(id) ? draft.groups.filter((x) => x !== id) : [...draft.groups, id]
@@ -211,7 +211,7 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
         </div>
       )}
       <footer>
-        <Stepper value={draws} onChange={(n) => set({ draws: n, draft: { ...draft } })} />
+        <Stepper value={drawsOf(draft)} max={cutting(draft) ? 1 : undefined} onChange={(n) => set({ draws: n, draft: { ...draft } })} />
         <span className="space" />
         {draft.kind === 'text' && legible(draft.quote) && (
           <button className="icon-button translate" aria-label={tr('Translate', '翻译', '翻譯')} title={tr('Translate', '翻译', '翻譯')} aria-pressed={!!meaning} disabled={asking} onMouseDown={(e) => e.preventDefault()} onClick={() => void translate()}>

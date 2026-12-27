@@ -97,6 +97,27 @@ test('换不上去的方案，退回原来选的；为它另起的版本也收�
   await docs.flush()
 })
 
+test('在已有下级的版本上接连换方案：只另起一个，以最后选的为准', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  delete (docs as any).rebuild
+  fake(docs, () => null)
+  const c = change()
+  const v = grow(docs, doc, doc.versions[0].id, { changes: [c] })
+  const next = grow(docs, doc, v.id)
+  doc.current = v.id
+  const picked = () => doc.versions.slice(3).map((x) => x.changes[0].chosen)
+  await Promise.all([docs.choose(doc.id, v.id, c.id, 1), docs.choose(doc.id, v.id, c.id, 2)])
+  assert.deepEqual([picked(), v.changes[0].chosen, doc.current], [[2], 0, doc.versions[3].id])
+  assert.equal(await docs.source(doc.id, doc.current, 'main.tex'), TEX.replace('slowly', 'well'))
+  // 回到那一版再选，是另一回事
+  doc.current = v.id
+  await Promise.all([docs.choose(doc.id, v.id, c.id, 1), docs.choose(doc.id, v.id, c.id, 0)])
+  assert.deepEqual([picked(), v.changes[0].chosen, next.parentId], [[2, 0], 0, v.id])
+  await docs.flush()
+})
+
 test('存着的 PDF 文件不见了：看到时重排，记录里还记着它', async () => {
   const p = paper()
   const { docs, open } = p.mac('ann', 'Ann')

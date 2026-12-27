@@ -132,12 +132,22 @@ test('合并：由 Codex 合并，拿不准的在对话框里问，答复后继�
     assert.equal(await page.locator('.chat > footer').isVisible(), false, '只留一个输入框')
     if (process.env.SHOTS) for (const colorScheme of ['dark', 'light']) { await page.emulateMedia({ colorScheme }); await page.waitForTimeout(900); await ui.shot(`conflict-${colorScheme}`) }
 
-    // 重新打开后问题还在，点版本即可回到这里
+    // 选了、写了还没有交：看过别的版本，或重新打开，都还在
+    const answered = async () => [await page.locator('.way[aria-checked="true"]').innerText(), await page.locator('.conflicts textarea').inputValue()]
+    await page.locator('.way', { hasText: 'shape cities' }).click()
+    await page.locator('.conflicts textarea').fill('语气平实')
+    const was = await answered()
+    const name = state(ui.root).versions[3].name
+    await go(page, '版本 2')
+    await go(page, name)
+    await page.locator('.dock', { hasText: '1 处冲突' }).locator('.pill').click()
+    assert.deepEqual(await answered(), was)
     await ui.close()
     ui = await reopen(ui)
     ;({ page } = ui)
     await page.locator('.dock', { hasText: '1 处冲突' }).locator('.pill').click()
-    await page.locator('.way', { hasText: 'shape cities' }).click()
+    assert.deepEqual(await answered(), was)
+    await page.locator('.conflicts textarea').fill('')
     await page.locator('.conflicts .primary').click()
     await ready(ui, 4)
     v = state(ui.root).versions[3]

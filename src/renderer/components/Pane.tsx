@@ -20,7 +20,7 @@ import { pressedAt, useProofs } from '../proof'
 import { LineKey, lineStyle } from './LineKey'
 import { cutOf, fall, fell } from '../sound'
 import { followed, stickAt } from '../sticky'
-import { type Side, attempt, basis, comparable, comparisonOf, drafting, editing, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, revealChange, set, slidingOf, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
+import { type Side, attempt, basis, comparable, comparisonOf, drafting, editing, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, reopened, revealChange, set, slidingOf, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
 import { textIn, tidy } from '../told'
 import { passagesFor } from '../translation'
 import { ChangePanel } from './ChangePanel'
@@ -30,7 +30,7 @@ import { sweep } from './Selected'
 import { Stickies } from './Sticky'
 import { type Form, ToldText, bentKey, rewritten, useTelling } from './Told'
 import { Who, facesFor } from './Who'
-import { type Laid, arrive, bind, drive, ease, gone, halt, headOf, panes, place, riding, scrolled, stay, topOf, turnOver, zoomTo } from './panes'
+import { type Laid, aimed, arrive, bind, drive, ease, gone, halt, headOf, lone, panes, place, riding, scrolled, stay, topOf, turnOver, zoomTo } from './panes'
 
 const TOP = 74
 const SIDE = 28
@@ -825,7 +825,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     return () => {
       panes.fit.delete(fit)
       off()
-      gone(side)
+      gone(side, doc.id)
     }
   }, [])
 
@@ -838,16 +838,20 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   const width = Math.max(box.w, maxW * scale + SIDE * 2)
   const left = (page: number) => (file ? (width - file.sizes[page - 1][0] * scale) / 2 : 0)
 
-  const key = `${doc.id}/${v.id}`
   /** 一处修改或批注的位置，在现在这份 PDF 里找到了才有。 */
   const at = useRef((_: string): Region[] | undefined => undefined)
   at.current = (id) => (changes.some((c) => c.id === id) ? sure.current.get(id) : notes.find((x) => x.a.id === id && x.sure)?.regions)
   const listed = useRef(notes)
   listed.current = notes
-  const before = useRef<(Laid & { pair: string; scale: number; width: number }) | null>(null)
+  const before = useRef<(Laid & { scale: number; width: number }) | null>(null)
   /** 开关预览以前打开着的一处修改，和它的顶端。 */
   const mark = useRef<{ id: string; u?: number } | null>(null)
-  const seen = useRef({ top: 0, left: 0 })
+  const seen = useRef({ top: 0, left: 0, to: 0 })
+  /** 记下停在了哪里，和本来要停在哪里。 */
+  const stopped = () => {
+    const { scrollTop: top, scrollLeft: left } = scroller.current!
+    seen.current = { top, left, to: aimed(side, top) }
+  }
   const scaled = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useLayoutEffect(() => {
     if (!file || !box.w) return
@@ -866,14 +870,20 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       }
       const focus = zoomed && panes.focus
       const { x, y } = focus && focus.side === side ? focus : { x: box.w / 2, y: box.h * 0.42 }
-      const { top, left } = seen.current
-      place(side, top > 0 || focus ? toPx(old.toU(top + y)) - y : 0, ((left + x - old.width / 2) * scale) / old.scale + width / 2 - x)
-      seen.current = { top: el.scrollTop, left: el.scrollLeft }
+      const { top, left, to } = seen.current
+      const from = focus ? top : to
+      place(side, from > 0 || focus ? toPx(old.toU(from + y)) - y : 0, ((left + x - old.width / 2) * scale) / old.scale + width / 2 - x)
+      stopped()
     }
-    before.current = { pair, file, scale, width, height, toU, toPx }
+    before.current = { file, scale, width, height, toU, toPx }
+    // 自己滚的一侧换了 PDF，仍停在正在读的一行；另一侧刚出现时也是，那一侧再照着它
+    const turned = old && old.file !== file && (() => turnOver(side, old, { top: seen.current.to, left: seen.current.left }, [mark.current?.u, topOf(side, mark.current?.id)]))
+    const first = !alone && lone()
+    if (turned && first) turned()
     if (split) bind()
-    // 自己滚的一侧换了 PDF，仍停在正在读的一行
-    if (old && old.file !== file && old.pair === pair && alone) turnOver(side, old, seen.current, [mark.current?.u, topOf(side, mark.current?.id)])
+    if (turned && alone) turned()
+    // 接着窗口又变了宽窄时，从刚停下的地方算
+    if (turned) stopped()
     return () => void delete panes.handles[side]
   }, [side, split, regions, layout, file, scale, width, box])
   useLayoutEffect(() => {
@@ -894,7 +904,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       const rs = c && (await placed(doc, asked ? to : v, c, other, asked ? 'new' : 'old', false))
       const scale = fitted(widest(other))
       const { tops, ...now } = lay(other.sizes, scale)
-      const top = stay(side, { file, ...layout }, { file: other, ...now }, scrollTop(), box.h, [mark.current?.u, headOf(other, rs)]) ?? scrollTop()
+      const top = stay(side, { file, ...layout }, { file: other, ...now }, seen.current.to, box.h, [mark.current?.u, headOf(other, rs)]) ?? scrollTop()
       const from = Math.max(0, Math.min(top, now.height - box.h))
       await Promise.all(tops.map(async (y, i) => {
         const id = print(other, i + 1, tone) + scale
@@ -940,7 +950,8 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     const first = get().shown !== doc.id
     if ((first || waited.current) && !still()) settle(scroller.current!.querySelector('.pages')!, first ? { opacity: 0, translate: '0px 16px' } : { opacity: 0 }, 420)
     if (first) set({ shown: doc.id })
-    arrive(side, compare && done.current === (reveal?.n ?? 0) ? key : undefined)
+    arrive(side, done.current === (reveal?.n ?? 0) ? doc.id : undefined)
+    stopped()
   })
   useLayoutEffect(() => {
     if (file && box.w) look()
@@ -1134,8 +1145,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       open: null,
       note: a.id,
       tab: 'notes',
-      draws: a.draws,
-      draft: { side, kind: a.kind, quote: a.quote, spot: a.spot, rects: regionsToRects(at.regions), ...editing(versionOf(get().doc)!, a) }
+      ...reopened({ side, kind: a.kind, quote: a.quote, spot: a.spot, rects: regionsToRects(at.regions), ...editing(versionOf(get().doc)!, a) }, a)
     })
   }
 
@@ -1314,11 +1324,10 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       data-ink={ink}
       data-scale={scale}
       data-sha={file?.sha ?? ''}
-      onScroll={(e) => {
-        const { scrollTop: top, scrollLeft: left } = e.currentTarget
-        seen.current = { top, left }
+      onScroll={() => {
+        stopped()
         hint(null)
-        scrolled(side, key)
+        scrolled(side)
       }}
       onPointerDown={down}
       onMouseDown={begin}

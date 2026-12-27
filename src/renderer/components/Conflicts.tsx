@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { locale, many, shown, tr } from '../../shared/i18n'
 import { type DiffPart, diff } from '../../shared/text'
-import type { Change, Doc, Version } from '../../shared/types'
+import type { Answer, Change, Doc, Version } from '../../shared/types'
 import { Icon } from '../icon'
 import { PLAIN } from '../locate'
-import { attempt, namesOf, revealChange, set } from '../state'
+import { answerOf, attempt, keepAnswer, namesOf, revealChange, set } from '../state'
 import { TexText } from './TexText'
 import { GrowText } from './controls'
 
@@ -18,16 +18,23 @@ interface Way {
 /** Codex 合并时拿不准的地方，逐处询问；答复后由它继续合并。 */
 export function Conflicts({ doc, v }: { doc: Doc; v: Version }) {
   const list = v.changes.filter((c) => c.conflict)
-  const [picks, setPicks] = useState<Record<string, number>>(() => Object.fromEntries(list.flatMap((c) => (c.conflict!.pick === undefined ? [] : [[c.id, c.conflict!.pick]]))))
-  const [note, setNote] = useState('')
+  const [{ picks, note }, setAnswer] = useState((): Answer => {
+    const kept = answerOf(v.id)
+    return { picks: Object.fromEntries(list.flatMap((c) => { const pick = kept?.picks[c.id] ?? c.conflict!.pick; return pick === undefined ? [] : [[c.id, pick]] })), note: kept?.note ?? '' }
+  })
+  const write = (patch: Partial<Answer>) => {
+    const now = { picks, note, ...patch }
+    setAnswer(now)
+    keepAnswer(v.id, now)
+  }
   const ways = useMemo(() => new Map(list.map((c) => [c.id, waysOf(doc, v, c)])), [v.changes, locale()])
   const names = [...new Set([...ways.values()].flat().map((w) => w.name))]
   const ready = list.every((c) => c.id in picks) || !!note.trim()
   const settle = () => {
-    if (ready) void attempt(window.api.settleMerge(doc.id, v.id, picks, note))
+    if (ready) void attempt(window.api.settleMerge(doc.id, v.id, picks, note).then(() => keepAnswer(v.id)))
   }
   const all = (name: string) =>
-    setPicks({ ...picks, ...Object.fromEntries(list.flatMap((c) => ways.get(c.id)!.filter((w) => w.name === name).map((w) => [c.id, w.index]))) })
+    write({ picks: { ...picks, ...Object.fromEntries(list.flatMap((c) => ways.get(c.id)!.filter((w) => w.name === name).map((w) => [c.id, w.index]))) } })
   return (
     <section className="request conflicts" role="group" aria-label={tr('Merge conflicts', '合并冲突', '合併衝突')}>
       <header>
@@ -45,7 +52,7 @@ export function Conflicts({ doc, v }: { doc: Doc; v: Version }) {
             <button className="where" onClick={() => revealChange(c.id)}>{c.conflict!.question || c.note || excerpt(c.conflict!.base || c.original)}</button>
             <div role="radiogroup" aria-label={c.note || tr('Options', '方案', '方案')}>
               {ways.get(c.id)!.map((w) => (
-                <button key={w.index} role="radio" aria-checked={picks[c.id] === w.index} className={`way ${picks[c.id] === w.index ? 'chosen' : ''}`} onClick={() => setPicks({ ...picks, [c.id]: w.index })}>
+                <button key={w.index} role="radio" aria-checked={picks[c.id] === w.index} className={`way ${picks[c.id] === w.index ? 'chosen' : ''}`} onClick={() => write({ picks: { ...picks, [c.id]: w.index } })}>
                   <b>{w.name}<span className="check"><Icon name="checkmark" size={0.6} /></span></b>
                   {w.text.trim() ? <TexText parts={w.parts} raw={c.file === PLAIN} /> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
                 </button>
@@ -55,7 +62,7 @@ export function Conflicts({ doc, v }: { doc: Doc; v: Version }) {
         ))}
       </ol>
       <div className="answer">
-        <GrowText value={note} placeholder={tr('Tell Codex what to do', '告诉 Codex 如何处理', '告訴 Codex 如何處理')} onChange={setNote} onEnter={settle} />
+        <GrowText value={note} placeholder={tr('Tell Codex what to do', '告诉 Codex 如何处理', '告訴 Codex 如何處理')} onChange={(note) => write({ note })} onEnter={settle} />
         <button className="primary" disabled={!ready} onClick={settle}>{tr('Continue', '继续合并', '繼續合併')}</button>
       </div>
     </section>

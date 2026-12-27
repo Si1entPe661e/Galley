@@ -223,6 +223,32 @@ test('看着修改的列表写批注，点下一处时列表不换；删掉正�
   }
 })
 
+test('没写要求的删除线只要一种改法；上次选的数留给别的批注', { timeout: 60000 * slow }, async () => {
+  const ui = await launch()
+  const { page } = ui
+  const draws = () => page.locator('.composer output').innerText()
+  const pen = (name) => page.locator(`.tools [aria-label="${name}"]`).click()
+  try {
+    await ui.note('The main challenge', 'randomly assigned', '更有力', 3)
+    await pen('删除线')
+    await ui.select('Our estimate', 'one-decibel')
+    assert.equal(await draws(), '1')
+    // 写了要求就和别的批注一样
+    await page.keyboard.type('短')
+    assert.equal(await draws(), '3')
+    await page.keyboard.press('Backspace')
+    assert.equal(await draws(), '1')
+    await page.keyboard.press('Enter')
+    await kept(ui, [[['更有力', 3], ['', 1]]], 'main', () => saved(ui).versions.map((v) => v.annotations.map((a) => [a.comment, a.draws])))
+    await pen('高亮')
+    await ui.select('Airports are important', 'for cities.')
+    assert.equal(await draws(), '3')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
 test('正在写的时候，别处送来的一处画不出来：写到一半的先存下', { timeout: 60000 * slow }, async () => {
   const ui = await launch()
   try {

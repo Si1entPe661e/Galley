@@ -167,6 +167,23 @@ test('删除的是一整个版本，连同接着它改的；放回来还是一�
   await docs.flush()
 })
 
+test('删掉正在看的版本，回到上级最近的一次；看着别的时不动', async () => {
+  const { docs, doc, send } = await start()
+  const two = await send(doc.versions[0].id, 'slowly', 'fast')
+  const again = await send(two.id, 'fast', 'quickly', true)
+  // 由较早的一次改出的
+  const three = await send(two.id, 'fast', 'well')
+  const other = await send(doc.versions[0].id, 'slowly', 'steadily')
+  doc.current = other.id
+  docs.remove(doc.id, three.id)
+  assert.equal(doc.current, other.id)
+  docs.restore(doc.id, three.id)
+  doc.current = three.id
+  docs.remove(doc.id, three.id)
+  assert.deepEqual([steps(doc, two).map((x) => x.id), doc.current], [[two.id, again.id], again.id])
+  await docs.flush()
+})
+
 test('两台 Mac 都在同一个版本里接着改：两边都在，后做的那个自成一个版本，之后不再来回改写', async () => {
   const p = paper()
   const ann = await start('ann', p)

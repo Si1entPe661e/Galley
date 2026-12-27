@@ -278,6 +278,7 @@ export function flowOf(a: PdfFile, b: PdfFile): Promise<Flow> {
 
 /** a 里 u 处的一行，在 b 里的哪里；对应关系还没有算好时没有。 */
 export function lineIn(a: PdfFile, b: PdfFile, u: number): number | undefined {
+  if (a.sha === b.sha) return u
   const at = (a: PdfFile, b: PdfFile) => made.get(cache.get(`${a.sha} ${b.sha}`)!)
   return at(a, b)?.line(u, 0) ?? at(b, a)?.line(u, 1)
 }

@@ -93,6 +93,12 @@ export interface Conflict {
   pick?: number
 }
 
+/** 对合并里各处冲突的答复：每一处选了第几个，另外写了什么。 */
+export interface Answer {
+  picks: Record<string, number>
+  note: string
+}
+
 export interface Reply {
   annotationId: string
   text: string
@@ -404,6 +410,8 @@ export interface Settings {
   ink?: Ink
   /** 各篇论文写了还没有提交的整体要求。 */
   overall?: Record<string, string>
+  /** 各个有冲突的合并里还没有交的答复。 */
+  answers?: Record<string, Answer>
   /** 收起了推荐的 Skill。 */
   picksClosed?: boolean
 }

@@ -36,6 +36,8 @@ interface Entry {
   builds: Map<string, number>
   /** 刚换了方案、还没有换成的版本 → 换不成时怎样退回去。 */
   undoing: Map<string, () => void>
+  /** 最近一次为换方案另存的一份，和它是从哪一版来的。 */
+  copied?: { id: string; from: string }
   /** 这次打开后已重试过编译的版本。 */
   retried: Set<string>
   /** 正在后台排的方案。 */
@@ -1050,7 +1052,10 @@ export class Docs extends EventEmitter {
     const kept = structuredClone(gone)
     kept.forEach(halted)
     const trashed: Trashed = { versions: kept, at: Date.now(), links, synced: ids.has(doc.synced) ? doc.synced : undefined }
+    const here = ids.has(doc.current)
     this.drop(e, gone)
+    // 上级后来又在原地改过的，看最近的一次
+    if (here) doc.current = this.steps(e, v.parentId).at(-1)!.id
     doc.trash = [trashed, ...(doc.trash ?? [])]
     this.commit(e)
   }
@@ -1787,7 +1792,8 @@ export class Docs extends EventEmitter {
 
   async choose(id: string, versionId: string, changeId: string, index: number) {
     const e = this.entry(id)
-    let v = this.version(e, versionId)
+    // 刚为它另存了一份，界面还没换过去时又选的，算在那一份上
+    let v = this.version(e, e.copied?.from === versionId && e.copied.id === e.doc.current ? e.copied.id : versionId)
     const at = v.changes.findIndex((c) => c.id === changeId)
     const c = v.changes[at]
     if (!c || v.status === 'writing' || v.status === 'compiling' || c.chosen === index || index < -1 || index >= c.candidates.length) return
@@ -1804,6 +1810,7 @@ export class Docs extends EventEmitter {
       this.remember(e, copy)
       e.doc.versions.push(copy)
       e.doc.current = copy.id
+      e.copied = { id: copy.id, from: versionId }
       v = copy
       e.undoing.set(copy.id, () => {
         e.doc.versions = e.doc.versions.filter((x) => x !== copy)
