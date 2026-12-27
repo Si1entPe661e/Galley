@@ -169,11 +169,18 @@ export function colour(canvas: HTMLCanvasElement, images: ArrayLike<number> | nu
 }
 
 const scheme = matchMedia('(prefers-color-scheme: dark)')
+/** 换的时候才记下来：系统刚换、浏览器还没通知时去读 matches，就再也收不到这一次的通知。 */
+let night = scheme.matches
+const heard = new Set<() => void>()
+scheme.addEventListener('change', (e) => {
+  night = e.matches
+  heard.forEach((f) => f())
+})
 const subscribe = (f: () => void) => {
-  scheme.addEventListener('change', f)
-  return () => scheme.removeEventListener('change', f)
+  heard.add(f)
+  return () => void heard.delete(f)
 }
-const useDark = () => useSyncExternalStore(subscribe, () => scheme.matches)
+const useDark = () => useSyncExternalStore(subscribe, () => night)
 
 const tones = new Map<string, Tone>()
 /** PDF 现在用的颜色；白纸黑字、按原样显示时为空。 */

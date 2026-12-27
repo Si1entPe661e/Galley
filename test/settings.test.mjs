@@ -150,6 +150,27 @@ test('用户名：标注记着是谁写的；改名以后，以前的跟着换',
   }
 })
 
+test('系统换成深色，页面跟着换：不去读浏览器还没通知的变化', { timeout: 60000 * slow }, async () => {
+  const ui = await launch()
+  const { page } = ui
+  const paper = (r) => page.waitForFunction((r) => [...document.querySelectorAll('.page-canvas > canvas')].every((c) => c.getContext('2d').getImageData(5, 5, 1, 1).data[0] === r), r)
+  try {
+    await page.locator('.page-canvas > canvas').first().waitFor()
+    await page.evaluate(() => {
+      window.reads = 0
+      const own = Object.getOwnPropertyDescriptor(MediaQueryList.prototype, 'matches').get
+      Object.defineProperty(MediaQueryList.prototype, 'matches', { get() { return this.media.includes('color-scheme') && window.reads++, own.call(this) } })
+    })
+    for (const [scheme, r] of [['dark', 38], ['light', 255], ['dark', 38]]) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await paper(r)
+    }
+    assert.equal(await page.evaluate(() => window.reads), 0)
+  } finally {
+    await ui.close()
+  }
+})
+
 test('配色：选了马上换，记住，默认的还原', { timeout: 90000 * slow }, async () => {
   let ui = await launch({ scheme: 'dark' })
   let { page } = ui
