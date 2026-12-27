@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { drawn, ordinary, use, written } from '../src/renderer/formula'
+import { asPrinted, drawn, ordinary, use, written } from '../src/renderer/formula'
 import { ahead, hand, render } from '../src/renderer/components/TexText'
 import { tidied } from '../src/renderer/spelling'
 import { complex, pictured } from '../src/shared/looks'
@@ -29,6 +29,12 @@ test('读出论文自己定义的命令，照参数展开', () => {
 test('自己引用自己的命令不会没完没了', () => {
   const own = macrosIn(String.raw`\renewcommand{\phi}{\phi_0}\newcommand{\a}{\b}\newcommand{\b}{\a}`)
   assert.ok(expand(String.raw`\phi \a`, own).length < 200)
+})
+
+test('环境的开头结尾另起了短名字，找字的时候换回来', () => {
+  use(macrosIn(String.raw`\newcommand{\be}{\begin{equation}}\newcommand{\ee}{\end{equation}}`))
+  assert.equal(asPrinted(String.raw`Then \be a = b \ee`).replace(/\s+/g, ' '), String.raw`Then \begin{equation} a = b \end{equation}`)
+  use({})
 })
 
 test('正文里的定义盖过样式文件里的', () => {

@@ -18,6 +18,24 @@ export function divided(pages: Pick<Item, 'str' | 'x' | 'y' | 'w'>[][]): boolean
   return said.map((x) => x ?? most)
 }
 
+/** 审稿用的行号：竖着排齐的一列数，挨着往下数，在正文外面占了大半页。不是正文。 */
+export function numbered<T extends Pick<Item, 'str' | 'x' | 'y' | 'w'>>(items: T[]): Set<T> {
+  const [digits, text] = [items.filter((it) => /^\s*\d+\s*$/.test(it.str)), items.filter((it) => /\p{L}{2}/u.test(it.str))]
+  const out = new Set<T>()
+  if (digits.length < 8 || !text.length) return out
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.003
+  const height = Math.max(...text.map((it) => it.y)) - Math.min(...text.map((it) => it.y))
+  for (const it of digits) {
+    if (out.has(it)) continue
+    const row = digits.filter((o) => near(o.x + o.w, it.x + it.w) || near(o.x, it.x)).sort((a, b) => a.y - b.y)
+    const by = +row[1]?.str - +row[0]?.str
+    if (row.length < 8 || by < 1 || row.some((o, k) => k && +o.str - +row[k - 1].str !== by) || row.at(-1)!.y - row[0].y < 0.6 * height) continue
+    const [x0, x1] = [Math.min(...row.map((o) => o.x)), Math.max(...row.map((o) => o.x + o.w))]
+    if (text.filter((o) => o.x < x1 && o.x + o.w > x0).length < 0.1 * row.length) for (const o of row) out.add(o)
+  }
+  return out
+}
+
 export type Box = Pick<Region['lines'][number], 'x0' | 'x1' | 'y0' | 'y1'>
 export const both = (a: Box, b: Box): Box => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) })
 /** 叠在一起的几块并成一块：同一处的几块各画各的，不能互相盖住。 */

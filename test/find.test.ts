@@ -7,7 +7,9 @@ const shell: any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPr
 const shellWindow: any = { api: {} }
 Object.assign(globalThis, { Worker: class {}, document: shell, window: new Proxy(shellWindow, { get: (t, k) => t[k] ?? shell }) })
 const { pdfjsLib } = await import('../src/renderer/pdfjs')
-const { TextIndex } = await import('../src/renderer/pdf')
+const { TextIndex, outline } = await import('../src/renderer/pdf')
+const { around, large } = await import('../src/renderer/printed')
+const { tidy } = await import('../src/renderer/told')
 const { locateChange } = await import('../src/renderer/locate')
 const { addedIn } = await import('../src/renderer/marks')
 const { agrees } = await import('../src/renderer/proof')
@@ -534,8 +536,8 @@ test('公式上面的短句只落在源码框下沿，仍然属于上文', async
 test('脚注的序号碰巧也在公式里出现，不算跨页的另一截', () => {
   const it = index([['We now study the isolated system x1.', 60, 120], ['Several unrelated sentences come before the notes.', 60, 180], ['1 See the definition.', 60, 720]])
   const at = [{ page: 1, x: 60 / W, y: 112 / H, w: 180 / W, h: 10 / H }, { page: 1, x: 60 / W, y: 712 / H, w: 8 / W, h: 10 / H }]
-  const hit = it.span('we now study the isolated system 1'.split(' ').concat('state'), 1, 0.5, { at })
-  assert.ok(hit && hit.end <= 7, JSON.stringify(hit))
+  const rs = it.findTex('We now study the isolated system $x_{1}$.', 1, false, false, { at })!
+  assert.deepEqual(rs.flatMap((r) => r.lines.map((l) => Math.round(l.y0 * H))), [112])
 })
 
 test('行末断词后换到小一号的脚注，不把脚注拼进这个词', async () => {
@@ -543,4 +545,89 @@ test('行末断词后换到小一号的脚注，不把脚注拼进这个词', as
   const items = [line('Study the inde-', 100, 12), line('pendent obser-', 115, 12), line('note on estimates', 136, 10)]
   const it = await TextIndex.build({ getPage: async () => ({ view: [0, 0, W, H], getTextContent: async () => ({ items }) }) } as any, [[W, H]])
   assert.deepEqual(it.words, 'study the independent obser note on estimates'.split(' '))
+})
+
+/** 源码里的一段印在哪几行：连同它前后的源码一起找。 */
+const between = (it: InstanceType<typeof TextIndex>, source: string, tex: string) => {
+  const from = source.indexOf(tex)
+  const rs = it.findTex(tex, undefined, false, false, around(source, from, from + tex.length))
+  return (rs ?? []).flatMap((r) => r.lines.map((l) => [r.page, Math.round(l.x0 * W), Math.round(l.x1 * W), Math.round(l.y0 * H)]))
+}
+
+test('一段从前面印完的地方起，到后面开始印的地方止：句末的编号、引文连着括号都算', () => {
+  const said = 'The pressure is shown in Fig.~\\ref{eos}.'
+  const source = `Matter is squeezed there.\n${said}\n\\cite{lee,kim} measured the same curve in the laboratory. It agrees well.`
+  const it = index([['Matter is squeezed there. The pressure is shown in Fig. 10. [4, 12] measured', 60, 100], ['the same curve in the laboratory. It agrees well.', 60, 112]])
+  assert.deepEqual(between(it, source, said), [[1, 60 + 26 * 5, 60 + 59 * 5, 92]])
+  assert.deepEqual(between(it, source, '\\cite{lee,kim} measured the same curve in the laboratory.'), [[1, 60 + 60 * 5, 60 + 76 * 5, 92], [1, 60, 60 + 33 * 5, 104]])
+})
+
+test('一行里只剩一个词也算；没选中的标点留在外面', () => {
+  const it = index([['The two systems start apart. We', 60, 100], ['would like to introduce a coupling between', 60, 112], ['them. After that they move together, slowly.', 60, 124]])
+  const source = 'The two systems start apart. We would like to introduce a coupling between them. After that they move together, slowly.'
+  assert.deepEqual(between(it, source, 'We would like to introduce a coupling between them.'), [[1, 60 + 29 * 5, 60 + 31 * 5, 92], [1, 60, 60 + 42 * 5, 104], [1, 60, 65 + 4 * 5, 116]])
+  assert.deepEqual(between(it, source, 'After that they move together'), [[1, 60 + 6 * 5, 60 + 35 * 5, 116]])
+})
+
+test('接到下一页的一句：页脚的注、页码和页眉都不算', () => {
+  const page = (n: number, ...rows: [string, number, number][]): [string, number, number][] => [['A Short Title', 200, 30], ...rows, [String(n), 300, 780]]
+  const it = index(
+    page(1, ['The walls are thin. The heat that enters through the', 60, 700], ['1 Measured with a thermometer that was calibrated in March.', 60, 750]),
+    page(2, ['window is lost during the night. The floor stays cold.', 60, 60]),
+    page(3, ['Another page has some other words of its own.', 60, 60])
+  )
+  const source = 'The walls are thin.\\footnote{Measured with a thermometer that was calibrated in March.} The heat that enters through the window is lost during the night. The floor stays cold.'
+  assert.deepEqual(between(it, source, 'The heat that enters through the window is lost during the night.'), [[1, 60 + 20 * 5, 60 + 52 * 5, 692], [2, 60, 60 + 32 * 5, 52]])
+})
+
+test('自动印的编号不归这一段：条目、脚注、定理、公式', () => {
+  const it = index([
+    ['Some text is here for a start.', 60, 100],
+    ['Lemma 3. Every bounded path has an end.', 60, 130],
+    ['1. Take the shortest path and remove it.', 60, 160],
+    ['2. Repeat until no path is left.', 60, 172],
+    ['a + b = c (7)', 200, 200]
+  ])
+  const source = 'Some text is here for a start.\n\\begin{lemma}\nEvery bounded path has an end.\n\\end{lemma}\n\\begin{enumerate}\n\\item Take the shortest path and remove it.\n\\item Repeat until no path is left.\n\\end{enumerate}\n\\begin{equation}\na + b = c\n\\end{equation}'
+  assert.deepEqual(between(it, source, 'Every bounded path has an end.'), [[1, 60 + 9 * 5, 60 + 39 * 5, 122]])
+  assert.deepEqual(between(it, source, 'Repeat until no path is left.'), [[1, 60 + 3 * 5, 60 + 32 * 5, 164]])
+  assert.deepEqual(between(it, source, 'a + b = c'), [[1, 200, 200 + 9 * 5, 192]])
+})
+
+test('全文里到处都有的两三个词，照前后的文字找到是哪一处', () => {
+  const it = index([['In this case we stop early. The budget is spent.', 60, 100], ['When the budget is large, in this case we go on.', 60, 300]])
+  const source = 'In this case we stop early. The budget is spent.\n\nWhen the budget is large, in this case we go on.'
+  assert.deepEqual(between(it, source, 'in this case'), [[1, 60 + 26 * 5, 60 + 38 * 5, 292]])
+})
+
+test('行末的连字符：别处连着写的接成一个词，别处带着连字符的留着', () => {
+  const it = index([
+    ['The transformer reads a well-known text. A trans-', 60, 100],
+    ['former is large. This is a well-', 60, 112],
+    ['known fact. The end of the page is here.', 60, 124]
+  ])
+  const source = 'The transformer reads a well-known text. A transformer is large. This is a well-known fact. The end of the page is here.'
+  assert.deepEqual(between(it, source, 'A transformer is large.'), [[1, 60 + 41 * 5, 60 + 49 * 5, 92], [1, 60, 60 + 16 * 5, 104]])
+  assert.ok(it.pages[0].text.includes('transformer is large') && it.pages[0].text.includes('well-known fact'))
+})
+
+test('只选中半个词，在另一版里也只画那一半', () => {
+  const [old, now] = [index([['The untested method is described here in full.', 60, 100]]), index([['First of all, the untested method is described here in full.', 60, 100]])]
+  const at = [{ page: 1, lines: [{ x0: (60 + 6 * 5) / W, x1: (60 + 19 * 5) / W, y0: 92 / H, y1: 102 / H }] }]
+  assert.deepEqual((now.same(['tested', 'method'], old, at) ?? []).flatMap((r) => r.lines.map((l) => [Math.round(l.x0 * W), Math.round(l.x1 * W)])), [[60 + 20 * 5, 60 + 33 * 5]])
+})
+
+test('段落绕着旁边的表排：框跟着窄下来，不盖住表', () => {
+  const lines = [0.9, 0.9, 0.9, 0.9, 0.5, 0.5, 0.5, 0.5].map((x1, i) => ({ x0: 0.1, x1, y0: 0.1 + 0.015 * i, y1: 0.112 + 0.015 * i }))
+  const path = outline({ page: 1, lines }, [W, H])
+  const at = [...path.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [+m[1], +m[2]])
+  assert.equal(path.split('M').length, 2)
+  assert.deepEqual([...new Set(at.filter(([, y]) => y > 0.16 * H).map(([x]) => x))].filter((x) => x > 0.51 * W), [], path)
+})
+
+test('大号符号的字体里读出来的字母，换成它印的符号', () => {
+  const look = { ascent: 0.04, descent: -0.6 }
+  assert.equal(large('XZb', look), '∑∫ˆ')
+  assert.equal(large('XZb', { ascent: 0.694, descent: -0.194 }), 'XZb')
+  assert.equal(tidy(`so that |${large('b', look)}f (x)|`), 'so that |f\u0302 (x)|')
 })

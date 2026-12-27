@@ -1,5 +1,6 @@
 import { type Formula, type Part, type Passage, SLOT, type Sentence } from '../shared/passages'
 import { type Bent, type Gap, bend, halves, moved, shifted, torn } from '../shared/warp'
+import { joinAccents } from '../shared/text'
 import type { Reading } from '../shared/types'
 import { render } from './components/TexText'
 import { type Block, html, metricsOf } from './marks'
@@ -567,7 +568,7 @@ export function textIn(range: Range): string {
 }
 
 /** 接上行尾断开的词，去掉多余的空白。 */
-export const tidy = (s: string) => s.replace(/([\p{L}])-\n(?=\p{Ll})/gu, '$1').replace(/\s+/g, ' ').trim()
+export const tidy = (s: string) => joinAccents(s.replace(/([\p{L}])-\n(?=\p{Ll})/gu, '$1').replace(/\s+/g, ' ').trim())
 
 /** 页面上的一处公式；换上的新文字里的没有。 */
 export const formulaAt = (p: Passage, id: string): Formula | null => {

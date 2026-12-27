@@ -13,6 +13,7 @@ export const KATEX: Record<string, string> = {
 
 let own: Macros = {}
 let inText: Macros = {}
+let inPrint: Macros = {}
 /** 公式的开头、结尾自己起的短名字，如 \be\ba … \ea\ee。 */
 let frames: Macros = {}
 /** 公式里先换回来再排成一行的：引用、整个的矩阵。 */
@@ -39,11 +40,15 @@ export function use(every: Macros) {
   const known = (name: string) => name === 'item' || name in LOOKS || name in SWITCHES || `\\${name}` in SPECIAL || silent(`\\${name}`) || /cite|ref$/.test(name)
   // 定义里是图标、整块排版的，留着命令本身
   const block = (name: string) => /\\(?:includegraphics|begin)(?![a-zA-Z])/.test(expand(all[name].body, all, [name]))
+  inPrint = Object.fromEntries(Object.entries(every).filter(([name]) => !known(name)))
   inText = Object.fromEntries(Object.entries(all).filter(([name]) => !known(name) && !block(name)))
 }
 
 /** 正文里自定义的命令换成它们的定义；公式里的到画的时候才换，只换一次。 */
 export const written = (tex: string) => beyond(expand(tex, inText, [], true), formulas)
+
+/** 照着印出来的字找的时候：公式里的、整块排版的也换。 */
+export const asPrinted = (tex: string) => expand(tex, inPrint)
 
 /** 公式的开头、结尾，自己起的短名字换回原来的环境。 */
 export const framed = (tex: string) => expand(tex, frames)

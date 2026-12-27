@@ -31,6 +31,9 @@ export const FRAME = /\\(?:begin|end)\{(?:equation|align|alignat|gather|multline
 /** 前后两个短名字一起定义的。 */
 const PAIR = /\\def\s*\\([a-zA-Z]+)\s*#1\s*\\([a-zA-Z]+)\s*(?=\{)/y
 
+/** 只是一个环境的开头，换个短名字：\bi。 */
+const SHORT = /^\\begin\{[a-zA-Z]+\*?\}$/
+
 /** 从 i 处的括号起到配对的括号后面；不是括号就没有。 */
 export function closing(s: string, i: number, open = '{', close = '}'): number {
   if (s[i] !== open) return -1
@@ -47,7 +50,7 @@ export function closing(s: string, i: number, open = '{', close = '}'): number {
 export function macrosIn(text: string, out: Macros = {}): Macros {
   const s = uncommented(text)
   const put = (name: string, m: Macro) => {
-    if (RUNS.test(m.body.replace(FRAME, '')) || m.body.length > 600) delete out[name]
+    if ((RUNS.test(m.body.replace(FRAME, '')) && !SHORT.test(m.body)) || m.body.length > 600) delete out[name]
     else out[name] = m
   }
   for (let i = s.indexOf('\\'); i >= 0; i = s.indexOf('\\', i)) {

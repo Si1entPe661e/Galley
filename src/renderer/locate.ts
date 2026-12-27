@@ -4,8 +4,9 @@ import { PLAIN, called, defines, heading, pictured } from '../shared/looks'
 import { cellsIn, tablesIn } from '../shared/tables'
 import type { Passage } from '../shared/trim'
 import type { Change, Doc, Rect, Version } from '../shared/types'
-import { unfolded, written } from './formula'
+import { asPrinted, unfolded, written } from './formula'
 import { strays } from './boxes'
+import { around } from './printed'
 import { type Hint, type PdfFile, type Region, type Spot, type TextIndex, cutBetween, enclose, picturesOf, rectsToRegions, regionsToRects, rowsIn, snap } from './pdf'
 import { type Side, basis, versionOf } from './state'
 import { cutOf, dropped, refute } from './sound'
@@ -49,7 +50,7 @@ async function aroundTables(file: PdfFile, text: string, near: number | undefine
       const long = loose && list.length > 12
       const own = { ...hint, at: hint.at!.length || long ? hint.at : beside }
       const fits = (r: Region) => pages.has(r.page) || (long ? !far(r) : loose && hint.at!.some((h) => h.page === r.page))
-      seen.push(...(index.findTex(written(said), seen[0].page, /\\caption/.test(said), false, own) ?? few(index, said, seen[0].page, true, own) ?? []).filter(fits))
+      seen.push(...(index.findTex(asPrinted(said), seen[0].page, /\\caption/.test(said), false, own) ?? few(index, said, seen[0].page, true, own) ?? []).filter(fits))
     }
     at = t.end
   }
@@ -250,7 +251,7 @@ async function trimmedAt(file: PdfFile, cut: Passage[], near: number | undefined
   const index = await file.index
   const out: Region[] = []
   for (const { at, text } of cut) {
-    const found = index.findTex(written(text), near, false, false, await ask(at, at + text.length))
+    const found = index.findTex(asPrinted(text), near, false, false, await ask(at, at + text.length))
     if (!found?.length) return null
     const own = await snap(file, found).catch(() => found)
     const l = own[0].lines[0]
@@ -280,14 +281,14 @@ async function seam(index: TextIndex, full: string, start: number, end: number, 
     const from = [...own.matchAll(MATH)].find((m) => m.index < last && m.index + m[0].length > last)?.index ?? last
     const to = lead.trimEnd().length - lead.length
     const hint = await ask(to - (own.length - from), to)
-    const found = index.findTex(written(own.slice(from)), near, false, false, hint)?.at(-1) ?? rectsToRegions(hint.at!.toSorted((a, b) => a.page - b.page || a.y + a.h - b.y - b.h || a.x + a.w - b.x - b.w)).at(-1)
+    const found = index.findTex(asPrinted(own.slice(from)), near, false, false, hint)?.at(-1) ?? rectsToRegions(hint.at!.toSorted((a, b) => a.page - b.page || a.y + a.h - b.y - b.h || a.x + a.w - b.x - b.w)).at(-1)
     const l = found?.lines.at(-1)
     return l ? [{ page: found!.page, lines: [{ ...l, x0: l.x1 + 0.003, x1: l.x1 + 0.006 }] }] : null
   }
   const after = async () => {
     const own = rest.split(/\n\s*\n/).find((s) => s.trim()) ?? ''
     const [from, to] = [rest.indexOf(own), Math.min(own.length, words(plainTex(own))[24]?.s ?? Infinity)]
-    const [found] = index.findTex(written(own.slice(0, to)), near, false, false, await ask(end - start + from, end - start + from + to)) ?? []
+    const [found] = index.findTex(asPrinted(own.slice(0, to)), near, false, false, await ask(end - start + from, end - start + from + to)) ?? []
     const l = found?.lines[0]
     return l ? [{ page: found.page, lines: [{ ...l, x0: l.x0 - 0.007, x1: l.x0 - 0.004 }] }] : null
   }
@@ -334,11 +335,11 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
     const m = [...full.matchAll(MATH)].find((m) => m.index <= a && m.index + m[0].length >= b && !/^(?:\$[^$]|\\\()/.test(m[0]))
     return m ? [m.index - start, m.index + m[0].length - start] : [a - start, b - start]
   }
-  const ask: Ask = async (from, to) => ({
-    at: onPage(await source(...block(from, to))),
-    before: full.slice(full.lastIndexOf('\n', Math.max(0, start + from - 300)) + 1, start + from),
-    after: full.slice(start + to, start + to + 300)
-  })
+  const ask: Ask = async (from, to) => {
+    // 源码和这处修改对不上时，前后写着什么说不准
+    const { before, after } = full.startsWith(text, start) ? around(full, start + from, start + to) : { before: '', after: '' }
+    return { at: onPage(await source(...block(from, to))), before: asPrinted(before), after: asPrinted(after) }
+  }
   const cut = all ? null : cutOf(c)
   if (cut) {
     if (printed) {
@@ -387,7 +388,7 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
         const own = part.replace(/\\begin\{[^{}]*\}(?:\[[^\]]*\]|\{[^{}]*\})*/g, '')
         if (!words(plainTex(own)).length) continue
         const hint = await ask(from, from + part.length)
-        said.push(...(index.findTex(own, shots[0].page, true, false, hint) ?? few(index, own, shots[0].page, true, hint) ?? []).filter((r) => shots.some((p) => p.page === r.page)))
+        said.push(...(index.findTex(asPrinted(own), shots[0].page, true, false, hint) ?? few(index, own, shots[0].page, true, hint) ?? []).filter((r) => shots.some((p) => p.page === r.page)))
       }
       return [...said, ...onPage(shots.map((p) => trimmed(p, index))).flatMap((r) => rectsToRegions([r]))].sort((a, b) => a.page - b.page)
     }
@@ -397,7 +398,7 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   if (!near && !at.length) near = index.guess(words(plainTex(written(text))).map((w) => w.t))
   const tokens = tokensOf(c.file, text)
   // 换成图的，项目的编号一起换
-  const byWords = () => (tokens ? index.find(tokens, near) : (index.findTex(written(text), near, pictured(c), called(c), hint) ?? few(index, text, near, pictured(c), hint)))
+  const byWords = () => (tokens ? index.find(tokens, near) : (index.findTex(asPrinted(text), near, pictured(c), called(c), hint) ?? few(index, text, near, pictured(c), hint)))
   // 公式里的字母到处都有，先在这条公式里逐个字母地对
   const [from, to] = block(0, text.length)
   const piece = at.length > 0 && from <= 0 && to - from > text.trim().length

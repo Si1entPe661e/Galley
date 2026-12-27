@@ -89,7 +89,7 @@ export interface Match {
 }
 
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
-const weight = (t: string) => (CJK.test(t) ? 1.2 : t.length <= 3 ? 1 : 2)
+export const weight = (t: string) => (CJK.test(t) ? 1.2 : t.length <= 3 ? 1 : 2)
 
 /** 在 hay 中寻找与 needle 最相近的一段（局部比对），返回词下标区间 [start, end)。 */
 export function align(needle: string[], hay: string[], from = 0, to = hay.length): Match | null {

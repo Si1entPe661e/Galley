@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { divided, joined, owned, strays } from '../src/renderer/boxes'
+import { divided, joined, numbered, owned, strays } from '../src/renderer/boxes'
 import { PLAIN } from '../src/shared/looks'
 import { cutOf, dropped, leaking, refute } from '../src/renderer/sound'
 import type { Change } from '../src/shared/types'
@@ -16,6 +16,16 @@ test('满页是三栏的表，不当作双栏；别的页是双栏的，跟着�
   assert.deepEqual(divided([table]), [false])
   assert.deepEqual(divided([columns, table, columns]), [true, true, true])
   assert.deepEqual(divided([columns, prose, []]), [true, false, false])
+})
+
+test('审稿用的行号是正文外面挨着数的一列；表里的一列数、公式的编号不是', () => {
+  const text = rows(40, [[0.12, 0.76]])
+  const column = (x: number, n: number, by = 1, from = 0) => Array.from({ length: n }, (_, i) => ({ str: String(5 + by * i), x, w: 0.02, y: 0.1 + (from + i) / 50 }))
+  const margin = column(0.05, 40)
+  assert.deepEqual([...numbered([...text, ...margin])], margin)
+  assert.equal(numbered([...text, ...column(0.4, 40)]).size, 0)
+  assert.equal(numbered([...text, ...column(0.9, 9, 1, 3)]).size, 0)
+  assert.equal(numbered([...text, ...column(0.9, 40).map((it, i) => ({ ...it, str: String((i * 7) % 11) }))]).size, 0)
 })
 
 test('叠在一起的几块并成一块，连着并进来的再看一遍', () => {
