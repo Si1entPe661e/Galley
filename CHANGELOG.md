@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.3 - 2026-12-27
+
 - The Translate button is always there, also when a paper is in your native language or you haven't chosen one. Papers in your own language are translated into English
 - Translate and Preview have new icons, drawn in lines of the same weight
 - Choose another language under Translate Into in the button's menu. Galley remembers it for the next paper in the same language
