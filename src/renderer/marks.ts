@@ -6,6 +6,7 @@ import { pictured } from './figure'
 import { written } from './formula'
 import { PLAIN } from './locate'
 import { type PdfFile, type Region, type TextIndex, between, inked, ready, snug, typeOf, widen } from './pdf'
+import { cutOf } from './sound'
 import { tidied } from './spelling'
 import type { Room } from './told'
 import { passagesFor } from './translation'
@@ -90,7 +91,7 @@ export const cramped = (blocks: Block[]) => blocks.some((b) => b.clipped || b.ra
 async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Region[]): Promise<Mark> {
   if (c.chosen < 0 || !regions.length) return none
   const text = c.candidates[c.chosen]
-  if (!text.trim() && !c.over) return { ...none, cuts: regions }
+  if (!c.over && (!text.trim() || cutOf(c))) return { ...none, cuts: regions }
   const raw = c.file === PLAIN
   const parts = diff(c.original, text)
   const set = async (parts: DiffPart[], regions: Region[], type: { face: string; look: string }): Promise<Mark> => {

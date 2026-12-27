@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { called, pictured, staged } from '../shared/looks'
-import { matched, rejoined, uncommented } from '../shared/text'
+import { matched, plainTex, rejoined, uncommented, words } from '../shared/text'
 import type { Change, Doc, Rect, Version } from '../shared/types'
 import { unfolded } from './formula'
 import { placed } from './locate'
 import { type Pair, paired, poured, restyled } from './paragraph'
 import { type PdfFile, type Region, type TextIndex, enclose, inkOf, openPdf, regionsToRects } from './pdf'
-import { attempt, basis, get, partway, versionOf } from './state'
+import { cutOf, fall, leaking, refute } from './sound'
+import { attempt, basis, get, partway, set, versionOf } from './state'
 import type { Room } from './told'
 
 // 表格、公式、图和自定义的排版命令无法用文字重排，改为截取重新排好的 PDF。
@@ -93,6 +94,35 @@ async function wordsIn(old: PdfFile, fresh: PdfFile, { x, y, pair, by }: Pair): 
   })
 }
 
+const flat = (list: string[]) => ` ${list.join(' ')} `
+/** 两块互相盖着。 */
+export const over = ({ page: p, lines: [a] }: Region, { page: q, lines: [b] }: Region) => p === q && Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.01 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.005
+
+/** 照这样换上去会错位：几块互相盖着，大小差得太多，或者框进了旁边的字、漏掉了自己的字。 */
+async function misplaced(f: Figure, changes: Change[]): Promise<boolean> {
+  for (const list of [f.before, f.after]) if (list.some((r, i) => list.slice(i + 1).some((q) => over(r, q)))) return true
+  if (f.before.some((_, k) => { const { regions, fit } = fitting(f, k, lacking(f, k)); return regions.length > 0 && fit < 0.6 })) return true
+  const [a, b] = [await f.old.index, await f.fresh.index]
+  const [x, y] = [f.before.flatMap((r) => a.inside(r)), f.after.flatMap((r) => b.inside(r))]
+  if (x.length * y.length > 2e7) return false
+  const pair = matched(x.map((i) => a.words[i]), y.map((i) => b.words[i]))
+  const kept = new Set(pair)
+  // 表格在另一个文件里时，字是那一处改的
+  const said = (list: string[]) => list.map((s) => flat(words(plainTex(s)).map((w) => w.t))).join('|')
+  return leaking({ words: a.words, own: x }, { words: b.words, own: y }, (j) => kept.has(j), said(changes.flatMap((x) => x.candidates[x.chosen] ?? []))) || leaking({ words: b.words, own: y }, { words: a.words, own: x }, (i) => pair[i] >= 0, said(changes.map((x) => x.original)))
+}
+
+/** 除了删掉的那几句，新版上还有别的不同；或者找到的那几句不在这一块里，是别处一样的话。 */
+async function beyondCut(f: Figure, styled: number, c: Change, struck: Region[]): Promise<boolean> {
+  if (f.added.length || styled) return true
+  const inside = (page: number, y: number) => f.before.some((r) => r.page === page && y > r.lines[0].y0 - 0.01 && y < r.lines[0].y1 + 0.01)
+  if (!struck.every((r) => r.lines.every((l) => inside(r.page, (l.y0 + l.y1) / 2)))) return true
+  const index = await f.old.index
+  const cut = new Set(words(cutOf(c)!.map((p) => plainTex(p.text)).join(' ')).map((w) => w.t))
+  // “注：”是命令自己印的，也跟着没了
+  return f.gone.flatMap((r) => index.inside(r)).filter((i) => !cut.has(index.words[i])).length > 3
+}
+
 /** 用了论文自己定义的排版命令，展开以后仍是一段话。 */
 export const wordy = (c: Change) => called(c) && ![c.original, ...c.candidates].some((s) => staged(unfolded(uncommented(s))))
 
@@ -114,7 +144,7 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
   if (!p) {
     const mine = (p = (async () => {
       const [old, fresh] = await Promise.all([openPdf(doc.id, base), openPdf(doc.id, v.pdf!)])
-      let [before, after] = [await placed(doc, v, c, old, 'old', false), await placed(doc, v, c, fresh, 'new', false)]
+      let [before, after] = [await placed(doc, v, c, old, 'old', false, true), await placed(doc, v, c, fresh, 'new', false, true)]
       if (!before.length || !after.length) return null
       const pair = pictured(c) && !wordy(c) ? null : await paired(doc, v, c, old, fresh).catch(() => null)
       if (pair) {
@@ -125,9 +155,14 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
         return figure
       }
       if (!pictured(c)) [before, after] = await Promise.all([enclose(old, before, true), enclose(fresh, after, true)])
-      const { styled: _, ...marks } = await marksOf(old, before, fresh, after)
+      const { styled, ...marks } = await marksOf(old, before, fresh, after)
       const figure = { old, before, fresh, after, room: await Promise.all(before.map((r) => roomOf(old, r))), ...marks }
+      const wrong = pictured(c) && (await misplaced(figure, v.changes))
+      if (wrong) fall(v.pdf!)
+      const more = !!cutOf(c) && (wrong || (await beyondCut(figure, styled.size, c, await placed(doc, v, c, old, 'old', false))))
+      if (more) refute(c)
       ready.set(id, figure)
+      if (wrong || more) set((s) => ({ checked: s.checked + 1 }))
       return figure
     })())
     figures.set(id, p)

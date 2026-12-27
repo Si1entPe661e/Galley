@@ -5,13 +5,14 @@ import { askedOf, inOrder, openGroups } from '../../shared/notes'
 import { quoted } from '../../shared/sticky'
 import { editedCells, tabular, tablesIn } from '../../shared/tables'
 import { authorsOf } from '../../shared/people'
-import { words } from '../../shared/text'
+import { unset, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
 import { LAYOUT, attempt, changed, closeChat, comparable, comparisonOf, covered, get, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, scopesOf, set, startGroup, stayable, stepsIn, submit, tipOf, toggleGrouped, tintOf, useApp, versionOf, wholeName } from '../state'
 import { type Title, useTitles } from '../captions'
 import { Icon } from '../icon'
 import { Before, awake, grow, leaving, still } from '../motion'
 import { legible } from '../marks'
+import { cutOf } from '../sound'
 import { SPECIAL, tidied } from '../spelling'
 import { PLAIN, defines, partsOf } from '../../shared/looks'
 import { Grip } from './Grip'
@@ -240,6 +241,7 @@ function NoteRow({ a, n, groups, selected, picked, waiting, draft, raw, onOpen, 
 }
 
 function Changes({ doc, v }: { doc: Doc; v: Version }) {
+  useApp((s) => s.checked)
   const { open, hover, several } = useApp(useShallow((s) => ({ open: s.open, hover: s.hover, several: (s.compare?.ids.length ?? 0) > 2 })))
   const titles = useTitles(doc, v, v.changes)
   const title = (c: Change) => {
@@ -262,7 +264,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
             {c.by ? <span className="keys">{c.by.map((id) => <LineKey key={id} id={id} />)}</span> : <i className={`dot ${c.seen ? 'seen' : ''}`} />}
             <Who ids={authorsOf(c)} />
             <span className="body">
-              {title(c) ? <><strong>{title(c)}</strong><Brief c={c} under="ask" {...place} /></> : place ? <><strong><TitleText {...place} /></strong><Brief c={c} under="title" /></> : <Brief c={c} />}
+              {title(c) ? <><strong>{title(c)}</strong><Brief c={c} cut={!!cutOf(c)} under="ask" {...place} /></> : place ? <><strong><TitleText {...place} /></strong><Brief c={c} cut={!!cutOf(c)} under="title" /></> : <Brief c={c} cut={!!cutOf(c)} />}
             </span>
             {c.rolling ? <Spinner size={12} /> : c.candidates.length > 1 && !c.conflict && !c.by ? <span className="count">{c.candidates.length}</span> : null}
           </button>
@@ -289,7 +291,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
 }
 
 /** 改了什么。标题或批注已经在上面时只写一行：有批注的写原来是什么，没有的写改成了什么。 */
-const Brief = memo(function Brief({ c, under, number, tex }: { c: Change; under?: 'ask' | 'title' } & Partial<Title>) {
+const Brief = memo(function Brief({ c, under, number, tex }: { c: Change; cut: boolean; under?: 'ask' | 'title' } & Partial<Title>) {
   const { was, now, cells } = briefOf(c)
   // 没有源码的论文，文字照原样
   const text = c.file === PLAIN ? (s: string) => s : render
@@ -337,10 +339,11 @@ const briefs = new Map<string, Digest>()
 function briefOf(c: Change): Digest {
   if (defines(c)) return { was: layoutOf(c), now: '' }
   const next = c.candidates[c.chosen] ?? c.candidates[0] ?? ''
-  const id = `${c.id} ${c.chosen} ${next.length} ${c.original.length}`
+  const cut = cutOf(c)
+  const id = `${c.id} ${c.chosen} ${next.length} ${c.original.length}${cut ? ' cut' : ''}`
   let hit = briefs.get(id)
   if (!hit) {
-    hit = c.file === PLAIN ? { was: c.original.trim(), now: next.trim() } : digest(c.original, next)
+    hit = c.file === PLAIN ? { was: c.original.trim(), now: next.trim() } : cut ? { was: cut.map((p) => excerpt(p.text)).join(' … '), now: '' } : digest(c.original, next)
     briefs.set(id, hit)
     if (briefs.size > 2000) briefs.delete(briefs.keys().next().value!)
   }
@@ -362,7 +365,7 @@ const outside = (tex: string) => tablesIn(tex).reduceRight((s, t) => s.slice(0, 
 
 /** 一段源码印出来大致的样子，公式照原样。 */
 const excerpt = (tex: string) => {
-  const s = tidied(legible(tex))
+  const s = tidied(unset(legible(tex)))
     // 单独成行的公式和行内的一样排
     .replace(/\\begin\{((?:equation|align|gather|multline|eqnarray)\*?)\}([\s\S]*?)\\end\{\1\}|\\\[([\s\S]*?)\\\]/g, (_, __, a, b) => ` $${(a ?? b).replace(/\\label\{[^{}]*\}|\\(?:nonumber|notag)\b/g, '').trim()}$ `)
     .replace(/\\(?:begin|end)\{[^{}]*\}(?:\[[^\]]*\])?(?:\{[lcrpmbXS@|.\d\s]*\})?/g, ' ')

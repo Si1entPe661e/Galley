@@ -58,6 +58,8 @@ function Piece({ file, region, marks, tone, scale }: Omit<Props, 'regions' | 'ov
       const canvas = document.createElement('canvas')
       canvas.width = Math.max(1, Math.round(w * k))
       canvas.height = Math.max(1, Math.round(h * k))
+      canvas.role = 'img'
+      canvas.ariaLabel = (await file.index).read(region)
       task = page.render({ canvas, viewport: page.getViewport({ scale: k, offsetX: -x * k, offsetY: -y * k }), recordImages: dark } as any)
       await task.promise
       if (!live) return

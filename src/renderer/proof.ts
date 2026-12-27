@@ -8,6 +8,7 @@ import { PLAIN, placed } from './locate'
 import { type Mark, type Said, borrow, reworded, sayings } from './marks'
 import { flat, moved, stylesOf } from './paragraph'
 import { type PdfFile, type Region, fontsOn, typeOf } from './pdf'
+import { cutOf } from './sound'
 
 // 原处排的字要和新排好的 PDF 核对：对得上的才留着，拿不准、对不上的，整段换成新 PDF 上的样子。
 // 认不得的命令不必再教它认；以前全靠认命令时的那些表，存在 docs/archive/command-tables.md。
@@ -79,7 +80,11 @@ export function agrees(said: Said[], there: Letter[]): boolean {
 
 async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, regions: Region[], learnt: () => void): Promise<Verdict> {
   // 只划掉几个字的，划的就是原来印着的
-  if (mark.cuts.length && !mark.blocks.length) return 'keep'
+  if (mark.cuts.length && !mark.blocks.length) {
+    // 只看源码说是删了几句话的，和新版对一遍
+    if (cutOf(c)) await figureOf(doc, v, c)
+    return 'keep'
+  }
   const text = c.candidates[c.chosen]
   const figure = await figureOf(doc, v, c)
   if (!figure?.text) return 'keep'
@@ -118,7 +123,7 @@ export function useProofs(doc: Doc, v: Version, changes: Change[], marks: Map<st
   const list = on
     ? changes.flatMap((c) => {
         const mark = marks.get(c.id)
-        if (!mark || (mark.crop && !wordy(c)) || c.chosen < 0 || c.file === PLAIN || !c.candidates[c.chosen]?.trim() || !(mark.crop || mark.blocks.length || mark.dots.length)) return []
+        if (!mark || (mark.crop && !wordy(c)) || c.chosen < 0 || c.file === PLAIN || !c.candidates[c.chosen]?.trim() || !(mark.crop || mark.blocks.length || mark.dots.length || cutOf(c))) return []
         const at = variant(doc, v, c, c.chosen)
         const own = at?.changes.find((x) => x.id === c.id)
         return at && own ? [{ c: own, at, mark, id: nameOf(doc, at, own) }] : []
@@ -150,6 +155,7 @@ export function useProofs(doc: Doc, v: Version, changes: Change[], marks: Map<st
       if (known === 'crop' && !figureAt(doc, at, c)) void figureOf(doc, at, c).then((f) => f && bump((n) => n + 1), () => {})
       const hit = known === 'crop' && !figureAt(doc, at, c) ? null : known
       if (hit) out.set(c.id, hit)
+      else if (cutOf(c)) continue
       else if (known === 'crop' || !ordinary(c.original) || !ordinary(c.candidates[c.chosen])) out.set(c.id, null)
     }
     return out

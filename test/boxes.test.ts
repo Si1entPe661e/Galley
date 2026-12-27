@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { divided, joined, owned } from '../src/renderer/boxes'
+import { PLAIN } from '../src/shared/looks'
+import { cutOf, leaking, refute } from '../src/renderer/sound'
+import type { Change } from '../src/shared/types'
+
+const word = (x: number, w: number, row: number) => ({ str: 'text', x, w, y: 0.1 + row / 50 })
+const rows = (n: number, cells: [number, number][]) => Array.from({ length: n }, (_, i) => cells.map(([x, w]) => word(x, w, i))).flat()
+
+test('满页是三栏的表，不当作双栏；别的页是双栏的，跟着算双栏', () => {
+  const prose = rows(30, [[0.12, 0.76]])
+  const table = [...rows(24, [[0.13, 0.2], [0.68, 0.04]]), ...rows(3, [[0.12, 0.76]])]
+  const columns = rows(40, [[0.1, 0.38], [0.52, 0.38]])
+  assert.deepEqual(divided([prose, table, prose]), [false, false, false])
+  assert.deepEqual(divided([table]), [false])
+  assert.deepEqual(divided([columns, table, columns]), [true, true, true])
+  assert.deepEqual(divided([columns, prose, []]), [true, false, false])
+})
+
+test('叠在一起的几块并成一块，连着并进来的再看一遍', () => {
+  const box = (x0: number, x1: number, y0: number, y1: number) => ({ x0, x1, y0, y1 })
+  assert.deepEqual(joined([box(0, 0.4, 0, 1), box(0.6, 1, 0, 1), box(0.3, 0.7, 0.2, 0.3)]), [box(0, 1, 0, 1)])
+  assert.equal(joined([box(0, 1, 0, 0.4), box(0, 1, 0.5, 1)]).length, 2)
+})
+
+test('框外的横线离谁的字近就是谁的：上一张表的底线不算进来', () => {
+  // 第 10 行是横线，上面 3 行外有字，下面 12 行外才有
+  const ink = (near: number, far: number) => (y: number) => (y === 10 ? 1 : y === 10 - near || y === 10 + far ? 0.3 : 0)
+  // 往上走碰到的
+  assert.equal(owned(ink(3, 12), 10, -1, 40), false)
+  assert.equal(owned(ink(12, 3), 10, -1, 40), true)
+  // 往下走碰到的
+  assert.equal(owned(ink(3, 12), 10, 1, 40), true)
+  assert.equal(owned(ink(12, 3), 10, 1, 40), false)
+})
+
+test('图里多出旁边的字看得出来；源码里本来就加了的不算', () => {
+  const old = 'the last row of the first table 3 2 table two title group count sample a 1 b 2 the next paragraph starts here'.split(' ')
+  const from = old.indexOf('two') - 1
+  const own = old.map((_, i) => i).slice(from, from + 10)
+  const fresh = [...old.slice(3, 9), ...old.slice(from, from + 10)]
+  const all = fresh.map((_, i) => i)
+  const same = (j: number) => j > 5
+  assert.equal(leaking({ words: old, own }, { words: fresh, own: all }, same, ' '), true)
+  assert.equal(leaking({ words: old, own }, { words: fresh, own: all }, same, ` ${fresh.join(' ')} `), false)
+  assert.equal(leaking({ words: old, own }, { words: fresh, own: all.slice(6) }, () => true, ' '), false)
+  // 夹在中间的一行，只是正文里也提到过
+  const middle = [...old.slice(from, from + 8), ...'the last row of the first'.split(' '), ...'c 3 d 4 e 5 f 6'.split(' ')]
+  assert.equal(leaking({ words: old, own }, { words: middle, own: middle.map((_, i) => i) }, (j) => j < 8 || j > 13, ' '), false)
+})
+
+test('新加的公式和旁边的公式有一截一样，不算带进来的', () => {
+  const near = 'the loss is 1 n n i 1 l x i here'.split(' ')
+  const fresh = 's 1 n n i 1 x i x 2 this gives the spread'.split(' ')
+  assert.equal(leaking({ words: near, own: [near.length - 1] }, { words: fresh, own: fresh.map((_, i) => i) }, () => false, ' '), false)
+})
+
+test('只删了几句的按删除显示；和新版对不上时换整块', () => {
+  const change = (candidate: string, more: Partial<Change> = {}): Change => ({ id: 'c', file: 'main.tex', offset: 0, original: '\\begin{table}\\caption{Prices by year}\\input{prices}\\fignote{Prices are in 2020 dollars.}\\end{table}', candidates: [candidate], chosen: 0, note: '', annotationIds: [], rolling: 0, seen: false, ...more })
+  const c = change('\\begin{table}\\caption{Prices by year}\\input{prices}\\end{table}')
+  assert.deepEqual(cutOf(c)!.map((x) => x.text), ['Prices are in 2020 dollars.'])
+  assert.equal(cutOf({ ...c, chosen: -1 }), null)
+  assert.equal(cutOf({ ...c, file: PLAIN }), null)
+  refute(c)
+  assert.equal(cutOf(c), null)
+})

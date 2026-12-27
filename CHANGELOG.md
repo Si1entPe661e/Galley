@@ -3,6 +3,10 @@
 ## Unreleased
 
 - The number of options in the comment box sits in its gray capsule again
+- After shows each changed table once and in its own place. On a page mostly filled by a wide table, pieces of it could overlap, and a table could bring along the last row of the one above
+- Taking out only a table's note shows as a deletion: the note is crossed out and the table stays as it is. Before, the whole table counted as rewritten
+- When a changed table can't be placed cleanly on the old page, After shows the new PDF instead
+- VoiceOver reads the text in tables and figures shown in After
 
 ## 0.7.4 - 2026-12-27
 

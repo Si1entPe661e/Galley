@@ -1,0 +1,78 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs,caption}
+\newcommand{\compact}{\small\renewcommand{\arraystretch}{.95}}
+\newcommand{\tablistings}{\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lcc}
+  \toprule
+  Characteristic & Listings & Share \\
+  \midrule
+  A. Listing type &  &  \\
+  Facility & 4,261 & 87.4 \\
+  Campus & 493 & 10.1 \\
+  Shared building & 66 & 1.4 \\
+  Land & 58 & 1.2 \\
+  B. Project status &  &  \\
+  Operating & 2,903 & 59.5 \\
+  Planned & 1,204 & 24.7 \\
+  Under construction & 511 & 10.5 \\
+  Retired & 142 & 2.9 \\
+  Unknown & 118 & 2.4 \\
+  C. Opening year &  &  \\
+  Before 2008 & 301 & 6.2 \\
+  2008 to 2024 & 702 & 14.4 \\
+  2025 to 2030 & 99 & 2.0 \\
+  Missing & 3,776 & 77.4 \\
+  D. Data availability &  &  \\
+  Power at full size & 1,656 & 33.9 \\
+  Power in operation & 170 & 3.5 \\
+  Water use & 212 & 4.3 \\
+  Energy efficiency & 159 & 3.3 \\
+  \bottomrule
+\end{tabular*}}
+\newcommand{\tabcounties}{\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lcc}
+  \toprule
+  County group & Counties & Sample \\
+  \midrule
+  Counties with a site & 650 &  \\
+  First opening since 2008 & 133 & Treatment \\
+  With eligible bonds & 128 & Estimation \\
+  First opening before 2008 & 151 & Excluded \\
+  No usable year & 348 & Excluded \\
+  No site and eligible bonds & 2,039 & Control \\
+  \bottomrule
+\end{tabular*}}
+\newcommand{\tabtrades}{\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lcc}
+  \toprule
+  Variable & Mean & Median \\
+  \midrule
+  Yield & 3.13 & 3.22 \\
+  Par value & 325.20 & 30.00 \\
+  Clean price & 102.50 & 102.25 \\
+  Coupon & 4.35 & 5.00 \\
+  \bottomrule
+\end{tabular*}}
+% \result[settings]{name}{title}{note}: prints one table with its title and note
+\newcommand{\result}[4][\small]{\par\medskip\noindent\begin{minipage}{\linewidth}\centering
+  \captionof{table}{#3}\label{tab:#2}
+  {#1\csname tab#2\endcsname\par}%
+  \vspace{2pt}\parbox{\linewidth}{\footnotesize Note: #4}
+\end{minipage}\par\medskip}
+\begin{document}
+\section{Sites and counties}
+The directory lists every site by its type, its status and the year in which it opened.
+Tables \ref{tab:listings} and \ref{tab:counties} describe the listings and the counties.
+
+\result[\compact]{listings}{Composition of the directory}{Shares are taken over all 4,878 records. Planned years are those given by the directory.}
+
+\result[\compact]{counties}{Counties by the year of the first site}{The event year is the earliest opening year on record. Counties with a listing but no year are left out of the control group.}
+
+Most counties have no site at all, and a third of the remaining ones lack a usable year.
+
+\section{Trades}
+The trades cover every bond issued in one of these counties.
+A few very large trades pull the mean far above the median.
+
+\result[\compact]{trades}{Summary of the bond trades}{Yields are quoted at the time of the trade. Par values are in thousands of dollars.}
+
+The next section compares the yields before and after the first opening.
+\end{document}

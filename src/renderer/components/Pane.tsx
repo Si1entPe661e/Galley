@@ -6,7 +6,7 @@ import { above, flattened, inside } from '../../shared/layers'
 import { plainTex, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
 import { type Tone, colour, useTone } from '../dark'
-import { type Figure, carried, figureAt, figureOf, landed, pictured, rowsOf, spread, useGrowth, variant } from '../figure'
+import { type Figure, carried, figureAt, figureOf, landed, over, pictured, rowsOf, spread, useGrowth, variant } from '../figure'
 import { GAP, flowOf, starts } from '../flow'
 import { gradually, turn } from '../later'
 import { union } from '../aim'
@@ -18,6 +18,7 @@ import { type Bent, back, down as sink, moved, up as rise } from '../../shared/w
 import { type Block, type Mark, addedIn, borrow, cramped, labelsOf, markAt, marked, none, typeset } from '../marks'
 import { pressedAt, useProofs } from '../proof'
 import { LineKey, lineStyle } from './LineKey'
+import { cutOf, fall, fell } from '../sound'
 import { followed, stickAt } from '../sticky'
 import { type Side, attempt, basis, comparable, comparisonOf, drafting, editing, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, revealChange, set, slidingOf, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
 import { textIn, tidy } from '../told'
@@ -79,7 +80,7 @@ const onPaper = (file: PdfFile | null, rs: Region[] = []) => rs.filter((r) => !f
 
 /** 各处修改的位置，和其中在现在这份 PDF 里找到了的。找到过的直接用，其余从眼前的页开始，在后台补齐。 */
 function useRegions(doc: Doc, v: Version, changes: Change[], file: PdfFile | null, side: Side, patched: boolean, here: () => number): [Map<string, Region[]>, { current: Map<string, Region[]> }] {
-  const key = `${file?.sha} ${v.id} ${side} ${patched} ${(side === 'new' ? v : versionOf(doc, v.parentId))?.synctex} ${changes.map((c) => `${c.id}:${side === 'new' ? c.chosen : ''}:${c.offset}:${c.original.length}`).join()}`
+  const key = `${file?.sha} ${v.id} ${side} ${patched} ${(side === 'new' ? v : versionOf(doc, v.parentId))?.synctex} ${changes.map((c) => `${c.id}:${side === 'new' ? c.chosen : ''}:${c.offset}:${c.original.length}${cutOf(c) ? ':cut' : ''}`).join()}`
   const [found, setFound] = useState<{ key: string; all: Map<string, Region[]> }>({ key: '', all: new Map() })
   const last = useRef(found.all)
   // 自己记着：大家共用的那一份放不下时，会丢掉最早找到的
@@ -608,6 +609,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   }
   // “修改后”沿用旧稿的版面，预览时才是重新排好的新版；改了全文版式的，两种都用新版，差别只在标不标出改动
   const clean = compare && view === 'new' && preview
+  useApp((s) => s.checked)
   const laid = compare && view === 'new' && !preview && laidOut(doc, current)
   const fresh = clean || laid
   // 还在修改时，新版是后台最近排好的那份
@@ -741,6 +743,14 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   }, [after, changes, regions, marks, pressed])
 
   const crops = useMemo(() => changes.filter((c) => marks.get(c.id)?.crop && regions.get(c.id)?.length && !outer.has(c.id)), [outer])
+  // 两张图互相盖着，在旧稿上放不下，直接看新版
+  const clash = after && located && crops.some((c, i) => !pressed.has(c.id) && crops.slice(i + 1).some((o) => !pressed.has(o.id) && (sure.current.get(c.id) ?? []).some((r) => (sure.current.get(o.id) ?? []).some((q) => over(r, q)))))
+  useEffect(() => {
+    const { pdf } = proofed(current)
+    if (!clash || !pdf || fell(pdf)) return
+    fall(pdf)
+    set((s) => ({ checked: s.checked + 1 }))
+  }, [clash, current])
   const growth = useGrowth(doc, v, crops)
   /** 改长了的文字按原来的大小排，后面的往下移；都算好了才让，页面只动一次。 */
   const longer = after && form !== 'only' && located && changes.every((c) => !regions.get(c.id)?.length || marks.has(c.id)) ? changes.flatMap((c) => (outer.has(c.id) || covered(c) ? [] : (marks.get(c.id)?.opened ?? []))) : []

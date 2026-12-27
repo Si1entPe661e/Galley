@@ -12,6 +12,7 @@ import { PLAIN } from '../locate'
 import { labelsOf, learn, legible } from '../marks'
 import { awake } from '../motion'
 import type { PdfFile } from '../pdf'
+import { cutOf } from '../sound'
 import { attempt, comparisonOf, get, namesOf, partway, set, sourcesOf, stepChange, tintOf, useApp } from '../state'
 import { IconButton, Spinner, Stepper } from './controls'
 import { VersionName } from './LineKey'
@@ -39,12 +40,16 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
   // 命令的定义照原样显示
   const raw = change.file === PLAIN || defines(change)
   const read = raw ? (s: string) => s : legible
-  const parts = useMemo(() => change.candidates.map((c) => diff(read(change.original), read(c))), [change.original, change.candidates])
+  useApp((s) => s.checked)
+  // 每个方案都只是删了几句话的，写删了什么
+  const cuts = change.candidates.map((_, chosen) => cutOf({ ...change, chosen })?.map((p) => read(p.text)).join('\n\n'))
+  const cut = cuts.length > 0 && cuts.every(Boolean)
+  const parts = useMemo(() => change.candidates.map((c, i) => (cut ? [{ kind: 'del' as const, text: cuts[i]! }] : diff(read(change.original), read(c)))), [change.original, change.candidates, cut])
   const focus = peek ?? change.chosen
-  const original = focus >= 0 && parts[focus] ? parts[focus].filter((p) => p.kind !== 'add') : [{ kind: 'same' as const, text: read(change.original) }]
+  const original = focus >= 0 && parts[focus] ? parts[focus].filter((p) => p.kind !== 'add') : [{ kind: 'same' as const, text: cut ? cuts[0]! : read(change.original) }]
 
   // 表格、公式一类的看排好的样子，不看源码
-  const drawn = pictured(change)
+  const drawn = pictured(change) && !cut
   usePreviews(doc, version, change, drawn)
   // 正在看的先排
   const early = drawn && partway(version) && !version.proofs?.some((p) => (p.only ?? p.ids).includes(change.id))
@@ -117,7 +122,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
               onMouseLeave={() => setPeek(null)}
             >
               <b>{from ? title(from.candidates[i]) : (names?.candidates[i] ?? (whole ? tr('After', '修改后', '修改後') : i + 1))}<Check /></b>
-              {change.candidates[i].trim() ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><TexText parts={p.filter((x) => x.kind !== 'del')} raw={raw} block={drawn} labels={labels} /></Look> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
+              {change.candidates[i].trim() && !cut ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><TexText parts={p.filter((x) => x.kind !== 'del')} raw={raw} block={drawn} labels={labels} /></Look> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
             </button>
           ))}
           {Array.from({ length: change.rolling }, (_, i) => (

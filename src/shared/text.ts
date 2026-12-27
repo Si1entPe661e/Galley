@@ -26,6 +26,20 @@ export function words(text: string): Token[] {
 const blank = (s: string) => s.replace(/[^\n]/g, ' ')
 const MATH_ENV = 'equation|align|gather|multline|eqnarray|displaymath|math|flalign|alignat|tikzpicture'
 
+const ARG = String.raw`\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}`
+const OPT = String.raw`(?:\s*\[[^\]]*\])*`
+/** 只管排版的命令，参数也不印出来。 */
+const UNSEEN = new RegExp(
+  [
+    String.raw`\\begin\s*\{(?:minipage|adjustbox|spacing)\*?\}${OPT}${ARG}`,
+    String.raw`\\(?:fontsize|addtolength|setlength|setcounter|addtocounter)\*?(?:${ARG}){2}`,
+    String.raw`\\(?:captionof|captionsetup|caption@?type|linespread|setstretch|zihao|SetTbl[a-zA-Z]*|Set[A-Z][a-zA-Z]*|tblrset|vskip|(?:add)?[vh]space|stepcounter|refstepcounter|label|pagestyle|thispagestyle|usefont|selectlanguage)\*?${OPT}${ARG}`
+  ].join('|'),
+  'g'
+)
+/** 去掉只管排版的命令，字的位置不变。 */
+export const unset = (tex: string) => tex.replace(UNSEEN, blank)
+
 /** 一条脚注，印在页脚，不在这段话里。 */
 export const FOOTNOTE = /\\footnote(?:text)?\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*\}/g
 /** 一处公式，行内的和单独成行的。 */
@@ -48,6 +62,7 @@ export function plainTex(tex: string): string {
   s = s.replace(/(\\(?:url|nolinkurl|path|href)\*?\s*\{[^{}]*\})|(^|[^\\])(%[^\n]*)/g, (_, kept: string | undefined, a: string, b: string) => kept ?? a + blank(b))
   s = s.replace(new RegExp(`\\\\begin\\{(${MATH_ENV})\\*?\\}[\\s\\S]*?\\\\end\\{\\1\\*?\\}`, 'g'), blank)
   s = s.replace(SETTING, blank)
+  s = unset(s)
   const math = (m: string) => m.replace(/\\[a-zA-Z]+/g, blank).replace(/[^0-9\n]/g, ' ')
   s = s.replace(/\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]/g, blank)
   s = s.replace(/(?<!\\)\$(?:\\.|[^$\\])*\$|\\\([\s\S]*?\\\)/g, math)
