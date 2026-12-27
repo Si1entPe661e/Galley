@@ -144,6 +144,7 @@ function Tree({ doc }: { doc: Doc }) {
   const { going, picked, editing, unfolded, whole, width } = useApp(useShallow((s) => ({ going: s.going, picked: s.picked, editing: s.renaming, unfolded: s.unfolded, whole: s.compare?.whole ?? null, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
   const versions = versionsOf(doc)
   const current = headOf(doc, doc.current)
+  const local = headOf(doc, doc.synced)
   const rows = useMemo(() => rowsIn(doc, unfolded, whole), [versions, current, unfolded, whole])
   const { lane, lanes, edges } = useMemo(() => graph(versions, rows), [versions, rows])
   const trail = useMemo(() => trailOf(doc), [versions, current])
@@ -257,7 +258,7 @@ function Tree({ doc }: { doc: Doc }) {
                     leave(() => void attempt(window.api.roundMenu(doc.id, key)).then((x) => x === 'rename' && set({ renaming: roundKey(key) })))
                   }}
                 >
-                  <span className="name">{name}</span>
+                  <span className="name">{!open && ids.includes(local) && <Local doc={doc} old={doneOf(doc, local) !== doc.synced} />}{name}</span>
                   <Who ids={ids.flatMap((id) => stepsIn(doc, id)).map((v) => v.author)} />
                   {!open && state !== 'ready' && <State status={state} />}
                   <span className="gist">{roundGist(doc, key)}</span>
@@ -290,7 +291,7 @@ function Tree({ doc }: { doc: Doc }) {
                   leave(() => void attempt(window.api.versionMenu(doc.id, v.id)).then((r) => r === 'rename' && set({ renaming: v.id })))
                 }}
               >
-                <span className="name">{shown(v.name)}</span>
+                <span className="name">{v.id === local && <Local doc={doc} old={done !== doc.synced} />}{shown(v.name)}</span>
                 {v.parentId && <Who ids={stepsIn(doc, v.id).map((x) => x.author)} />}
                 {v.status !== 'ready' ? <State status={v.status} /> : !r.within && <time>{stamp(last.createdAt)}</time>}
                 {gist && <span className="gist">{gist}</span>}
@@ -307,6 +308,13 @@ function Tree({ doc }: { doc: Doc }) {
 }
 
 const within = (r?: Row) => r?.kind === 'version' && !!r.within
+
+/** 本地的 TeX 是这一版；old 是后来又改过，还没有写进去，淡一些。 */
+export function Local({ doc, old = false }: { doc: Doc; old?: boolean }) {
+  if (!doc.main) return null
+  const label = old ? tr('Local TeX, before the latest edits', '本地 TeX，在最近的修改之前', '本機 TeX，在最近的修改之前') : tr('Local TeX', '本地 TeX', '本機 TeX')
+  return <span className={`local ${old ? 'old' : ''}`} role="img" aria-label={label} title={label}><Icon name="doc.plaintext" size={0.7} /></span>
+}
 
 export function State({ status }: { status: VersionStatus }) {
   if (status === 'writing' || status === 'compiling') return <Spinner size={12} />

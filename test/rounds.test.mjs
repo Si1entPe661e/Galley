@@ -144,14 +144,14 @@ test('更新源文件后另起一组；能拆开、并入、把选中的几版�
     // 并入上一组，再从中间另起一组
     await page.locator('.tree .toggle').nth(1).click()
     const menu = await choose(ui, main(page, '版本 4'), '并入上一组')
-    assert.deepEqual(menu, ['重命名', '导出 PDF…', '更新源文件…', '并入上一组', '删除'])
+    assert.deepEqual(menu, ['重命名', '导出 PDF…', '更新源文件…', '另存为新的 TeX…', '并入上一组', '删除'])
     await shows(page, '原稿', '*版本 2–5')
     await page.locator('.tree .toggle').click()
     assert.ok((await choose(ui, main(page, '版本 3'), '从这里另起一组')).includes('从这里另起一组'))
     await shows(page, '原稿', '版本 2', '*版本 3–5')
 
     // 拆开以后，选两头归成一组，中间的也算
-    assert.deepEqual(await choose(ui, main(page, '版本 3–5'), '拆开'), ['重命名', '导出 PDF…', '更新源文件…', '拆开', '删除'])
+    assert.deepEqual(await choose(ui, main(page, '版本 3–5'), '拆开'), ['重命名', '导出 PDF…', '更新源文件…', '另存为新的 TeX…', '拆开', '删除'])
     await shows(page, '原稿', '版本 2', '版本 3', '版本 4', '*版本 5')
     await main(page, '版本 3').click({ modifiers: ['Meta'] })
     await page.locator('.picked [aria-label="归成一组"]').click()
@@ -212,7 +212,7 @@ test('合并前的各版和合并的结果是同一种组：能展开、拆开�
     await shows(page, '原稿', '版本 2–5', '版本 2', '版本 3', '版本 4', '版本 5', '*版本 6–8')
     await page.locator('.tree .toggle').first().click()
 
-    assert.deepEqual(await choose(ui, main(page, '版本 2–5'), '拆开'), ['重命名', '导出 PDF…', '更新源文件…', '拆开', '删除版本 5'])
+    assert.deepEqual(await choose(ui, main(page, '版本 2–5'), '拆开'), ['重命名', '导出 PDF…', '更新源文件…', '另存为新的 TeX…', '拆开', '删除版本 5'])
     await shows(page, '原稿', '版本 2–3', '版本 4', '版本 5', '*版本 6–8')
     assert.ok((await choose(ui, main(page, '版本 5'), '收起合并前的版本')).includes('收起合并前的版本'))
     await shows(page, '原稿', '版本 2–5', '*版本 6–8')

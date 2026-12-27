@@ -50,7 +50,7 @@ function onKey(e: KeyboardEvent) {
 }
 
 /** 这些命令作用在列表里高亮的那一版上。 */
-const ON_VERSION: (CommandName | 'chat-open')[] = ['source', 'export', 'reveal', 'rename', 'delete', 'old', 'new', 'split', 'preview', 'translate', 'undo', 'redo', 'submit', 'changeBack', 'changeNext', 'reroll']
+const ON_VERSION: (CommandName | 'chat-open')[] = ['source', 'sourceAs', 'export', 'reveal', 'rename', 'delete', 'old', 'new', 'split', 'preview', 'translate', 'undo', 'redo', 'submit', 'changeBack', 'changeNext', 'reroll']
 const commands = (name: CommandName | 'chat-open') => (ON_VERSION.includes(name) ? settled(() => run(name)) : run(name))
 
 function run(name: CommandName | 'chat-open') {
@@ -70,6 +70,8 @@ function run(name: CommandName | 'chat-open') {
       return set({ sheet: sheet === name ? null : name })
     case 'source':
       return void (doc && v && attempt(window.api.writeBack(doc.id, v.id)))
+    case 'sourceAs':
+      return void (doc && v && attempt(window.api.saveAs(doc.id, v.id)))
     case 'export':
       return void (doc && v && attempt(window.api.exportPdf(doc.id, v.id)))
     case 'reveal':

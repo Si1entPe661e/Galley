@@ -49,6 +49,7 @@ To see the screen again, choose Help → Get Started. The sample paper starts ov
 | Previous / next version | <kbd>⌥⌘↑</kbd> / <kbd>⌥⌘↓</kbd> |
 | Rename / delete the version | <kbd>⌥⌘↩</kbd> / <kbd>⌥⌘⌫</kbd> |
 | Update your source files | <kbd>⌘S</kbd> |
+| Save a version as a new TeX file | <kbd>⇧⌘S</kbd> |
 | Export the PDF | <kbd>⇧⌘E</kbd> |
 | Chat / new chat | <kbd>⌘J</kbd> / <kbd>⌘N</kbd> |
 | Zoom / fit width | <kbd>⌘=</kbd> <kbd>⌘-</kbd> / <kbd>⌘0</kbd> |
@@ -150,9 +151,13 @@ If you want certain terms translated a certain way, or a different tone, change 
 
 ## Versions
 
-Right-click a version to rename it, export its PDF, update your source files with it, or delete it.
+Right-click a version to rename it, export its PDF, update your source files with it, save it as a new TeX file, or delete it.
 
 Update Source Files writes the version's TeX into your folder. If something there would be overwritten that isn't in any version, Galley records it as a version first. Files keep their encoding and line endings, and the ones the paper doesn't use are left alone. In a file that isn't UTF-8, Codex writes new characters as TeX commands. If an edit needs more than that, such as Chinese in a GBK file, Galley asks you to save the file as UTF-8 first.
+
+The file icon in front of a version's name means the TeX in your folder is that version. It's at the original to begin with. Press <kbd>⌘S</kbd> on another version, confirm, and it moves there. The version that was in your folder is still in the list, so you can go back by updating from that one. If you've edited a version in place since you last updated, the icon is fainter.
+
+Save as New TeX leaves your files alone and writes the version next to them, as `main-v3.tex` for example. Figures and unchanged chapters are shared with the original. Changed chapters are saved under new names as well, such as `intro-v3.tex`, and the new main file uses those. Save it in the same folder as the main file, so that it finds the figures.
 
 Under each version's name is what you asked for, in your own words. A merge says which versions it brought together. On the line beside the names, a dot is one version and a capsule is a group.
 

@@ -13,6 +13,8 @@
 - The rows of the comment box are the same height and line up, so the bottom one no longer looks oversized
 - Hold <kbd>⌘</kbd> to see the shortcut of every button on the screen next to it. Add <kbd>⇧</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd> to see only the ones that use it
 - Settings → Appearance can keep the tools hidden until the pointer comes near the edge of the page, and show the colors beside them only when you pick a tool or point at one
+- A small file icon in the version list shows which version the TeX files in your folder are. It starts at the original and moves when you update your source files
+- Save as New TeX, or <kbd>⇧⌘S</kbd>, puts a version next to your paper under a new name and leaves your own files as they are. If the paper is split into several files, the changed ones get new names too, and the new main file uses them
 - Click Group and the card opens upward to make room for the name, while the text box and the buttons stay where they are. Before, the whole panel jumped up and dropped back, and it did the same on Cancel
 - When a change needs more room than the old text had, such as a longer sentence, a new equation or an extra table row, the text below moves down and the change appears at its normal size. Before, it was shrunk to fit
 - Edits that only change the formatting, such as a word set in bold, show in After. Before, the page looked the same

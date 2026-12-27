@@ -1,8 +1,8 @@
 import { BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { existsSync } from 'node:fs'
-import { access, constants, cp, mkdir, writeFile } from 'node:fs/promises'
+import { access, constants, cp, mkdir, realpath, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { NATIVES, locale, many, setLanguage, shown, tr } from '../shared/i18n'
 import { backdropOf } from '../shared/palettes'
 import { translatorOf } from '../shared/models'
@@ -201,11 +201,30 @@ async function writeBack(docId: string, versionId: string) {
     type: 'question',
     message: tr(`Update the source files with “${shown(v.name)}”?`, `用「${shown(v.name)}」更新源文件？`, `用「${shown(v.name)}」更新原始檔？`),
     detail: files.map((f) => f.file).join('\n'),
-    buttons: [tr('Update', '更新', '更新'), tr('Cancel', '取消', '取消')],
+    buttons: [tr('Update', '更新', '更新'), commands().sourceAs.label, tr('Cancel', '取消', '取消')],
     defaultId: 0,
-    cancelId: 1
+    cancelId: 2
   })
   if (r.response === 0) await docs.writeBack(docId, v.id)
+  if (r.response === 1) await saveAs(docId, versionId)
+}
+
+async function saveAs(docId: string, versionId: string) {
+  const doc = docs.get(docId)
+  const v = latest(doc, versionId)
+  if (!doc.main || !v) return
+  const beside = dirname(join(doc.root, doc.main))
+  const name = shown(v.name).replace(new RegExp(`^${tr('Version', '版本', '版本')} (?=\\d+$)`), 'v').replace(/[\s/\\:*?"<>|{}#%~$&^]+/g, '-')
+  const r = await dialog.showSaveDialog(win!, {
+    defaultPath: join(beside, `${basename(doc.main, extname(doc.main))}-${name}.tex`),
+    filters: [{ name: 'TeX', extensions: ['tex'] }]
+  })
+  if (r.canceled || !r.filePath) return
+  // 图和没有改过的几章都照主文件的位置找，换个文件夹就找不到了
+  const [here, there] = await Promise.all([beside, dirname(r.filePath)].map((p) => realpath(p)))
+  if (here !== there) throw new Error(tr(`Save it in the same folder as “${basename(doc.main)}”`, `请存在“${basename(doc.main)}”所在的文件夹里`, `請存在「${basename(doc.main)}」所在的檔案夾裡`))
+  const [to, ...more] = await docs.saveAs(docId, v.id, join(dirname(doc.main), basename(r.filePath)))
+  if (more.length) send('notice', tr(`Saved “${basename(to)}” and ${many(more.length, 'other file')}`, `已保存“${basename(to)}”和另外 ${more.length} 个文件`, `已儲存「${basename(to)}」和另外 ${more.length} 個檔案`))
 }
 
 async function confirm(text: string, yes: string): Promise<boolean> {
@@ -350,6 +369,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
       { ...item('rename'), label: tr('Rename', '重命名', '重新命名'), click: () => done('rename') },
       { ...item('export'), enabled: !!v?.pdf, click: () => told(exportPdf(id, versionId)) },
       { ...item('source'), enabled: !!doc.main && !!v, click: () => told(writeBack(id, versionId)) },
+      { ...item('sourceAs'), enabled: !!doc.main && !!v, click: () => told(saveAs(id, versionId)) },
       ...(inside
         ? [{ label: tr('Start a New Group Here', '从这里另起一组', '從這裡另起群組'), click: () => docs.split(id, versionId, true) }]
         : joinable(all, first)
@@ -372,6 +392,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
       { ...item('rename'), label: tr('Rename', '重命名', '重新命名'), click: () => done('rename') },
       { ...item('export'), enabled: !!v?.pdf, click: () => told(exportPdf(id, v!.id)) },
       { ...item('source'), enabled: !!doc.main && !!v, click: () => told(writeBack(id, v!.id)) },
+      { ...item('sourceAs'), enabled: !!doc.main && !!v, click: () => told(saveAs(id, v!.id)) },
       { label: tr('Ungroup', '拆开', '取消群組'), click: () => docs.ungroup(id, key) },
       { type: 'separator' },
       { ...item('delete'), label: merged ? tr(`Delete ${merged}`, `删除${merged}`, `刪除${merged}`) : tr('Delete', '删除', '刪除'), click: () => told(deleteVersion(id, key)) }
@@ -387,12 +408,14 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     await popup<null>(() => [
       { ...item('export'), enabled: !!v?.pdf, click: () => told(exportPdf(id, versionId)) },
       { ...item('source'), enabled: !!doc.main && !!v, click: () => told(writeBack(id, versionId)) },
+      { ...item('sourceAs'), enabled: !!doc.main && !!v, click: () => told(saveAs(id, versionId)) },
       { type: 'separator' },
       { ...item('reveal'), click: () => shell.showItemInFolder(join(doc.root, doc.pdfPath)) }
     ])
   },
   exportPdf,
   writeBack,
+  saveAs,
   compare: (id: string, ids: string[]) => docs.compare(id, ids),
   mergeVersions: (id: string, ids: string[], note: string) => docs.merge(id, ids, note),
   settleMerge: (id: string, v: string, picks: Record<string, number>, note: string) => docs.settle(id, v, picks, note),
@@ -562,6 +585,7 @@ function buildMenu() {
           command('chatNew'),
           { type: 'separator' },
           command('source'),
+          command('sourceAs'),
           command('export'),
           command('reveal'),
           { type: 'separator' },

@@ -269,6 +269,9 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .tree li > button:first-child > .icon { animation: appear 0.24s; }
 .tree button .icon { color: var(--red); }
 .tree button.asking .icon { color: var(--orange); }
+.local { display: inline-block; margin-right: 5px; vertical-align: -1.5px; }
+.local .icon, .tree button .local .icon { color: var(--label-2); }
+.local.old { opacity: 0.55; }
 /* 一组：标题重一档，里面的各版轻一档 */
 .pack { position: absolute; top: 10px; left: 0; right: 0; border-radius: var(--inner); background: var(--card); box-shadow: inset 0 0 0 0.5px var(--line); transition: transform var(--medium) var(--spring), height var(--medium) var(--spring), opacity 0.24s; }
 .pack::after { content: ''; position: absolute; left: 7px; right: 7px; top: 100%; height: 4px; border-radius: 0 0 8px 8px; background: var(--fill); box-shadow: inset 0 -0.5px 0 var(--line); transition: opacity 0.18s; }

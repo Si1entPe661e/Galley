@@ -4,7 +4,7 @@ import { many, tr } from '../../shared/i18n'
 import type { Doc, Version } from '../../shared/types'
 import { awake, leaving, onResize } from '../motion'
 import { attempt, comparisonOf, covered, get, goStep, groupingOf, nameOf, pendingOf, revertTo, set, stepGist, stepsIn, useApp } from '../state'
-import { State } from './Sidebar'
+import { Local, State } from './Sidebar'
 import { Who } from './Who'
 import { IconButton, stamp } from './controls'
 import { leave } from './panes'
@@ -77,7 +77,7 @@ function History({ doc }: { doc: Doc }) {
               <button className={`row ${v.id === doc.current ? 'open' : ''}`} aria-current={v.id === doc.current || undefined} onClick={() => leave(() => void goStep(v.id))}>
                 <span className="number">{i + 1}</span>
                 <Who ids={[v.author]} />
-                <span className="body"><strong>{did(doc, all, v)}</strong></span>
+                <span className="body"><strong>{v.id === doc.synced && <Local doc={doc} />}{did(doc, all, v)}</strong></span>
                 {waiting > 0 && <span className="count" title={tr(many(waiting, 'comment'), `${waiting} 条批注`, `${waiting} 則註解`)}>{waiting}</span>}
                 {v.status === 'ready' ? <time>{stamp(v.createdAt)}</time> : <State status={v.status} />}
               </button>

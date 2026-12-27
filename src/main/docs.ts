@@ -15,6 +15,7 @@ import { applyEdits, locate, restoreEscapes } from '../shared/text'
 import { type Macros, macrosOf } from '../shared/macros'
 import { Captions } from './captions'
 import { type Codex, Stopped, type Stream, message } from './codex'
+import { copied } from './copy'
 import { ODD, type Rewrite, Stale, absent, decode, encode, fit, readTex, rewrite, strays } from './disk'
 import { EDIT_SCHEMA, type EditReply, type Hint, MERGE_SCHEMA, type MergeReply, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
 import { entire, settle, stepsOf } from '../shared/steps'
@@ -2011,6 +2012,31 @@ export class Docs extends EventEmitter {
     }
     doc.synced = doc.wrote = versionId
     this.commit(e)
+  }
+
+  /** 把一个版本另存为 to，和主文件在同一个目录。原来的文件都不动，给出写了哪几个；to 已经有了时，是用户答应过换掉的。选的就是主文件，等于更新源文件。 */
+  async saveAs(id: string, versionId: string, to: string): Promise<string[]> {
+    const { e, v } = await this.known(id, versionId)
+    const { doc, store } = e
+    const main = doc.main!
+    const same = async (names: string[]) => names.includes(to) || (await twin(doc.root, names, to))
+    if (await same([main])) return this.writeBack(id, versionId).then(() => [main])
+    if (await same(doc.versions.flatMap((x) => Object.keys(x.sources)))) throw new Error(tr(`“${to}” is part of this paper`, `“${to}”是这篇论文的文件`, `「${to}」是這篇論文的檔案`))
+    const at = (file: string) => join(doc.root, file)
+    const texts = await store.texts(v)
+    const changed = (await this.pendingWrites(id, versionId)).map((x) => x.file)
+    const files = await copied(texts, main, changed, to, (file) => part(doc, v, file), async (file, text) => {
+      const there = await readFile(at(file)).catch(absent)
+      return !there || there.equals(encode(text))
+    })
+    const list: Rewrite[] = await Promise.all(Object.entries(files).map(async ([file, text]) => ({ file: at(file), data: encode(text), was: await readFile(at(file)).catch(absent) })))
+    // 只有编好的文献、没有 .bib 的，新的主文件也要有一份
+    const [bbl, own] = [main, to].map((f) => at(f.replace(/\.\w+$/, '.bbl')))
+    const refs = Object.keys(texts).some((f) => /\.bib$/i.test(f)) ? null : await readFile(bbl).catch(absent)
+    if (refs && !(await readFile(own).catch(absent))) list.push({ file: own, data: refs, was: null })
+    await rewrite(list)
+    for (const [file, text] of Object.entries(files)) log('app', 'write', { file: at(file), length: text.length })
+    return Object.keys(files)
   }
 }
 

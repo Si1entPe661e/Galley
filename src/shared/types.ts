@@ -535,6 +535,8 @@ export interface Api {
   exportPdf(docId: string, versionId: string): Promise<void>
   /** 确认后用这个版本更新文件夹里的源文件。 */
   writeBack(docId: string, versionId: string): Promise<void>
+  /** 问一个名字，把这个版本另存过去，原来的源文件不动。 */
+  saveAs(docId: string, versionId: string): Promise<void>
   /** 其余版本与第一个版本逐处的差异。 */
   compare(docId: string, ids: string[]): Promise<Compared[]>
   /** 由 Codex 合并到第一个版本之上，note 为合并要求，可以为空。 */

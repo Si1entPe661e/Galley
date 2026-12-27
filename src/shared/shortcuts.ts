@@ -17,6 +17,7 @@ export const commands = () =>
     start: { label: tr('Get Started', '快速上手', '快速入門') },
     open: { label: tr('Open Folder…', '打开文件夹…', '打開檔案夾…'), keys: 'Cmd+O' },
     source: { label: tr('Update Source Files…', '更新源文件…', '更新原始檔…'), keys: 'Cmd+S' },
+    sourceAs: { label: tr('Save as New TeX…', '另存为新的 TeX…', '另存為新的 TeX…'), keys: 'Shift+Cmd+S' },
     export: { label: tr('Export PDF…', '导出 PDF…', '輸出 PDF…'), keys: 'Shift+Cmd+E' },
     reveal: { label: tr('Show in Finder', '在访达中显示', '在 Finder 中顯示'), keys: 'Alt+Cmd+R' },
     rename: { label: tr('Rename Version', '重命名版本', '重新命名版本'), keys: 'Alt+Cmd+Return' },
@@ -89,7 +90,7 @@ export function shortcuts(): ShortcutGroup[][] {
         title: tr('Changes', '修改', '修改'),
         rows: [row('changeBack', ['←']), row('changeNext', ['→']), key(tr('Pick an Option', '选择方案', '選擇方案'), ['1–9']), key(tr('Keep Original', '保留原文', '保留原文'), ['0']), row('reroll'), key(tr('Close', '关闭', '關閉'), ['esc'])]
       },
-      { title: tr('File', '文件', '檔案'), rows: [row('open'), row('source'), row('export'), row('reveal')] },
+      { title: tr('File', '文件', '檔案'), rows: [row('open'), row('source'), row('sourceAs'), row('export'), row('reveal')] },
       { title: 'Galley', rows: [row('settings'), row('shortcuts'), key(tr('Show on Buttons', '显示在按钮旁', '顯示在按鈕旁'), [tr('Hold', '按住', '按住'), '⌘'])] }
     ]
   ]
