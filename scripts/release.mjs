@@ -1,6 +1,6 @@
 // 发布新版：检查仓库、跑完全部测试，再改版本号与更新记录、提交并推送。打包与发布由 GitHub Actions 完成，见 docs/releasing.md。
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 const stop = (why) => {
   console.error(why)
@@ -26,6 +26,9 @@ const breaking = git('log', '--format=%h %B', `v${version}..HEAD`).match(/^[0-9a
 if (level === 2 && breaking) stop(`Breaking changes need at least a minor release:\n${breaking.join('\n')}`)
 
 if (!ok('pnpm', 'run', 'check') || !ok(process.execPath, 'scripts/test.mjs')) stop('Not released: the checks failed.')
+// 用真实论文走一遍的大测试只在本机有，小版本不跑
+const papers = 'test/papers/run.mjs'
+if (level < 2 && existsSync(papers) && !ok(process.execPath, papers)) stop('Not released: the paper tests failed.')
 
 const next = version.split('.').map((n, i) => (i < level ? +n : i === level ? +n + 1 : 0)).join('.')
 const date = new Date().toLocaleDateString('sv-SE')

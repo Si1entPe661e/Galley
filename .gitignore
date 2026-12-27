@@ -5,3 +5,6 @@ release/
 .zhupi/
 ._*
 .DS_Store
+
+# 真实论文的大测试：论文、脚本和结果都只留在本地
+test/papers/

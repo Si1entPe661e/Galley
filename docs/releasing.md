@@ -65,6 +65,12 @@ pnpm run release patch   # or minor, or major
 
 This runs every test, moves the Unreleased notes under the new version number, commits it as `chore(release): 0.6.3` and pushes. GitHub Actions then builds the app, checks that it can update itself, and publishes it with a tag. Installed copies pick it up within a few hours.
 
+Before a minor or major release it also runs `test/papers/run.mjs`, which edits a shelf of real arXiv papers in the app and checks what comes out. The papers stay on one Mac and aren't in the repository, so without them this step is skipped. It takes about half an hour. To run it at any other time:
+
+```bash
+node test/papers/run.mjs
+```
+
 If Actions fails, nothing is published. Push a fix to `main` and it goes out under the same number.
 
 ## Taking a release back
