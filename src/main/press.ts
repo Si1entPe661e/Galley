@@ -3,7 +3,7 @@ import { basename } from 'node:path'
 import { pictured } from '../shared/looks'
 import type { Change, Engine } from '../shared/types'
 import { type Labels, type Spot, excerpt, labelsIn } from './excerpt'
-import { type BuildResult, climb, compile, leftovers, patience } from './tex'
+import { type BuildResult, climb, compile, leftovers, patience, unseen } from './tex'
 
 /** 全文排得这么快时，不必单独排其中几处。 */
 const QUICK = 8000
@@ -12,7 +12,6 @@ const BATCH = 8
 /** 连着几次单独排不出来，就只排全文。 */
 const TRIES = 3
 
-const bare = (e: string) => e.replace(/^[^:]+:\d+: /, '')
 const sum = (texts: Record<string, string>) => JSON.stringify(texts)
 
 export interface Sheet {
@@ -201,7 +200,7 @@ export class Press {
     if (r.late || !r.pdf || r.errors.length) {
       const before = await this.once(this.job.texts, mine.map((c) => ({ file: c.file, start: c.offset, end: c.offset + c.original.length })))
       if (this.closed) return
-      const fresh = r.errors.filter((e) => !before?.r.errors.some((x) => bare(x) === bare(e)))
+      const fresh = unseen(r.errors, before?.r.errors ?? [])
       const owner = (e: string) => {
         const name = /^(.+?):\d+: /.exec(e)?.[1]
         return name && mine.map((c) => c.file).find((f) => f === name.replace(/^\.\//, '') || basename(f) === basename(name))
@@ -253,7 +252,7 @@ export class Press {
       this.full = async () => false
       return false
     }
-    const fresh = r.errors.filter((e) => !known.includes(bare(e)))
+    const fresh = unseen(r.errors, known)
     if (r.pdf && !fresh.length) await this.job.show({ pdf: r.pdf, synctex: r.synctex, with: now, texts, key: id, up: this.up })
     // 歇一会儿，给别的程序留出余地
     if (this.changes === now) return false

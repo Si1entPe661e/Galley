@@ -139,7 +139,7 @@ function things(doc: Doc): Record<string, any[]> {
 const type = (x: unknown) => (x === null ? 'null' : Array.isArray(x) ? 'array' : typeof x)
 
 test('以前每个版本写下的记录：都打得开，一样不少，还能接着用', async (t) => {
-  assert.ok(records.some((r) => r.from === '0.5.4') && records.some((r) => r.from === '0.6.4') && records.some((r) => r.from === '0.7.0'))
+  assert.ok(records.some((r) => r.from === '0.5.4') && records.some((r) => r.from === '0.6.4') && records.some((r) => r.from === '0.7.0') && records.some((r) => r.from === '0.7.4'))
   for (const { from, text } of records) {
     const p = paper()
     const old: Doc = JSON.parse(text)

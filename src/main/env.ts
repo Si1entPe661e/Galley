@@ -65,8 +65,8 @@ function halt(child: ChildProcess, signal: NodeJS.Signals) {
 
 const MOST = 32 << 20
 
-/** 定位每一行都要问一次 synctex，不逐次记。 */
-const QUIET = /^synctex$/
+/** 定位每一行都要问一次 synctex，不逐次记；cp 后面跟着几百个文件名。 */
+const QUIET = /^(synctex|cp)$/
 const SYSTEM = /^(hdiutil|ditto|codesign|plutil)$/
 
 export function run(cmd: string, args: string[], cwd: string, timeout = 180000, env?: Record<string, string>, signal?: AbortSignal): Promise<RunResult> {

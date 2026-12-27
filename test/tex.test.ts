@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { CACHE, OLD_CACHE } from '../src/main/home'
-import { climb, collect, compile, findMain, guessEngine, pdfProducer, pdfToSource, sourceToPdf } from '../src/main/tex'
+import { climb, collect, compile, findMain, guessEngine, pdfProducer, pdfToSource, problems, sourceToPdf, unseen } from '../src/main/tex'
 import { sha256 } from '../src/main/store'
 
 const fixture = (name: string) => {
@@ -75,7 +75,19 @@ test('编译错误会被报告', { timeout: 60000 }, async () => {
   const files = await collect(dir, 'main.tex')
   files['sections/intro.tex'] += '\n\\undefinedmacro{x}\n'
   const r = await compile(keys[2], dir, 'main.tex', 'pdflatex', files)
-  assert.ok(r.errors.some((e) => /sections\/intro\.tex:\d+: Undefined control sequence/.test(e)), r.errors.join('\n'))
+  assert.ok(r.errors.some((e) => /sections\/intro\.tex:\d+: Undefined control sequence \\undefinedmacro$/.test(e)), r.errors.join('\n'))
+})
+
+test('新出现的错误：换了行的不算，同一种多出来的算；没有定义的命令写上名字', () => {
+  const log = './a.tex:3: Undefined control sequence.\n<argument> x \\foo \n               y\nl.3 \\bar{x \\foo y}\n              \na.tex:4: Undefined control sequence.\na.tex:5: Missing $ inserted.\n<inserted text> \n'
+  assert.deepEqual(problems(log), ['a.tex:3: Undefined control sequence \\foo', 'a.tex:4: Undefined control sequence.', 'a.tex:5: Missing $ inserted.'])
+  const ended = (n: number) => `a.tex:9: LaTeX Error: \\begin{x} on input line ${n} ended by \\end{y}.`
+  const was = ['a.tex:3: Undefined control sequence \\foo', 'a.tex:5: Missing $ inserted.', ended(7)]
+  assert.deepEqual(unseen(['a.tex:4: Undefined control sequence \\foo', 'b.tex:5: Missing $ inserted.', ended(8)], was), [])
+  assert.deepEqual(unseen([...was, 'a.tex:6: Undefined control sequence \\bar', 'a.tex:8: Missing $ inserted.'], was), ['a.tex:6: Undefined control sequence \\bar', 'a.tex:8: Missing $ inserted.'])
+  // 0.7.4 及以前记下的没有命令名，一条抵一处
+  assert.deepEqual(unseen(['a.tex:3: Undefined control sequence \\foo', 'a.tex:6: Undefined control sequence \\bar'], ['Undefined control sequence.']), ['a.tex:6: Undefined control sequence \\bar'])
+  assert.deepEqual(unseen(['a.tex:3: Undefined control sequence \\foo'], ['Undefined control sequence.', 'Undefined control sequence \\foo']), [])
 })
 
 for (const engine of ['pdflatex', 'xelatex', 'lualatex'] as const)

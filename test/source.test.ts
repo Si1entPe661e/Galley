@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { after, test } from 'node:test'
 import { decode, encode } from '../src/main/disk'
 import type { Docs } from '../src/main/docs'
 import { CACHE } from '../src/main/home'
-import { collect, compile, sourceToPdf } from '../src/main/tex'
+import { which } from '../src/main/env'
+import { collect, compile, severed, sourceToPdf } from '../src/main/tex'
 import type { Doc, Rect } from '../src/shared/types'
 import { TEX, fake, note, paper, until } from './paper'
 
@@ -14,7 +15,7 @@ const latin = (s: string) => Buffer.from(s, 'latin1')
 /** “贸易增长。It grows slowly.”，GBK 编码。 */
 const GBK = Buffer.concat([Buffer.from('\\documentclass{article}\n\\begin{document}\n'), Buffer.from('c3b3d2d7d4f6b3a4a1a3', 'hex'), Buffer.from('\n\nIt grows slowly.\n\\end{document}\n')])
 const key = `test-latin-${process.pid}`
-after(() => ['', '-bib', '-bbl', '-drawn', '-moved'].forEach((x) => rmSync(join(CACHE, 'build', key + x), { recursive: true, force: true })))
+after(() => ['', '-bib', '-bbl', '-drawn', '-moved', '-write', '-spare', '-read', '-stray', '-kept', '-kept-plain'].forEach((x) => rmSync(join(CACHE, 'build', key + x), { recursive: true, force: true })))
 
 /** 每个版本里这个文件的内容。 */
 const texts = (docs: Docs, doc: Doc, file: string) => Promise.all(doc.versions.map((v) => (v.sources[file] ? docs.source(doc.id, v.id, file) : null)))
@@ -166,7 +167,64 @@ test('文件夹里删掉、换成文件夹或替身的，编译时也跟着变',
   writeFileSync(join(p.base, 'shared', 'b.tex'), 'Shared.')
   symlinkSync(join(p.base, 'shared'), join(p.root, 'figures'))
   assert.deepEqual(await run(), ['data/a.tex', 'figures/b.tex', 'main.tex'])
-  assert.ok(lstatSync(join(at, 'figures')).isSymbolicLink())
+  assert.ok(lstatSync(join(at, 'figures')).isDirectory())
+})
+
+test('论文写进子文件夹的都留在缓存里：里面没有源文件、文件很大、锁定了、名叫 out、是替身的都一样', { timeout: 60000 }, async () => {
+  const mine = { 'data/effects.dat': 'my numbers\n', 'data/big.csv': 'my row\n'.repeat(2e5), 'data/locked.dat': 'my own\n', 'out/run.dat': 'my run\n' }
+  const p = paper({
+    'main.tex': [
+      '\\begin{filecontents*}[overwrite]{data/effects.dat}\nfrom the build\n\\end{filecontents*}',
+      '\\documentclass{article}\n\\def\\at{data}\n\\begin{document}\nX',
+      ...['\\at/big.csv', '\\at/locked.dat', 'out/run.dat', 'out/new.dat', 'shared/note.dat', 'loop/new.dat'].map((f) => `\\newwrite\\f\\immediate\\openout\\f=${f} \\immediate\\write\\f{from the build}\\immediate\\closeout\\f`),
+      '\\end{document}\n'
+    ].join('\n'),
+    'fig.png': 'picture',
+    ...mine
+  })
+  mkdirSync(join(p.base, 'shared'))
+  writeFileSync(join(p.base, 'shared/note.dat'), 'my note\n')
+  symlinkSync(join(p.base, 'shared'), join(p.root, 'shared'))
+  // 指着自己的替身不会绕圈
+  symlinkSync(p.root, join(p.root, 'loop'))
+  const locked = join(p.root, 'data/locked.dat')
+  execFileSync('chflags', ['uchg', locked])
+  const { pdf, errors } = await compile(`${key}-write`, p.root, 'main.tex', 'pdflatex', await collect(p.root, 'main.tex')).finally(() => execFileSync('chflags', ['nouchg', locked]))
+  assert.ok(pdf && !errors.length, errors.join())
+  for (const [f, text] of Object.entries({ ...mine, '../shared/note.dat': 'my note\n' })) assert.equal(readFileSync(join(p.root, f), 'utf8'), text, f)
+  for (const f of ['out/new.dat', 'new.dat']) assert.ok(!existsSync(join(p.root, f)), f)
+  const at = join(CACHE, 'build', `${key}-write`)
+  for (const f of [...Object.keys(mine), 'out/new.dat', 'shared/note.dat', 'new.dat']) assert.equal(readFileSync(join(at, f), 'utf8'), 'from the build\n', f)
+  for (const f of ['fig.png', 'loop']) assert.ok(lstatSync(join(at, f)).isSymbolicLink(), f)
+})
+
+test('复制要占地方的：论文里写着名字的才都复制，别的只复制一些', { timeout: 60000 }, async () => {
+  const p = paper({ 'main.tex': '\\documentclass{article}\n\\begin{document}\nX\\openin1=data/named.csv\n\\end{document}\n' })
+  mkdirSync(join(p.root, 'data'))
+  const names = ['named.csv', ...Array.from({ length: 40 }, (_, i) => `run${i}.csv`)]
+  // 还没有写过内容的，和没有下载的一样不在磁盘上
+  for (const f of names) (writeFileSync(join(p.root, 'data', f), ''), truncateSync(join(p.root, 'data', f), 9e5))
+  assert.ok((await compile(`${key}-spare`, p.root, 'main.tex', 'pdflatex', await collect(p.root, 'main.tex'))).pdf)
+  const copied = names.filter((f) => lstatSync(join(CACHE, 'build', `${key}-spare`, 'data', f)).isFile())
+  assert.ok(copied.includes('named.csv') && copied.length > 10 && copied.length < 30, copied.join())
+})
+
+test('论文要读的 .log、.aux 一类都读得到，放在哪里都一样；它自己上次编译留下的不用', { timeout: 60000 }, async () => {
+  const say = (word: string) => `\\typeout{read ${word}}\n`
+  const p = paper({
+    'main.tex': '\\documentclass{article}\n\\def\\at{build}\n\\begin{document}\nX\\input{data/fit.log}\\input{\\at/fit.out}\\input{shared/other.aux}\\include{chapters/one}\n\\end{document}\n',
+    'chapters/one.tex': 'One.\n',
+    'data/fit.log': say('data'),
+    'build/fit.out': say('build'),
+    'main.aux': say('stale'),
+    'chapters/one.aux': say('stale')
+  })
+  mkdirSync(join(p.base, 'shared'))
+  writeFileSync(join(p.base, 'shared/other.aux'), say('shared'))
+  symlinkSync(join(p.base, 'shared'), join(p.root, 'shared'))
+  const { pdf, errors } = await compile(`${key}-read`, p.root, 'main.tex', 'pdflatex', await collect(p.root, 'main.tex'))
+  assert.ok(pdf && !errors.length, errors.join())
+  assert.deepEqual(new Set(readFileSync(join(CACHE, 'build', `${key}-read`, 'main.log'), 'utf8').match(/(?<=read )\w+/g)), new Set(['data', 'build', 'shared']))
 })
 
 test('只有 .bbl 没有 .bib 的论文：照样引用得到；改过、删掉的下次跟着变', { timeout: 60000 }, async () => {
@@ -183,6 +241,44 @@ test('只有 .bbl 没有 .bib 的论文：照样引用得到；改过、删掉�
   assert.deepEqual(await made(), [false, bbl('Second, longer')])
   rmSync(join(p.root, 'main.bbl'))
   assert.deepEqual(await made(), [true, false])
+})
+
+test('只带着编好的 .bbl：没有写 \\bibliography、缺 .bst 或 .bib 里没有这几篇时，编译都不会把它写空；几个 .bib 只少一个时，用新做的；没有 latexmk 也一样', { timeout: 180000 }, async () => {
+  const bbl = (...keys: string[]) => `\\begin{thebibliography}{1}\n${keys.map((k) => `\\bibitem{${k}} Shipped ${k}.\n`).join('')}\\end{thebibliography}\n`
+  const doc = (body: string, pre = '') => `\\documentclass{article}\n${pre}\\begin{document}\nSee \\cite{a}. ${body}\n\\end{document}\n`
+  const two = '\\bibliographystyle{plain}\\bibliography{refs,gone}'
+  const always = { latexmkrc: '$bibtex_use = 2;\n' }
+  /** 每一份 .bbl 应当还是原来的；next 是接着改成的正文，这时应当是新做的。 */
+  const cases: Record<string, { files: Record<string, string>; next?: string }> = {
+    'two lists': { files: { 'main.tex': doc('And \\citesupp{b}.\\input{main.bbl}\\input{supp.bbl}', '\\usepackage{multibib}\\newcites{supp}{More}\\bibliographystyle{plain}\\bibliographystylesupp{plain}\n'), 'main.bbl': bbl('a'), 'supp.bbl': bbl('b') } },
+    'no style': { files: { 'main.tex': doc('\\bibliographystyle{not-here}\\bibliography{refs}'), 'refs.bib': '@book{a, title={Trade}}\n', 'main.bbl': bbl('a') } },
+    'other entries': { files: { 'main.tex': doc('\\bibliographystyle{plain}\\bibliography{refs}'), 'refs.bib': '@book{z, title={Trade}}\n', 'main.bbl': bbl('a') } },
+    'most in the missing .bib': { files: { 'main.tex': doc(`\\cite{b,c}${two}`), 'refs.bib': '@book{c, title={Trade}}\n', 'main.bbl': bbl('a', 'b', 'c'), ...always } },
+    'one more citation': { files: { 'main.tex': doc(two), 'refs.bib': '@book{a, title={Trade}}\n@book{b, title={Growth}}\n', ...always }, next: doc(`And \\cite{b}. ${two}`) }
+  }
+  const path = (await which('latexmk'), process.env.PATH)
+  for (const plain of [false, true])
+    for (const [name, { files, next }] of Object.entries(cases)) {
+      const p = paper(files)
+      const id = `${key}-kept${plain ? '-plain' : ''}`
+      const at = join(CACHE, 'build', id)
+      rmSync(at, { recursive: true, force: true })
+      if (plain) {
+        const bin = join(p.base, 'bin')
+        mkdirSync(bin)
+        for (const x of ['pdflatex', 'bibtex']) symlinkSync((await which(x))!, join(bin, x))
+        process.env.PATH = `${bin}:/usr/bin:/bin`
+        assert.equal(await which('latexmk'), null)
+      }
+      try {
+        for (const text of [files['main.tex'], ...(next ? [next] : [])]) assert.ok((await compile(id, p.root, 'main.tex', 'pdflatex', { ...(await collect(p.root, 'main.tex')), 'main.tex': text })).pdf)
+        for (const f of Object.keys(files)) if (f.endsWith('.bbl')) assert.equal(readFileSync(join(at, f), 'utf8'), files[f], `${name} ${f}`)
+        if (next) assert.match(readFileSync(join(at, 'main.bbl'), 'utf8'), /Trade[^]*Growth|Growth[^]*Trade/, name)
+        assert.doesNotMatch(readFileSync(join(at, 'main.log'), 'utf8'), /Citation .* undefined/, name)
+      } finally {
+        process.env.PATH = path
+      }
+    }
 })
 
 test('0.6.4 及以前收进来时已经丢了字的版本：没有动过的文件不写，动过的不拿来盖掉好的', async () => {
@@ -270,6 +366,22 @@ test('替身指着的磁盘没有接上：不当作删掉，也不换成普通�
     assert.ok(lstatSync(join(p.root, link)).isSymbolicLink())
     assert.match(readFileSync(join(p.root, 'main.tex'), 'utf8'), /fast/)
   }
+})
+
+test('记录里的源文件写着完整路径或爬到外面去：排版时不管它，更新源文件时说清楚，不会卡住，什么也不写', { timeout: 60000 }, async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const stray = join(p.base, 'x.tex')
+  assert.equal(await severed(p.root, stray), true)
+  // 从编译目录往上十五层，早已不在缓存里
+  const far = `${'../'.repeat(15)}${relative('/', stray)}`
+  const sources = await collect(p.root, 'main.tex')
+  assert.ok((await compile(`${key}-stray`, p.root, 'main.tex', 'pdflatex', { ...sources, [stray]: 'x', [far]: 'x' })).pdf)
+  assert.match((await compile(`${key}-stray`, p.root, stray, 'pdflatex', { [stray]: 'x' })).errors[0], /x\.tex/)
+  doc.versions.push({ ...structuredClone(doc.versions[0]), id: 'stray', parentId: doc.versions[0].id, sources: { ...doc.versions[0].sources, [stray]: doc.versions[0].sources['main.tex'] } })
+  await assert.rejects(docs.writeBack(doc.id, 'stray'), /x\.tex/)
+  assert.ok(!existsSync(stray) && !existsSync(join(p.root, stray)))
 })
 
 test('只差大小写的两个名字是同一个文件', async () => {

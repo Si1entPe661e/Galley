@@ -117,7 +117,8 @@
   "Built": {
     "pdf": "string | null",
     "synctex": "string | null",
-    "inputs": "string[] (optional)"
+    "inputs": "string[] (optional)",
+    "buildError": "string (optional)"
   },
   "Proof": {
     "pdf": "string",

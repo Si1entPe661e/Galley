@@ -1,5 +1,5 @@
 import { type Stats, existsSync } from 'node:fs'
-import { chmod, constants, copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, lstat, mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { many, tr } from '../shared/i18n'
@@ -13,6 +13,8 @@ const AUX =
   /\.(aux|log|out|toc|lof|lot|blg|bcf|fls|fdb_latexmk|synctex\.gz|synctex|nav|snm|vrb|run\.xml|xdv|dvi|idx|ilg|ind|thm|loe|acn|acr|alg|glg|glo|gls|ist)$/i
 const SKIP_DIR = /^(node_modules|__pycache__|venv|build|out|_minted.*)$/i
 const MINTED = /^_minted/i
+/** 文件多，编译又不会写的。 */
+const HEAVY = /^(node_modules|__pycache__|venv)$/i
 const LIMIT = 20000
 
 const posix = (p: string) => p.split('\\').join('/')
@@ -109,8 +111,9 @@ export async function twin(root: string, names: string[], rel: string): Promise<
   return !!a && a.dev === b?.dev && a.ino === b.ino
 }
 
-/** 要经过的替身，指着的地方现在不在，多半是磁盘没有接上。 */
+/** 要经过的替身，指着的地方现在不在，多半是磁盘没有接上。记录坏了才会有完整路径，那不是这个文件夹里的。 */
 export async function severed(root: string, rel: string): Promise<boolean> {
+  if (isAbsolute(rel)) return true
   for (let p = rel; p !== '.' && basename(p) !== '..'; p = dirname(p)) {
     const at = join(root, p)
     if ((await lstat(at).catch(() => null))?.isSymbolicLink() && !(await stat(at).catch(() => null))) return true
@@ -263,8 +266,8 @@ const MADE = /(\.(bbl|md5|dpth|auxlock)|-eps-converted-to\.pdf|-figure\d+\.\w+)$
 /** 旁边有同名的另一个文件时，编译也可能照着它重画，比如 plot.py 和 plot.pdf。 */
 const DRAWN = /\.(pdf|e?ps|png|jpe?g|svg|mps)$/i
 const stemOf = (name: string) => name.replace(/\.[^.]+$/, '')
-/** 编译只读不写的。 */
-const READ = /\.(pdf|e?ps|png|jpe?g|gif|tiff?|bmp|svg|webp|heic|jp2|mps|otf|ttf|ttc|pf[abm]|tfm|vf|afm|zip|t?gz|7z|rar|mp4|mov|mp3|wav|docx?|pptx?|xlsx?|dta|rds|rdata|parquet|feather|sav)$/i
+/** 编译只读不写的。TeX 自己只能写文字，.eps、.svg 也可能是它写的。 */
+const READ = /\.(pdf|png|jpe?g|gif|tiff?|bmp|webp|heic|jp2|otf|ttf|ttc|pf[abm]|tfm|vf|afm|zip|t?gz|7z|rar|mp4|mov|mp3|wav|docx?|pptx?|xlsx?|dta|rds|rdata|parquet|feather|sav)$/i
 
 /** 在缓存目录建立镜像：图片等用链接指回原文件夹，源文件和编译会写的都是独立副本，编译产物不进入原文件夹。 */
 async function mirror(root: string, dir: string, main: string, sources: Record<string, string>): Promise<void> {
@@ -275,13 +278,19 @@ async function mirror(root: string, dir: string, main: string, sources: Record<s
   }
   await inside(dir)
   const cwd = dirname(main) === '.' ? '' : dirname(main)
-  const out = join(dir, main).replace(/\.[^.]+$/, '.pdf')
+  const stem = stemOf(basename(main))
+  const job = join(cwd, stem)
+  const chapters = new Set(Object.keys(sources).map((p) => `${stemOf(p)}.aux`))
+  /** 每次编译都重新写的。别的 .log、.aux 是论文要读的，比如 Stata 的结果和另一篇论文的编号。 */
+  const made = (p: string) => p === `${job}.pdf` || chapters.has(p) || (AUX.test(p) && p.replace(AUX, '') === job)
   // 编译会写入这些目录，无论文件夹多大都不能用链接代替
   const own = new Set<string>()
   for (const p of [main, ...Object.keys(sources)]) for (let d = dirname(p); d !== '.'; d = dirname(d)) own.add(d)
+  const said = Object.entries(sources).flatMap(([p, text]) => (p.endsWith('.bib') ? [] : text)).join('\n')
+  const { dev } = await stat(dir)
   // 每份副本是照着哪一份做的。编译改写过的留着用，原来的变了才换
-  const notes = join(dir, '.copies')
-  // 0.6.4 及以前建的没有记，分不清哪些是用户删掉了的
+  const notes = join(dir, '.copied')
+  // 0.7.4 及以前建的，里面的 .bbl 可能已经写空了
   if (!existsSync(notes)) {
     await rm(dir, { recursive: true, force: true })
     await inside(dir)
@@ -290,23 +299,49 @@ async function mirror(root: string, dir: string, main: string, sources: Record<s
   const copies: Record<string, string> = {}
   // 文献库删掉了，做出来的 .bbl 也不再算数
   for (const p of Object.keys(before)) if (/\.bib$/i.test(p) && !(p in sources) && !existsSync(join(root, p))) for (const b of Object.keys(before)) if (/\.bbl$/i.test(b)) delete before[b]
-  const copy = async (p: string, { size, mtimeMs, atimeMs, mode }: Stats) => {
-    const at = join(dir, p)
-    copies[p] = `${size} ${mtimeMs}`
-    if (before[p] === copies[p] && (await lstat(at).catch(() => null))?.isFile()) return
-    await rm(at, { force: true, recursive: true })
-    try {
-      await copyFile(join(root, p), at, constants.COPYFILE_FICLONE)
-      await chmod(at, (mode & 0o777) | 0o600)
-      // 时间也照原来的：编译靠它看哪个要重做
-      await utimes(at, atimeMs / 1000, mtimeMs / 1000)
-    } catch {
-      delete copies[p]
-    }
+  /** 同一个文件夹里的几个。Node 的复制会真的占地方，cp -c 在同一个磁盘上不占。 */
+  const copy = async (rel: string, list: { p: string; st: Stats }[]) => {
+    const fresh: typeof list = []
+    await Promise.all(
+      list.map(async (x) => {
+        const at = join(dir, x.p)
+        const old = await lstat(at).catch(() => null)
+        copies[x.p] = `${x.st.size} ${x.st.mtimeMs}`
+        if (before[x.p] === copies[x.p] && old?.isFile()) return
+        if (old) await rm(at, { force: true, recursive: true })
+        fresh.push(x)
+      })
+    )
+    if (!fresh.length) return
+    await run('/bin/cp', ['-c', ...fresh.map((x) => join(root, x.p)), join(dir, rel)], dir)
+    await Promise.all(
+      fresh.map(async ({ p, st: { mode, atimeMs, mtimeMs } }) => {
+        const at = join(dir, p)
+        // 时间也照原来的：编译靠它看哪个要重做
+        const settle = async () => (await chmod(at, (mode & 0o777) | 0o600), await utimes(at, atimeMs / 1000, mtimeMs / 1000))
+        try {
+          await settle().catch(async () => {
+            // 在访达里锁定的，复制出来也是锁定的
+            await run('/usr/bin/chflags', ['nouchg', at], dir)
+            await rm(at, { force: true })
+            await copyFile(join(root, p), at)
+            await settle()
+          })
+        } catch {
+          delete copies[p]
+        }
+      })
+    )
   }
   let count = 0
-  /** 平常不看的文件夹，论文里写着的也要看。 */
-  const named = (name: string) => Object.entries(sources).some(([p, text]) => !p.endsWith('.bib') && text.includes(`${name}/`))
+  /** 复制要占地方、论文里又没有写着名字的，一共复制多少。 */
+  let room = 2e7
+  const home = await realpath(root)
+  /** 文件夹要不要逐个看里面的。文件太多的，论文里写着才看。 */
+  const opens = async (name: string, p: string, depth: number) => {
+    if (count < LIMIT && (said.includes(`${name}/`) || said.includes(`${name}}`))) return true
+    return depth < 8 && !HEAVY.test(name) && count + (await readdir(join(root, p)).catch(() => [])).length < 6000
+  }
   const go = async (rel: string, depth: number): Promise<void> => {
     let items
     try {
@@ -319,31 +354,47 @@ async function mirror(root: string, dir: string, main: string, sources: Record<s
     // 指着的文件已经不在，留着的链接会让编译又写一个回去
     const names = new Set(items.map((x) => x.name))
     for (const x of await readdir(here, { withFileTypes: true })) if (x.isSymbolicLink() && !names.has(x.name)) await rm(join(here, x.name))
-    // 论文自己也能写文件，和源文件放在一起的都可能是；这么大的不会是
-    const writes = rel === cwd || own.has(rel) || MINTED.test(basename(rel))
+    // 论文自己能往主文件所在处和它下面写任何文件
+    const writes = !cwd || own.has(rel) || `${rel}/`.startsWith(`${cwd}/`)
+    const near = rel === cwd || own.has(rel) || MINTED.test(basename(rel))
     const twins = new Map<string, number>()
     for (const x of items) twins.set(stemOf(x.name), (twins.get(stemOf(x.name)) ?? 0) + 1)
-    const drawn = (name: string) => DRAWN.test(name) && twins.get(stemOf(name))! > 1
-    const written = (name: string, size: number) => MADE.test(name) || (drawn(name) && size < 1e8) || (writes && !READ.test(name) && size < 1e6)
+    const redone = (name: string) => MADE.test(name) || (DRAWN.test(name) && twins.get(stemOf(name))! > 1)
+    const written = (name: string) => redone(name) || (writes && !READ.test(name))
+    /** 在另一个磁盘上的、在 iCloud 里还没有下载的，和源文件放在一起的、论文里写着名字的才都复制，别的只复制一些小的。 */
+    const worth = (name: string, { dev: on, size, blocks }: Stats) => {
+      if ((on === dev && (blocks || !size)) || (near && size < 1e6)) return true
+      if (size < 1e6 && size <= room) return (room -= size) >= 0
+      return size < 1e8 && (redone(name) || name.startsWith(`${stem}.`) || (!DRAWN.test(name) && said.includes(name)))
+    }
+    const files: { name: string; p: string; target: string; loose: boolean }[] = []
     for (const it of items) {
       const p = rel ? `${rel}/${it.name}` : it.name
       if (it.name.startsWith('.') && !/^\.?latexmkrc$/.test(it.name) && !own.has(p)) continue
-      const target = join(root, p)
-      const at = join(dir, p)
-      if (own.has(p) || (it.isDirectory() && depth < 8 && (!SKIP_DIR.test(it.name) || (writes && MINTED.test(it.name)) || named(it.name)) && count < 6000)) {
-        await go(p, depth + 1)
-        continue
+      let target = join(root, p)
+      let folder = it.isDirectory()
+      if (it.isSymbolicLink() && !own.has(p)) {
+        const [from, to] = await Promise.all([dirname(target), target].map((x) => realpath(x).catch(() => '')))
+        folder = !!(await stat(to).catch(() => null))?.isDirectory()
+        // 替身指着上级的会绕圈：指回镜像里的那一层
+        if (folder && `${from}/`.startsWith(`${to}/`)) {
+          folder = false
+          if (`${to}/`.startsWith(`${home}/`)) target = join(dir, relative(home, to))
+        }
       }
-      if (p in sources) continue
-      if (AUX.test(it.name) || at === out) {
-        await unlink(at)
-        continue
-      }
-      count++
+      if (own.has(p) || (folder && (await opens(it.name, p, depth)))) await go(p, depth + 1)
+      else if (p in sources) continue
+      else if (made(p)) await unlink(join(dir, p))
+      else files.push({ name: it.name, p, target, loose: !folder && written(it.name) })
+    }
+    count += files.length
+    for (let i = 0; i < files.length; i += 256) {
+      const some = files.slice(i, i + 256)
+      const stats = await Promise.all(some.map((x) => (x.loose ? stat(x.target).catch(() => null) : null)))
       // 链接会写到用户的文件上
-      const st = !it.isDirectory() && written(it.name, 0) ? await stat(target).catch(() => null) : null
-      if (st?.isFile() && written(it.name, st.size)) await copy(p, st)
-      else await link(target, at, true)
+      const copied = some.flatMap(({ name, p }, j) => (stats[j]?.isFile() && worth(name, stats[j]) ? { p, st: stats[j] } : []))
+      const done = new Set(copied.map((x) => x.p))
+      await Promise.all([copy(rel, copied), ...some.map((x) => done.has(x.p) || link(x.target, join(dir, x.p), true))])
     }
   }
   await go('', 0)
@@ -431,8 +482,10 @@ export const SPARE = ['build', 'sync', 'images']
 /** 上次编译全文留下的编号、引用与文献，相对主文件所在处的路径。 */
 export async function leftovers(key: string, root: string, main: string, up: number): Promise<Record<string, string>> {
   await locks.get(key)?.catch(() => {})
-  const cwd = join(mirrorOf(key, root, up), dirname(main))
-  const stem = basename(main).replace(/\.[^.]+$/, '')
+  return remains(join(mirrorOf(key, root, up), dirname(main)), stemOf(basename(main)))
+}
+
+async function remains(cwd: string, stem: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
   const take = async (name: string) => {
     if (name in out || isAbsolute(name) || name.startsWith('..')) return
@@ -453,6 +506,27 @@ const write = (cwd: string, files: Record<string, string>) =>
 let gentle: Promise<boolean> | undefined
 const spares = (latexmk: string) => (gentle ??= run(latexmk, ['-help'], CACHE).then(({ out }) => /^\s*-gt\s/m.test(out)))
 
+/**
+ * 排参考文献前后各跑一次，$0 是不带扩展名的文件名，后一次多给退出码。
+ * 论文只带着编好的 .bbl 时，BibTeX 和 Biber 没有可读的，会把它写空：放回原来的。
+ * 文献库打不开或里面一条也没有用上，原来的又有这次没有找到的几条时，也放回。上次停在半途的，先放回来。
+ */
+const KEEP = String.raw`export LC_ALL=C PATH=/usr/bin:/bin; new=$0.bbl; old=$0.bbl.was
+size() { wc -c < "$1"; }
+lost() {
+  grep -q "used 0 entries" "$0.blg" || { grep -q "open database file" "$0.blg" && [ $(size "$old") -gt $(size "$new") ]; } || return 1
+  sed -n "s/.*a database entry for .\(.*\).$/{\1}/p" "$0.blg" | grep -qFf - "$old"
+}
+if [ -z "$1" ]; then
+  [ -s "$old" ] && mv -f "$old" "$new"
+  cp -p "$new" "$old" 2>/dev/null; exit 0
+fi
+if [ -s "$old" ] && { [ ! -s "$new" ] || lost; }; then mv -f "$old" "$new"; exit 0; fi
+rm -f "$old"; exit $1`
+const keeping = (cmd: string, name: string) => `/bin/sh -c "$GALLEY_KEEP" ${name}; (${cmd}); /bin/sh -c "$GALLEY_KEEP" ${name} $?`
+/** 论文自己的 latexmkrc 换过的命令也照样包着。 */
+const GUARD = `for ($bibtex, $biber) { $_ = '${keeping("'.$_.'", '%B')}' unless /^\\s*(internal|NONE)\\b/ }`
+
 async function build(
   key: string,
   root: string,
@@ -464,6 +538,11 @@ async function build(
   const none = { pdf: null, synctex: null, errors: [], inputs: [], left: [], cut: true, late: false, took: 0 }
   if (signal?.aborted) return none
   const dir = mirrorOf(key, root, up)
+  // 记录坏了才会有完整路径，或者爬到编译目录外面去的，都不要
+  const top = join(CACHE, 'build', relative(join(CACHE, 'build'), dir).split('/')[0])
+  const good = (p: string) => !isAbsolute(p) && join(dir, p).startsWith(top + sep)
+  if (!good(main)) return { ...none, errors: [unread(main).message] }
+  sources = Object.fromEntries(Object.entries(sources).filter(([p]) => good(p)))
   if (!mirrored) {
     await surround(root, dir, up)
     await outside(root, dir, sources)
@@ -478,7 +557,7 @@ async function build(
   await rm(syncFile, { force: true })
   if (once) await write(cwd, aux)
   // 日志不折行，文件名才完整
-  const env = { max_print_line: '1000' }
+  const env = { max_print_line: '1000', GALLEY_KEEP: KEEP }
   if (!ENGINES.includes(engine)) return { ...none, errors: [tr(`Can’t typeset with ${engine}`, `无法用 ${engine} 排版`, `無法用 ${engine} 排版`)] }
   const latexmk = await which('latexmk')
   const flags = ['-interaction=nonstopmode', '-file-line-error', '-synctex=1', '-recorder']
@@ -494,16 +573,14 @@ async function build(
   if (latexmk) {
     const mode = engine === 'xelatex' ? '-xelatex' : engine === 'lualatex' ? '-lualatex' : '-pdf'
     // 论文自己的 latexmkrc 可能把产物放到别处，或者换个名字；不写名字就是默认的
-    await step(latexmk, [mode, '-f', (await spares(latexmk)) ? '-gt' : '-g', '-outdir=.', '-auxdir=.', '-e', '$jobname=""', ...(once ? ['-bibtex-', '-e', '$max_repeat=1'] : []), ...flags, file])
+    await step(latexmk, [mode, '-f', (await spares(latexmk)) ? '-gt' : '-g', '-outdir=.', '-auxdir=.', '-e', '$jobname=""', ...(once ? ['-bibtex-', '-e', '$max_repeat=1'] : ['-e', GUARD]), ...flags, file])
   } else {
     const tex = await which(engine)
     if (!tex) return { ...none, errors: [tr('TeX not found', '未找到 TeX', '找不到 TeX')] }
     await step(tex, [...flags, file])
     if (!once) {
-      const biber = existsSync(join(cwd, stem + '.bcf')) && (await which('biber'))
-      const bibtex = /\\bibdata/.test(await readFile(join(cwd, stem + '.aux'), 'utf8').catch(() => '')) && (await which('bibtex'))
-      if (biber) await step(biber, [stem])
-      else if (bibtex) await step(bibtex, [stem])
+      const bib = existsSync(join(cwd, stem + '.bcf')) ? 'biber' : Object.values(await remains(cwd, stem)).some((t) => /^\\bibdata/m.test(t)) && 'bibtex'
+      if (bib && (await which(bib))) await step('/bin/sh', ['-c', keeping(`${bib} "$0"`, '"$0"'), stem])
       await step(tex, [...flags, file])
       await step(tex, [...flags, file])
     }
@@ -554,11 +631,29 @@ async function inputsOf(stem: string, cwd: string, dir: string, up: number): Pro
   return { inputs: [...out].sort(), left: [...left] }
 }
 
-/** 日志里的错误。缺文件时 TeX 随后报的“Emergency stop”没有信息，只留缺的是什么。 */
+/** 日志里的错误。缺文件时 TeX 随后报的“Emergency stop”没有信息，只留缺的是什么；没有定义的是哪个命令，写在下一行末尾；宏包里的只写文件名。 */
 export function problems(log: string): string[] {
   const missing = [...log.matchAll(/^! (?:LaTeX Error: File|I can't find file) [`'"](.+?)['"](?: not found|\.)/gm)].map((m) => tr(`Missing file ${m[1]}`, `缺少文件 ${m[1]}`, `缺少檔案 ${m[1]}`))
-  const lines = [...log.matchAll(/^(?:\.\/)?([^:\n]+\.\w+):(\d+): (.+)$/gm)].filter((m) => !missing.length || !/^(Emergency stop|\s*==> Fatal)/.test(m[3]))
-  return [...new Set([...missing, ...lines.map((m) => `${m[1]}:${m[2]}: ${m[3]}`)])]
+  const named = log.replace(/(: Undefined control sequence)\.(?=\n.*(\\[^\s\\]+|\\.)\s*\n)/g, '$1 $2')
+  const lines = [...named.matchAll(/^(?:\.\/)?([^:\n]+\.\w+):(\d+): (.+)$/gm)].filter((m) => !missing.length || !/^(Emergency stop|\s*==> Fatal)/.test(m[3]))
+  return [...new Set([...missing, ...lines.map((m) => `${isAbsolute(m[1]) ? basename(m[1]) : m[1]}:${m[2]}: ${m[3]}`)])]
+}
+
+/** 错误本身，不含在第几行。 */
+export const bare = (error: string) => error.replace(/^[^:]+:\d+: /, '').replace(/\b(lines?) \d+/g, '$1')
+
+/** 0.7.4 及以前记下的，没有写是哪个命令。 */
+export const NAMELESS = 'Undefined control sequence.'
+
+/** known 里没有的错误；同一种原来有几处，多出来的才算。 */
+export function unseen(errors: string[], known: string[]): string[] {
+  const rest = known.map(bare)
+  return errors.filter((e) => {
+    const exact = rest.indexOf(bare(e))
+    const i = exact < 0 && bare(e).startsWith(NAMELESS.slice(0, -1)) ? rest.indexOf(NAMELESS) : exact
+    if (i >= 0) rest.splice(i, 1)
+    return i < 0
+  })
 }
 
 /** SyncTeX 查询用的副本放在哪里。 */

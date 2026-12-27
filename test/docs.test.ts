@@ -47,6 +47,46 @@ test('Codex 改好以后没能编译：改好的都留着，合并的也一样',
   await docs.flush()
 })
 
+test('改出了 TeX 错误、仍有 PDF 的：说一声；上级本来就有的不说；换到别的方案再换回来也一样', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  delete (docs as any).rebuild
+  const old = 'main.tex:2: Missing $ inserted.'
+  const said = 'main.tex:5: Undefined control sequence \\fast'
+  const typeset = async (_: unknown, texts: Record<string, string>) => {
+    const text = texts['main.tex']
+    return { pdf: Buffer.from(`%PDF ${text.length} %%EOF`), synctex: null, errors: [...(text.includes('steadily') ? [] : [old]), ...(text.includes('\\fast') ? [said] : [])], inputs: [], left: [], took: 1 }
+  }
+  fake(docs, () => ({ edits: [{ file: 'main.tex', original: 'slowly', annotations: [], candidates: ['\\fast', 'steadily', 'well'] }], replies: [] }), typeset as any)
+  await docs.submit(doc.id, doc.versions[0].id, 'faster')
+  const v = doc.versions[1]
+  await until(() => v.status === 'ready')
+  assert.deepEqual([!!v.pdf, v.buildError], [true, said])
+  const pick = async (i: number) => (await docs.choose(doc.id, v.id, v.changes[0].id, i), await until(() => !v.building), v.buildError)
+  assert.deepEqual([await pick(1), await pick(2), await pick(0)], [undefined, undefined, said])
+  // 一开始选的没有错误，没有看过上级的错误
+  v.knownErrors = []
+  v.builds = {}
+  ;(docs as any).entry(doc.id).retried.clear()
+  await docs.preview(doc.id, v.id, v.changes[0].id, 2)
+  assert.deepEqual([await pick(2), await pick(0)], [undefined, said])
+  // 0.7.4 及以前记下的没有命令名，分不清是不是同一个
+  v.knownErrors = ['Undefined control sequence.', 'Missing $ inserted.']
+  v.builds = {}
+  ;(docs as any).entry(doc.id).retried.clear()
+  assert.deepEqual([await pick(2), await pick(0)], [undefined, said])
+  // 在编辑器里接着写错的
+  delete (docs as any).baseline
+  writeFileSync(join(p.root, 'main.tex'), TEX.replace('slowly', '\\fast today'))
+  rmSync(join(p.root, 'main.pdf'))
+  await docs.pull()
+  const hand = doc.versions.at(-1)!
+  await until(() => hand.pdf)
+  assert.deepEqual([hand.origin, hand.buildError], ['import', said])
+  await docs.flush()
+})
+
 test('接连换两次方案：以后来的为准', async () => {
   const p = paper()
   const { docs, open } = p.mac('ann', 'Ann')

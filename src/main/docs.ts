@@ -28,7 +28,7 @@ import { references } from './skills'
 import { CACHE } from './home'
 import { type Trash, bin, into } from './trash'
 import { type Places, Store, type Stray, damaged, sha256, uid } from './store'
-import { type BuildResult, type BuildOptions, type SyncSource, climb, collect, compile, findMain, guessEngine, limited, listMains, pdfProducer, pdfToSource, patience, readSource, severed, sourceToPdf, syncAt, twin, unread, whole } from './tex'
+import { type BuildResult, type BuildOptions, NAMELESS, type SyncSource, bare, climb, collect, compile, findMain, guessEngine, limited, listMains, pdfProducer, pdfToSource, patience, readSource, severed, sourceToPdf, syncAt, twin, unread, unseen, whole } from './tex'
 
 interface Entry {
   doc: Doc
@@ -70,7 +70,6 @@ export const PLAIN = 'document.txt'
 const MAX_REPAIRS = 2
 /** 同时改几份。 */
 const HANDS = 6
-const bare = (e: string) => e.replace(/^[^:]+:\d+: /, '')
 
 export class Docs extends EventEmitter {
   private entries = new Map<string, Entry>()
@@ -897,10 +896,11 @@ export class Docs extends EventEmitter {
     const above = doc.versions.find((x) => x.id === v.parentId)
     v.inputs = parts(texts, r, laid(doc, v) ?? (above && laid(doc, above)))
     if (needPdf) {
+      const known = above && r.errors.length ? (await this.typeset(e, await store.texts(above))).errors : r.errors
       v.building = false
       const made = r.pdf && (await store.put(r.pdf))
       // 编译的时候，文件夹里的已经写完、换上了
-      if (v.pdf === pdf) Object.assign(v, { buildError: made ? undefined : (r.errors[0] ?? tr('Couldn’t compile', '编译失败', '編譯失敗')) }, made && { pdf: made })
+      if (v.pdf === pdf) Object.assign(v, { buildError: failure(r, known) }, made && { pdf: made })
     }
     v.knownErrors = r.errors.map(bare)
     if (v.changes.length && v.pdf) v.builds[key(v)] = built(v)
@@ -939,6 +939,16 @@ export class Docs extends EventEmitter {
   private async stow(e: Entry, r: BuildResult, texts: Record<string, string>, was?: string[]): Promise<Built> {
     await this.learn(e, r)
     return { pdf: r.pdf ? await e.store.put(r.pdf) : null, synctex: r.synctex ? await e.store.put(r.synctex) : null, inputs: parts(texts, r, was) }
+  }
+
+  /** 选用的方案排出来以后要说的。记下的 knownErrors 不一定全，以前记的也没有命令名，拿它比以前再看一次上级。 */
+  private async trouble(e: Entry, v: Version, r: BuildResult): Promise<string | undefined> {
+    const once = `${v.id} errors`
+    if (r.pdf && r.errors.length && (unseen(r.errors, v.knownErrors).length || v.knownErrors.includes(NAMELESS)) && !e.retried.has(once)) {
+      v.knownErrors = (await this.typeset(e, await this.origin(e, v))).errors.map(bare)
+      e.retried.add(once)
+    }
+    return failure(r, v.knownErrors)
   }
 
   /** 编译全文，并记下用了多久。 */
@@ -1685,7 +1695,7 @@ export class Docs extends EventEmitter {
           v.replies = []
           throw new Error(odd ? notUtf8(odd) : left ?? lost ?? tr('Codex returned no usable edits', '没有得到可用的修改', '沒有得到可用的修改'))
         }
-        Object.assign(v, { sources: base.sources, ...built(base), status: 'ready' })
+        Object.assign(v, { sources: base.sources, ...built(base), buildError: undefined, status: 'ready' })
         this.finish(e, v)
         return
       }
@@ -1818,14 +1828,16 @@ export class Docs extends EventEmitter {
       const r = (await e.presses.get(v.id)?.take(next)) ?? (await this.typeset(e, next, { signal }))
       if (signal.aborted) throw new Stopped()
       if (r.errors.length && !known) known = (await this.typeset(e, texts, { signal })).errors.map(bare)
-      const fresh = r.errors.filter((x) => !known!.includes(bare(x)))
+      const fresh = unseen(r.errors, known ?? [])
       if (fresh.length && revise && repairs < MAX_REPAIRS && (await revise(fresh.slice(0, 8).join('\n')))) continue
       v.sources = await store.putAll(next)
       Object.assign(v, await this.stow(e, r, next, e.doc.versions.find((x) => x.id === v.parentId)?.inputs))
       v.knownErrors = known ?? []
-      v.buildError = r.pdf ? left : (fresh[0] ?? r.errors[0] ?? tr('Couldn’t compile', '编译失败', '編譯失敗'))
+      if (known) e.retried.add(`${v.id} errors`)
+      v.buildError = failure(r, v.knownErrors)
       v.late = r.late || undefined
       v.builds[key(v)] = built(v)
+      if (r.pdf && left) v.buildError = left
       break
     }
     v.status = 'ready'
@@ -1973,7 +1985,7 @@ export class Docs extends EventEmitter {
         this.commit(e)
         this.emit('conflict', doc, v)
       } else if (!v.changes.length) {
-        Object.assign(v, { sources: base.sources, ...built(base), status: 'ready' })
+        Object.assign(v, { sources: base.sources, ...built(base), buildError: undefined, status: 'ready' })
         this.finish(e, v)
       } else if (!doc.main) {
         v.sources = await store.putAll(this.applied(texts, v.changes))
@@ -2113,7 +2125,7 @@ export class Docs extends EventEmitter {
     }
     const hit = v.builds[k]?.pdf && !store.lacks(v.builds[k].pdf) ? v.builds[k] : null
     if (hit || !doc.main) {
-      if (hit) Object.assign(v, built(hit), { buildError: undefined })
+      if (hit) Object.assign(v, built(hit))
       v.building = false
       this.commit(e)
       return
@@ -2123,12 +2135,11 @@ export class Docs extends EventEmitter {
     await new Promise((r) => setTimeout(r, 250))
     if (e.builds.get(v.id) !== ticket) return
     const r = await this.typeset(e, texts)
-    const done = await this.stow(e, r, texts, v.inputs)
+    const done = { ...(await this.stow(e, r, texts, v.inputs)), buildError: await this.trouble(e, v, r) }
     v.builds[k] = done
     if (e.builds.get(v.id) !== ticket) return
     Object.assign(v, done)
     v.late = r.late || undefined
-    v.buildError = r.pdf ? undefined : (r.errors.find((x) => !v.knownErrors.includes(bare(x))) ?? tr('Couldn’t compile', '编译失败', '編譯失敗'))
     v.building = false
     this.commit(e)
   }
@@ -2147,7 +2158,8 @@ export class Docs extends EventEmitter {
     if (running) return running
     const work = (async () => {
       const texts = this.applied(await this.origin(e, v), changes)
-      const done = await this.stow(e, await this.typeset(e, texts), texts, v.inputs)
+      const r = await this.typeset(e, texts)
+      const done = { ...(await this.stow(e, r, texts, v.inputs)), buildError: await this.trouble(e, v, r) }
       if (!v.builds[k]?.pdf || store.lacks(v.builds[k].pdf)) v.builds[k] = done
       this.commit(e)
     })().finally(() => e.previews.delete(`${v.id} ${k}`))
@@ -2411,7 +2423,10 @@ const laid = (doc: Doc, v: Version) => (doc.main && v.inputs?.includes(doc.main)
 const part = (doc: Doc, v: Version, p: string) =>
   p === doc.main || !/\.(tex|ltx|tikz)$/i.test(p) || (laid(doc, v)?.includes(p) ?? (!doc.inputs || doc.inputs.includes(p) || !(p in doc.versions[0].sources) || doc.versions.some((x) => x.origin === 'edit' && x.changes.some((c) => c.file === p))))
 
-const built = ({ pdf, synctex, inputs }: Built): Built => ({ pdf, synctex, inputs })
+const built = ({ pdf, synctex, inputs, buildError }: Built): Built => ({ pdf, synctex, inputs, buildError })
+
+/** 没有 PDF 时说为什么；有的话，只说 known 里没有的错误。 */
+const failure = (r: BuildResult, known: string[]) => unseen(r.errors, known)[0] ?? (r.pdf ? undefined : (r.errors[0] ?? tr('Couldn’t compile', '编译失败', '編譯失敗')))
 
 const key = (v: Version) => v.changes.map((c) => c.chosen).join(',')
 

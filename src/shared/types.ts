@@ -174,6 +174,8 @@ export interface Built {
   pdf: string | null
   synctex: string | null
   inputs?: string[]
+  /** 编译时新出现的错误；有 PDF 也可能有。 */
+  buildError?: string
 }
 
 /** 还没有全部改完时，先排出来的一份。 */
