@@ -1,5 +1,5 @@
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
-import { ALT, FOOTNOTE, type Marked, align, counterpart, footed, lcs, once, plainTex, unset, words } from '../shared/text'
+import { ALT, FOOTNOTE, type Marked, type Match, align, counterpart, everywhere, footed, lcs, once, plainTex, unset, words } from '../shared/text'
 import type { Rect } from '../shared/types'
 import { type Box, both, divided, joined, owned } from './boxes'
 import { pdfjsLib } from './pdfjs'
@@ -48,8 +48,18 @@ interface Line {
 const ruler = document.createElement('canvas').getContext('2d')!
 ruler.font = '20px Times'
 
+/** 一段源码在别处怎么说的：at 是源码位置得出的印着它的地方，before 和 after 是源码里紧挨在前后的文字。 */
+export interface Hint {
+  at?: Rect[]
+  before?: string
+  after?: string
+}
+
 /** 估计页码时用几个词的词串。 */
 const RUN = 4
+/** 前后各看几个词；像到什么程度，不必再去别处找。 */
+const BESIDE = 8
+const SURE = 0.75
 
 const MARKS = /[。，、；：！？“”‘’（）《》「」]/g
 const HAN = /\p{Script=Han}/u
@@ -92,6 +102,8 @@ export class TextIndex {
   private from: number[] = []
   private to: number[] = []
   private first: number[] = []
+  /** 每个词头一个字的中间，找位置时要反复问。 */
+  private mid: [number, number][] = []
 
   constructor(pages: PageText[]) {
     this.pages = pages
@@ -217,9 +229,10 @@ export class TextIndex {
     return on.find((i) => this.words[i] === word) ?? on[0]
   }
 
-  /** 与 needle 最相近的一段，返回词下标 [start, end)。 */
-  span(needle: string[], near?: number, least = 0.5): { start: number; end: number } | null {
+  /** 与 needle 最相近的一段，返回词下标 [start, end)。一样的有好几处时，取源码位置所在的、前后的文字也对得上的那处。 */
+  span(needle: string[], near?: number, least = 0.5, hint?: Hint): { start: number; end: number } | null {
     if (!needle.length) return null
+    if (hint) return this.nearest(needle, near, least, hint)
     let hit = null
     if (near) {
       const a = this.first[Math.max(0, near - 2)] ?? 0
@@ -231,6 +244,51 @@ export class TextIndex {
       if (all && (!hit || all.ratio > hit.ratio + 0.05)) hit = all
     }
     return hit && hit.ratio >= least ? hit : null
+  }
+
+  private nearest(needle: string[], near: number | undefined, least: number, { at = [], before = '', after = '' }: Hint): { start: number; end: number } | null {
+    type Spotted = Match & { ids?: number[] }
+    const [head, tail] = [words(plainTex(before)).slice(-BESIDE), words(plainTex(after)).slice(0, BESIDE)].map((l) => l.map((w) => w.t))
+    const beside = (own: string[], from: number, to: number) => (own.length ? (align(own, this.words, Math.max(0, from), Math.min(this.words.length, to))?.ratio ?? 0) : 0)
+    /** 离源码位置说的地方隔着几页。 */
+    const away = ({ start, end, ids }: Spotted) => {
+      if (ids) return 0
+      if (!at.length) return near ? Math.max(0, Math.abs(this.page[start] + 1 - near) - 1) : 0
+      const [a, b] = [start, end - 1].map((i) => { const { page, y } = this.spot(i); return page + 1 + y })
+      return Math.min(...at.map((r) => Math.max(0, r.page + r.y - b, a - r.page - r.y - r.h)))
+    }
+    /** 前后的文字对得上多少。 */
+    const around = (m: Spotted) => 0.15 * beside(head, m.start - BESIDE - 2, m.start) + 0.15 * beside(tail, m.end, m.end + BESIDE + 2)
+    // 中间夹着别的字的，不如连着的
+    const loose = (m: Spotted) => Math.min(0.3, (0.4 * Math.max(0, (m.ids?.length ?? m.end - m.start) - needle.length)) / needle.length)
+    const fit = (m: Spotted) => m.ratio + around(m) - loose(m) - 0.05 * Math.min(4, away(m))
+    const top = (all: Spotted[]) => all.map((m) => ({ m, n: fit(m) })).reduce<{ m: Spotted; n: number } | null>((a, b) => (a && a.n >= b.n ? a : b), null)
+    // 源码位置说的那几行，中间可能隔着图表、换了页
+    const own = this.held(at)
+    const here = top(everywhere(needle, own.map((i) => this.words[i]), least).map((m) => ({ ratio: m.ratio, start: own[m.start], end: own[m.end - 1] + 1, ids: own.slice(m.start, m.end) })))
+    let hit = here?.m
+    // 打开的 PDF 可能差着几行，那几行里碰巧有一样的话，前后的文字却对不上：全文里再看一遍。差得远又不全像的、只有几个字母碰巧一样的，不是它
+    const spoken = needle.length > BESIDE || needle.some((w) => /\p{L}{3}/u.test(w))
+    const likely = (m: Spotted) => away(m) < 1 || (m.ratio >= SURE && (spoken || around(m) > 0.1))
+    if (!here || here.m.ratio < SURE || here.n < here.m.ratio + 0.12) {
+      const rough = align(needle, this.words)?.ratio ?? 0
+      const there = rough < least ? null : top(everywhere(needle, this.words, Math.max(least, rough - 0.15)).filter((m) => !at.length || likely(m)))
+      if (there && there.n > (here?.n ?? 0) + 0.05) hit = there.m
+    }
+    if (!hit?.ids) return hit ?? null
+    const { ids, ratio } = hit
+    // 行末的词有时记在下一行名下，往外再看一点
+    const all = align(needle, this.words, Math.max(0, ids[0] - needle.length), Math.min(this.words.length, ids.at(-1)! + 1 + needle.length))
+    if (all && all.ratio > ratio - 0.02 && all.start <= ids.at(-1)! && all.end > ids[0] && all.end - all.start < 1.5 * needle.length + 12) return all
+    // 隔开了的，先取长的一截
+    const cuts = ids.flatMap((i, k) => (k && i - ids[k - 1] > 4 ? [k] : []))
+    const [from, to] = [0, ...cuts].map((k, n) => [k, cuts[n] ?? ids.length]).reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a))
+    return { start: ids[from], end: ids[to - 1] + 1 }
+  }
+
+  /** 落在这几块地方里的词。 */
+  held(at: Rect[]): number[] {
+    return [...new Set(at.flatMap(({ page, x, y, w, h }) => (this.pages[page - 1] ? this.inside({ page, lines: [{ x0: x - 0.002, x1: x + w + 0.002, y0: y - 0.002, y1: y + h + 0.002 }] }) : [])))].sort((a, b) => a - b)
   }
 
   /** 一页上的全部词，页从 1 起。 */
@@ -251,7 +309,7 @@ export class TextIndex {
       const c = this.from[i]
       const it = p.items[p.item[c]]
       if (!it) continue
-      const [x, y] = [it.x + it.w * portion(it, p.at[c] + 0.5), it.y + it.h / 2]
+      const [x, y] = (this.mid[i] ??= [it.x + it.w * portion(it, p.at[c] + 0.5), it.y + it.h / 2])
       if (lines.some((l) => x >= l.x0 && x <= l.x1 && y >= l.y0 && y <= l.y1)) out.push(i)
     }
     return out
@@ -309,8 +367,11 @@ export class TextIndex {
         if (it?.str.trim()) {
           const l = { x0: it.x + it.w * portion(it, p.at[c]), x1: it.x + it.w * portion(it, this.until(p, it, d)), y0: it.y, y1: it.y + it.h }
           const last = lines.at(-1)
-          if (last && Math.min(last.y1, l.y1) - Math.max(last.y0, l.y0) > 0.35 * Math.min(it.h, last.y1 - last.y0) && l.x0 > last.x0 - 0.01 && l.x0 - last.x1 < 0.12) last.x1 = Math.max(last.x1, l.x1)
-          else lines.push(l)
+          if (last && Math.min(last.y1, l.y1) - Math.max(last.y0, l.y0) > 0.35 * Math.min(it.h, last.y1 - last.y0) && l.x0 > last.x0 - 0.01 && l.x0 - last.x1 < 0.12) {
+            last.x1 = Math.max(last.x1, l.x1)
+            // 开头是上标的，高矮照后面的字
+            if (it.h > last.y1 - last.y0) (last.y0 = l.y0), (last.y1 = l.y1)
+          } else lines.push(l)
         }
         c = d
       }
@@ -319,14 +380,14 @@ export class TextIndex {
     return out
   }
 
-  findTex(tex: string, near?: number, whole = false, exact = false): Region[] | null {
+  findTex(tex: string, near?: number, whole = false, exact = false, hint?: Hint): Region[] | null {
     const w = words(plainTex(tex))
     if (w.length < 3) {
       // 只写了一个网址的
       const link = /\\(?:url|nolinkurl|path|href)\s*\{((?:\\.|[^{}\\])*)\}/.exec(tex)
       const own = link ? words(link[1].replace(/\\(.)/g, '$1')) : []
       const list = own.map((x) => x.t)
-      const hit = own.length > 3 ? this.span(list, near, 0.8) : null
+      const hit = own.length > 3 ? this.span(list, near, 0.8, hint) : null
       // 开头的 https 和脚注的编号连在一起
       return hit && this.regions(hit.start, hit.end, list, own[Math.max(0, this.which(list, hit.start, 1))].s, 0, false, false, false, false, footed(tex))
     }
@@ -337,7 +398,7 @@ export class TextIndex {
     const needle = w.map((t) => t.t)
     // 整块另有范围的只要找得到的这几行，不估算两头还印了多少
     const shown = exact ? () => 0 : printed
-    const hit = this.span(needle, near)
+    const hit = this.span(needle, near, 0.5, hint)
     if (!hit) return null
     // 两头是公式或引文时认不全，把它们一并框进来
     const listed = whole && /^\s*(?:\\begin\s*\{[^{}]*\}(?:\[[^\]]*\])?\s*)*\\item\b/.test(tex)
@@ -433,18 +494,6 @@ export class TextIndex {
     if (n < 4) return null
     const hit = align(part, this.words, from, to)
     return hit && hit.ratio > 0.75 && fits(hit.start, hit.end) ? hit : null
-  }
-
-  /** 同一块地方里挨着的这几个词；一两个词的标题全文里到处都有，只在这里找。 */
-  within(regions: Region[], needle: string[]): Region[] | null {
-    if (!needle.length) return null
-    const all = regions.flatMap((r) => {
-      const list = this.inside(r)
-      return list.flatMap((i, k) => (needle.every((w, n) => this.words[list[k + n]] === w) ? [[i, list[k + needle.length - 1]]] : []))
-    })
-    // 自成一行的才是标题，前面可以有编号；页眉里夹着的不算
-    const own = all.find(([i]) => this.outermost(i, false) || (/^\d+$|^[a-z]$/.test(this.words[i - 1] ?? '') && this.outermost(i - 1, false))) ?? all[0]
-    return own ? this.strip(this.edge(own[0]), this.edge(own[1], true)) : null
   }
 
   /** 从 from 起往前或往后约 n 个字，按空白隔开的一串一串地取；碰到上一句的末尾为止。 */

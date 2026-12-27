@@ -7,7 +7,7 @@ import { type Row, called, keyOf, rounds, rowsOf } from '../shared/tree'
 import type { Box } from './aim'
 import { ownTongue, targetOf } from '../shared/language'
 import { relaid } from '../shared/looks'
-import { cutOf, fell } from './sound'
+import { cutOf, dropped, fell } from './sound'
 import { groupName, inOrder, openGroups } from '../shared/notes'
 import { type Annotation, type Answer, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Compared, type Deletion, type Doc, type Folder, type Group, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Reading, type Rect, type Settings, type Update, type Version } from '../shared/types'
 
@@ -1203,7 +1203,7 @@ export function revealNote(id: string) {
 }
 
 /** 颜色表示改了什么：蓝为改写与新增，红为删除，灰为保留原文，橙为等待决定。 */
-export const tintOf = (c: Change) => (c.conflict ? 'var(--orange)' : c.chosen < 0 ? 'var(--gray)' : c.candidates[c.chosen].trim() && !cutOf(c) ? 'var(--blue)' : 'var(--red)')
+export const tintOf = (c: Change) => (c.conflict ? 'var(--orange)' : c.chosen < 0 ? 'var(--gray)' : !dropped(c) && !cutOf(c) ? 'var(--blue)' : 'var(--red)')
 
 useApp.subscribe((s, was) => {
   if (s.saved && s.saved.id === was.saved?.id && s.overall !== was.overall) keepWords(s.saved.id, s.overall)

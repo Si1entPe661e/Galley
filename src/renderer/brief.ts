@@ -4,7 +4,7 @@ import { editedCells, tabular, tablesIn } from '../shared/tables'
 import { pieces, uncommented, unset } from '../shared/text'
 import type { Change } from '../shared/types'
 import { drawable, edition, framed, opened, unfolded, written } from './formula'
-import { cutOf } from './sound'
+import { cutOf, dropped } from './sound'
 import { LOOKS, SPECIAL, SWITCHES, silent, tidied } from './spelling'
 
 // 修改列表里每一处写的两行字：改成了什么，原来是什么。
@@ -40,7 +40,7 @@ export function briefOf(c: Change): Digest {
   const id = `${edition} ${c.id} ${c.chosen} ${next.length} ${c.original.length}${cut ? ' cut' : ''}`
   let hit = briefs.get(id)
   if (!hit) {
-    hit = c.file === PLAIN ? { was: c.original.trim(), now: next.trim() } : cut ? { was: cut.map((p) => excerpt(p.text)).join(' … '), now: '' } : digest(c.original, next)
+    hit = c.file === PLAIN ? { was: c.original.trim(), now: next.trim() } : cut ? { was: cut.map((p) => excerpt(p.text)).join(' … '), now: '' } : digest(c.original, dropped(c) ? '' : next)
     briefs.set(id, hit)
     if (briefs.size > 2000) briefs.delete(briefs.keys().next().value!)
   }

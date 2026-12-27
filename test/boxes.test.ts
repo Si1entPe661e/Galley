@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { divided, joined, owned, strays } from '../src/renderer/boxes'
 import { PLAIN } from '../src/shared/looks'
-import { cutOf, leaking, refute } from '../src/renderer/sound'
+import { cutOf, dropped, leaking, refute } from '../src/renderer/sound'
 import type { Change } from '../src/shared/types'
 
 const word = (x: number, w: number, row: number) => ({ str: 'text', x, w, y: 0.1 + row / 50 })
@@ -82,4 +82,13 @@ test('整行都是上文末尾的字，不算进框里；行里有自己的字�
   assert.equal(strays([row('is the miscoverage loss'), row('of the rule')], before, row('is the miscoverage loss of the rule')), 0)
   // 整块不会一行不剩
   assert.equal(strays([row('is the miscoverage loss')], before, own), 0)
+})
+
+test('换上的写法只剩括号和换行，也是删除', () => {
+  const c = (original: string, now: string) => ({ id: 'c', file: 'main.tex', original, candidates: [now], chosen: 0 }) as any as Change
+  assert.ok(dropped(c('A sentence goes.', '')))
+  assert.ok(dropped(c(' The last sentence of the note.}}{\\FL', '}}{\\FL')))
+  assert.ok(!dropped(c('One. Two.', 'One.')))
+  assert.ok(!dropped(c('two', '$2$')))
+  assert.ok(!dropped(c('Yes.', '\\checkmark~done.')))
 })

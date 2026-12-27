@@ -1,4 +1,5 @@
 import type { SourceTable } from '../shared/tables'
+import type { Rect } from '../shared/types'
 import { type PdfFile, type Region, INK, inkOf } from './pdf'
 
 // 在页面上认表格：上下两条同样宽的横线之间是一张表，里面的字与源码最像的就是要找的那张。
@@ -79,8 +80,8 @@ export interface Seen {
   score: number
 }
 
-/** 一张表在页面上的位置，跨页时有几块；没有把握时为空。 */
-export async function findTable(file: PdfFile, { words: needle, once }: Pick<SourceTable, 'words' | 'once'>, near?: number): Promise<Seen | null> {
+/** 一张表在页面上的位置，跨页时有几块；没有把握时为空。at 是源码位置说它在哪里，一样的几张表靠它分辨。 */
+export async function findTable(file: PdfFile, { words: needle, once }: Pick<SourceTable, 'words' | 'once'>, near?: number, at: Rect[] = []): Promise<Seen | null> {
   if (once.length < 4) return null
   const index = await file.index
   const own = counted(needle)
@@ -98,14 +99,15 @@ export async function findTable(file: PdfFile, { words: needle, once }: Pick<Sou
   const inside = async (page: number) =>
     (await ruledOf(file, page)).boxes.map((box) => ({ page, box, list: index.inside({ page, lines: [box] }).map((i) => index.words[i]) })).filter((x) => x.list.length > 2)
   type Found = { page: number; box: Box; list: string[]; score: number }
+  const away = (page: number, { y0, y1, x0, x1 }: Box) => (at.length ? 0.1 * Math.min(1, ...at.map((r) => Math.max(0, r.page + r.y - page - y1, page + y0 - r.page - r.y - r.h) + (r.x < x1 && r.x + r.w > x0 ? 0 : 0.5))) : 0)
   let best = null as Found | null
   for (const { page } of pages)
     for (const x of await inside(page)) {
       const score = alike(x.list)
-      if (score > (best?.score ?? 0)) best = { ...x, score }
+      if (score - away(page, x.box) > (best ? best.score - away(best.page, best.box) : 0)) best = { ...x, score }
     }
   // 没有几条横线的，凭里面的字找
-  const hit = (best?.score ?? 0) < 0.8 ? index.span(needle, best ? undefined : near) : null
+  const hit = (best?.score ?? 0) < 0.8 ? index.span(needle, best ? undefined : near, 0.5, at.length ? { at } : undefined) : null
   if (hit) {
     const rs = index.strip(index.edge(hit.start), index.edge(hit.end - 1, true))
     const lines = rs.flatMap((r) => r.lines)

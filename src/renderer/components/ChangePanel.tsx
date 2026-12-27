@@ -12,7 +12,7 @@ import { PLAIN } from '../locate'
 import { labelsOf, learn, legible } from '../marks'
 import { awake } from '../motion'
 import type { PdfFile } from '../pdf'
-import { cutOf } from '../sound'
+import { cutOf, dropped } from '../sound'
 import { attempt, comparisonOf, get, namesOf, partway, set, sourcesOf, stepChange, tintOf, useApp } from '../state'
 import { IconButton, Spinner, Stepper } from './controls'
 import { VersionName } from './LineKey'
@@ -122,7 +122,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
               onMouseLeave={() => setPeek(null)}
             >
               <b>{from ? title(from.candidates[i]) : (names?.candidates[i] ?? (whole ? tr('After', '修改后', '修改後') : i + 1))}<Check /></b>
-              {change.candidates[i].trim() && !cut ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><TexText parts={p.filter((x) => x.kind !== 'del')} raw={raw} block={drawn} labels={labels} /></Look> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
+              {!dropped({ ...change, chosen: i }) && !cut ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><TexText parts={p.filter((x) => x.kind !== 'del')} raw={raw} block={drawn} labels={labels} /></Look> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
             </button>
           ))}
           {Array.from({ length: change.rolling }, (_, i) => (

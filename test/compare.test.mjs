@@ -607,7 +607,8 @@ test('只看修改后，或者对照时分开滚：开关预览，正在读的�
       await view(page, n)
       if (n === 2) await lock()
       await page.evaluate(() => void (document.querySelector('.pane[data-side="new"]').scrollTop = 0))
-      for (const dy of [1500, 1100]) {
+      // 多出来的几页也印在修改后里，滚过它们再看
+      for (const dy of [3700, 400]) {
         await wheel('new', dy)
         await rest()
         const before = await seen()

@@ -49,6 +49,9 @@ test('改公式时，旁边的句子不带进图里', { timeout: 120000 * slow }
     assert.match(now[0], /2.*Pr/)
     assert.doesNotMatch(now[1], /satisfies|learnable/)
     assert.match(now[1], /γ/)
+    // 改宽了的仍和原来的一样居中，不往右边伸出去
+    const off = await page.evaluate(() => [...document.querySelectorAll('.pane[data-side="new"] .mark .crop')].map((e) => [e, e.querySelector('canvas')].map((x) => x.getBoundingClientRect())).map(([a, b]) => [b.width - a.width, (b.left + b.right - a.left - a.right) / 2]))
+    assert.ok(off.some(([more]) => more > 5) && off.every(([, by]) => Math.abs(by) < 1), JSON.stringify(off))
     // 公式里的命令是这一版才定义的：读到定义以后，列表里照着重写
     await page.locator('.inspector [role=radio]').nth(1).click()
     await ask([['The integral is', '\\newcommand{\\lr}{\\mathrm{rate}}With $\\lr = 1$, the integral is']])

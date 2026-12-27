@@ -155,6 +155,12 @@ export function align(needle: string[], hay: string[], from = 0, to = hay.length
   return { start: from + bestStart, end: from + bestEnd, ratio: bestGain / total }
 }
 
+/** 每一处像它的，互不重叠。 */
+export function everywhere(needle: string[], hay: string[], least: number, from = 0, to = hay.length): Match[] {
+  const hit = align(needle, hay, from, to)
+  return hit && hit.ratio >= least ? [...everywhere(needle, hay, least, from, hit.start), hit, ...everywhere(needle, hay, least, hit.end, to)] : []
+}
+
 /** 每个只出现一次的词串（连着 run 个词）从第几个词起；出现过几次的为 -1。 */
 export function once(words: string[], run = 6): Map<string, number> {
   const m = new Map<string, number>()

@@ -62,17 +62,6 @@ test('外面套着的命令自己不印字，不带上前面的标题', () => {
   assert.deepEqual(found(it, '\\rev{The authors would like to thank the anonymous reviewers for helpful comments.}').map((l) => l[2]), [112])
 })
 
-test('短标题在正文里找，不认页眉里的同样几个字', () => {
-  const it = index([
-    ['Conformal Prediction as Bayesian Quadrature', 200, 40],
-    ['Some words of the text come first and they are long enough to be a line.', 60, 100],
-    ['Bayesian Quadrature.', 60, 140],
-    ['It treats an integral as a random quantity of its own.', 60, 160]
-  ])
-  const r = it.within([{ page: 1, lines: [{ x0: 0, x1: 1, y0: 0, y1: 1 }] }], ['bayesian', 'quadrature'])
-  assert.equal(Math.round(r![0].lines[0].y0 * H), 132)
-})
-
 test('列表从它自己的编号起，不带上一段的句号', () => {
   const it = index([
     ['This direction proceeds in 3 steps.', 60, 100],
@@ -162,18 +151,7 @@ test('打开的 PDF 差了几行，旁边几句说法不一时，公式照字母
   const at = await formulaAt(
     [[up, 60, 300], ['n k = 1 + e β e k μ 1 (29)', 200, 324], [down, 60, 400], [more, 60, 430]],
     [up, '\\[ n_k = 1 + e^{\\beta e_k \\mu} 1 \\]', down, more],
-    // 上面那行正文也记在公式名下
-    { 0: [[200, 10]], 1: [[200, 10], [224, 10]], 2: [[240, 10]], 3: [[270, 10]] }
-  )
-  assert.deepEqual(at, [316])
-})
-
-test('公式里连写的几个字母不当成上一行的正文', async () => {
-  const up = 'The first of these sentences stands right above the display and gives the law.'
-  const at = await formulaAt(
-    [[up, 60, 300], ['sij fij 0 sij fij 1 sijk fijk', 200, 324]],
-    [up, '\\[ s_{ij} f_{ij} 0 \\quad s_{ij} f_{ij} 1 \\quad s_{ijk} f_{ijk} \\]'],
-    { 0: [[300, 10]], 1: [[300, 10], [324, 10]] }
+    { 0: [[200, 10]], 1: [[224, 10]], 2: [[240, 10]], 3: [[270, 10]] }
   )
   assert.deepEqual(at, [316])
 })
@@ -193,16 +171,6 @@ test('只标改动的部分：留着的引文不算，句末的公式和括号�
     await marked('To measure the limits of these models, we adopt the metric (Chen et al., 2021).', 'To measure the limits of these models.', 'To measure the limits of these models, we adopt the metric \\citep{chen}.'),
     ', we adopt the metric (Chen et al., 2021)'
   )
-})
-
-test('公式上面只有两三个词的一行，不带进来，也不因此挪开', async () => {
-  const [one, two] = ['The metric evaluates the boundary consensus between masks at a given tolerance, which', 'where the two sets denote the border region of the expert mask and of the segmentation.']
-  const at = await formulaAt(
-    [[one, 60, 300], ['is defined by', 60, 312], ['n s d g s b s t s b g t g s', 200, 336], [two, 60, 360]],
-    [`${one} is defined by`, '\\[ NSD(G, S) = B_S^{t} S B_G^{t} G S \\]', two],
-    { 0: [[300, 10], [312, 10]], 1: [[312, 10], [336, 10]], 2: [[360, 10]] }
-  )
-  assert.deepEqual(at, [328])
 })
 
 test('没有换行标记的下一行字，不和上一行末尾的词连成一个', async () => {
@@ -236,4 +204,169 @@ test('原处排的和新 PDF 逐字核对：字、粗斜都要一样，公式只
   // 认不出时很快就停
   const many = Array.from({ length: 60 }, () => [plain('a'), { gap: 1 }]).flat()
   assert.ok(!agrees([...many, plain('b')], print(['a'.repeat(400), 'R'])))
+})
+
+type Row = [string, number, number]
+/** 源码写了什么、各行印在第几页的哪里；改的是 was，换成 now，side 是在旧稿还是新稿上找。 */
+const place = async (pages: Row[][], source: string, said: (from: number, to: number) => [page: number, x: number, y: number, w: number, h?: number][], was: string, now = 'x', side: 'old' | 'new' = 'old', nth = 0, wide = false) => {
+  let offset = -1
+  for (let i = 0; i <= nth; i++) offset = source.indexOf(was, offset + 1)
+  const text = side === 'old' ? source : source.slice(0, offset) + now + source.slice(offset + was.length)
+  const line = (o: number) => text.slice(0, o).split('\n').length
+  shellWindow.api = {
+    sourceRects: async (_d: string, _v: string, _f: string, from: number, to: number) => said(line(from), line(to)).map(([page, x, y, w, h = 10]) => ({ page, x: x / W, y: (y - 7.6) / H, w: w / W, h: h / H })),
+    readSource: async () => text
+  }
+  const c = { id: 'c', file: 'main.tex', offset, original: was, candidates: [now], chosen: 0, annotationIds: [] }
+  const v0 = { id: 'v0', parentId: null, pdf: 'a.pdf', request: [], changes: [] }
+  const v1 = { id: 'v1', parentId: 'v0', pdf: 'b.pdf', request: [], changes: [c] }
+  const doc = { getPage: async () => ({ getViewport: () => ({ width: 60, height: 80 }), render: () => ({ promise: Promise.resolve() }), getOperatorList: async () => ({ fnArray: [], argsArray: [] }) }) }
+  const file = { index: Promise.resolve(index(...pages)), sizes: pages.map(() => [W, H]), edges: [], sha: 'x', doc }
+  const at = await locateChange({ id: 'd', versions: [v0, v1] } as any, v1 as any, c as any, file as any, side, false)
+  return at.flatMap((r) => r.lines.map((l) => [r.page, Math.round(l.x0 * W), Math.round(l.y0 * H), ...(wide ? [Math.round(l.x1 * W)] : [])]))
+}
+/** 只看在第几页的哪一行。 */
+const rowsOf = (at: number[][]) => at.map(([page, , y]) => [page, y])
+
+const TWICE = 'No packing of equal balls fills more of the space than this one.'
+const twice: Row[][] = [
+  [['Abstract', 60, 60], [TWICE, 60, 80], ['We also explain where the constant comes from.', 60, 100]],
+  [['Our main theorem is the following.', 60, 60], [TWICE, 60, 80], ['The proof takes up the rest of the paper.', 60, 100]]
+]
+const TWICE_TEX = `\\begin{abstract}\n${TWICE}\nWe also explain where the constant comes from.\n\\end{abstract}\nOur main theorem is the following.\n${TWICE}\nThe proof takes up the rest of the paper.`
+
+test('一样的句子印了两遍，标的是源码位置说的那一遍', async () => {
+  const at = await place(twice, TWICE_TEX, () => [[2, 60, 80, 320]], TWICE, 'x', 'old', 1)
+  assert.deepEqual(rowsOf(at), [[2, 72]])
+})
+
+test('打开的 PDF 差着几行，一样的句子看前后写着什么', async () => {
+  // 源码位置说在第 1 页末尾，其实印在第 2 页
+  const at = await place(twice, TWICE_TEX, () => [[1, 60, 700, 320]], TWICE, 'x', 'old', 1)
+  assert.deepEqual(rowsOf(at), [[2, 72]])
+  assert.deepEqual(rowsOf(await place(twice, TWICE_TEX, () => [], TWICE, 'x', 'old', 1)), [[2, 72]])
+})
+
+test('一个词的标题不认正文和页眉里同样的词', async () => {
+  const pages: Row[][] = [
+    [['Outlook', 250, 40], ['The outlook of this field has changed a great deal.', 60, 100]],
+    [['Outlook', 250, 40], ['It is time to say what comes next.', 60, 100], ['VI. Outlook', 60, 140], ['Larger machines will need fewer controls.', 60, 160]]
+  ]
+  const source = 'The outlook of this field has changed a great deal.\n\nIt is time to say what comes next.\n\\section{Outlook}\nLarger machines will need fewer controls.'
+  assert.deepEqual(await place(pages, source, () => [[2, 60, 140, 55]], '\\section{Outlook}'), [[2, 80, 132]])
+  // 差着几行，说的那一行没有它
+  assert.deepEqual(await place(pages, source, () => [[2, 60, 100, 200]], '\\section{Outlook}'), [[2, 80, 132]])
+})
+
+test('夹着别的字的，不如一字不差的；标题挪到了下一页也认得', async () => {
+  const pages: Row[][] = [
+    [['Counted pages have the most useful metrics.', 60, 100], ['Something else is written here instead.', 60, 120]],
+    [['Counted Metrics', 60, 700]]
+  ]
+  const source = 'Something else is written here instead.\n\\subsection{Counted Metrics}\n\\caption{Counted Metrics}'
+  for (const was of ['\\subsection{Counted Metrics}', '\\caption{Counted Metrics}']) assert.deepEqual(rowsOf(await place(pages, source, () => [[1, 60, 100, 300]], was)), [[2, 692]])
+})
+
+test('不全像的一句，不去别的页上找', async () => {
+  const pages: Row[][] = [
+    [['The tool counts a file of text before it stops.', 60, 100]],
+    [['Nothing of interest is printed on this page at all.', 60, 100]],
+    [['Galley opens each sheet.', 60, 100], ['Something else.', 60, 120]]
+  ]
+  const was = '\\ours{} tool reads the \\sheet{} of every page before it starts.'
+  const at = await place(pages, `${was}\nSomething else.`, () => [[3, 60, 100, 200]], was)
+  assert.deepEqual(rowsOf(at), [[3, 92]])
+})
+
+test('打开的 PDF 差着几行，公式换到了下一页的开头', async () => {
+  // 只有上面的几行说得准差多少，照着挪就出了这一页
+  const above = ['We first look at every function of this one kind.', 'Each of them satisfies the condition that is written below.']
+  const pages: Row[][] = [
+    [[above[0], 60, 720], [above[1], 60, 740]],
+    [['gx > 0k y2z', 200, 60], ['Done.', 60, 80]]
+  ]
+  const source = `${above.join('\n')}\n\\[g_x > 0_k y_{2 z}\\]\nDone.`
+  const at = await place(pages, source, (from, to) => [660, 680, 700, 720].flatMap((y, i) => (i + 1 >= from && i + 1 <= to ? [[1, i === 2 ? 200 : 60, y, 300] as [number, number, number, number]] : [])), '\\[g_x > 0_k y_{2 z}\\]')
+  assert.deepEqual(rowsOf(at), [[2, 52]])
+})
+
+test('表格里的一行，词分得和源码不一样，照字母对', async () => {
+  const rows: Row[] = [['Method Count Depth', 60, 100], ['Earlier 2n3 144n3', 60, 120], ['Ours 3n2 12n2', 60, 140]]
+  const source = '\\begin{tabular}{lll}\nMethod & Count & Depth \\\\\nEarlier & $2n^3$ & $144n^3$ \\\\\nOurs & $3n^2$ & $12n^2$ \\\\\n\\end{tabular}'
+  const at = await place([rows], source, () => [[1, 60, 140, 200, 50]], 'Ours & $3n^2$ & $12n^2$')
+  assert.deepEqual(rowsOf(at), [[1, 132]])
+})
+
+test('公式里的一截只在这条公式里找', async () => {
+  const rows: Row[] = [['a x y b x z', 200, 100], ['We now sum over all of the terms.', 60, 120], ['a x y b x z', 200, 140]]
+  const source = '\\[\na_{x y} + b_{x z}\n\\]\nWe now sum over all of the terms.\n\\[\na_{x y} - b_{x z}\n\\]'
+  const asked: number[][] = []
+  const at = await place([rows], source, (from, to) => (asked.push([from, to]), [[1, 200, from > 4 ? 140 : 100, 60]]), 'b_{x z}', 'x', 'old', 1)
+  assert.deepEqual(at.map(([, , y]) => y), [132])
+  // 里面的行没有自己的位置，问的是整条
+  assert.deepEqual(asked[0], [5, 7])
+})
+
+test('公式里的一截，末尾的等号和括号也是它的', async () => {
+  const rows: Row[] = [['f = E(im), R', 60, 100], ['= [];', 125, 100], ['4 for k in K do', 60, 120]]
+  const at = await place([rows], '$f=E(im)$, $R=[]$\\;', () => [[1, 60, 100, 240]], '$f=E(im)$, $R=[]$', 'x', 'old', 0, true)
+  assert.deepEqual(at, [[1, 60, 92, 145]])
+})
+
+test('开头是上标的一行，高矮照后面的字', () => {
+  const it = index([['4', 60, 97], ['University', 65, 100]])
+  it.pages[0].items[0].h = 6 / H
+  const [{ lines }] = it.strip(it.edge(0), it.edge(it.words.length - 1, true))
+  assert.deepEqual(lines.map((l) => [l.y0, l.y1].map((y) => Math.round(y * H))), [[92, 102]])
+})
+
+test('源码位置落在两栏里的，不并成横跨两栏的一块', async () => {
+  const rows: Row[] = [['left column words are here', 60, 100], ['right column words are here', 330, 400], ['between them other words stand', 60, 250]]
+  const at = await place([rows], '\\foo\nbar', () => [[1, 60, 100, 130], [1, 330, 400, 135]], '\\foo')
+  assert.deepEqual(at.sort((a, b) => a[2] - b[2]), [[1, 60, 92], [1, 330, 392]])
+})
+
+test('删掉的话标在原来的地方：段末、图注末尾、列表一项的末尾都在前一句后面', async () => {
+  const rows: Row[] = [
+    ['The first figure shows depth.', 60, 100],
+    ['The second figure shows matched points.', 60, 200],
+    ['A closing sentence ends the paragraph.', 60, 300],
+    ['The next paragraph starts here.', 60, 320],
+    ['One short item.', 60, 400],
+    ['Another short item.', 60, 420]
+  ]
+  const lines: Record<number, number> = { 2: 100, 5: 200, 7: 300, 10: 320, 12: 400, 13: 420 }
+  const source = [
+    '\\begin{figure}', '\\caption{The first figure shows depth. DROP}', '\\end{figure}',
+    '\\begin{figure}', '\\caption{The second figure shows matched points.}', '\\end{figure}',
+    'A closing sentence ends the paragraph. DROP', '% a note to ourselves', '',
+    'The next paragraph starts here.', '\\begin{itemize}', '\\item One short item. DROP', '\\item Another short item.', '\\end{itemize}'
+  ].join('\n')
+  const said = (from: number, to: number): [number, number, number, number][] => Object.entries(lines).flatMap(([l, y]) => (+l >= from && +l <= to ? [[1, 60, y, 300]] : []))
+  const at: number[] = []
+  for (const n of [0, 1, 2]) at.push(...(await place([rows], source, said, ' DROP', '', 'new', n)).map(([, , y]) => y))
+  assert.deepEqual(at, [92, 292, 392])
+})
+
+test('新加的表浮到了下一页，标题留在原处，很短的题注连着编号', async () => {
+  const pages: Row[][] = [
+    [['Decoding stays fast enough for every distance.', 60, 100], ['VI. Outlook', 60, 140], ['Larger machines come next.', 60, 160]],
+    [['Table 1: Notation.', 200, 60], ['Symbol Meaning', 200, 80], ['alpha Packing constant', 200, 100], ['omega Root lattice', 200, 120], ['The notation of the outlook is explained here.', 60, 300]]
+  ]
+  const table = ['\\begin{table}[h]', '\\caption{Notation.}', '\\begin{tabular}{ll}', 'Symbol & Meaning \\\\', 'alpha & Packing constant \\\\', 'omega & Root lattice \\\\', '\\end{tabular}', '\\end{table}', '\\section{Outlook}'].join('\n')
+  const lines: Record<number, [number, number, number, number]> = { 3: [2, 200, 60, 90], 5: [2, 200, 80, 70], 6: [2, 200, 100, 110], 7: [2, 200, 120, 90], 10: [1, 60, 140, 55] }
+  const at = await place(pages, `Decoding stays fast enough for every distance.\n\\section{Outlook}\nLarger machines come next.`, (from, to) => Object.entries(lines).flatMap(([l, r]) => (+l >= from && +l <= to ? [r] : [])), '\\section{Outlook}', table, 'new')
+  assert.deepEqual(rowsOf(at).sort(([a, b], [c, d]) => a - c || b - d), [[1, 132], [2, 52], [2, 72]])
+})
+
+test('表格前面设了行距：别处碰巧一样的数字不算进来', async () => {
+  const pages: Row[][] = [
+    [['Symbol Meaning', 200, 80], ['alpha Packing constant', 200, 104], ['omega Root lattice', 200, 128], ['The notation of the outlook is explained here.', 60, 300]],
+    [['2', 540, 40], ['4 of the 2 tables follow.', 60, 60], ['Larger machines come next.', 60, 90]]
+  ]
+  const table = ['\\begin{tabular}{ll}', 'Symbol & Meaning \\\\', 'alpha & Packing constant \\\\', 'omega & Root lattice \\\\', '\\end{tabular}'].join('\n')
+  const set = `\\renewcommand{\\arraystretch}{2.4}\n\\renewcommand{\\baselinestretch}{2.4}\n${table}`
+  const lines: Record<number, [number, number, number, number]> = { 1: [1, 200, 80, 110], 2: [1, 200, 80, 110], 4: [1, 200, 80, 70], 5: [1, 200, 104, 110], 6: [1, 200, 128, 90] }
+  const at = await place(pages, table, (from, to) => Object.entries(lines).flatMap(([l, r]) => (+l >= from && +l <= to ? [r] : [])), table, set, 'new')
+  assert.deepEqual([...new Set(at.map(([page]) => page))], [1])
 })

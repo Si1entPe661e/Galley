@@ -8,6 +8,7 @@ import { encode, readTex } from './disk'
 import { handy, run, which } from './env'
 import { CACHE, OLD_CACHE } from './home'
 import { log } from './log'
+import { type Sync, parse, view } from './synctex'
 
 const AUX =
   /\.(aux|log|out|toc|lof|lot|blg|bcf|fls|fdb_latexmk|synctex\.gz|synctex|nav|snm|vrb|run\.xml|xdv|dvi|idx|ilg|ind|thm|loe|acn|acr|alg|glg|glo|gls|ist)$/i
@@ -703,52 +704,24 @@ export async function pdfToSource(s: SyncSource, rect: Rect, size: [number, numb
   return file ? { file, line } : null
 }
 
+/** 最近用到的几份 SyncTeX，读一次用很多次。 */
+const synced = new Map<string, Promise<Sync>>()
+function syncOf({ sha, synctexFile }: SyncSource): Promise<Sync> {
+  const hit = synced.get(sha) ?? readFile(synctexFile).then((b) => parse(gunzipSync(b).toString()))
+  synced.delete(sha)
+  synced.set(sha, hit)
+  hit.catch(() => synced.delete(sha))
+  if (synced.size > 4) synced.delete(synced.keys().next().value!)
+  return hit
+}
+
 /** 源文件行区间 → PDF 位置。 */
-export async function sourceToPdf(s: SyncSource, file: string, from: number, to: number, size: [number, number]): Promise<Rect[]> {
-  const bin = await handy('synctex')
-  if (!bin) return []
-  const dir = await syncDir(s.sha, s.pdfFile, s.synctexFile)
-  const seen = new Map<string, Rect>()
+export async function sourceToPdf(s: SyncSource, file: string, from: number, to: number, [pw, ph]: [number, number]): Promise<Rect[]> {
+  const sync = await syncOf(s).catch(() => null)
+  if (!sync) return []
   // 里面记的是编译时的完整路径，缓存目录改名以前的仍是旧路径
-  const made = await readFile(s.synctexFile).then((b) => gunzipSync(b)).catch(() => null)
-  const cache = made?.includes(join(OLD_CACHE, 'build') + sep) ? OLD_CACHE : CACHE
-  const actual = await realpath(cache).catch(() => cache)
-  const every = Array.from({ length: s.up + 1 }, (_, i) => s.up - i).flatMap((up) => [mirrorOf(s.buildKey, s.root, up, actual), mirrorOf(s.buildKey, s.root, up, cache)])
-  const known = every.filter((base) => made?.includes(base + sep))
-  const bases = [...new Set(known.length ? known : every)]
-  // 文件夹之外的，记的是从主文件所在处出发、没有化简的路径
-  const at = dirname(s.main)
-  const names = bases.flatMap((base) => [join(base, file), `${base}/./${file}`, `${join(base, at)}/${posix(relative(at, file))}`])
-  // 同一个文件记的是哪种路径，找到一次就不用再试别的
-  let hit = ''
-  const look = async (line: number) => {
-    const found: string[] = []
-    for (const name of hit ? [hit] : names) {
-      const { out } = await run(bin, ['view', '-i', `${line}:0:${name}`, '-o', 'main.pdf'], dir, 15000)
-      const blocks = out.split(/^Output:/m).slice(1)
-      for (const b of blocks) {
-        const num = (k: string) => Number(new RegExp(`^${k}:(-?[\\d.]+)`, 'm').exec(b)?.[1])
-        const page = num('Page')
-        if (!page) continue
-        const [pw, ph] = size
-        const r: Rect = { page, x: num('h') / pw, y: (num('v') - num('H')) / ph, w: num('W') / pw, h: num('H') / ph }
-        if (!(r.w > 0 && r.h > 0)) continue
-        const key = `${page}|${r.x.toFixed(3)}|${r.y.toFixed(3)}`
-        found.push(key)
-        seen.set(key, r)
-      }
-      if (blocks.length) {
-        hit = name
-        break
-      }
-    }
-    return found.join()
-  }
-  const last = Math.min(to, from + 40)
-  const first = await look(from)
-  const low = Math.min(...[...seen.values()].map((r) => r.page))
-  // 首尾指向同一块时，中间各行也是它，如 tabularray 的整张表格
-  if (last > from && !(last > from + 1 && first && first === (await look(last)))) for (let line = from + 1; line <= last; line++) await look(line)
-  // 后面的行不会排到更前的一页：那是翻页时一起记下的页眉、页脚
-  return [...seen.values()].filter((r) => !first || r.page >= low)
+  const caches = [CACHE, await realpath(CACHE).catch(() => CACHE), OLD_CACHE]
+  const own = Array.from({ length: s.up + 1 }, (_, up) => caches.map((cache) => join(mirrorOf(s.buildKey, s.root, up, cache), file))).flat()
+  const names = [...sync.keys()].filter((n) => own.some((f) => normalize(n).endsWith(f)))
+  return view(sync, names, from, to).map(({ page, x0, y0, x1, y1 }) => ({ page, x: x0 / pw, y: y0 / ph, w: (x1 - x0) / pw, h: (y1 - y0) / ph }))
 }

@@ -22,6 +22,17 @@ export function cutOf(c: Change): Passage[] | null {
 /** 新版上不只少了那几句，或者找不到它们：仍旧换整块。 */
 export const refute = (c: Change) => void cuts.set(keyOf(c), null)
 
+/** 只删不写：原文里拿掉一截，剩下的不印出一个字，比如括号和换行。 */
+export function dropped(c: Change): boolean {
+  if (c.chosen < 0) return false
+  const [was, now] = [c.original, c.candidates[c.chosen]]
+  if (!now.trim()) return true
+  if (c.file === PLAIN || now.length >= was.length) return false
+  let n = 0
+  while (now[n] === was[n] && n < now.length) n++
+  return was.endsWith(now.slice(n)) && !/[\p{L}\p{N}]/u.test(now.replace(/\\[a-zA-Z]+/g, ''))
+}
+
 const fallen = new Set<string>()
 /** 拼到旧稿上会错位，整页直接看新版。 */
 export const fell = (pdf: string | null | undefined) => !!pdf && fallen.has(pdf)
