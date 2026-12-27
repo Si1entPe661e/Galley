@@ -35,17 +35,17 @@ test('整体要求：和批注一起交的，修改时、改好以后都写在�
     await box.fill('全文更简短')
     await submit()
     assert.equal(await first(), '全文更简短')
-    // 修改时回到原稿，又写了一句
+    // 修改时回到原稿，又写了一句，里面正好有刚才那几个字；停止连点两下，也只放回一次
     await page.locator('.tree li > button:first-child').first().click()
-    await box.fill('保留引用')
+    await box.fill('图注也和全文更简短')
     await page.locator('.tree li > button:first-child').nth(1).click()
-    await page.locator('.dock.run [aria-label="停止"]').click()
+    await page.locator('.dock.run [aria-label="停止"]').evaluate((b) => (b.click(), b.click()))
     await page.waitForFunction(() => document.querySelectorAll('.tree li').length === 1)
-    assert.equal(await box.inputValue(), '全文更简短\n保留引用')
+    assert.equal(await box.inputValue(), '全文更简短\n图注也和全文更简短')
     await submit()
     writeFileSync(join(ui.base, 'data/go'), '')
     await ready(page, 2)
-    assert.equal(await first(), '全文更简短\n保留引用')
+    assert.equal(await first(), '全文更简短\n图注也和全文更简短')
     assert.equal(await page.locator('.inspector .rows .row').count(), 1)
     assert.deepEqual(ui.errors, [])
   } finally {

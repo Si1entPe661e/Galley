@@ -783,10 +783,10 @@ export function stayable(s: State): boolean {
 /** 页面上打开了别的，历史窗口先让开，收起以后还在原处。 */
 export const covered = (s: State): boolean => !!(s.open || s.draft || s.chatOpen)
 
-/** 收回来的整体要求放回输入框；里面已经写着别的，就排在它前面。 */
+/** 收回来的整体要求放回输入框；里面已经写着别的，就排在它前面。已经整行都在里面的，不再放一次。 */
 export function giveBack(text: string) {
   const { overall } = get()
-  if (!overall.includes(text)) set({ overall: overall.trim() ? `${text}\n${overall}` : text })
+  if (text && !`\n${overall}\n`.includes(`\n${text}\n`)) set({ overall: overall.trim() ? `${text}\n${overall}` : text })
 }
 
 /** 恢复到这一次。没有改成的那次不留，它的整体要求放回输入框。 */
