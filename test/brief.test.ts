@@ -32,6 +32,46 @@ test('论文给公式的开头、结尾起的短名字也认得', () => {
   use({})
 })
 
+test('公式里的引用写成 …，和正文里一样', () => {
+  use(macrosIn(tex`\newcommand{\eqr}[1]{(\ref{#1})}\newcommand{\by}[2]{\stackrel{\eqref{#1}}{#2}}\newcommand{\lemone}{Lemma~\ref{lem:one}}\newcommand{\dref}[1]{#1_{\mathrm{ref}}}\let\R\ref`))
+  const over = (by: string) => tex`a \overset{${by}}{\le} b`
+  for (const by of [tex`\eqref{eq:x_y}`, tex`\eqref*{eq:x}`, tex`\ref {eq:x}`, tex`\autoref{eq:x}`, tex`\Cref{eq:x,eq:y}`, tex`\crefrange{eq:x}{eq:z}`, tex`\cite{knuth84}`, tex`\citep[see][p.~3]{knuth_84,b:c}`, tex`\R{eq:x}`])
+    for (const s of [`$${over(by)}$`, tex`\[ ${over(by)} \]`, tex`\begin{align} ${over(by)} \end{align}`]) assert.equal(clean(excerpt(s)), `$${over('…')}$`, s)
+  for (const [by, as] of [[tex`by Lemma~\ref{lem:one}`, 'by Lemma~…'], [tex`by \lemone`, 'by Lemma~…'], [tex`by \eqr{eq:x}`, 'by (…)']]) assert.equal(clean(excerpt(tex`\[ a = b \text{ ${by}} \]`)), tex`$a = b \text{ ${as}}$`)
+  assert.equal(clean(excerpt(tex`$a \by{eq:x}{=} b$`)), tex`$a \stackrel{…}{=} b$`)
+  // 印出来是字的、只是名字像引用的，照样画
+  assert.match(clean(excerpt(`$${over(tex`\hyperref[eq:x]{\text{so}}`)}$`)), /\\text\{so\}/)
+  assert.match(clean(excerpt(tex`$\dref{x} = 1$`)), /x_\{\\mathrm\{ref\}\} = 1/)
+  // 从公式里截出来的一段
+  assert.equal(clean(excerpt(tex`x_1 &\le b && \text{by \cref{lem:a,lem:b}} \\`)).replace(/\s+/g, ' '), tex`$x_1 \le b \text{by …}$`)
+  // 只换了引用的，看起来没有变
+  assert.deepEqual(digest(`$${over(tex`\eqref{eq:x}`)}$`, `$${over(tex`\eqref{eq:y}`)}$`), { was: `$${over('…')}$`, now: 'Layout' })
+  assert.equal(excerpt(tex`We use \crefrange{eq:x}{eq:z} here.`), 'We use … here.')
+  use({})
+})
+
+test('用短名字写的几行公式画成公式，不当成表格', () => {
+  use(macrosIn(tex`\newcommand{\be}{\begin{equation}}\newcommand{\ee}{\end{equation}}\newcommand{\ba}{\begin{aligned}}\newcommand{\ea}{\end{aligned}}\newcommand{\bea}{\begin{eqnarray}}\newcommand{\eea}{\end{eqnarray}}
+\newcommand{\bca}{\begin{cases}}\newcommand{\eca}{\end{cases}}\newcommand{\bba}{\be\ba}\newcommand{\eab}{\ea\ee}\newcommand{\al}[1]{\begin{aligned}#1\end{aligned}}\newcommand{\pmat}[1]{\begin{pmatrix}#1\end{pmatrix}}`))
+  const rows = tex`y &= a + b \\ z &= #`
+  const words = (s: string) => s.replace(/\s+/g, ' ')
+  for (const s of [tex`\be\ba ${rows} \ea\ee`, tex`\bba ${rows} \eab`, tex`\bea y &=& a + b \\ z &=& # \eea`, tex`\[\ba ${rows} \ea\]`, tex`\ba ${rows} \ea`, tex`\[ \al{${rows}} \]`, tex`\begin{flalign} ${rows} \end{flalign}`, tex`\be\ba ${rows}`, tex`${rows} \ea\ee`, tex`${rows} \end{align}`]) {
+    const d = digest(s.replace('#', 'c'), s.replace('#', 'd'))
+    assert.deepEqual([d.was, d.now].map((x) => words(clean(x))), [tex`$y = a + b \quad z = c$`, tex`$y = a + b \quad z = d$`], s)
+  }
+  const said = (s: string, end: string) => tex`We set ${s} for ${end}.`
+  for (const [s, as] of [[tex`\be\ba y &= a \\ z &= c \ea\ee`, tex`y = a \quad z = c`], [tex`$f = \bca 1 & x \\ 0 & y \eca$`, tex`f = \{ 1 \; x \quad 0 \; y`], [tex`\[ A = \pmat{1 & x \\ 0 & y} \]`, tex`A = ( 1 \; x \quad 0 \; y )`]])
+    assert.deepEqual(Object.values(digest(said(s, 'now'), said(s, 'good'))).map((x) => words(clean(x as string))), [said(`$${as}$`, 'now'), said(`$${as}$`, 'good')], s)
+  use({})
+})
+
+test('用短名字写的、只截了一头的表格仍旧写哪一格，不带环境的名字', () => {
+  use(macrosIn(tex`\newcommand{\bt}{\begin{tabular}{lr}}\newcommand{\et}{\end{tabular}}\newcommand{\pmat}[1]{\begin{pmatrix}#1\end{pmatrix}}`))
+  for (const s of [tex`\bt a & 1 \\ b & # \et`, tex`a & 1 \\ b & # \end{tabular}`, tex`\begin{table}[t]\begin{tabular}{lr} # & 1 \\`, tex`Ours & $\pmat{1 & 2}$ & # \\`])
+    assert.deepEqual(digest(s.replace('#', '0.7'), s.replace('#', '0.8')).cells, [['0.7', '0.8']], s)
+  use({})
+})
+
 test('从公式中间截起、截到公式中间的，也不露出源码', () => {
   assert.equal(clean(excerpt(tex`x_1 = 2 \end{equation} where $z$ is small.`)), tex`$x_1 = 2$ where $z$ is small.`)
   assert.equal(clean(excerpt(tex`We set \[ x_1 = 2. This holds in every case.`)), tex`We set $x_1 = 2.$ This holds in every case.`)

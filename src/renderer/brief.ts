@@ -3,7 +3,7 @@ import { PLAIN, defines, formulaic, partsOf } from '../shared/looks'
 import { editedCells, tabular, tablesIn } from '../shared/tables'
 import { pieces, uncommented, unset } from '../shared/text'
 import type { Change } from '../shared/types'
-import { drawable, edition, framed, unfolded, written } from './formula'
+import { drawable, edition, framed, opened, unfolded, written } from './formula'
 import { cutOf } from './sound'
 import { LOOKS, SPECIAL, SWITCHES, silent, tidied } from './spelling'
 
@@ -48,10 +48,13 @@ export function briefOf(c: Change): Digest {
 }
 
 export function digest(was: string, now: string): Digest {
-  // 公式里的几行也用 & 对齐，不是表格
-  const table = tabular(was) && (tablesIn(was).length > 0 || !scripted(written(was)))
+  const table = tabled(was)
   if (table && (!now.trim() || tabular(now))) {
-    const plain = (s: string) => tidied(written(s))
+    const plain = (s: string) => {
+      const t = tidied(written(s))
+      // 只有几行时，环境的名字不是格子里的字
+      return tablesIn(t).length ? t : t.replace(BOUND, ' ')
+    }
     const cells = editedCells(plain(was), plain(now)).slice(0, 12)
     if (cells.length) return { was: '', now: '', cells }
   }
@@ -75,6 +78,15 @@ const INLINE = String.raw`(?<!\\)\$(?!\$)(?:\\.|[^$\\])*\$|(?<!\\)\\\((?:[^\\]|\
 const NAME = String.raw`(?!subeq)[a-zA-Z]*(?:eq|align|gather|multline|math)[a-zA-Z]*\*?`
 const EDGE = new RegExp(String.raw`${INLINE}|(?<!\\)(?:(\$\$?|\\[[\]()])|\\(begin|end)\s*\{(${NAME})\})`, 'g')
 const SHOWN = new RegExp(String.raw`${INLINE}|(?<!\\)(?:\$\$([^]*?)\$\$|\\\[([^]*?)\\\]|\\begin\s*\{(${NAME})\}([^]*?)\\end\s*\{\3\})`, 'g')
+
+/** 公式里分行、分列的环境。 */
+const ALIGNED = new RegExp(String.raw`\\(?:begin|end)\s*\{(?:${NAME}|(?:array|split|[a-zA-Z]*(?:cases|matrix))\*?)\}`)
+/** 主要是一张表格，或者其中几行。公式里的几行也用 & 对齐，不算。 */
+function tabled(tex: string): boolean {
+  if (tablesIn(tex).length) return tabular(tex)
+  const s = framed(uncommented(tex))
+  return !ALIGNED.test(s) && /(?<!\\)&/.test(bare(s)) && !scripted(written(s))
+}
 
 /** 一句话里连着的几个词，公式里没有。 */
 const PROSE = /(?<![^\s.,;])[a-z]{2,}\s+[a-z]{2,}\s+[a-z]{2,}/i
@@ -100,6 +112,9 @@ function closed(tex: string): string {
   return n < 0 ? head + tex + open : `${head}${tex.slice(0, from + n)}${open} ${tex.slice(from + n)}`
 }
 
+/** 引用，参数里是标签的名字。 */
+const REFERENCE = /\\(?:[a-zA-Z]*(?:refrange|cites)\*?(?:\[[^\]]*\]|\{[^{}]*\})+|(?!href|hyperref)[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?\s*(?:\[[^\]]*\]\s*)*\{[^{}]*\})/g
+
 const FENCES: Record<string, [string, string]> = { pmatrix: ['(', ')'], bmatrix: ['[', ']'], Bmatrix: ['\\{', '\\}'], vmatrix: ['|', '|'], Vmatrix: ['\\|', '\\|'], cases: ['\\{', ''] }
 /** 列的格式一类的参数。 */
 const SPEC = /^\s*\{(?:[^{}]|\{[^{}]*\})*\}/
@@ -107,7 +122,7 @@ const INNER = /\\begin\s*\{([a-zA-Z]+)\*?\}(?:\s*\[[^\]]*\])?((?:(?!\\begin\s*\{
 /** 几行的公式排成一行；画不出来的只写字母和数字。 */
 function line(tex: string): string {
   // \text 里夹着的公式换个记号，免得和外面的配成一对
-  let s = tex.replace(/\0/g, '').replace(/(?<!\\)\$((?:\\.|[^$\\])*)\$/g, '\\($1\\)').replace(/\\(?:label|tag|vspace|hspace)\*?\s*\{[^{}]*\}|\\(?:nonumber|notag|qedhere|displaybreak|displaystyle)(?![a-zA-Z])/g, '').replace(/\\(?:short)?intertext(?![a-zA-Z])/g, '\\quad\\text')
+  let s = opened(tex).replace(REFERENCE, '…').replace(/\0/g, '').replace(/(?<!\\)\$((?:\\.|[^$\\])*)\$/g, '\\($1\\)').replace(/\\(?:label|tag|vspace|hspace|href)\*?\s*\{[^{}]*\}|\\(?:nonumber|notag|qedhere|displaybreak|displaystyle)(?![a-zA-Z])/g, '').replace(/\\(?:short)?intertext(?![a-zA-Z])/g, '\\quad\\text')
   const row = (s: string, gap: string) => s.replace(/\\\\(?:\[[^\]]*\])?|\\&|&/g, (m) => (m === '\\&' ? m : m === '&' ? gap : ' \\quad '))
   for (let was = ''; was !== s; ) {
     was = s
@@ -137,7 +152,7 @@ const scripted = (tex: string) => formulaic(tidied(tex).replace(NAMED, ' '))
 /** 从公式里截出来的一段，前后没有标记：有上下标，又没有几个词。 */
 const loose = (tex: string) =>
   tex.search(EDGE) < 0 && !/\\begin\s*\{(?!array|split|[a-zA-Z]*(?:cases|matrix))/.test(tex) && scripted(tex) &&
-  (tex.replace(/(?:\\(?:text|math|operator|mbox)[a-zA-Z]*\*?\s*|[_^])\{[^{}]*\}|\\[a-zA-Z]+/g, ' ').match(/[a-z]{2,}/gi) ?? []).length < 3
+  (tex.replace(REFERENCE, '').replace(/(?:\\(?:text|math|operator|mbox)[a-zA-Z]*\*?\s*|[_^])\{[^{}]*\}|\\[a-zA-Z]+/g, ' ').match(/[a-z]{2,}/gi) ?? []).length < 3
 
 /** 夹在中间的定义，不印：\renewcommand\arraystretch{1.2}。 */
 const DEFINED = /\\(?:(?:re)?new|provide)command\*?\s*(?:\{\s*\\[a-zA-Z]+\s*\}|\\[a-zA-Z]+)\s*(?:\[[^\]]*\]\s*)*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g
@@ -199,7 +214,7 @@ const textOf = (s: string) =>
     .replace(BOUND, ' ')
     .replace(/\\\\(?:\[[^\]]*\])?|\\&|&/g, (m) => (m === '\\&' ? m : ' '))
     .replace(/\\label\*?\{[^{}]*\}/g, '\0')
-    .replace(/\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, '…')
+    .replace(REFERENCE, '…')
     .replace(SIZE, ' \0 ')
     // 只当名字用的参数；前面没有命令的，是印出来的字
     .replace(TAGGED, (m, before: string, name?: string) => (!name ? `${before}\0` : looks(name) || silent(`\\${name}`) ? m : '\0'))

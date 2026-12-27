@@ -13,18 +13,28 @@ export const KATEX: Record<string, string> = {
 
 let own: Macros = {}
 let inText: Macros = {}
-/** 单独成行的公式的开头、结尾自己起的短名字，如 \be … \ee。 */
+/** 公式的开头、结尾自己起的短名字，如 \be\ba … \ea\ee。 */
 let frames: Macros = {}
+/** 公式里先换回来再排成一行的：引用、整个的矩阵。 */
+let inner: Macros = {}
 /** KaTeX 自己不认得的那些；像 \dots 这样另外定义过的不在里面。用到时才算。 */
 let foreign: Macros | null = null
 /** 换过几次，据此重写已经写好的字。 */
 export let edition = 0
+
+const REFERS = /\\(?!href|hyperref)[a-zA-Z]*(?:cite|ref)/
+const count = (body: string, side: string) => body.split(new RegExp(`\\\\${side}(?![a-zA-Z])`)).length - 1
 /** 换成这篇论文自己定义的命令。 */
 export function use(every: Macros) {
   edition++
   foreign = null
-  frames = Object.fromEntries(Object.entries(every).map(([name, m]): [string, Macros[string]] => [name, { ...m, body: expand(m.body, every, [name]) }]).filter(([, m]) => m.body.search(FRAME) >= 0))
-  const all = (own = Object.fromEntries(Object.entries(every).filter(([name]) => !Object.hasOwn(frames, name))))
+  const whole = Object.entries(every).map(([name, m]): [string, Macros[string]] => [name, { ...m, body: expand(m.body, every, [name]) }])
+  const pick = (ok: (body: string, name: string) => boolean) => Object.fromEntries(whole.filter(([name, m]) => ok(m.body, name)))
+  const shown = pick((body) => body.search(FRAME) >= 0)
+  frames = { ...shown, ...pick((body) => count(body, 'begin') !== count(body, 'end')) }
+  // 名字像引用的，也照定义看是不是
+  inner = pick((body, name) => count(body, 'begin') > 0 || REFERS.test(body) || REFERS.test(`\\${name}`))
+  const all = (own = Object.fromEntries(Object.entries(every).filter(([name]) => !Object.hasOwn(shown, name))))
   // 标题、引用一类，正文里照平常的样子显示
   const known = (name: string) => name === 'item' || name in LOOKS || name in SWITCHES || `\\${name}` in SPECIAL || silent(`\\${name}`) || /cite|ref$/.test(name)
   // 定义里是图标、整块排版的，留着命令本身
@@ -35,8 +45,11 @@ export function use(every: Macros) {
 /** 正文里自定义的命令换成它们的定义；公式里的到画的时候才换，只换一次。 */
 export const written = (tex: string) => beyond(expand(tex, inText, [], true), formulas)
 
-/** 单独成行的公式，自己起的短名字换回原来的环境。 */
+/** 公式的开头、结尾，自己起的短名字换回原来的环境。 */
 export const framed = (tex: string) => expand(tex, frames)
+
+/** 公式里自己起了名字的引用和矩阵换回来。 */
+export const opened = (tex: string) => expand(tex, inner)
 
 /** 连公式里的也一起换。 */
 export const unfolded = (tex: string) => expand(tex, own)
