@@ -605,8 +605,8 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 /* 三行同高、同样疏密：骰子和加减对着上面的标法，保存对着最后一个颜色 */
 .composer footer { display: flex; align-items: center; gap: 4px; margin: 6px -1px 0 -7px; }
 .composer footer :is(.send, .icon-button) { width: 26px; height: 26px; }
-.composer .stepper { display: grid; grid-template-columns: repeat(4, 26px); place-items: center; height: 26px; padding: 0; background: none; }
-.composer .stepper button { width: 26px; height: 26px; }
+.composer .stepper { display: grid; grid-template-columns: repeat(4, 26px); place-items: center; height: 26px; padding: 0; }
+.composer .stepper button { width: 22px; height: 22px; }
 .composer .stepper output { font-weight: 500; }
 .send { transition: transform var(--quick) var(--spring), background 0.18s, color 0.18s; width: 30px; height: 30px; border-radius: 50%; background: var(--blue); color: var(--on); display: grid; place-items: center; box-shadow: inset 0 1px 0.5px rgb(255 255 255 / 0.45); }
 .send:active { transform: scale(0.93); }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The number of options in the comment box sits in its gray capsule again
+
 ## 0.7.4 - 2026-12-27
 
 - After shows a change the way TeX prints it. Plain wording is still edited in place, with the old words crossed out. When a sentence uses a command from your paper, a package or a special symbol, its paragraph comes from the new PDF once that is ready, with the new words highlighted
