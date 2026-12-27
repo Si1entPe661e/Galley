@@ -6,9 +6,9 @@ const shell: any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPr
 /** 应用给界面的接口，用到哪个给哪个。 */
 const shellWindow: any = { api: {} }
 Object.assign(globalThis, { Worker: class {}, document: shell, window: new Proxy(shellWindow, { get: (t, k) => t[k] ?? shell }) })
+const { INK, TextIndex, enclose, legible, lined, outline, snap } = await import('../src/renderer/pdf')
+const { around } = await import('../src/renderer/printed')
 const { pdfjsLib } = await import('../src/renderer/pdfjs')
-const { TextIndex, outline } = await import('../src/renderer/pdf')
-const { around, large } = await import('../src/renderer/printed')
 const { tidy } = await import('../src/renderer/told')
 const { locateChange } = await import('../src/renderer/locate')
 const { addedIn } = await import('../src/renderer/marks')
@@ -31,6 +31,23 @@ const index = (...pages: [string, number, number][][]) =>
       return out
     })
   )
+/** 同样的几页，连同印出来的墨：每个字占着自己那一格的中间，两边各空着一点；积分号往下长出一截。 */
+const printed = (...pages: [string, number, number][][]) => {
+  const it = index(...pages)
+  const canvas = () => { const own = { width: 0, height: 0, ink: new Uint8ClampedArray(), getContext: () => ({ getImageData: () => ({ data: own.ink }) }) }; return own }
+  Object.assign(globalThis, { document: { createElement: canvas } })
+  const getPage = async (n: number) => ({
+    getViewport: ({ scale }: { scale: number }) => ({ width: W * scale, height: H * scale }),
+    render: ({ canvas }: { canvas: { width: number; height: number; ink: Uint8ClampedArray } }) => {
+      const ink = (canvas.ink = new Uint8ClampedArray(4 * canvas.width * canvas.height).fill(255))
+      for (const [str, x, y] of pages[n - 1]) [...str].forEach((c, k) => {
+        if (c !== ' ') for (let v = (y - 6) * INK; v < (c === '∫' ? y + 9 : y) * INK; v++) ink.fill(0, 4 * (v * canvas.width + (x + 5 * k) * INK + 2), 4 * (v * canvas.width + (x + 5 * k + 5) * INK - 2))
+      })
+      return { promise: Promise.resolve() }
+    }
+  })
+  return { doc: { getPage }, sizes: pages.map(() => [W, H]), index: Promise.resolve(it), edges: pages.map(() => ({ left: 0, right: 1, columns: false })) } as any
+}
 /** 框住的每一行：[左, 右, 顶]。 */
 const found = (it: InstanceType<typeof TextIndex>, tex: string, whole = false) => (it.findTex(tex, undefined, whole) ?? []).flatMap((r) => r.lines.map((l) => [Math.round(l.x0 * W), Math.round(l.x1 * W), Math.round(l.y0 * H)]))
 
@@ -609,6 +626,41 @@ test('框外紧接着的句号认得出来，隔着空白的词不算', () => {
   assert.deepEqual([it.tight(1, line(0, 21), true), it.tight(1, line(0, 22), true), it.tight(1, line(23, 46), false), it.tight(1, line(24, 46), false)].map((w) => Math.round(w * W)), [5, 0, 0, 5])
 })
 
+test('两头落在两个字之间：字宽是估的，差一点也不盖住后面的句号，不碰相邻的字', async () => {
+  const file = printed([['(They get lost in talk. For users this matters.', 60, 100]])
+  const at = (from: number, to: number) => [{ page: 1, lines: [{ x0: (60 + from) / W, x1: (60 + to) / W, y0: 92 / H, y1: 102 / H }] }]
+  const ends = async (from: number, to: number) => (await snap(file, at(from, to)))[0].lines.flatMap((l) => [l.x0, l.x1]).map((x) => Math.round((x * W - 60) / 5 * 10) / 10)
+  // 从 They 到 talk，两头各差一两点；隔着空白的 For 到 users
+  for (const off of [-1.5, 0, 1.5]) {
+    const [x0, x1] = await ends(5 + off, 22 * 5 + off)
+    assert.ok(Math.abs(x0 - 1) < 0.2 && Math.abs(x1 - 22) < 0.2, `${off}: ${x0} ${x1}`)
+    const [y0, y1] = await ends(24 * 5 + off, 33 * 5 + off)
+    assert.ok(y0 > 23.1 && y0 < 24.2 && y1 > 32.8 && y1 < 33.9, `${off}: ${y0} ${y1}`)
+  }
+})
+
+test('公式里的积分号往下长出一大截，外框也把它框全；下一行的字不算', async () => {
+  const file = printed([['The integrated risk is', 60, 100], ['r = ∫ f(x) dx', 200, 120], ['where the prior measures the relative importance.', 60, 138]])
+  const [{ lines: [l] }] = await enclose(file, [{ page: 1, lines: [{ x0: 200 / W, x1: 265 / W, y0: 112.4 / H, y1: 122.4 / H }] }])
+  assert.ok(l.y1 * H > 129 && l.y1 * H < 132 && l.y0 * H > 100, `${l.y0 * H} ${l.y1 * H}`)
+  // 下一行顶着边的字，不顺着它往下
+  const list = printed([['Physics, Zurich', 60, 100], ['Research, Cambridge', 60, 108]])
+  const [{ lines: [m] }] = await enclose(list, [{ page: 1, lines: [{ x0: 60 / W, x1: 135 / W, y0: 92.4 / H, y1: 103 / H }] }])
+  assert.ok(m.y1 * H < 104, String(m.y1 * H))
+})
+
+test('另起一行的公式框到一栏的两边；旁边有别的字的只框自己', async () => {
+  const rows = (own: [string, number, number][]): [string, number, number][] => [['The words of a paragraph reach from one side to the other side.', 60, 100], ['They do so on every line of it, up to the last line of them all.', 60, 112], ['And there are more than two such lines on the page to look at..', 60, 124], ...own]
+  const box = (x: number) => ({ x0: x / W, x1: (x + 45) / W, y0: 150 / H, y1: 164 / H })
+  const wide = async (file: any, page: number, x: number) => (await lined(file, [{ page, lines: [box(x)] }]))[0].lines.flatMap((l) => [Math.round(l.x0 * 100), Math.round(l.x1 * 100)])
+  const file = printed(rows([['a + b = c', 200, 160]]), rows([['a + b = c', 200, 160], ['beside', 100, 160]]))
+  assert.deepEqual([await wide(file, 1, 200), await wide(file, 2, 200)], [[10, 64], [33, 41]])
+  // 两栏各占各的
+  const column = (x: number) => [100, 112, 124, 136, 190, 202, 214, 226].map((y): [string, number, number] => ['a line of this column goes to its very right end', x, y])
+  const two = printed([...column(48), ...column(312), ['a + b = c', 150, 160], ['c = d + e', 400, 160]])
+  assert.deepEqual([await wide(two, 1, 150), await wide(two, 1, 400)], [[8, 48], [52, 92]])
+})
+
 test('接到下一页的一句：页脚的注、页码和页眉都不算', () => {
   const page = (n: number, ...rows: [string, number, number][]): [string, number, number][] => [['A Short Title', 200, 30], ...rows, [String(n), 300, 780]]
   const it = index(
@@ -632,6 +684,54 @@ test('自动印的编号不归这一段：条目、脚注、定理、公式', ()
   assert.deepEqual(between(it, source, 'Every bounded path has an end.'), [[1, 60 + 9 * 5, 60 + 39 * 5, 122]])
   assert.deepEqual(between(it, source, 'Repeat until no path is left.'), [[1, 60 + 3 * 5, 60 + 32 * 5, 164]])
   assert.deepEqual(between(it, source, 'a + b = c'), [[1, 200, 200 + 9 * 5, 192]])
+})
+
+test('几条写法一样的条目，各找各的：两三个一样的词不拿来定位置', () => {
+  const rows = [
+    '1. down(t(i, 1)) = up(t(i, M)) for all 1 < i < N,',
+    '2. left(t(1, j)) = right(t(N, j)) for all 1 < j < M,',
+    '3. right(t(i, j)) = left(t(i + 1, j)) for all 1 < i < N and 1 < j < M, and',
+    '4. up(t(i, j)) = down(t(i, j + 1)) for all 1 < i < N and 1 < j < M.'
+  ]
+  const it = index([['We look for a function such that', 60, 100], ...rows.map((s, k): [string, number, number] => [s, 80, 120 + 12 * k]), ['A configuration of tiles is a candidate for the function.', 60, 176]])
+  const items = ['$down(t(i,1)) = up(t(i,M))$ for all $1 < i < N$,', '$left(t(1,j)) = right(t(N,j))$ for all $1 < j < M$,', '$right(t(i,j)) = left(t(i+1,j))$ for all $1 < i < N$ and $1 < j < M$, and', '$up(t(i,j)) = down(t(i,j+1))$ for all $1 < i < N$ and $1 < j < M$.']
+  const source = `We look for a function such that\n\\begin{enumerate}\n${items.map((s) => `\\item ${s}\n`).join('')}\\end{enumerate}\nA configuration of tiles is a candidate for the function.`
+  assert.deepEqual(items.map((s) => between(it, source, s)), rows.map((s, k) => [[1, 80 + 3 * 5, 80 + s.length * 5, 112 + 12 * k]]))
+})
+
+test('命令印出来的一段不在源码里，也和这一句同样开头：不从那里框起', () => {
+  const it = index([
+    ['Proof of the corollary', 60, 100],
+    ['Corollary 4. For any desired level b in the unit interval, define c = inf b.', 60, 120],
+    ['Then the bound is valid for any b > c.', 60, 132],
+    ['Proof. For any b > c, P(L < b) > q. Substitution into (28) provides the desired result.', 60, 152]
+  ])
+  const source = '\\subsection*{Proof of the corollary}\n\\again\n\\begin{proof}\nFor any $b > c$, $P(L < b) > q$. Substitution into \\eqref{a} provides the desired result.\n\\end{proof}'
+  assert.deepEqual(between(it, source, 'For any $b > c$, $P(L < b) > q$. Substitution into'), [[1, 60 + 7 * 5, 60 + 53 * 5, 144]])
+})
+
+test('编号开头的一条，编号是它的，前面的圆点不是；挨着的两处引文各是各的', () => {
+  const it = index([['These results read as follows:', 60, 100], ['• (42) states that the risk is low, and', 80, 120], ['• Lee and Park (2019) and Kim and Cho (2021) also use the same units.', 80, 132], ['Therefore the claim holds.', 60, 150]])
+  const source = 'These results read as follows:\n\\begin{itemize}\n\\item \\eqref{risk} states that the risk is low, and\n\\item \\cite{lee} and \\cite{kim} also use the same units.\n\\end{itemize}\nTherefore the claim holds.'
+  assert.deepEqual(between(it, source, '\\eqref{risk} states that the risk is low, and'), [[1, 80 + 2 * 5, 80 + 39 * 5, 112]])
+  assert.deepEqual(between(it, source, '\\cite{kim} also use the same units.'), [[1, 80 + 26 * 5, 80 + 69 * 5, 124]])
+})
+
+test('公式末尾认不出的符号后面紧接着引文：符号归公式，引文不算', () => {
+  const it = index([['The loss is normalized by the limit L∞ [35]. A linear relation follows.', 60, 100]])
+  const source = 'The loss is normalized by the limit $L_{\\infty}$~\\cite{laws}. A linear relation follows.'
+  assert.deepEqual(between(it, source, 'by the limit $L_{\\infty}$'), [[1, 60 + 23 * 5, 60 + 38 * 5, 92]])
+})
+
+test('引文开头、引文收尾的脚注：两头的引文都框在里面，编号和下一条脚注不算', () => {
+  const it = index([
+    ['We follow the usual definition of the comparison group.7 It is simple.8', 60, 100],
+    ['The rest of the page goes on with the estimator.', 60, 112],
+    ['7Lee and Park (2019) and Kim and Cho (2021) also use the same units, as in [8]', 60, 700],
+    ['8A partial exception is [40], but it does not apply to this case.', 60, 712]
+  ])
+  const source = 'We follow the usual definition of the comparison group.\\footnote{\\cite{lee} and \\cite{kim} also use the same units, as in \\cite{ho}} It is simple.\\footnote{A partial exception is \\cite{may}, but it does not apply to this case.}\nThe rest of the page goes on with the estimator.'
+  assert.deepEqual(between(it, source, '\\cite{lee} and \\cite{kim} also use the same units, as in \\cite{ho}'), [[1, 60 + 5, 60 + 78 * 5, 692]])
 })
 
 test('全文里到处都有的两三个词，照前后的文字找到是哪一处', () => {
@@ -665,9 +765,17 @@ test('段落绕着旁边的表排：框跟着窄下来，不盖住表', () => {
   assert.deepEqual([...new Set(at.filter(([, y]) => y < 0.155 * H).map(([x]) => x))].filter((x) => x > 0.51 * W), [], path)
 })
 
-test('大号符号的字体里读出来的字母，换成它印的符号', () => {
-  const look = { ascent: 0.04, descent: -0.6 }
-  assert.equal(large('XZb', look), '∑∫ˆ')
-  assert.equal(large('XZb', { ascent: 0.694, descent: -0.194 }), 'XZb')
-  assert.equal(tidy(`so that |${large('b', look)}f (x)|`), 'so that |f\u0302 (x)|')
+test('大号符号的字体里只有号码的，换成它印的符号；写明了是什么字的照原样', async () => {
+  // 两种字体印的都是 (∑)，一种读出来是号码，一种读出来就是它们
+  const fonts: Record<string, string> = { bare: '\x10X\x11', named: '(∑)' }
+  const { OPS } = pdfjsLib
+  const page = (...names: string[]) => ({
+    streamTextContent: () => new ReadableStream({ start: (c) => (c.enqueue({ items: names.map((fontName) => ({ str: fonts[fontName] ?? 'XZb', fontName })), styles: Object.fromEntries(names.map((n) => [n, n in fonts ? { ascent: 0.04, descent: -2.96 } : { ascent: 0.7, descent: -0.2 }])) }), c.close()) }),
+    getOperatorList: async () => ({ fnArray: names.flatMap(() => [OPS.setFont, OPS.showText]), argsArray: names.flatMap((n) => [[n, 10], [[...(fonts[n] ?? 'XZb')].map((unicode, k) => ({ unicode, originalCharCode: (fonts[n] ? fonts.bare : 'XZb').charCodeAt(k) }))]]) })
+  })
+  const known = new Map()
+  const read = async (...names: string[]) => (await new Response((legible(page(...names) as any, known) as any).streamTextContent({}).pipeThrough(new TransformStream({ transform: (some: any, out) => out.enqueue(new TextEncoder().encode(some.items.map((it: any) => it.str).join(' '))) }))).text())
+  assert.equal(await read('named', 'body', 'bare'), '(∑) XZb (∑)')
+  assert.equal(await read('bare', 'named'), '(∑) (∑)')
+  assert.equal(tidy('so that |ˆf (x)|'), 'so that |f\u0302 (x)|')
 })

@@ -189,7 +189,7 @@ export class TextIndex {
         const out: PageText = { text: '', item: [], at: [], items: [] }
         const place = ({ str, transform: [, , c, d, e, f], width, height, fontName }: any): Item => {
           const size = Math.hypot(c, d) || height
-          return { str, x: (e - vx) / pw, y: (vy - f - size * (hangs(styles?.[fontName]) && !/[ˆ˜]/.test(str) ? HUNG : 0.76)) / ph, w: width / pw, h: size / ph, em: width / size, font: fontName }
+          return { str, x: (e - vx) / pw, y: (vy - f - size * (hangs(styles?.[fontName]) && !/[ˆ˜\u0302\u0303]/.test(str) ? HUNG : 0.76)) / ph, w: width / pw, h: size / ph, em: width / size, font: fontName }
         }
         const upright = (items as any[]).filter((it) => it.str !== undefined && Math.abs(it.transform[1]) <= Math.abs(it.transform[0]) * 0.1).map((it) => ({ own: place(it), eol: it.hasEOL }))
         // 根号也挂在基线下面：基线比被开方的高出大半个字
@@ -525,7 +525,7 @@ export class TextIndex {
     for (let c = 0; c < text.length; c++) {
       // 行末断开、又接起来的词也分在两行里
       if (text[c] === '\n' || (c && item[c - 1] >= 0 && item[c] >= 0 && item[c] !== item[c - 1] && items[item[c - 1]].str.endsWith('-') && Math.abs(items[item[c]].y - items[item[c - 1]].y) > 0.5 * items[item[c]].h)) done()
-      if (item[c] >= 0 && body(items[item[c]])) for (const x of glyphs(text[c])) out.push({ c: x, line: n * 1e4 + line, flow: 0, page: n, at: c, stop: ends(text, c) })
+      if (item[c] >= 0 && body(items[item[c]])) for (const x of glyphs(text[c])) out.push({ c: x, line: n * 1e4 + line, flow: 0, page: n, at: c, apart: !c || /\s/.test(text[c - 1]), stop: ends(text, c) })
     }
     done()
     return out
@@ -572,13 +572,17 @@ export class TextIndex {
     const likely = (i: number) => (told.has(i) ? 1 : i >= hit.start && i < hit.end ? sway : 0)
     const [begin, stop] = [(from < 0 ? said.length : from) - head, to - head]
     const pairs = chain(words.map((w) => w.t), this.words.slice(low, high), begin, stop, (j) => likely(j + low))
-    /** 源码位置说了在哪里，它却单独在别处。 */
-    const stray = (i: number, j: number) => told.size > 0 && i >= begin && i < stop && !told.has(j + low)
-    // 孤零零对上的一两个词，留给逐字对的时候再看
-    const sure = pairs.filter(([i, j], k) => {
-      const next = (p?: [number, number], by = 1) => !!p && p[0] === i + by && p[1] === j + by
-      return next(pairs[k + 1]) || next(pairs[k - 1], -1) || (words[i].t.length > 6 && !stray(i, j))
-    })
+    // 连着对上的几个词在别处也有，说不准是哪一处，留给逐字对的时候再看；源码位置说了在哪里、单独落在外面的一个词也是
+    const runs: [number, number][][] = []
+    for (const p of pairs) {
+      const [i, j] = runs.at(-1)?.at(-1) ?? []
+      if (i === p[0] - 1 && j === p[1] - 1) runs.at(-1)!.push(p)
+      else runs.push([p])
+    }
+    const flat = (list: string[]) => ` ${list.join('  ')} `
+    const read = [flat(words.map((w) => w.t)), flat(this.words.slice(low, high))]
+    const lone = ([[i, j], more]: [number, number][]) => told.size > 0 && !more && i >= begin && i < stop && !told.has(j + low)
+    const sure = runs.filter((r) => !lone(r) && ((run) => read.every((s) => s.indexOf(run) === s.lastIndexOf(run)))(flat(r.map(([i]) => words[i].t)))).flat()
     const known = sure.length ? sure : pairs
     if (!known.length) return null
     // 窗口里印着的字，一页接一页
@@ -917,14 +921,30 @@ const opened = new Map<string, PdfFile>()
 /** 已经打开的，不用等。 */
 export const pdfAt = (docId: string, sha: string | null) => opened.get(`${docId}/${sha}`) ?? null
 
-/** 读这一页的文字时，认出大号的符号。 */
-function legible(page: PDFPageProxy): PDFPageProxy {
+/** 字体里没有写明每个字是什么的，读出来的是字的号码；这一页上看不出来时为空。 */
+async function coded(page: PDFPageProxy, font: string): Promise<boolean | undefined> {
+  const { fnArray, argsArray } = await page.getOperatorList()
+  let on = false
+  for (const [i, fn] of fnArray.entries()) {
+    if (fn === pdfjsLib.OPS.setFont) on = argsArray[i][0] === font
+    else if (on && fn === pdfjsLib.OPS.showText) for (const g of argsArray[i][0]) if (g?.unicode && !/\p{Co}/u.test(g.unicode)) return g.unicode === String.fromCharCode(g.originalCharCode)
+  }
+}
+
+/** 读这一页的文字时，认出大号的符号。known 是这份 PDF 里各个大号的字体是不是只有号码。 */
+export function legible(page: PDFPageProxy, known: Map<string, Promise<boolean | undefined>>): PDFPageProxy {
   const read = page.streamTextContent.bind(page)
   page.streamTextContent = (options) => {
     const looks: Record<string, any> = {}
-    const transform = (some: any, out: TransformStreamDefaultController) => {
+    const bare = new Map<string, boolean | undefined>()
+    const transform = async (some: any, out: TransformStreamDefaultController) => {
       Object.assign(looks, some.styles)
-      for (const it of some.items) if (it.str) it.str = large(it.str, looks[it.fontName])
+      for (const it of some.items) {
+        const font = it.fontName
+        if (!it.str || !hangs(looks[font])) continue
+        if (!bare.has(font)) bare.set(font, (await known.get(font)) ?? (await known.set(font, coded(page, font).catch(() => undefined)).get(font)))
+        if (bare.get(font)) it.str = large(it.str)
+      }
       out.enqueue(some)
     }
     return read(options).pipeThrough(new TransformStream({ transform }))
@@ -953,9 +973,10 @@ async function load(docId: string, sha: string): Promise<Pick<PdfFile, 'doc' | '
   } as any).promise.catch((err) => {
     throw new Unreadable(err.name === 'PasswordException')
   })
+  const fonts = new Map<string, Promise<boolean | undefined>>()
   const sizes = await Promise.all(
     Array.from({ length: doc.numPages }, async (_, i): Promise<[number, number]> => {
-      const { width, height } = legible(await doc.getPage(i + 1)).getViewport({ scale: 1 })
+      const { width, height } = legible(await doc.getPage(i + 1), fonts).getViewport({ scale: 1 })
       return [width, height]
     })
   )
@@ -1116,6 +1137,35 @@ export async function between(file: PdfFile, page: number, l: Line, x1: number):
   return best.y / height
 }
 
+/** 多数的行在哪里起止，哪里就是正文的边。一页满是图表时自己看不出来，版心一样的各页一起数。 */
+const margins = new WeakMap<TextIndex, Map<string, [number, number]>>()
+function edgesOf(index: TextIndex, page: number, from: number, to: number): [number, number] {
+  const known = margins.get(index) ?? new Map<string, [number, number]>()
+  margins.set(index, known)
+  const id = `${page % 2} ${from}`
+  let hit = known.get(id)
+  if (!hit) {
+    const items = index.pages.flatMap((p, i) => ((page - 1 - i) % 2 ? [] : p.items)).filter((it) => /\p{L}{2}|\p{Script=Han}/u.test(it.str) && it.x > from && it.x + it.w < to)
+    const edge = (at: number[], side: 1 | -1) => {
+      const count = new Map<number, number>()
+      for (const x of at) count.set(Math.round(x * 200), (count.get(Math.round(x * 200)) ?? 0) + 1)
+      const many = 0.2 * Math.max(...count.values())
+      return (Math.min(...[...count].flatMap(([x, n]) => (n >= many ? [x * side] : []))) * side) / 200
+    }
+    known.set(id, (hit = items.length ? [edge(items.map((it) => it.x), 1), edge(items.map((it) => it.x + it.w), -1)] : [from, to]))
+  }
+  return hit
+}
+/** 一块所在的一栏，从哪里到哪里；跨着两栏的算整页。中间空着一道，从右边那处起头的行又比印到这一道里的多，才是两栏。 */
+export async function columnOf(file: PdfFile, { page, lines: [l] }: Region): Promise<[number, number]> {
+  const index = await file.index
+  const [whole, left, right] = [edgesOf(index, page, 0, 1), edgesOf(index, page, -0.01, 0.51), edgesOf(index, page, 0.49, 1.01)]
+  const rows = (test: (it: Item) => boolean) => new Set(index.pages[page - 1].items.filter((it) => it.str.trim() && test(it)).map((it) => Math.round(it.y * 200))).size
+  const split = right[0] - left[1] > 0.01 && rows((it) => Math.abs(it.x - right[0]) < 0.005) > Math.max(4, rows((it) => it.x < right[0] - 0.005 && it.x + it.w > left[1] + 0.005))
+  if (!split || (l.x0 < 0.49 && l.x1 > 0.51)) return whole
+  return l.x0 < 0.49 ? left : right
+}
+
 /** 各页上的外框，连同表格上下的横线。apart 是两栏各框各的。 */
 export async function enclose(file: PdfFile, regions: Region[], apart = false): Promise<Region[]> {
   const pages = new Map<number, Record<string, Box>>()
@@ -1174,9 +1224,20 @@ export async function enclose(file: PdfFile, regions: Region[], apart = false): 
           return true
         }
         let [top, bottom] = [Math.floor(out.y0), Math.ceil(out.y1)]
-        // 上伸和下伸的笔画也算进来
+        // 上伸和下伸的笔画也算进来；积分号一类长出一大截的，从框里面顺着笔画跟到头，邻行刚好碰着边的字不跟
         const ends = (y: number, step: number) => {
-          for (let n = 0; n <= 3.5 * INK; n++) if (blank(y + n * step)) return n * step
+          const near = Math.floor(3.5 * INK)
+          for (let n = 0; n <= near; n++) if (blank(y + n * step)) return n * step
+          const row = (y: number) => Array.from({ length: width }, (_, x) => x >= out.x0 && x < out.x1 && !!dark[y * width + x])
+          let own = row(y - near * step)
+          for (let n = 1 - near; n <= reach; n++) {
+            const next = row(y + n * step)
+            const met = next.map((ink, x) => ink && (own[x - 1] || own[x] || own[x + 1]))
+            for (let x = 1; x < width; x++) met[x] ||= next[x] && met[x - 1]
+            for (let x = width - 2; x >= 0; x--) met[x] ||= next[x] && met[x + 1]
+            if (!met.includes(true)) return Math.max(0, n) * step
+            own = met
+          }
           return 0
         }
         top += ends(top - 1, -1)
@@ -1193,6 +1254,18 @@ export async function enclose(file: PdfFile, regions: Region[], apart = false): 
   )
   return all.flat()
 }
+/** 另起一行的公式占着整栏：新旧两版都从栏的一边框到另一边，换上去的才还在它原来的左右。旁边印着别的字的不动。 */
+export async function lined(file: PdfFile, regions: Region[]): Promise<Region[]> {
+  return Promise.all(
+    regions.map(async (r) => {
+      const [l] = r.lines
+      const [left, right] = await columnOf(file, r)
+      const blank = async (x0: number, x1: number) => x1 <= x0 || (await inked(file, r.page, { ...l, x0, x1 })) === null
+      return (await blank(left, l.x0)) && (await blank(l.x1, right)) ? { ...r, lines: [{ ...l, x0: Math.min(left, l.x0), x1: Math.max(right, l.x1) }] } : r
+    })
+  )
+}
+
 /** 框里各行的词，从上到下，连同每行的上下边。 */
 export async function rowsIn(file: PdfFile, region: Region): Promise<{ words: string[]; y0: number; y1: number }[]> {
   const index = await file.index

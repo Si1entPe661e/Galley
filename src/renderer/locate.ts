@@ -7,7 +7,7 @@ import type { Change, Doc, Rect, Version } from '../shared/types'
 import { asPrinted, unfolded, written } from './formula'
 import { strays } from './boxes'
 import { around } from './printed'
-import { type Hint, type PdfFile, type Region, type Spot, type TextIndex, cutBetween, enclose, picturesOf, rectsToRegions, regionsToRects, rowsIn, snap } from './pdf'
+import { type Hint, type PdfFile, type Region, type Spot, type TextIndex, cutBetween, enclose, lined, picturesOf, rectsToRegions, regionsToRects, rowsIn, snap } from './pdf'
 import { type Side, basis, versionOf } from './state'
 import { cutOf, dropped, refute } from './sound'
 import { findTable } from './tables'
@@ -215,8 +215,9 @@ async function drift(index: TextIndex, whole: string, from: number, to: number, 
 
 const tokensOf = (file: string, text: string) => (file === PLAIN ? words(text).map((w) => w.t) : null)
 
-/** 整段是一条另起一行的公式。 */
-const DISPLAY = /^\s*(?:\\begin\s*\{(?:equation|align|gather|multline|eqnarray|displaymath|flalign|alignat)\*?\}|\\\[|\$\$)/
+/** 另起一行的公式；DISPLAY 是整段就是一条的。 */
+const APART = /\\begin\s*\{(?:equation|align|gather|multline|eqnarray|displaymath|flalign|alignat)\*?\}|(?<!\\)\\\[|\$\$/
+const DISPLAY = new RegExp(`^\\s*(?:${APART.source})`)
 
 const GRAPHICS = /\\includegraphics\*?\s*(?:\[[^\]]*\]\s*)?\{[^{}]*\}/g
 /** 整段说的就是图，不是夹着图的正文。 */
@@ -494,7 +495,9 @@ export function placed(doc: Doc, v: Version, c: Change, file: PdfFile, side: Sid
   let p = looking.get(id)
   if (!p) {
     p = locateChange(doc, v, c, file, side, patched, whole)
-      .then((rs) => (rs.length && pictured(c) && (whole || !cutOf(c)) ? enclose(file, rs, apart(c)).then((rs) => alone(doc, v, c, file, side, patched, rs).catch(() => rs)) : rs))
+      // 整块删掉的，新版上只标一条接续处
+      .then((rs) => (rs.length && pictured(c) && (whole || !cutOf(c)) && (sourceOf(doc, v, c, side, patched).printed || !dropped(c)) ? enclose(file, rs, apart(c)).then((rs) => alone(doc, v, c, file, side, patched, rs).catch(() => rs)) : rs))
+      .then((rs) => (pictured(c) && !cutOf(c) && !dropped(c) && c.candidates.some((s) => s.trim()) && APART.test(sourceOf(doc, v, c, side, patched).text) ? lined(file, rs) : rs))
       .then((rs) => {
         // 没找到的下次再找：SyncTeX 可能还没有生成
         if (rs.length) known.set(id, rs)

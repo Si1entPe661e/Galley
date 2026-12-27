@@ -21,6 +21,8 @@ export interface Sign {
   apart: boolean
   /** 自动印的编号、标题名。 */
   label?: boolean
+  /** 只是一个编号，中间不隔空白。 */
+  whole?: boolean
   /** 从这里起另起一行。 */
   turn?: boolean
 }
@@ -30,6 +32,8 @@ export interface Glyph {
   /** 第几行；flow 是在哪一页的哪一栏，隔开的两行不连着读。 */
   line: number
   flow: number
+  /** 前面空着。 */
+  apart?: boolean
   /** 一句话的末尾。 */
   stop?: boolean
   /** 这一行和上一行隔得远，不是接着读的。 */
@@ -37,8 +41,8 @@ export interface Glyph {
 }
 
 const GREEK = new Map('alpha α beta β gamma γ delta δ epsilon ϵ varepsilon ε zeta ζ eta η theta θ vartheta ϑ iota ι kappa κ lambda λ mu μ nu ν xi ξ pi π varpi ϖ rho ρ varrho ϱ sigma σ varsigma ς tau τ upsilon υ phi ϕ varphi φ chi χ psi ψ omega ω'.match(/(\w+) (\S)/g)!.map((s) => s.split(' ') as [string, string]))
-/** 说不准的字：引文和编号、脚注的记号、公式的编号、证明末尾的方块。 */
-const [ANY, MARK, NUMBER, BOX] = [/./u, /[\d*†‡§¶∥]/, /[()[\]\d.a-z-]/, /[^\p{L}\p{N}.,;:()[\]]/u]
+/** 说不准的字：引文和编号、它们的头一个字、脚注的记号、公式的编号、证明末尾的方块。 */
+const [ANY, OPEN, MARK, NUMBER, BOX] = [/./u, /[\p{L}\p{N}([§¶]/u, /[\d*†‡§¶∥]/, /[()[\]\d.a-z-]/, /[^\p{L}\p{N}.,;:()[\]]/u]
 /** 照名字印的函数。 */
 const NAMED = /^(?:arccos|arcsin|arctan|arg|cos|cosh|cot|coth|csc|deg|det|dim|exp|gcd|hom|inf|ker|lg|lim|liminf|limsup|ln|log|max|min|Pr|sec|sin|sinh|sup|tan|tanh)$/
 const FORMULA = /^(?:equation|align|gather|multline|eqnarray|displaymath|math|flalign|alignat|subequations|IEEEeqnarray|dmath)\*?$/
@@ -60,8 +64,8 @@ export const glyphs = (s: string) => normalize(s).replace(/['\u2032]['\u2032]|``
 const LARGE = [...'()[]⌊⌋⌈⌉{}⟨⟩|‖/\\()()[]⌊⌋⌈⌉{}⟨⟩/\\()[]⌊⌋⌈⌉{}⟨⟩/\\/\\⎛⎞⎡⎤⎣⎦⎢⎥⎧⎫⎩⎭⎨⎬⎪|⎝⎠⎜⎟⟨⟩⨆⨆∮∮⨀⨀⨁⨁⨂⨂∑∏∫⋃⋂⨄⋀⋁∑∏∫⋃⋂⨄⋀⋁∐∐ˆˆˆ˜˜˜[]⌊⌋⌈⌉{}√√√√√√√‖↑↓⏟⏟⏟⏟']
 /** 大号符号的字体：整个挂在基线下面。 */
 export const hangs = (look?: { ascent: number; descent: number }) => !!look && look.ascent < 0.1 && look.descent < -0.4
-/** 大号符号的字体里没有说它们是什么，读出来是字母：宽帽子是 b，求和号是 X。换成它们自己。 */
-export const large = (str: string, look?: { ascent: number; descent: number }) => (hangs(look) ? str.replace(/[^ ]/g, (c) => LARGE[c.charCodeAt(0)] ?? c) : str)
+/** 大号符号的字体里没有说它们是什么，读出来的是号码：宽帽子是 b，求和号是 X。换成它们自己。 */
+export const large = (str: string) => str.replace(/[^ ]/g, (c) => LARGE[c.charCodeAt(0)] ?? c)
 
 const LETTER = /[\p{L}\p{N}]/u
 
@@ -86,7 +90,7 @@ export function signs(raw: string, from: number, to: number, whole: boolean): Si
     for (const x of glyphs(c)) out.push({ c: x, at, miss: math ? 0.1 : 0.6, loose: !!math, apart }), (apart = false)
   }
   const any = (n: number, at: number, { must = false, label = false, any = ANY } = {}) => {
-    for (let k = 0; k < n; k++) out.push({ c: '', any, at, miss: must && !k ? 0.6 : 0, loose: false, apart: true, label })
+    for (let k = 0; k < n; k++) out.push({ c: '', any: must && !k ? OPEN : any, at, miss: k ? 0 : must ? 0.6 : label ? 0.05 : 0, loose: false, apart: !k, label, whole: label && n < 9 })
     apart = true
   }
   const edge = (at: number, loose: boolean, turn = false) => {
@@ -371,12 +375,14 @@ export function fit(own: Sign[], there: Glyph[], from: number, to: number, prev?
   const turn = Array.from({ length: w }, (_, j) => !at(j - 1) || !at(j) || at(j - 1)!.line !== at(j)!.line)
   /** 说不准的字多占一个算多少：再往外没有上下文了，能占就占。 */
   const [head, tail] = [own.findIndex((s) => s.c) + 1 || m + 1, own.findLastIndex((s) => s.c)]
-  const more = (i: number) => ((!prev && !from && i < head - 1) || (!next && to === m && i > tail) ? 0.01 : -0.002)
+  const more = (i: number) => ((!prev && i >= from && i < head - 1) || (!next && i < to && i > tail) ? 0.01 : -0.002)
   let [last, row] = [new Float32Array(w), new Float32Array(w)]
   let best = { n: -Infinity, i: m, j: n }
   for (let i = 0; i <= m; i++) {
     const s = own[i - 1]
     const extra = s?.loose ? 0.15 : 0.5
+    // 引文里也有 and 和逗号：后面的字接着括号的才是引文印完了，其次是年份、编号
+    const cited = !s?.any && own[i - 2]?.any && !own[i - 2].label
     // 逗号、句号跟着前面的字，不在另一处开头；一处引文也不印在两处
     const hang = /^[.,;:!?)\]]/.test(own[i]?.c ?? '') ? 0.5 : s?.any && own[i]?.any ? 1.5 : 0
     /** 从各栏的行末跳出去，最好的是哪里。 */
@@ -386,10 +392,14 @@ export function fit(own: Sign[], there: Glyph[], from: number, to: number, prev?
       let by = 0
       const miss = s?.turn && !turn[j] ? 1 : s?.miss
       if (i && last[j] - miss > v) (v = last[j] - miss), (by = 2)
-      const leap = there[j - 1]?.far ? 1 : 0
+      // 收尾的引文印完了括号，不接到下一行去
+      const leap = there[j - 1]?.far || (!next && i > tail + 2 && turn[j - 1] && /[)\]]/.test(there[j - 2]?.c)) ? 1 : 0
       if (i && j && (s.any ? s.any.test(there[j - 1].c) : s.c === there[j - 1].c)) {
         // 编号不跨行，引文不跨句；句号对着句末的那个
-        const hit = last[j - 1] - (s.any ? leap : 0) + (!s.any ? (s.c === '.' && !there[j - 1].stop ? 0.8 : 1) : (s.label ? turn[j] && j < n : there[j - 1].stop) ? -1 : more(i - 1))
+        const fair = !s.any ? (s.c === '.' && !there[j - 1].stop ? 0.8 : 1) : (s.label ? turn[j] && j < n : there[j - 1].stop) ? -1 : more(i - 1)
+        const split = s.whole && !s.apart && there[j - 1].apart ? 0.3 : 0
+        const open = cited && j > 1 && !/[)\]]/.test(there[j - 2].c) ? (/\d/.test(there[j - 2].c) ? 0.03 : 0.06) : 0
+        const hit = last[j - 1] - (s.any ? leap : 0) + fair - split - open
         if (hit > v) (v = hit), (by = 1)
       }
       if (j && row[j - 1] - extra - leap > v) (v = row[j - 1] - extra - leap), (by = 3)
