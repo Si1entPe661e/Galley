@@ -131,3 +131,36 @@ test('用了自定义命令的句子换成新 PDF 上的整段；选字、批注
     await ui.close()
   }
 })
+
+test('几处新加同一条引用，编号由哪一处先读到，别处都要跟着印出来', { timeout: 150000 * slow }, async () => {
+  const cites = [
+    ['Airports are important for cities.', 'Airports are important for cities \\citep{nelson2004}.', /cities \[Nelson, 2004\]\./],
+    ['Households who dislike noise move away, and airports are built where land is cheap.', 'Households who dislike noise move away \\citep{nelson2004}, and airports are built where land is cheap.', /move away \[Nelson, 2004\], and/],
+    ['This is larger than the consensus range in', 'This is larger than the usual range \\citep{nelson2004} in', /usual range \[Nelson, 2004\] in/],
+    ['The rest of the paper is organized as follows.', 'The rest of the paper follows \\citet{boes2011}.', /follows Boes and N.*esch \[2011\]\./]
+  ]
+  const ui = await launch({ language: 'zh' })
+  const { page } = ui
+  try {
+    await page.locator('.pane .textLayer span').first().waitFor()
+    writeFileSync(join(ui.base, 'data/next.json'), JSON.stringify({ edits: cites.map(([original, to]) => ({ annotations: [], file: 'sections/intro.tex', original, candidates: [to] })), replies: [] }))
+    await page.locator('.dock textarea').fill('加上引用')
+    await page.locator('.dock .primary').click()
+    let v
+    for (let i = 0; i < 300 * slow; i++) {
+      v = (() => { try { return saved(ui).versions[1] } catch {} })()
+      if (v?.status === 'ready' && !v.building) break
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    assert.equal(v?.buildError, undefined)
+    await view(page, 1)
+    for (const [original, , want] of cites) {
+      const { id } = v.changes.find((c) => c.original.trim() === original)
+      const now = await until(page, id, (x) => want.test((x.set || x.framed).replace(/\s+/g, ' ')), '印出引用')
+      assert.doesNotMatch(now.set, /boes2011/)
+    }
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})

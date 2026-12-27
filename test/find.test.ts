@@ -223,11 +223,16 @@ test('一行以分式开头，分子不另算一行', async () => {
 test('原处排的和新 PDF 逐字核对：字、粗斜都要一样，公式只看大概多长', () => {
   const print = (...runs: [string, string][]) => runs.flatMap(([text, font]) => [...text.replace(/\W/g, '').toLowerCase()].map((c) => ({ c, font })))
   const plain = (text: string) => ({ text, styled: false })
-  const there = print(['It is known that ', 'R'], ['prices fall', 'B'], [' by ', 'R'], ['x2', 'M'], [' each year. Then', 'R'])
+  const there = [...print(['It is known that ', 'R'], ['prices fall', 'B'], [' by ', 'R'], ['x2', 'M'], [' each year.', 'R']), ...print([' Then', 'R']).map((l) => ({ ...l, beyond: true }))]
   assert.ok(agrees([{ text: 'prices fall', styled: true }, plain(' by '), { gap: 2 }, plain(' each year.')], there))
   assert.ok(!agrees([plain('prices fall by '), { gap: 2 }, plain(' each year.')], there), '新版是粗的')
   assert.ok(!agrees([{ text: 'prices fall', styled: true }, plain(' by '), { gap: 2 }, plain(' each month.')], there), '字不一样')
   assert.ok(!agrees([{ text: 'prices fall', styled: true }, plain(' by each year.')], there), '少了一条公式')
+  // 句尾多印了年份，就不是这样排的；外面的字不算
+  const tail = (beyond: boolean) => [...print(['agroupabadie', 'R']), ...print(['2005', 'R']).map((l) => ({ ...l, beyond }))]
+  assert.ok(!agrees([plain('a group Abadie.')], tail(false)), '句尾少了字')
+  assert.ok(agrees([plain('a group Abadie.')], tail(true)))
+  assert.ok(agrees([plain('a group Abadie '), { gap: 2 }], tail(false)), '句尾是公式')
   // 认不出时很快就停
   const many = Array.from({ length: 60 }, () => [plain('a'), { gap: 1 }]).flat()
   assert.ok(!agrees([...many, plain('b')], print(['a'.repeat(400), 'R'])))

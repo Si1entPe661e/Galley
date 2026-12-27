@@ -18,6 +18,8 @@ export type Verdict = 'keep' | 'crop' | 'same'
 interface Letter {
   c: string
   font: string
+  /** 在这一处外面，两头多看的。 */
+  beyond?: boolean
 }
 /** 新版上这几行印着的字母和数字；两头各多看几个词。 */
 async function lettersOf(file: PdfFile, at: Region[]): Promise<Letter[]> {
@@ -25,16 +27,17 @@ async function lettersOf(file: PdfFile, at: Region[]): Promise<Letter[]> {
   const own = at.flatMap((r) => index.inside(r))
   if (!own.length) return []
   const [a, b] = [Math.min(...own), Math.max(...own)]
-  const list = [...own, a - 2, a - 1, b + 1, b + 2].filter((i) => index.words[i] !== undefined).sort((x, y) => x - y)
+  const near = [a - 2, a - 1, b + 1, b + 2]
+  const list = [...own, ...near].filter((i) => index.words[i] !== undefined).sort((x, y) => x - y)
   const out: Letter[] = []
   for (const i of list) {
     const names = await fontsOn(file, index.edge(i).page + 1)
-    for (const { c, item } of index.bits(i)) for (const k of flat(c)) out.push({ c: k, font: names.get(item.font ?? '') ?? '' })
+    for (const { c, item } of index.bits(i)) for (const k of flat(c)) out.push({ c: k, font: names.get(item.font ?? '') ?? '', beyond: near.includes(i) })
   }
   return out
 }
 
-/** 排的这些字，新版上一字不差地依次印着；夹着的公式只看长短。粗体、斜体一类，两边也要一样。 */
+/** 排的这些字，新版上一字不差地依次印着，后面也没有多出来的；夹着的公式只看长短。粗体、斜体一类，两边也要一样。 */
 export function agrees(said: Said[], there: Letter[]): boolean {
   const runs: { text: string; styled: boolean[]; gap: number }[] = [{ text: '', styled: [], gap: 0 }]
   for (const s of said) {
@@ -50,9 +53,12 @@ export function agrees(said: Said[], there: Letter[]): boolean {
   const list = runs.filter((r) => r.text)
   const all = there.map((l) => l.c).join('')
   const seat: number[] = []
+  // 句尾是公式时，后面才可以有别的
+  const last = runs.at(-1)!
+  const spare = last.text ? 0 : 3 * last.gap + 12
   const failed = new Set<string>()
   const walk = (k: number, from: number): boolean => {
-    if (k === list.length) return true
+    if (k === list.length) return there.slice(from).filter((l) => !l.beyond).length <= spare
     if (failed.has(`${k} ${from}`)) return false
     const far = k || list[k].gap ? from + 3 * list[k].gap + 12 : from + 40
     for (let i = all.indexOf(list[k].text, from); i >= 0 && i <= far; i = all.indexOf(list[k].text, i + 1)) {

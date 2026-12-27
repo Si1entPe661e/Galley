@@ -48,6 +48,8 @@ export interface Mark {
   blocks: Block[]
   /** 换成重新排好的样子。 */
   crop: boolean
+  /** 排的时候还不知道编号、只好写成代号的引用。 */
+  missing?: string[]
   /** 原处放不下时，后面让出 room 以后的排法。 */
   opened?: { blocks: Block[]; room: Room }
 }
@@ -118,7 +120,8 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
   if (!c.over && regions.flatMap((r) => index.inside(r)).length > 2 * words(c.original).length + 15) return { ...none, dots: regions }
   learn(file, index, was, regions[0].page)
   const [wide, type] = await Promise.all([c.over ? regions : widen(file, regions), typeOf(file, regions)])
-  return { ...(await set(settle(diff(patched(was, now), patched(now, was))), wide, type)), dots: same }
+  const missing = [...`${was}\n${now}`.matchAll(REFERENCE)].flatMap(([r]) => (labelsOf(file).has(r) ? [] : [r]))
+  return { ...(await set(settle(diff(patched(was, now), patched(now, was))), wide, type)), dots: same, missing }
 }
 
 const CITED = /\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/
@@ -260,12 +263,15 @@ export function learn(file: PdfFile, index: TextIndex, original: string, near?: 
 export async function borrow(c: Change, file: PdfFile, fresh: PdfFile, regions: Region[]): Promise<boolean> {
   const [own, theirs] = [labelsOf(file), labelsOf(fresh)]
   const text = legible(c.candidates[c.chosen] ?? '')
-  if (c.file === PLAIN || ![...text.matchAll(REFERENCE)].some((m) => !own.has(m[0]))) return false
-  learn(fresh, await fresh.index, text)
-  const found = [...text.matchAll(REFERENCE)].filter((m) => !own.has(m[0]) && theirs.has(m[0]))
-  for (const m of found) own.set(m[0], theirs.get(m[0])!)
-  if (found.length) made.get(regions)?.delete(looks(c))
-  return found.length > 0
+  if (c.file === PLAIN) return false
+  const refs = [...text.matchAll(REFERENCE)].map((m) => m[0]).filter((r) => !own.has(r))
+  if (refs.length) learn(fresh, await fresh.index, text)
+  const found = refs.filter((r) => theirs.has(r))
+  for (const r of found) own.set(r, theirs.get(r)!)
+  // 编号也可能是别处的修改先读到的
+  const late = !!made.get(regions)?.get(looks(c))?.missing?.some((r) => own.has(r))
+  if (found.length || late) made.get(regions)?.delete(looks(c))
+  return found.length > 0 || late
 }
 
 let bench: HTMLElement | null = null

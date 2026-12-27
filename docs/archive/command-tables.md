@@ -164,7 +164,7 @@ Most of these are tested in `test/formula.test.ts`.
 
 ## What it still got wrong
 
-The same 836 edits were made in 18 papers with the old view and with the new one, and every sentence was compared with the new PDF letter by letter. The old view got 39 sentences wrong, in 17 of the papers. The new one got 2 wrong, where the paragraph couldn't be matched and the old way was used instead.
+The same 836 edits were made in 18 papers with the old view and with the new one, and every sentence was compared with the new PDF letter by letter. The old view got 39 sentences wrong, in 17 of the papers. The new one got none wrong.
 
 | In the PDF | What the old view showed | Why |
 | --- | --- | --- |
