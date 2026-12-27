@@ -3,6 +3,7 @@
   "productName": "Galley",
   "version": "0.7.2",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "main": "build/main.cjs",
   "scripts": {

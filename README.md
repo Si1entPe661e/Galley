@@ -141,3 +141,11 @@ Galley proofs were the long trial sheets a printer sent back for the author to s
 <br>
 
 Everything else is in the [guide](docs/guide.md), including every [shortcut](docs/guide.md#shortcuts) and how to [build Galley yourself](docs/guide.md#development). If something is wrong or missing, [open an issue](https://github.com/Si1entPe661e/Galley/issues).
+
+## License
+
+Galley is free software under the [GNU Affero General Public License, version 3](LICENSE), and comes without any warranty. You can use it, change it and pass it on. If you pass it on, or let people use a version you changed over a network, its source has to come with it under the same license.
+
+It’s built with [Electron](https://github.com/electron/electron), [React](https://github.com/facebook/react), [PDF.js](https://github.com/mozilla/pdf.js), [KaTeX](https://github.com/KaTeX/KaTeX), [marked](https://github.com/markedjs/marked) and [zustand](https://github.com/pmndrs/zustand), each under its own license. Most of the icons are Apple’s SF Symbols. They belong to Apple, and Galley’s license doesn’t cover them.
+
+Copyright © 2026 Si1entPe661e

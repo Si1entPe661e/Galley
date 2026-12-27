@@ -22,6 +22,9 @@ for (const f of readdirSync(res)) if (f.endsWith('.lproj') && !/^(zh_CN|zh_TW|en
 rmSync(join(res, 'default_app.asar'), { force: true })
 for (const f of ['LICENSE', 'LICENSES.chromium.html']) cpSync(join(dist, '..', f), join(res, f))
 mkdirSync(join(res, 'app'))
+cpSync('LICENSE', join(res, 'app/LICENSE'))
+// 一起打包的几个库，各带各的许可
+for (const p of ['react', 'react-dom', 'pdfjs-dist', 'katex', 'marked', 'zustand']) cpSync(join('node_modules', p, 'LICENSE'), join(res, 'app/licenses', `${p}.txt`))
 cpSync('build', join(res, 'app/build'), { recursive: true, filter: (s) => !/\/\._/.test(s) })
 writeFileSync(join(res, 'app/package.json'), JSON.stringify({ name: pkg.name, productName: NAME, version: pkg.version, main: pkg.main.replace('./', '') }))
 

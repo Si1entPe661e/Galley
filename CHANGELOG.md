@@ -19,6 +19,7 @@
 - In After, hats and other marks drawn over symbols are no longer missing, and an equation taken out of a sentence is crossed out like the words around it
 - A change that only sets a length, such as the space between paragraphs, is shown as a layout change. Before, its numbers were printed over the page
 - A paper that was just opening when macOS switched between light and dark sometimes kept the old page color. It follows the switch now
+- Galley is free software now, under the GNU Affero General Public License, version 3
 
 ## 0.7.2 - 2026-12-26
 
