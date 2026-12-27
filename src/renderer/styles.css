@@ -166,6 +166,8 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .segmented { position: relative; display: grid; grid-template-columns: repeat(var(--n), 1fr); height: 32px; border-radius: 16px; background: var(--fill); padding: 2px; }
 .segmented .thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; width: var(--w, calc((100% - 4px) / var(--n))); transform: translateX(var(--x, calc(100% * var(--at)))); border-radius: 14px; background: var(--thumb); box-shadow: 0 1px 5px rgb(0 0 0 / 0.13); transition: transform var(--medium) var(--spring), width var(--medium) var(--spring); }
 .segmented .name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+/* 版本名有长有短，地方不够时缩的是它 */
+:is(.segmented, .group, .segmented button):has(.version-name) { min-width: 0; }
 .segmented button { position: relative; padding: 0 15px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 .group .segmented { background: none; }
 .group .segmented .thumb { background: var(--press); box-shadow: none; }
@@ -190,7 +192,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .segmented button:active, .palettes button:active, .stepper button:active:not(:disabled), .toast button:active, .tick:active { opacity: 0.6; }
 
 /* 工具栏 */
-.toolbar { z-index: 2; position: absolute; top: 0; left: 0; right: 0; height: 66px; padding: 12px 14px 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 10px; -webkit-app-region: drag; pointer-events: none; }
+.toolbar { z-index: 2; position: absolute; top: 0; left: 0; right: 0; height: 66px; padding: 12px 14px 0; display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: start; gap: 10px; -webkit-app-region: drag; pointer-events: none; }
 .toolbar .icon-button[aria-pressed='true'] { background: var(--press); }
 .toolbar::before { content: ''; position: absolute; inset: 0 0 auto; height: 54px; background: color-mix(in srgb, var(--bg) 62%, transparent); backdrop-filter: blur(9px); mask: linear-gradient(#000 50%, transparent); z-index: -1; }
 .cluster { display: flex; gap: 8px; }
@@ -354,7 +356,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 /* 停在哪里由 panes.ts 定：浏览器自己也去找原来的那几个字时，缩放以后会挪走一截 */
 .pane { position: relative; overflow: auto; overflow-anchor: none; min-width: 0; min-height: 0; overscroll-behavior: contain; }
 .link { position: absolute; z-index: 1; left: 50%; bottom: 18px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; transform: translateX(-50%); }
-.focus { position: absolute; z-index: 1; left: 75%; bottom: 18px; transform: translateX(-50%); max-width: calc(50% - 60px); }
+.focus { position: absolute; z-index: 1; left: 75%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: calc(50% - 60px); }
 .pages { position: relative; }
 /* 论文的字不跟界面走：平滑、中英间距、标点都用浏览器原来的 */
 .page, .patch { -webkit-font-smoothing: antialiased; text-autospace: no-autospace; text-spacing-trim: normal; }
@@ -476,7 +478,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .line-key, .page .badge .line-key { flex: none; position: static; width: 28px; height: 8px; overflow: visible; }
 .line-key line { stroke: currentColor; stroke-width: calc(1.5 * var(--weight, 1)); stroke-linecap: round; }
 .version-name { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
-.version-name .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.version-name, .option b, .way b) > .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scope { flex: none; padding: 0 12px 10px; }
 .scope .segmented { grid-template-columns: repeat(var(--n), minmax(0, 1fr)); height: 28px; }
 .scope .segmented button { padding: 0 8px; }
@@ -485,7 +487,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .scope .segmented:has(> button:nth-of-type(3)) button { padding: 0 6px; }
 .scope .segmented button > span { overflow: hidden; text-overflow: ellipsis; }
 .legend { flex: none; list-style: none; margin: 0 20px 8px; padding: 2px 0 12px; display: grid; gap: 7px; border-bottom: 0.5px solid var(--line); max-height: 30%; overflow: auto; }
-.legend li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.legend li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .legend li > span:last-child:not(.version-name) { flex: none; color: var(--label-2); font-variant-numeric: tabular-nums; }
 .legend li.none { color: var(--label-2); }
 .legend .line-key { width: 34px; }
@@ -623,8 +625,8 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .change-panel nav { display: flex; align-items: center; color: var(--label-2); font-variant-numeric: tabular-nums; }
 .change-panel nav .icon-button { width: 28px; height: 28px; }
 .options { overflow: auto; padding: 2px 12px; min-height: 0; }
-.options .grid, .options .list { display: grid; gap: 8px; margin-top: 8px; }
-.options .grid { grid-template-columns: 1fr 1fr; }
+.options .grid, .options .list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+.options .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .option { position: relative; display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; width: 100%; text-align: left; border-radius: var(--inner); padding: 11px 14px 13px; background: var(--card); box-shadow: inset 0 0 0 0.5px var(--line); transition: box-shadow 0.18s, background 0.18s; }
 .option:not(.pending, .chosen):hover { background: var(--lift); }
 .option.chosen { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 30%, transparent); background: color-mix(in srgb, var(--tint) 7%, var(--chosen)); }
@@ -825,11 +827,10 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .chat:has(.conflicts) > .conflicts { margin-bottom: 12px; }
 .conflicts > header { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .conflicts .choices .pill { height: 26px; border-radius: 13px; padding: 0 11px; font-size: var(--note); }
-.conflicts ol { flex: 1; min-height: 0; overflow: auto; list-style: none; display: grid; gap: 14px; align-content: start; margin: 0 -4px; padding: 0 4px; }
-.conflicts li { display: grid; gap: 6px; }
+.conflicts :where(ol, li, [role='radiogroup']) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.conflicts ol { flex: 1; min-height: 0; overflow: auto; list-style: none; gap: 14px; align-content: start; margin: 0 -4px; padding: 0 4px; }
 .conflicts .where { text-align: left; color: var(--label-2); overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
 .conflicts .where:hover { color: var(--label); }
-.conflicts [role='radiogroup'] { display: grid; gap: 6px; }
 .way { --tint: var(--blue); width: 100%; text-align: left; border-radius: var(--inner); padding: 9px 12px 11px; box-shadow: inset 0 0 0 0.5px var(--line); transition: box-shadow 0.18s, background 0.18s; }
 .way:hover { background: var(--fill); }
 .way.chosen { background: color-mix(in srgb, var(--tint) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 34%, transparent); }
@@ -839,6 +840,7 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .answer .primary { flex: none; height: 34px; border-radius: 17px; padding: 0 18px; }
 .question { display: grid; gap: 8px; }
 .choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.choices .pill { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .choices [aria-pressed='true'] { font-weight: 600; color: var(--on); background: var(--blue); }
 .question input { height: 32px; border-radius: 16px; padding: 0 14px; background: var(--fill); user-select: text; }
 
@@ -992,7 +994,7 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .settings [role='tab']:hover { background: var(--fill); }
 .settings [role='tab'][aria-selected='true'] { background: var(--fill-2); }
 .settings [role='tab'][aria-selected='true'] .slot { color: var(--blue); }
-.settings [role='tabpanel'] { grid-area: page; min-height: 0; overflow: auto; display: grid; gap: 12px; align-content: start; border-radius: var(--inner); }
+.settings [role='tabpanel'] { grid-area: page; min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; border-radius: var(--inner); }
 .settings .card .icon-button { width: 28px; height: 28px; margin-right: -6px; color: var(--label-2); }
 .settings [role='tabpanel'] > * { animation: appear 0.18s; }
 .settings .nothing { padding: 11px 14px; color: var(--label-2); }
@@ -1020,7 +1022,7 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .log pre { margin: 0 14px 10px; padding: 10px 12px; border-radius: 8px; background: var(--fill); font: var(--tiny)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; user-select: text; }
 .field { min-height: 42px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .field + .field { border-top: 0.5px solid var(--line); }
-.field > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field > span { flex-shrink: 9999; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .field > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .field input { width: 200px; min-width: 0; height: 28px; padding: 0 8px; border-radius: 8px; background: var(--fill); user-select: text; }
 .settings [role='tabpanel'].prompts { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
@@ -1036,7 +1038,7 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .select { position: relative; display: inline-flex; align-items: center; min-width: 0; }
 .select .icon { position: absolute; right: 0; color: var(--label-2); pointer-events: none; }
 .select select { appearance: none; height: 28px; padding-right: 14px; text-align: right; text-align-last: right; max-width: 230px; text-overflow: ellipsis; }
-.toast { position: absolute; z-index: 30; inset-inline: 0; margin-inline: auto; width: fit-content; bottom: 28px; max-width: 520px; padding: 11px 20px; border-radius: 20px; animation: toast var(--medium) var(--spring); }
+.toast { position: absolute; z-index: 30; inset-inline: 0; margin-inline: auto; width: fit-content; bottom: 28px; max-width: 520px; padding: 11px 20px; border-radius: 20px; overflow-wrap: anywhere; animation: toast var(--medium) var(--spring); }
 @keyframes toast { from { opacity: 0; translate: 0 16px; } }
 .toast button { margin-left: 16px; font-weight: 600; color: var(--blue-text); }
 

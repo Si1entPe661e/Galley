@@ -13,6 +13,9 @@ export const whole = (name?: string) => ({
   }
 })
 
+/** 版本等的名字，长短不定：放不下就省略。 */
+export const Name = ({ children: name }: { children: string }) => <span className="name" {...whole(name)}>{name}</span>
+
 export function IconButton(p: {
   icon: SymbolName
   label: string
@@ -47,7 +50,9 @@ export function Segmented<T extends string>(p: {
 }) {
   const at = Math.max(0, p.options.findIndex((o) => o.value === p.value))
   const root = useRef<HTMLDivElement>(null)
-  // 地方不够时各段宽度不等，底块以所选的一段为准
+  const keys = p.options.map((o) => o.value).join()
+  const last = useRef(keys)
+  // 地方不够时各段宽度不等，底块以所选的一段为准；换了一组选项，按钮也是新的
   useLayoutEffect(() => {
     const el = root.current!
     const own = [...el.children].slice(1) as HTMLElement[]
@@ -61,11 +66,12 @@ export function Segmented<T extends string>(p: {
       el.style.setProperty('--w', w)
       if (!glide) void thumb.offsetWidth, (thumb.style.transition = '')
     }
-    place(true)
+    place(last.current === keys)
+    last.current = keys
     const watch = new ResizeObserver(() => place(false))
     own.forEach((b) => watch.observe(b, { box: 'border-box' }))
     return () => watch.disconnect()
-  }, [at, p.options.length])
+  }, [at, keys])
   return (
     <div ref={root} className="segmented" role="radiogroup" aria-label={p.label} style={{ '--n': p.options.length, '--at': at } as any}>
       <span className="thumb" />

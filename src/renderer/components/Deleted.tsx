@@ -2,6 +2,7 @@ import { many, shown, tr } from '../../shared/i18n'
 import { entire } from '../../shared/steps'
 import { type Doc, KEPT_DAYS } from '../../shared/types'
 import { attempt, set } from '../state'
+import { whole } from './controls'
 
 /** 还有几天移到废纸篓。 */
 const left = (at: number) => Math.max(1, Math.ceil(KEPT_DAYS - (Date.now() - at) / 86400000))
@@ -20,7 +21,7 @@ export function Deleted({ doc }: { doc: Doc | null }) {
           const [v, ...rest] = entire(versions)
           return (
           <div key={v.id} className="field">
-            <span>{shown(v.name)}{rest.length > 0 && <span className="value"> +{rest.length}</span>}</span>
+            <span {...whole(shown(v.name))}>{shown(v.name)}{rest.length > 0 && <span className="value"> +{rest.length}</span>}</span>
             <div>
               <span className="value">{tr(`${many(left(at), 'day')} left`, `剩 ${left(at)} 天`, `剩 ${left(at)} 天`)}</span>
               <button className="pill" onClick={() => void restore(v.id)}>{tr('Restore', '恢复', '復原')}</button>

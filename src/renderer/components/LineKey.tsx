@@ -2,6 +2,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { many, tr } from '../../shared/i18n'
 import { leaving } from '../motion'
 import { useApp, nameOf } from '../state'
+import { Name } from './controls'
 
 /** 实线、虚线、点线、点划线、双点划线、长划线；再多时用同样的线型加粗。 */
 const DASHES = ['none', '4 4.5', '0 3.7', '7.5 4 0 4', '7.5 3.7 0 3.7 0 3.7', '14 5']
@@ -25,7 +26,7 @@ export function VersionName({ id, brief = false }: { id: string; brief?: boolean
   return (
     <span className="version-name">
       <LineKey id={id} />
-      {!brief && <span className="name">{name}</span>}
+      {!brief && <Name>{name}</Name>}
     </span>
   )
 }

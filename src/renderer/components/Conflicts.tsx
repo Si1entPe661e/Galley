@@ -7,7 +7,7 @@ import { PLAIN } from '../locate'
 import { answerOf, attempt, basis, keepAnswer, namesOf, revealChange, set, sourcesOf, versionOf } from '../state'
 import { PrintedText } from './PrintedText'
 import { Said, alike, inWords, render } from './TexText'
-import { GrowText } from './controls'
+import { GrowText, Name, whole } from './controls'
 
 interface Way {
   index: number
@@ -46,7 +46,7 @@ export function Conflicts({ doc, v }: { doc: Doc; v: Version }) {
         <h3>{tr(many(list.length, 'conflict'), `${list.length} 处冲突`, `${list.length} 處衝突`)}</h3>
         {list.length > 1 && (
           <div className="choices">
-            {names.map((name) => <button key={name} className="pill" onClick={() => all(name)}>{tr(`Use ${name} for all`, `全选${name}`, `全部採用${name}`)}</button>)}
+            {names.map((name) => [name, tr(`Use ${name} for all`, `全选${name}`, `全部採用${name}`)]).map(([name, label]) => <button key={name} className="pill" {...whole(label)} onClick={() => all(name)}>{label}</button>)}
           </div>
         )}
       </header>
@@ -58,7 +58,7 @@ export function Conflicts({ doc, v }: { doc: Doc; v: Version }) {
             <div role="radiogroup" aria-label={c.note || tr('Options', '方案', '方案')}>
               {ways.get(c.id)!.map((w) => (
                 <button key={w.index} role="radio" aria-checked={picks[c.id] === w.index} className={`way ${picks[c.id] === w.index ? 'chosen' : ''}`} onClick={() => write({ picks: { ...picks, [c.id]: w.index } })}>
-                  <b>{w.name}<span className="check"><Icon name="checkmark" size={0.6} /></span></b>
+                  <b><Name>{w.name}</Name><span className="check"><Icon name="checkmark" size={0.6} /></span></b>
                   {w.text.trim() ? <PrintedText docId={doc.id} pdfs={w.pdfs} options={[c.original, ...c.candidates]} parts={w.parts} raw={w.raw} /> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
                 </button>
               ))}

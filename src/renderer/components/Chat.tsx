@@ -210,7 +210,7 @@ function Request({ request: r, name }: { request: ChatRequest; name: string }) {
             <h3>{q.text}</h3>
             <div className="choices">
               {q.options.map((o) => (
-                <button key={o} className="pill" aria-pressed={answers[q.id] === o} onClick={() => setAnswers({ ...answers, [q.id]: o })}>{o}</button>
+                <button key={o} className="pill" {...whole(o)} aria-pressed={answers[q.id] === o} onClick={() => setAnswers({ ...answers, [q.id]: o })}>{o}</button>
               ))}
             </div>
             <input

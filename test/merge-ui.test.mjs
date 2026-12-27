@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { cpSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen, row, slow } from './driver.mjs'
+import { answer, launch, reopen, row, slow } from './driver.mjs'
 
 const file = (root) => join(root, '.galley', readdirSync(join(root, '.galley')).find((f) => f.endsWith('.json') && !f.startsWith('.')))
 const state = (root) => JSON.parse(readFileSync(file(root), 'utf8'))
@@ -106,6 +106,72 @@ test('选中版本：比较两版与三版的差异', { timeout: 60000 * slow },
     assert.ok(await page.locator('.picked .primary').isDisabled())
     await page.locator('.picked textarea').fill('首段用原稿')
     assert.ok(await page.locator('.picked .primary').isEnabled())
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('名字很长的版本：放不下的用省略号，旁边的数目和按钮不被挤走；结束比较后底块在所选的视图下', { timeout: 90000 * slow }, async () => {
+  const ui = await launch()
+  const { page } = ui
+  const NAME = 'Reviewer_3_shorter_introduction_and_a_better_conclusion_for_the_camera_ready_copy'
+  const press = (keys) =>
+    ui.app.evaluate(({ Menu }, keys) => {
+      const all = (items) => items.flatMap((i) => (i.submenu ? all(i.submenu.items) : [i]))
+      all(Menu.getApplicationMenu().items).find((i) => i.accelerator === keys).click()
+    }, keys)
+  /** 各个 sel 伸出 box 多少；里面的名字都省略了。 */
+  const over = async (box, sel) => {
+    await page.locator(`${box} ${sel}`).first().waitFor()
+    const out = await page.evaluate(([box, sel]) => {
+      const edge = document.querySelector(box).getBoundingClientRect().right
+      const names = [...document.querySelectorAll(`${box} .name`)].filter((e) => e.textContent.startsWith('Reviewer'))
+      return { cut: names.length > 0 && names.every((e) => e.scrollWidth > e.clientWidth && getComputedStyle(e).textOverflow === 'ellipsis'), out: [...document.querySelectorAll(`${box} ${sel}`)].map((e) => Math.round(e.getBoundingClientRect().right - edge)).filter((n) => n > 0) }
+    }, [box, sel])
+    assert.deepEqual(out, { cut: true, out: [] }, box)
+  }
+  const NEW = row(page, NAME)
+  try {
+    await branches(ui)
+    await press('Alt+Cmd+Return')
+    await page.locator('.tree input').waitFor()
+    await page.keyboard.type(NAME)
+    await page.keyboard.press('Enter')
+    await NEW.waitFor()
+    for (const name of ['版本 2', '原稿']) {
+      await row(page, name).hover()
+      await row(page, name).locator('.tick').click()
+    }
+    await page.locator('.picked .pill').click()
+    await page.locator('.focus').waitFor()
+    await over('.legend', 'li > span:last-child')
+    await over('.toolbar', '.cluster.end > *')
+    await over('.focus', '.segmented')
+    await page.locator('.rows .row').first().click()
+    await over('.change-panel .options', '.option')
+
+    await page.keyboard.press('Escape')
+    await page.locator('.toolbar [aria-label="结束比较"]').click()
+    await page.locator('.legend').waitFor({ state: 'detached' })
+    const [thumb, on] = await page.locator('.toolbar .center .segmented').evaluate((e) => [e.querySelector('.thumb'), e.querySelector('[aria-checked="true"]')].map((x) => { const { left, right } = x.getBoundingClientRect(); return [Math.round(left), Math.round(right)] }))
+    assert.deepEqual(thumb, on)
+
+    await page.keyboard.press('Escape')
+    await row(page, '版本 2').hover()
+    await row(page, '版本 2').locator('.tick').click()
+    await page.locator('.picked .primary').click()
+    await page.locator('.chat.open .conflicts').waitFor()
+    await over('.conflicts ol', '.way')
+
+    await answer(ui.app, 0)
+    await go(page, NAME)
+    await press('Alt+Cmd+Backspace')
+    await NEW.waitFor({ state: 'detached' })
+    await press('Cmd+,')
+    await page.locator('.settings [role=tab]', { hasText: '最近删除' }).click()
+    await page.locator('.settings .field .pill').first().waitFor()
+    assert.ok(await page.locator('.settings [role=tabpanel]').evaluate((e) => e.scrollWidth <= e.clientWidth), '恢复按钮看得到')
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()

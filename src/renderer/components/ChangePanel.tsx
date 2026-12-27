@@ -14,7 +14,7 @@ import { PLAIN } from '../locate'
 import { awake } from '../motion'
 import { cutOf, dropped } from '../sound'
 import { attempt, basis, comparisonOf, get, namesOf, partway, set, sourcesOf, stepChange, tintOf, useApp, versionOf } from '../state'
-import { IconButton, Spinner, Stepper } from './controls'
+import { IconButton, Name, Spinner, Stepper } from './controls'
 import { VersionName } from './LineKey'
 import { panes } from './panes'
 import { PrintedText } from './PrintedText'
@@ -108,7 +108,7 @@ export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { 
       </header>
       <div ref={awake} className="options">
         <button className={`option original ${change.chosen < 0 ? 'chosen' : ''}`} aria-pressed={change.chosen < 0} onClick={() => choose(-1)}>
-          <b>{from ? title(from.original) : (names?.original ?? tr('Original', '原文', '原文'))}<Check /></b>
+          <b>{from ? title(from.original) : <Name>{names?.original ?? tr('Original', '原文', '原文')}</Name>}<Check /></b>
           <Look doc={doc} version={version} change={change} i={-1} on={drawn}><PrintedText docId={doc.id} pdfs={[old, version.pdf]} options={options} parts={original} raw={raw} /></Look>
         </button>
         <div className={grid ? 'grid' : 'list'}>
@@ -121,7 +121,7 @@ export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { 
               onMouseEnter={() => setPeek(i)}
               onMouseLeave={() => setPeek(null)}
             >
-              <b>{from ? title(from.candidates[i]) : (names?.candidates[i] ?? (whole ? tr('After', '修改后', '修改後') : i + 1))}<Check /></b>
+              <b>{from ? title(from.candidates[i]) : <Name>{names?.candidates[i] ?? (whole ? tr('After', '修改后', '修改後') : `${i + 1}`)}</Name>}<Check /></b>
               {!dropped({ ...change, chosen: i }) && !cut ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><PrintedText docId={doc.id} pdfs={fresh ? [...of(i), old] : [old, ...of(i)]} one options={options} parts={p.filter((x) => x.kind !== 'del')} raw={raw} /></Look> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
             </button>
           ))}
