@@ -88,7 +88,7 @@ const onPaper = (file: PdfFile | null, rs: Region[] = []) => rs.filter((r) => !f
 /** 各处修改的位置，和其中在现在这份 PDF 里找到了的。找到过的直接用，其余从眼前的页开始，在后台补齐。 */
 function useRegions(doc: Doc, v: Version, changes: Change[], file: PdfFile | null, side: Side, patched: boolean, here: () => number): [Map<string, Region[]>, { current: Map<string, Region[]> }] {
   const key = `${file?.sha} ${v.id} ${side} ${patched} ${(side === 'new' ? v : versionOf(doc, v.parentId))?.synctex} ${changes.map((c) => `${c.id}:${side === 'new' ? c.chosen : ''}:${c.offset}:${c.original.length}${cutOf(c) ? ':cut' : ''}`).join()}`
-  const [found, setFound] = useState<{ key: string; all: Map<string, Region[]> }>({ key: '', all: new Map() })
+  const [found, setFound] = useState<{ from: Map<string, Region[]> | null; all: Map<string, Region[]> }>({ from: null, all: new Map() })
   const last = useRef(found.all)
   // 自己记着：大家共用的那一份放不下时，会丢掉最早找到的
   const sure = useRef(new Map<string, Region[]>())
@@ -127,12 +127,13 @@ function useRegions(doc: Doc, v: Version, changes: Change[], file: PdfFile | nul
           const rs = await placed(doc, v, c, file, side, patched).catch(() => [])
           for (const m of [out, own]) m.set(c.id, rs)
         },
-        () => setFound({ key, all: new Map(out) })
+        () => setFound({ from: ready, all: new Map(out) })
       )
     })()
     return () => void (live = false)
   }, [key])
-  return [(last.current = found.key === key ? found.all : ready), sure]
+  // 上回没找完就走开了的不能接着用：里面还有留在原来位置的
+  return [(last.current = found.from === ready ? found.all : ready), sure]
 }
 
 /** 批注的位置随 PDF 变化时，按所选文字重新定位。 */

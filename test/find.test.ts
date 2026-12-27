@@ -232,6 +232,40 @@ test('一行以分式开头，分子不另算一行', async () => {
   assert.deepEqual(found(it, 'Plot of the functions in both of the cases, where the first is given by the sum of $\\frac{8640}{n}t$ and the second one by its limit.').map(([x0, , y]) => [x0, y]), [[60, 92], [62, 104]])
 })
 
+test('一条公式里的分式、上下限、角标上的根号都在同一行上，整条是一块', async () => {
+  const at = (str: string, x: number, y: number, size: number) => ({ str, transform: [size, 0, 0, size, x, H - y], width: str.length * size * 0.5, height: size, hasEOL: false, fontName: 'body' })
+  const items = [
+    at('Whenever the bound holds we have the estimate', 60, 100, 10),
+    // 积分号不在文字里，下限先读到
+    ...[at('i', 200, 142, 7), at('g(z)e', 212, 126, 10), at('√', 237, 119, 7), at('2z', 243, 121.5, 7), at('dz = ', 252, 126, 10), at('lim', 280, 126, 10), at('n→∞', 278, 134, 7), at('1', 302, 119, 10), at('n', 302, 133, 10), at('h(n).', 312, 126, 10)],
+    at('Here the constant depends on the function.', 60, 170, 10)
+  ]
+  const it = await TextIndex.build({ getPage: async () => ({ view: [0, 0, W, H], getTextContent: async () => ({ items }) }) } as any, [[W, H]])
+  const source = 'Whenever the bound holds we have the estimate \\[\\int_i g(z)e^{\\sqrt{2}z}dz = \\lim_{n\\to\\infty} \\frac{1}{n}h(n).\\] Here the constant depends on the function.'
+  assert.deepEqual(between(it, source, source.slice(source.indexOf('\\['), source.indexOf(' Here'))), [[1, 200, 337, 118]])
+  assert.equal(it.findTex(source)!.length, 1)
+})
+
+test('根号和大号的运算符挂在基线下面，不算到上一行去', async () => {
+  const at = (str: string, x: number, y: number, fontName = 'body') => ({ str, transform: [10, 0, 0, 10, x, H - y], width: str.length * 5, height: 10, hasEOL: false, fontName })
+  const items = [at('√', 60, 92), at('2x', 65, 100), at('∑', 80, 90.5, 'large'), at('ˆ', 105, 100, 'large')]
+  const it = await TextIndex.build({ getPage: async () => ({ view: [0, 0, W, H], getTextContent: async () => ({ items, styles: { body: { ascent: 0.7, descent: -0.2 }, large: { ascent: 0.04, descent: -2.96 } } }) }) } as any, [[W, H]])
+  assert.deepEqual(it.pages[0].items.map((o) => Math.round(o.y * H * 10) / 10), [91.6, 92.4, 90.1, 92.4])
+})
+
+test('从分式读起的一行，高低照后面的正文；分子分母算在里面，框也盖得住', async () => {
+  const at = (str: string, x: number, y: number) => ({ str, transform: [10, 0, 0, 10, x, H - y], width: str.length * 5, height: 10, hasEOL: str === 'area', fontName: 'body' })
+  const items = [at('The remaining area term is interpreted as', 60, 100), at('area', 200, 124), at('4ab', 202, 138), at('→ c + 2 far away.', 225, 131), at('Here the constant depends on the function.', 60, 170)]
+  const it = await TextIndex.build({ getPage: async () => ({ view: [0, 0, W, H], getTextContent: async () => ({ items }) }) } as any, [[W, H]])
+  const source = 'The remaining area term is interpreted as \\[\\frac{area}{4ab} \\to c + 2 far away.\\] Here the constant depends on the function.'
+  const tex = source.slice(source.indexOf('\\['), source.indexOf(' Here'))
+  const [region] = it.findTex(tex, undefined, false, false, around(source, source.indexOf(tex), source.indexOf(tex) + tex.length))!
+  assert.deepEqual(region.lines.map((l) => Math.round(l.y0 * H)), [116, 123])
+  assert.deepEqual(it.inside(region).map((i) => it.words[i]), ['area', '4ab', 'c', '2', 'far', 'away'])
+  const low = Math.max(...[...outline(region, [W, H]).matchAll(/-?[\d.]+ (-?[\d.]+)/g)].map((m) => +m[1]))
+  assert.ok(low >= 140, `框底在 ${low}`)
+})
+
 test('原处排的和新 PDF 逐字核对：字、粗斜都要一样，公式只看大概多长', () => {
   const print = (...runs: [string, string][]) => runs.flatMap(([text, font]) => [...text.replace(/\W/g, '').toLowerCase()].map((c) => ({ c, font })))
   const plain = (text: string) => ({ text, styled: false })
@@ -569,6 +603,12 @@ test('一行里只剩一个词也算；没选中的标点留在外面', () => {
   assert.deepEqual(between(it, source, 'After that they move together'), [[1, 60 + 6 * 5, 60 + 35 * 5, 116]])
 })
 
+test('框外紧接着的句号认得出来，隔着空白的词不算', () => {
+  const it = index([['They get lost in talk. For users this matters.', 60, 100]])
+  const line = (from: number, to: number) => ({ x0: (60 + from * 5) / W, x1: (60 + to * 5) / W, y0: 92 / H, y1: 102 / H })
+  assert.deepEqual([it.tight(1, line(0, 21), true), it.tight(1, line(0, 22), true), it.tight(1, line(23, 46), false), it.tight(1, line(24, 46), false)].map((w) => Math.round(w * W)), [5, 0, 0, 5])
+})
+
 test('接到下一页的一句：页脚的注、页码和页眉都不算', () => {
   const page = (n: number, ...rows: [string, number, number][]): [string, number, number][] => [['A Short Title', 200, 30], ...rows, [String(n), 300, 780]]
   const it = index(
@@ -618,11 +658,11 @@ test('只选中半个词，在另一版里也只画那一半', () => {
 })
 
 test('段落绕着旁边的表排：框跟着窄下来，不盖住表', () => {
-  const lines = [0.9, 0.9, 0.9, 0.9, 0.5, 0.5, 0.5, 0.5].map((x1, i) => ({ x0: 0.1, x1, y0: 0.1 + 0.015 * i, y1: 0.112 + 0.015 * i }))
+  const lines = [0.5, 0.5, 0.5, 0.5, 0.9, 0.9, 0.9, 0.9].map((x1, i) => ({ x0: 0.1, x1, y0: 0.1 + 0.015 * i, y1: 0.112 + 0.015 * i }))
   const path = outline({ page: 1, lines }, [W, H])
   const at = [...path.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [+m[1], +m[2]])
   assert.equal(path.split('M').length, 2)
-  assert.deepEqual([...new Set(at.filter(([, y]) => y > 0.16 * H).map(([x]) => x))].filter((x) => x > 0.51 * W), [], path)
+  assert.deepEqual([...new Set(at.filter(([, y]) => y < 0.155 * H).map(([x]) => x))].filter((x) => x > 0.51 * W), [], path)
 })
 
 test('大号符号的字体里读出来的字母，换成它印的符号', () => {

@@ -58,8 +58,10 @@ export const glyphs = (s: string) => normalize(s).replace(/['\u2032]['\u2032]|``
 
 /** 大号符号那套字体（OMX）里依次是什么。 */
 const LARGE = [...'()[]⌊⌋⌈⌉{}⟨⟩|‖/\\()()[]⌊⌋⌈⌉{}⟨⟩/\\()[]⌊⌋⌈⌉{}⟨⟩/\\/\\⎛⎞⎡⎤⎣⎦⎢⎥⎧⎫⎩⎭⎨⎬⎪|⎝⎠⎜⎟⟨⟩⨆⨆∮∮⨀⨀⨁⨁⨂⨂∑∏∫⋃⋂⨄⋀⋁∑∏∫⋃⋂⨄⋀⋁∐∐ˆˆˆ˜˜˜[]⌊⌋⌈⌉{}√√√√√√√‖↑↓⏟⏟⏟⏟']
-/** 大号符号整个挂在基线下面，字体里没有说它们是什么，读出来是字母：宽帽子是 b，求和号是 X。换成它们自己。 */
-export const large = (str: string, look?: { ascent: number; descent: number }) => (look && look.ascent < 0.1 && look.descent < -0.4 ? str.replace(/[^ ]/g, (c) => LARGE[c.charCodeAt(0)] ?? c) : str)
+/** 大号符号的字体：整个挂在基线下面。 */
+export const hangs = (look?: { ascent: number; descent: number }) => !!look && look.ascent < 0.1 && look.descent < -0.4
+/** 大号符号的字体里没有说它们是什么，读出来是字母：宽帽子是 b，求和号是 X。换成它们自己。 */
+export const large = (str: string, look?: { ascent: number; descent: number }) => (hangs(look) ? str.replace(/[^ ]/g, (c) => LARGE[c.charCodeAt(0)] ?? c) : str)
 
 const LETTER = /[\p{L}\p{N}]/u
 
