@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { familiar, languageOf, unfamiliar } from '../src/shared/language'
 import { type Glyphs, passagesOf, sentencesIn, spelled } from '../src/shared/passages'
 import { covers, revise, spoken } from '../src/shared/revise'
-import { back, bend, down, moved, shifted, up } from '../src/shared/warp'
+import { back, bend, down, halves, moved, shifted, up } from '../src/shared/warp'
 
 const [W, H] = [600, 800]
 /** 一行字，从 (x, y) 起，y 是基线，字宽一律半个字号。 */
@@ -219,6 +219,24 @@ test('让出空位：下面的往下移，两边的坐标能来回换算', () =>
   assert.deepEqual([moved(two, 0.2, 400), moved(two, 0.7, 400), moved(two, 0.2, 700), moved(two, 0.7, 700)], [40, 10, 40, 40])
   const box = shifted(one, { x0: 0.1, x1: 0.9, y0: 110 / 800, y1: 120 / 800 }, 800)
   assert.ok(Math.abs(box.y0 * 880 - 140) < 1e-6 && Math.abs((box.y1 - box.y0) * 880 - 10) < 1e-6)
+  // 从一行中间断开：后面的话跟着往下移；同一行可以断开两处
+  const turned = bend(800, [{ id: 0, column: 0, end: 110, next: 112, need: 24, turn: { x: 0.3, y: 99 } }, { id: 1, column: 0, end: 110, next: 112, need: 12, turn: { x: 0.6, y: 99 } }], [[0, 800]])
+  assert.equal(turned.height, 836)
+  assert.deepEqual([[0.2, 90], [0.2, 105], [0.4, 105], [0.7, 105], [0.7, 90], [0.2, 118], [0.7, 118]].map(([x, y]) => moved(turned, x, y)), [0, 0, 24, 36, 0, 36, 36])
+  for (const [x, y] of [[0.2, 105], [0.4, 105], [0.7, 105], [0.7, 118]]) assert.ok(Math.abs(back(turned, x, y + moved(turned, x, y)).y - y) < 1e-6)
+  // 滚动时，同一行里的两处都算上
+  assert.equal(down(turned, 200), 236)
+  // 同一行的底边量得差一点，后面没有话的那处也排在后面；译文放在新添的几行下面
+  const ended = bend(800, [{ id: 0, column: 0, end: 109, next: 122, need: 20 }, { id: -1, column: 0, end: 111, next: 122, need: 36, turn: { x: 0.4, y: 99 } }], [[0, 800]])
+  assert.deepEqual([[0.2, 105], [0.7, 105], [0.2, 130]].map(([x, y]) => moved(ended, x, y)), [0, 36, 56])
+  assert.ok(ended.tops.get(0)! > 145)
+  // 挨着的两行各有一处，不当作同一行切两次
+  const next = bend(800, [{ id: -1, column: 0, end: 543, next: 545, need: 29, turn: { x: 0.29, y: 530 } }, { id: -2, column: 0, end: 557, next: 559, need: 29, turn: { x: 0.41, y: 542 } }], [[0, 800]])
+  assert.deepEqual([[0.6, 535], [0.2, 550], [0.6, 550], [0.2, 565]].map(([x, y]) => moved(next, x, y)), [29, 29, 58, 58])
+  // 跨在切口上的一行，前后两截分开走
+  const cut = halves(ended, { x0: 0.2, x1: 0.8, y0: 100 / 800, y1: 110 / 800 }, 800)
+  assert.deepEqual(cut.map((l) => [l.x0, l.x1]), [[0.2, 0.4], [0.4, 0.8]])
+  assert.equal(halves(ended, { x0: 0.5, x1: 0.8, y0: 100 / 800, y1: 110 / 800 }, 800).length, 1)
 })
 
 test('认得出是什么语言写的；看不出来就不当是母语', () => {

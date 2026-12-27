@@ -95,7 +95,8 @@ for (const clean of [false, true]) test(`对照${clean ? '预览' : '标记'}：
       if (Math.abs(a) >= 14) assert.ok(b > 0, `右侧没有跟上：${a}/${b}`)
     }
     assert.ok(moved > 5, `${moved}`)
-    const [l, r] = await line('main challenge')
+    // 加长的那句下面让出了位置，对齐的是指针附近的行
+    const [l, r] = await line('The coefficient')
     assert.ok(Math.abs(l - r) < (clean ? 14 : 1), `同一行相差 ${l - r}`)
 
     // 以指针处为中心缩放
@@ -110,7 +111,7 @@ for (const clean of [false, true]) test(`对照${clean ? '预览' : '标记'}：
     log = await frames()
     assert.ok(Number(log.at(-1)[0][2]) > Number(log[0][0][2]) * 1.5)
     for (const [a, b] of log) assert.equal(a[2], b[2], '两侧比例一致')
-    const [l2, r2] = await line('main challenge')
+    const [l2, r2] = await line('The coefficient')
     assert.ok(Math.abs(l2 - r2) < (clean ? 30 : 1), `放大后同一行相差 ${l2 - r2}`)
 
     // 横移
@@ -840,7 +841,8 @@ test('修改后：版面不动，标出删除、替换、只删几个字、格�
     const patch = `.mark[data-change="${of('The main challenge')}"] .patch`
     assert.equal((await page.locator(`.pane[data-side="new"] ${patch} .add`).allTextContents()).join('').replace(/\s+/g, ' ').trim(), 'In short, the')
     assert.equal((await page.locator(`.pane[data-side="new"] ${patch} .del`).allTextContents()).join('').trim(), 'The')
-    assert.ok((await count('.dots')) > 0)
+    // 只改了格式的词直接换成新的样子
+    assert.equal((await page.locator(`.pane[data-side="new"] .mark[data-change="${of('The rest of the paper')}"] .patch .add`).allTextContents()).join('').trim(), 'follows')
     assert.equal(await count('.patch-cover') > 0, true)
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.pane')].map((p) => p.scrollWidth - p.clientWidth)), [0, 0])
     if (process.env.SHOTS) await ui.shot('marks-light')

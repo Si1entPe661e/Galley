@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { use } from './formula'
 import { beside, numbered, series, shown, tr } from '../shared/i18n'
 import { lineage } from '../shared/merge'
 import { entire, stepsOf } from '../shared/steps'
@@ -465,12 +466,26 @@ export const openPdfEntry = (path: string) =>
     const n = ++opening
     const [doc, kept] = await Promise.all([attempt(window.api.openDoc(path)), drafting.commit()])
     if (!doc || !kept || n !== opening) return
-    show(doc)
+    await commands(doc)
+    if (n === opening) show(doc)
   })
+
+let commanded = ''
+/** 读出论文自己定义的命令，显示公式时要用。 */
+async function commands(doc: Doc) {
+  const v = versionOf(doc)
+  if (!v) return
+  const key = [doc.id, v, versionOf(doc, v.parentId)].map((x) => (typeof x === 'object' ? Object.values(x.sources).join() : x)).join('\n')
+  if (key === commanded) return
+  commanded = key
+  const own = await window.api.macros(doc.id, v.id).catch(() => ({}))
+  if (commanded === key) use(own)
+}
 
 /** 换成另一篇论文；为空时关掉正在看的。 */
 export function show(doc: Doc | null) {
   void drafting.commit()
+  if (doc) void commands(doc)
   const { saved, group } = get()
   if (saved) unsent.set(saved.id, group)
   comparing++
@@ -533,6 +548,7 @@ const fresh = (doc: Doc) => {
 export function receiveDoc(next: Doc) {
   const { saved, compare, picked, mode } = get()
   if (!saved || saved.id !== next.id) return
+  void commands(next)
   const moved = saved.current !== next.current
   const along = headOf(next, saved.current) === headOf(next, next.current)
   // 在一个版本的历史里来回看：看的是改完的样子，并排的仍旧并排

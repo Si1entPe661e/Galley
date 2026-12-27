@@ -6,7 +6,7 @@ import { above, flattened, inside } from '../../shared/layers'
 import { plainTex, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
 import { type Tone, colour, useTone } from '../dark'
-import { figureAt, figureOf, pictured, spread } from '../figure'
+import { figureAt, figureOf, pictured, spread, useGrowth } from '../figure'
 import { GAP, flowOf, starts } from '../flow'
 import { gradually, turn } from '../later'
 import { Before, SLOW, awake, leaving, onResize, settle, still, unsettle } from '../motion'
@@ -14,7 +14,7 @@ import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, o
 import { PLAIN, holding, placed, placedAt } from '../locate'
 import { spelled } from '../../shared/passages'
 import { type Bent, back, down as sink, moved, up as rise } from '../../shared/warp'
-import { type Block, type Mark, addedIn, cramped, labelsOf, markAt, marked, typeset } from '../marks'
+import { type Block, type Mark, addedIn, borrow, cramped, labelsOf, markAt, marked, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
 import { followed, stickAt } from '../sticky'
 import { type Side, attempt, basis, comparable, comparisonOf, drafting, editing, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, revealChange, set, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
@@ -248,21 +248,62 @@ function stretch(canvas: HTMLCanvasElement, bent: Bent, [w]: [number, number], d
     const to = y + Math.round(s.dy * k)
     ctx.drawImage(canvas, x, y, x1 - x, y1 - y, x, to, x1 - x, y1 - y)
     // 让出来的地方接着上面的一行画：边框和底色不断开
-    const next = bent.slabs.find((o) => o.x0 === s.x0 && o.x1 === s.x1 && o.y0 === s.y1)
-    if (!next || next.dy <= s.dy) continue
-    // 往上一整行里都有的才接：字和横线不会被拖长
-    const [reach, deep] = [Math.round(13 * k), Math.round((next.dy - s.dy) * k) + 1]
-    for (let r = -reach; r <= 0; r += Math.max(1, Math.round(k / 2))) {
-      const at = Math.min(canvas.height - 1, Math.max(0, y1 + r))
-      ctx.globalCompositeOperation = r > -reach ? (dark ? 'darken' : 'lighten') : 'source-over'
-      ctx.drawImage(canvas, x, at, x1 - x, 1, x, to + y1 - y, x1 - x, deep)
+    for (const next of bent.slabs) {
+      const [a, z] = [Math.max(x, Math.round(next.x0 * canvas.width)), Math.min(x1, Math.round(next.x1 * canvas.width))]
+      if (next.y0 !== s.y1 || next.y1 <= next.y0 || next.dy <= s.dy || z <= a) continue
+      // 往上一整行里都有的才接：字和横线不会被拖长
+      const [reach, deep] = [Math.round(13 * k), Math.round((next.dy - s.dy) * k) + 1]
+      for (let r = -reach; r <= 0; r += Math.max(1, Math.round(k / 2))) {
+        const at = Math.min(canvas.height - 1, Math.max(0, y1 + r))
+        ctx.globalCompositeOperation = r > -reach ? (dark ? 'darken' : 'lighten') : 'source-over'
+        ctx.drawImage(canvas, a, at, z - a, 1, a, to + y1 - y, z - a, deep)
+      }
+      ctx.globalCompositeOperation = 'source-over'
     }
-    ctx.globalCompositeOperation = 'source-over'
   }
   return out
 }
 
 const heights = new WeakMap<HTMLElement, string>()
+
+/** 拆成两截的几行接回去。 */
+function rejoin(div: HTMLElement) {
+  for (const s of div.querySelectorAll<HTMLElement>('span[data-half]')) {
+    const first = s.previousElementSibling!
+    first.firstChild!.nodeValue += s.textContent!
+    s.remove()
+  }
+}
+
+/** 页面从一行中间断开的，那一行的文字也拆成两截。 */
+function part(div: HTMLElement, h: number, bent: Bent) {
+  const turns = bent.slabs.filter((s) => s.x0 && s.y1 > s.y0 && bent.slabs.some((o) => o.x1 === s.x0 && o.y0 === s.y0 && o.y1 === s.y1 && o.dy !== s.dy)).sort((a, b) => b.x0 - a.x0)
+  if (!turns.length) return
+  const page = div.getBoundingClientRect()
+  if (!page.width) return
+  const at = (x: number) => (x - page.left) / page.width
+  const range = document.createRange()
+  for (const s of div.querySelectorAll<HTMLElement>('span[style*="top"]')) {
+    const node = s.firstChild
+    if (node?.nodeType !== 3 || s.childElementCount) continue
+    const mid = (parseFloat(s.dataset.y ?? s.style.top) / 100) * h + parseFloat(s.style.getPropertyValue('--font-height')) / 2
+    const text = node as Text
+    for (const t of turns) {
+      if (mid <= t.y0 || mid >= t.y1 || at(s.getBoundingClientRect().left) > t.x0 - 0.002 || at(s.getBoundingClientRect().right) < t.x0 + 0.004) continue
+      const box = (i: number) => (range.setStart(text, i), range.setEnd(text, i + 1), range.getBoundingClientRect())
+      const centre = (i: number) => at((box(i).left + box(i).right) / 2)
+      let i = 1
+      while (i < text.length && (centre(i) < t.x0 || /\s/.test(text.data[i]))) i++
+      if (i >= text.length) continue
+      const rest = s.cloneNode() as HTMLElement
+      rest.dataset.half = String(t.x0)
+      rest.style.left = `${at(box(i).left) * 100}%`
+      rest.textContent = text.data.slice(i)
+      text.data = text.data.slice(0, i)
+      s.after(rest)
+    }
+  }
+}
 
 /** 文字层跟着页面分开；换成了译文的，原文不再能选。 */
 function arrange(div: HTMLElement, h: number, bent: Bent | undefined, hidden: Region['lines']) {
@@ -271,12 +312,14 @@ function arrange(div: HTMLElement, h: number, bent: Bent | undefined, hidden: Re
     heights.set(div, div.style.height)
   }
   const tall = bent?.height ?? h
+  rejoin(div)
+  if (bent) part(div, h, bent)
   div.style.height = bent ? `calc(var(--total-scale-factor) * ${tall}px)` : heights.get(div)!
   for (const s of div.querySelectorAll<HTMLElement>('span[style*="top"]')) {
     s.dataset.y ??= s.style.top
     const [x, y] = [parseFloat(s.style.left) / 100, (parseFloat(s.dataset.y) / 100) * h]
     const mid = y + parseFloat(s.style.getPropertyValue('--font-height')) / 2
-    s.style.top = bent ? `${((y + moved(bent, x + 0.001, mid)) / tall) * 100}%` : s.dataset.y
+    s.style.top = bent ? `${((y + moved(bent, Math.max(x, Number(s.dataset.half ?? 0)) + 0.001, mid)) / tall) * 100}%` : s.dataset.y
     s.style.display = hidden.some((l) => x > l.x0 - 0.004 && x < l.x1 && mid / h > l.y0 - 0.002 && mid / h < l.y1 + 0.002) ? 'none' : ''
   }
 }
@@ -356,6 +399,7 @@ const PageCanvas = memo(function PageCanvas({ file, n, scale, bent, hidden }: { 
         layer.current = { builder, file }
         host.current?.append(builder.div)
       }
+      rejoin(layer.current.builder.div)
       await layer.current.builder.render({ viewport })
       if (live) settleLayer()
     }
@@ -377,7 +421,7 @@ const PageCanvas = memo(function PageCanvas({ file, n, scale, bent, hidden }: { 
 }, (a, b) => a.file === b.file && a.n === b.n && a.scale === b.scale && a.bent === b.bent && a.hidden.length === b.hidden.length)
 
 /** 各处修改在旧稿版面上的标记。idle 时只是提前备好，切过去就能用。 */
-function useMarks(changes: (Change & { over?: boolean })[], file: PdfFile | null, regions: Map<string, Region[]>, here: () => number, idle: boolean) {
+function useMarks(changes: (Change & { over?: boolean })[], file: PdfFile | null, regions: Map<string, Region[]>, here: () => number, idle: boolean, round: number) {
   const key = `${file?.sha} ${changes.map((c) => `${c.id}:${c.chosen}`).join()}`
   const [, setCount] = useState(0)
   const last = useRef(new Map<string, Mark>())
@@ -396,7 +440,7 @@ function useMarks(changes: (Change & { over?: boolean })[], file: PdfFile | null
       idle
     )
     return () => void (live = false)
-  }, [key, regions, idle])
+  }, [key, regions, idle, round])
   const out = new Map<string, Mark>()
   for (const c of changes) {
     const at = regions.get(c.id)
@@ -412,15 +456,16 @@ function Typeset({ blocks, page, scale, size }: { blocks: Block[]; page: number;
     .filter((b) => b.page === page)
     .map((b, i) => (
       <Fragment key={i}>
+        {b.cover.flatMap((l) => l.odd ?? []).map((l, k) => <span key={`o${k}`} className="patch-cover" style={{ left: `${l.x0 * 100 - 0.1}%`, top: `${l.y0 * 100 - 0.1}%`, width: `${(l.x1 - l.x0) * 100 + 0.2}%`, height: `${(l.y1 - l.y0) * 100 + 0.2}%` }} />)}
         {b.cover.map((l, k) => (
           <span
             key={k}
             className="patch-cover"
-            style={{ left: `${l.x0 * 100 - 0.2}%`, top: `${l.y0 * 100 - 0.28}%`, width: `${(l.x1 - l.x0) * 100 + 0.25}%`, height: `${(l.y1 - l.y0) * 100 + 0.43}%` }}
+            style={{ left: `${l.x0 * 100 - 0.2}%`, top: `${l.y0 * 100}%`, width: `${(l.x1 - l.x0) * 100 + 0.25}%`, height: `${(l.y1 - l.y0) * 100}%` }}
           />
         ))}
         <div
-          className={`patch ${b.clipped ? 'clipped' : ''}`}
+          className={`patch ${b.look} ${b.clipped ? 'clipped' : ''}`}
           lang={b.lang}
           style={{ '--face': b.face, left: `${(b.left / size[0]) * 100}%`, top: `${(b.top / size[1]) * 100}%`, width: b.width, height: b.clipped ? b.height : undefined, fontSize: b.font, lineHeight: `${b.leading}px`, transform: `scale(${scale})` } as any}
           dangerouslySetInnerHTML={b.html}
@@ -445,6 +490,9 @@ const within = ({ lines: [a] }: Region, { lines: [b] }: Region) => {
   const h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)
   return w > 0 && h > 0 && w * h > 0.9 * (a.x1 - a.x0) * (a.y1 - a.y0)
 }
+
+/** 往下加高多少 pt。 */
+const grown = (r: Region, by: number, height: number): Region => (by ? { ...r, lines: r.lines.map((l, i) => (i === r.lines.length - 1 ? { ...l, y1: l.y1 + by / height } : l)) } : r)
 
 /** 占的面积。 */
 const area = (rs: Region[]) => rs.reduce((n, r) => n + r.lines.reduce((k, l) => k + (l.x1 - l.x0) * (l.y1 - l.y0), 0), 0)
@@ -579,8 +627,12 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
     const under = changes.length && (!fresh || patched) ? basis(doc, versionOf(doc, v.parentId)!).over : []
     return under.length ? above(under.map((x) => x.changes), changes) : null
   }, [doc, v, changes, !fresh || patched])
+  /** 从新排好的 PDF 上又读到了几次引用的编号。 */
+  const [learnt, setLearnt] = useState(0)
   const [regions, sure] = useRegions(doc, v, stacked ? stacked.map((x) => x.at) : changes, file, shows, fresh && patched, here)
-  const marks = useMarks(fresh || (split && !after) ? NONE : stacked ? stacked.map((x) => ({ ...x.look, over: x.over })) : changes, file, regions, here, !after)
+  const marks = useMarks(fresh || (split && !after) ? NONE : stacked ? stacked.map((x) => ({ ...x.look, over: x.over })) : changes, file, regions, here, !after, learnt)
+  const places = useRef(regions)
+  places.current = regions
   const [patches] = useRegions(doc, shown, layers, file, 'old', true, here)
   /** 盖在别的修改上面、已经重排好的各处；几处改在同一块上时，只排最后一处。 */
   const covers = after && stacked ? stacked.filter((x) => x.over && marks.get(x.at.id)?.blocks.length) : []
@@ -599,6 +651,10 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
       const other = await openPdf(doc.id, next).catch(() => null)
       if (other) await (clean ? flowOf(other, file) : flowOf(file, other)).catch(() => {})
       if (other && form) await passagesFor(other).catch(() => {})
+      if (other && after) {
+        const news = await Promise.all(changes.map((c) => borrow(c, file, other, places.current.get(c.id) ?? []).catch(() => false)))
+        if (live && news.some(Boolean)) setLearnt((n) => n + 1)
+      }
       for (const c of changes) {
         if (!other || !live) return
         await turn(false)
@@ -642,7 +698,28 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
   const reset = form === 'below' && after ? changes.filter((c) => marks.get(c.id)?.blocks.length).map((c) => c.id).join() : ''
   const solid = useMemo(() => reset.split(',').flatMap((id) => regions.get(id) ?? []), [reset, regions])
   const located = (!after || (stacked?.map((x) => x.at) ?? changes).every((c) => regions.has(c.id))) && (!patched || layers.every((c) => patches.has(c.id)))
-  const told = useTelling(file, form, native, rewrites, located, solid, near)
+  /** 整块都在另一处图表里面的，由外面那处一起画。 */
+  const outer = useMemo(() => {
+    const out = new Map<string, string>()
+    const list = after ? changes.filter((c) => marks.get(c.id)?.crop && regions.get(c.id)?.length) : []
+    for (const c of list) {
+      const holds = (o: Change) => regions.get(c.id)!.every((r) => regions.get(o.id)!.some((q) => q.page === r.page && within(r, q)))
+      const o = list.find((x) => x !== c && holds(x) && area(regions.get(x.id)!) > area(regions.get(c.id)!))
+      if (o) out.set(c.id, o.id)
+    }
+    return out
+  }, [after, changes, regions, marks])
+
+  const crops = useMemo(() => changes.filter((c) => marks.get(c.id)?.crop && regions.get(c.id)?.length && !outer.has(c.id)), [outer])
+  const growth = useGrowth(doc, v, crops)
+  /** 改长了的文字按原来的大小排，后面的往下移；都算好了才让，页面只动一次。 */
+  const longer = after && form !== 'only' && located && changes.every((c) => !regions.get(c.id)?.length || marks.has(c.id)) ? changes.flatMap((c) => (outer.has(c.id) || covered(c) ? [] : (marks.get(c.id)?.opened ?? []))) : []
+  const rooms = useMemo(() => (longer.length ? [...growth, ...longer.map((o) => o.room)] : growth), [growth, longer.map(({ room: { region, need, turn } }) => `${region.page} ${region.lines[0].y0} ${need} ${turn?.x}`).join()])
+  const told = useTelling(file, form, native, rewrites, located, solid, near, rooms)
+  /** 这一处的文字怎样排。 */
+  const setOf = (m?: Mark) => (m?.opened && told?.bent && longer.includes(m.opened) ? m.opened.blocks : (m?.blocks ?? []))
+  /** 换上的图，第 k 块下面让出了多少地方。 */
+  const taller = (id: string, k: number) => (told?.bent && form !== 'only' ? (growth.find((g) => g.id === id && g.k === k)?.need ?? 0) : 0)
   /** 分开以后各页的大小。 */
   const sizes = told?.sizes ?? file?.sizes ?? []
   // 下面三样把原来页面上的位置换成现在的
@@ -820,7 +897,7 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
       const lead: Side = open?.side === 'new' ? 'new' : 'old'
       if (side !== lead && panes.handles[lead]?.has(reveal.id)) return
     }
-    const e = extent(seat(rs, reveal.id))
+    const e = extent([(reveal.kind === 'change' && drawnAt(reveal.id)) || [], seat(rs, reveal.id), rs].find((x) => x.length)!)
     const el = scroller.current!
     const room = reveal.kind === 'change' && open?.side === side ? 380 : 80
     if (e.top < el.scrollTop + TOP || e.bottom + room > el.scrollTop + el.clientHeight || split) {
@@ -855,7 +932,7 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
     const picked = grouping && note()
     if (picked) return { note: picked }
     // 一处在另一处里面时，取小的
-    const over = [...seated].filter(([, rs]) => rs.some((r) => hits(r, p.page, p.x, p.y)))
+    const over = [...seated].filter(([id, rs]) => [...rs, ...framed(id)].some((r) => hits(r, p.page, p.x, p.y)))
     if (over.length) return { change: over.map(([id, rs]) => ({ id, size: area(rs) })).sort((a, b) => a.size - b.size)[0].id }
     const a = note()
     return a ? { note: a } : null
@@ -1023,8 +1100,11 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
     const common = range.commonAncestorContainer
     const inside = (common instanceof Element ? common : common.parentElement)?.closest('.patch') && range.cloneContents()
     if (inside) inside.querySelectorAll('.del').forEach((e) => e.remove())
+    const owner = inside && (common instanceof Element ? common : common.parentElement)!.closest<HTMLElement>('.mark')?.dataset.change
     const quote = tidy(inside ? inside.textContent! : told ? textIn(range) : s.toString())
     if (!quote) return null
+    // 新添的几行原来的页面上没有，算在整处修改上
+    if (owner && setOf(marks.get(owner)).some((b) => b.opened)) return { quote, rects: regionsToRects(regions.get(owner)!) }
     const lines: Rect[] = []
     const sheets = told ? [...el.querySelectorAll('.told')].map((e) => e.getBoundingClientRect()) : []
     for (const c of range.getClientRects()) {
@@ -1099,28 +1179,16 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
     )
   }
 
-  /** 整块都在另一处图表里面的，由外面那处一起画。 */
-  const outer = useMemo(() => {
-    const out = new Map<string, string>()
-    const list = after ? changes.filter((c) => marks.get(c.id)?.crop && regions.get(c.id)?.length) : []
-    for (const c of list) {
-      const holds = (o: Change) => regions.get(c.id)!.every((r) => regions.get(o.id)!.some((q) => q.page === r.page && within(r, q)))
-      const o = list.find((x) => x !== c && holds(x) && area(regions.get(x.id)!) > area(regions.get(c.id)!))
-      if (o) out.set(c.id, o.id)
-    }
-    return out
-  }, [after, changes, regions, marks])
-
   /** 修改框：重排过的地方围住新文字，其余围住原文。 */
   const framed = (id: string): Region[] => {
     if (outer.has(id)) return []
     if (swapped(regions.get(id))) return seated.get(id)!
     const mark = after ? marks.get(id) : null
-    const blocks = mark?.blocks
+    const blocks = setOf(mark ?? undefined)
     const c = mark?.crop && changes.find((x) => x.id === id)
     const figure = c && figureAt(doc, v, c)
-    if (figure) return shift(figure.before.map((_, k) => spread(figure, k)))
-    return blocks?.length ? blocks.map(block).filter((b) => b.used.length).map((b) => ({ page: b.page, lines: b.used })) : (seated.get(id) ?? [])
+    if (figure) return shift(figure.before.map((_, k) => spread(figure, k, taller(id, k)))).map((r, k) => grown(r, taller(id, k), sizes[r.page - 1][1]))
+    return blocks.length ? blocks.map(block).filter((b) => b.used.length).map((b) => ({ page: b.page, lines: b.used })) : (seated.get(id) ?? [])
   }
 
   /** 一页的页边上，方案数和序号占的位置（屏幕像素），便签不盖住它们。 */
@@ -1136,9 +1204,11 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
 
   const scrollTop = () => scroller.current?.scrollTop ?? 0
   const opened = open?.side === side ? changes.find((c) => c.id === open.change) : undefined
-  const openedAt = opened && seated.get(opened.id)
-  const peeked = fresh || open?.change === peek ? undefined : changes.find((c) => c.id === peek && !swapped(regions.get(c.id)) && c.candidates[c.chosen]?.trim() && (pictured(c) || cramped(marks.get(c.id))))
-  const peekAt = peeked && seated.get(peeked.id)
+  /** 一处修改现在画在哪里。 */
+  const drawnAt = (id: string) => (framed(id).length ? framed(id) : seated.get(id))
+  const openedAt = opened && drawnAt(opened.id)
+  const peeked = fresh || open?.change === peek ? undefined : changes.find((c) => c.id === peek && !swapped(regions.get(c.id)) && c.candidates[c.chosen]?.trim() && (pictured(c) || cramped(setOf(marks.get(c.id)))))
+  const peekAt = peeked && drawnAt(peeked.id)
   const drafted = useMemo(() => (draft ? (draft.kind === 'text' ? seat : shift)(rectsToRegions(draft.rects)) : []), [draft?.rects, draft?.kind, seat])
   const formulas = useCallback((n: number) => printed(file!, n, scale, tone), [file, scale, tone])
   const busy = v.status === 'writing' || v.status === 'compiling'
@@ -1191,8 +1261,8 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
                         if (!m || !regions.get(c.id)?.some((r) => r.page === n) || swapped(regions.get(c.id))) return null
                         return (
                           <div key={c.id} className="mark" data-change={c.id} style={{ '--tint': tintOf(c) } as any}>
-                            {!beneath(c) && <Typeset blocks={told ? m.blocks.map(block) : m.blocks} page={n} scale={scale} size={size} />}
-                            {m.crop && !outer.has(c.id) && regions.get(c.id)!.map((r, k) => r.page === n && <Swap key={k} doc={doc} v={v} c={c} inner={changes.filter((x) => outer.get(x.id) === c.id)} k={k} scale={scale} size={size} place={told ? shift : undefined} ready={bump} />)}
+                            {!beneath(c) && <Typeset blocks={told ? setOf(m).map(block) : m.blocks} page={n} scale={scale} size={size} />}
+                            {m.crop && !outer.has(c.id) && regions.get(c.id)!.map((r, k) => r.page === n && <Swap key={k} doc={doc} v={v} c={c} inner={changes.filter((x) => outer.get(x.id) === c.id)} k={k} scale={scale} size={size} place={told ? shift : undefined} tall={taller(c.id, k)} ready={bump} />)}
                           </div>
                         )
                       })}
@@ -1304,7 +1374,7 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
           })}
           {peeked && peekAt?.length ? (() => {
             const e = extent(peekAt)
-            return <Peek key={peeked.id} doc={doc} v={v} c={peeked} scale={scale} left={e.left} top={e.top} room={box.w - 44 - rail} margin={rail} shown={(after || split) && !cramped(marks.get(peeked.id))} />
+            return <Peek key={peeked.id} doc={doc} v={v} c={peeked} scale={scale} left={e.left} top={e.top} room={box.w - 44 - rail} margin={rail} shown={(after || split) && !cramped(setOf(marks.get(peeked.id)))} />
           })() : null}
           {opened && openedAt
             ? popover(opened.id, openedAt, Math.min(pictured(opened) ? 680 : opened.candidates.length + opened.rolling > 1 && !split ? 760 : 460, box.w - 24 - rail), (h) => (

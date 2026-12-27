@@ -1,13 +1,21 @@
-import { plainTex, words } from '../shared/text'
+import { FOOTNOTE, plainTex, words } from '../shared/text'
 import { textRects } from '../shared/sticky'
-import { PLAIN, called, defines, pictured } from '../shared/looks'
+import { PLAIN, called, defines, heading, pictured } from '../shared/looks'
 import { tablesIn } from '../shared/tables'
 import type { Change, Doc, Rect, Version } from '../shared/types'
-import { type PdfFile, type Region, type TextIndex, enclose, rectsToRegions, snap } from './pdf'
+import { unfolded, written } from './formula'
+import { type PdfFile, type Region, type TextIndex, enclose, picturesOf, rectsToRegions, snap } from './pdf'
 import { type Side, basis, versionOf } from './state'
 import { findTable } from './tables'
 
 export { PLAIN }
+
+const FLOAT = /\\begin\{((?:sideways|wrap|long)?table\*?|threeparttable)\}[^]*?\\end\{\1\}/g
+/** 在这几处切开的一段。 */
+const cutAt = (from: number, to: number, at: number[]) => {
+  const all = [from, ...at.filter((x) => x > from && x < to).sort((a, b) => a - b), to]
+  return all.slice(1).map((end, i) => [all[i], end])
+}
 
 /** 含有整张表格的一段：表格按页面上的横线认，表前表后的文字另找。 */
 async function aroundTables(file: PdfFile, text: string, near?: number): Promise<Region[] | null> {
@@ -17,9 +25,16 @@ async function aroundTables(file: PdfFile, text: string, near?: number): Promise
   if (!seen.length) return null
   const index = await file.index
   const pages = new Set(seen.map((r) => r.page))
+  const far = (r: Region) => [...pages].every((p) => Math.abs(p - r.page) > 2)
+  const floats = [...text.matchAll(FLOAT)].map((m) => [m.index, m.index + m[0].length])
   let at = 0
   for (const t of [...tables, { start: text.length, end: text.length }]) {
-    seen.push(...(index.findTex(text.slice(at, t.start), seen[0].page) ?? []).filter((r) => pages.has(r.page)))
+    for (const [from, to] of cutAt(at, t.start, floats.flat())) {
+      const said = text.slice(from, to)
+      // 正文可能和浮动的表格不在一页；题注和表注跟着表格
+      const prose = words(plainTex(said)).length > 12 && !floats.some(([a, b]) => from >= a && to <= b)
+      seen.push(...(index.findTex(written(said), seen[0].page) ?? []).filter((r) => (prose ? !far(r) : pages.has(r.page))))
+    }
     at = t.end
   }
   return seen.sort((a, b) => a.page - b.page)
@@ -27,12 +42,119 @@ async function aroundTables(file: PdfFile, text: string, near?: number): Promise
 
 /** 源码位置得出的范围里没有几个字对得上，多半指到了别处。 */
 function astray(index: TextIndex, tex: string, regions: Region[]): boolean {
-  const own = new Set(words(plainTex(tex)).map((w) => w.t))
-  const there = regions.flatMap((r) => index.inside(r)).map((i) => index.words[i])
+  // 公式里的字母到处都有，不算
+  const real = (w: string) => w.length > 2 || /\p{Script=Han}/u.test(w)
+  const own = new Set(words(plainTex(tex)).map((w) => w.t).filter(real))
+  const there = regions.flatMap((r) => index.inside(r)).map((i) => index.words[i]).filter(real)
   return own.size >= 8 && there.length >= 8 && there.filter((w) => own.has(w)).length < 0.3 * there.length
 }
 
+const GREEK = new Map('alpha α beta β gamma γ delta δ epsilon ε varepsilon ε zeta ζ eta η theta θ vartheta θ iota ι kappa κ lambda λ mu μ nu ν xi ξ pi π rho ρ varrho ρ sigma σ varsigma σ tau τ upsilon υ phi φ varphi φ chi χ psi ψ omega ω'.match(/(\w+) (\S)/g)!.map((s) => s.split(' ') as [string, string]))
+/** 一条公式印出来的字母和数字。 */
+const signs = (tex: string) =>
+  unfolded(tex.replace(/(?<!\\)%[^\n]*/g, ''))
+    .replace(/\\(?:label|tag|[a-z]*ref|cite\w*|begin|end|[hv]space|color)\*?\s*(?:\[[^\]]*\])?\{[^{}]*\}/g, ' ')
+    .replace(/\\([a-zA-Z]+)/g, (_, n: string) => GREEK.get(n.toLowerCase()) ?? (/^(?:log|ln|exp|max|min|sup|inf|lim|sin|cos|tan|det|dim|arg|argmax|argmin|Pr)$/.test(n) ? n : ' '))
+const letters = (s: string) => [...s.normalize('NFKD').toLowerCase().replace(/ς/g, 'σ').replace(/ϵ/g, 'ε').replace(/[^\p{L}\p{N}]/gu, '')]
+/** 两处的字母和数字有多大一部分相同，不论先后；太短的分不出来。 */
+function alike(a: string[], b: string[]): number | null {
+  return a.length < 5 ? null : (2 * common(a, b)) / (a.length + b.length)
+}
+function common(a: string[], b: string[]): number {
+  const left = [...b]
+  return a.filter((c) => { const i = left.indexOf(c); return i >= 0 && left.splice(i, 1) }).length
+}
+
+/** 翻页时页眉、页脚也记在这几行名下；另起一行的公式名下还有它上面那行正文。 */
+function aside(index: TextIndex, tex: string, { page, x, y, w, h }: Rect): boolean {
+  if (y > 0.1 && y + h < 0.88) {
+    if (!DISPLAY.test(tex) || h > 0.03) return false
+    const own = new Set([...words(plainTex(tex)), ...words(written(tex))].map((t) => t.t))
+    const there = index.inside({ page, lines: [{ x0: x, y0: y, x1: x + w, y1: y + h }] }).map((i) => index.words[i])
+    const [prose, said] = [there.filter((t) => /\p{L}{4}|\p{Script=Han}/u.test(t)), letters(there.join(''))]
+    return prose.length > 0 && said.length > 5 && !prose.some((t) => own.has(t)) && common(said, letters(signs(tex))) < (prose.length > 2 ? 0.7 : 0.5) * said.length
+  }
+  const there = index.inside({ page, lines: [{ x0: x, y0: y - 0.004, x1: x + w, y1: y + h + 0.004 }] }).map((i) => index.words[i])
+  // 公式里的 max、log 也是自己的字
+  const own = new Set([...words(plainTex(tex)), ...words(tex)].map((t) => t.t))
+  return there.length > 0 && (there.length === 1 ? /^\d+$/.test(there[0]) : there.filter((t) => t.length > 2).length > 1) && !there.some((t) => own.has(t))
+}
+
+type Shift = { page: number; y: number }
+const shifted = (r: Rect, by: Shift | null) => (by ? { ...r, page: r.page + by.page, y: r.y + by.y } : r)
+
+/** 打开的 PDF 和重新排的可能差几行：拿旁边的几行正文，比它们实际印在哪里、源码位置说在哪里。有一行对得上就没有差，两行说的一样才算差。中间隔着插图时各行差得不一样多，公式就挑挪过去以后字母对得最齐的，fits 是对齐了多少。 */
+async function drift(index: TextIndex, whole: string, from: number, to: number, near: number | undefined, source: (from: number, to: number) => Promise<Rect[]>, fits: (by: Shift | null) => number | null): Promise<Shift | null> {
+  const rows = [...whole.matchAll(/[^\n]+/g)].map((m) => ({ at: m.index, end: m.index + m[0].length, text: m[0] }))
+  const prose = (l: { text: string }) => !/\\(?:begin|end|item|caption|[a-zA-Z]*section|\[|\])|\$\$|(?<!\\)&/.test(l.text) && words(plainTex(l.text)).filter((w) => w.t.length > 2).length > 5
+  const notes = [...whole.matchAll(FOOTNOTE)].map((m) => [m.index, m.index + m[0].length])
+  const [below, above] = [rows.filter((l) => l.at >= to && l.at < to + 2500), rows.filter((l) => l.end <= from && l.end > from - 2500).reverse()].map((ls) => ls.filter((l) => prose(l) && !notes.some(([a, b]) => l.at < b && l.end > a)).slice(0, 3))
+  const told: Shift[] = []
+  const agree = (a: Shift, b: Shift) => a.page === b.page && Math.abs(a.y - b.y) < 0.006
+  const zero = { page: 0, y: 0 }
+  const signed = fits(null) !== null
+  for (const l of [below[0], above[0], ...below.slice(1), ...above.slice(1)]) {
+    if (!l) continue
+    const hit = index.span(words(plainTex(l.text)).slice(0, 12).map((w) => w.t), near, 0.8)
+    if (!hit) continue
+    const [there] = index.strip(index.edge(hit.start), index.edge(hit.start, true))
+    if (!there) continue
+    const [line] = there.lines
+    // 段落跨了栏或页时，别的栏里也有它的几行，还会有整栏的大框
+    const said = (await source(l.at, l.end)).filter((r) => r.h < 1.8 * (line.y1 - line.y0) && line.x0 > r.x - 0.02 && line.x0 < r.x + r.w).sort((a, b) => a.page - b.page || a.y - b.y)[0]
+    if (!said) continue
+    const [page, y] = [there.page - said.page, line.y1 - said.y - said.h]
+    const by = !page && Math.abs(y) <= 0.006 ? zero : { page, y }
+    if (!signed && by === zero) return null
+    if (!signed && told.some((t) => agree(t, by))) return by
+    told.push(by)
+  }
+  if (!signed) return null
+  const all = [...told, zero].map((by) => ({ by, n: fits(by)!, near: told.filter((t) => agree(t, by)).length }))
+  const best = all.sort((a, b) => b.n + 0.04 * b.near - a.n - 0.04 * a.near)[0]
+  if (best.n > 0.8) return best.by === zero ? null : best.by
+  // 差在段落中间的，旁边几行都说不准：在这一页上下找字母对得最齐的地方，取离得最近的
+  const scan = [...new Set([0, ...told.map((t) => t.page)])].flatMap((page) => Array.from({ length: 361 }, (_, i) => ({ page, y: (i - 180) / 200 })).map((by) => ({ by, n: fits(by)!, far: Math.min(...[...told, zero].map((t) => (t.page === page ? Math.abs(t.y - by.y) : 1))) })))
+  const top = Math.max(...scan.map((x) => x.n))
+  if (top > 0.75 && top > best.n + 0.1) {
+    const [at] = scan.filter((x) => x.n > top - 0.03).sort((a, b) => a.far - b.far)
+    // 上下挪一点都对得上，取中间
+    const same = scan.filter((x) => x.by.page === at.by.page && x.n > top - 0.03 && Math.abs(x.by.y - at.by.y) < 0.02)
+    return { page: at.by.page, y: (same[0].by.y + same.at(-1)!.by.y) / 2 }
+  }
+  if (best.n > 0.6) return best.by === zero ? null : best.by
+  return told.includes(zero) ? null : (told.find((t) => told.filter((x) => agree(t, x)).length > 1) ?? null)
+}
+
 const tokensOf = (file: string, text: string) => (file === PLAIN ? words(text).map((w) => w.t) : null)
+
+/** 整段是一条另起一行的公式。 */
+const DISPLAY = /^\s*(?:\\begin\s*\{(?:equation|align|gather|multline|eqnarray|displaymath|flalign|alignat)\*?\}|\\\[|\$\$)/
+
+const GRAPHICS = /\\includegraphics\*?\s*(?:\[[^\]]*\]\s*)?\{[^{}]*\}/g
+/** 整段说的就是图，不是夹着图的正文。 */
+const FRAMED = /^\s*(?:%[^\n]*\n\s*)*\\(?:begin\s*\{(?:[a-zA-Z]*figure|sub|minipage|center)|includegraphics|centering|[hv]space|resizebox|scalebox|adjustbox|setlength)/
+
+/** 留在页面里的部分。图按原来的大小记的，会伸到页面外面，有别的就不要它。 */
+function onPage(rects: Rect[]): Rect[] {
+  const good = rects.filter((r) => r.x > -0.02 && r.y > -0.02 && r.x + r.w < 1.02 && r.y + r.h < 1.02)
+  if (good.length) return good
+  return rects.flatMap((r) => {
+    const [x, y] = [Math.max(0, r.x), Math.max(0, r.y)]
+    const [w, h] = [Math.min(1, r.x + r.w) - x, Math.min(1, r.y + r.h) - y]
+    return w > 0 && h > 0 ? [{ ...r, x, y, w, h }] : []
+  })
+}
+
+/** 图的下边不切到挨着它的图注，也不切掉图里最下面的字。 */
+function trimmed(p: Rect, index: TextIndex): Rect {
+  const cut = index.pages[p.page - 1].items.filter((it) => it.str.trim() && it.y < p.y + p.h - 0.0005 && it.y + it.h > p.y + p.h && it.y > p.y + 0.6 * p.h && it.x < p.x + p.w && it.x + it.w > p.x)
+  const [own, other] = [cut.filter((it) => inner(it, p)), cut.filter((it) => !inner(it, p))]
+  if (other.length) return { ...p, h: Math.min(...other.map((it) => it.y)) - p.y }
+  return own.length ? { ...p, h: Math.max(...own.map((it) => it.y + it.h)) - p.y } : p
+}
+/** 大半在图里面的短标注。 */
+const inner = (it: { x: number; y: number; w: number; h: number }, p: Rect) => p.y + p.h - it.y > 0.5 * it.h && it.x > p.x - 0.005 && it.x + it.w < p.x + p.w + 0.005 && it.w < 0.4 * p.w
 
 /** 一处修改在旧版或新版 PDF 中的位置。 */
 export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean): Promise<Region[]> {
@@ -46,7 +168,8 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   const text = replaced ? c.candidates[c.chosen] : c.original
   const find = (s: string) => {
     const t = tokensOf(c.file, s)
-    return t ? index.find(t, near) : index.findTex(s, near)
+    // 换成图的，项目的编号一起换
+    return t ? index.find(t, near) : index.findTex(written(s), near, pictured(c))
   }
   if (c.file !== PLAIN) {
     const tables = await aroundTables(file, text, near)
@@ -55,28 +178,51 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   const target = printed?.version.id ?? v.id
   const others = v.changes.filter((x) => x.file === c.file && x.offset < c.offset && x.chosen >= 0)
   const start = printed ? c.offset : c.offset + others.reduce((n, x) => n + x.candidates[x.chosen].length - x.original.length, 0)
-  // 不是由批注产生的短句可能重复出现，先由源码位置得出在哪一页
-  if (!near && c.file !== PLAIN && text.trim() && words(plainTex(text)).length < 9)
-    near = (await window.api.sourceRects(doc.id, target, c.file, start, start + text.trimEnd().length, file.sizes[0], file.sha).catch(() => []))[0]?.page
-  if (!near && c.file !== PLAIN) near = index.guess(words(plainTex(text)).map((w) => w.t))
+  const source = (from: number, to: number, size: [number, number]) => window.api.sourceRects(doc.id, target, c.file, start + from, start + to, size, file.sha).catch(() => [] as Rect[])
+  if (c.file !== PLAIN && FRAMED.test(text)) {
+    // 图照页面上画着的取：左下角和源码位置对得上的那张
+    const shots: Rect[] = []
+    const code = text.replace(/(?<!\\)%[^\n]*/g, (m) => ' '.repeat(m.length))
+    for (const m of [...code.matchAll(GRAPHICS)].slice(0, 12)) {
+      const rects = await source(m.index, m.index + m[0].length, file.sizes[(near ?? 1) - 1] ?? file.sizes[0])
+      for (const n of new Set(rects.map((r) => r.page))) {
+        const [pw, ph] = file.sizes[n - 1] ?? file.sizes[0]
+        const near = (await picturesOf(file, n)).flatMap((p) => rects.filter((r) => r.page === n && Math.abs(p.x - r.x) * pw < 3).map((r) => ({ p, r })))
+        const exact = near.filter(({ p, r }) => Math.abs(p.y + p.h - r.y - r.h) * ph < 3)
+        // 和旁边的字居中对齐的，上下挪过
+        const off = ({ p, r }: { p: Rect; r: Rect }) => Math.abs(p.y + p.h / 2 - r.y - r.h / 2)
+        const own = (exact.length ? exact : near.filter((x) => off(x) < x.r.h / 2).sort((a, b) => off(a) - off(b)).slice(0, 1)).map((x) => x.p)
+        shots.push(...own.filter((p) => !shots.some((q) => q.page === p.page && q.x === p.x && q.y === p.y)))
+      }
+    }
+    if (shots.length) {
+      // 图注可能在图的上面、下面或两张图之间，各找各的
+      const said = code.split(GRAPHICS).flatMap((s) => (words(plainTex(s)).length ? (index.findTex(s, shots[0].page, true) ?? []) : [])).filter((r) => shots.some((p) => p.page === r.page))
+      return [...said, ...onPage(shots.map((p) => trimmed(p, index))).flatMap((r) => rectsToRegions([r]))].sort((a, b) => a.page - b.page)
+    }
+  }
+  // 不是由批注产生的短句可能重复出现，标题在目录里也有，先由源码位置得出在哪一页
+  if (!near && c.file !== PLAIN && text.trim() && (words(plainTex(text)).length < 9 || heading(text)))
+    near = (await source(0, text.trimEnd().length, file.sizes[0]))[0]?.page
+  if (!near && c.file !== PLAIN) near = index.guess(words(plainTex(written(text))).map((w) => w.t))
   const found = find(text)
   if (found && called(c)) {
     // 自定义的排版命令，正文里找得到的往往只是标题或注，整块的范围由源码位置得出
     const near = (r: Rect) => found.some((f) => Math.abs(f.page - r.page) < 2)
-    const rects = await window.api.sourceRects(doc.id, target, c.file, start, start + text.trimEnd().length, file.sizes[found[0].page - 1], file.sha).catch(() => [])
+    const rects = onPage(await source(0, text.trimEnd().length, file.sizes[found[0].page - 1]))
     return [...found, ...rectsToRegions(rects.filter(near))].sort((a, b) => a.page - b.page)
   }
   if (found) return snap(file, found).catch(() => found)
   if (replaced && !text.trim()) {
     // 删除的内容在新版中没有实体，标出接续处
-    const source = await window.api.readSource(doc.id, target, c.file)
+    const whole = await window.api.readSource(doc.id, target, c.file)
     // 删在段末时标在前一句之后，其余标在后一句之前
-    const before = /^\s*(\n\s*\n|$)/.test(source.slice(start)) ? find(source.slice(Math.max(0, start - 200), start).split(/\n\s*\n/).at(-1)!)?.at(-1) : null
+    const before = /^\s*(\n\s*\n|$)/.test(whole.slice(start)) ? find(whole.slice(Math.max(0, start - 200), start).split(/\n\s*\n/).at(-1)!)?.at(-1) : null
     if (before) {
       const l = before.lines.at(-1)!
       return [{ page: before.page, lines: [{ ...l, x0: l.x1 + 0.003, x1: l.x1 + 0.006 }] }]
     }
-    const after = find(source.slice(start, start + 400))
+    const after = find(whole.slice(start, start + 400))
     if (after) {
       const l = after[0].lines[0]
       return [{ page: after[0].page, lines: [{ ...l, x0: l.x0 - 0.007, x1: l.x0 - 0.004 }] }]
@@ -89,7 +235,19 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
       marked = area.flatMap((a) => a.rects)
   }
   const size = file.sizes[(near ?? 1) - 1] ?? file.sizes[0]
-  const rects = await window.api.sourceRects(doc.id, target, c.file, start, start + text.trimEnd().length, size, file.sha).catch(() => [] as Rect[])
+  const own = await source(0, text.trimEnd().length, size)
+  const said = DISPLAY.test(text) ? letters(signs(text)) : []
+  const fits = (by: Shift | null) => {
+    const lines = own.map((r) => shifted(r, by)).filter((r) => index.pages[r.page - 1] && !aside(index, text, r))
+    const there = new Set(lines.flatMap((r) => index.inside({ page: r.page, lines: [{ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h }] })))
+    return alike(said, letters([...there].map((i) => index.words[i]).join('')))
+  }
+  const by = printed && own.length ? await drift(index, await window.api.readSource(doc.id, target, c.file), start, start + text.length, near, (from, to) => source(from - start, to - start, size), fits) : null
+  const told = own.map((r) => shifted(r, by))
+  // 一条公式只在一处；翻页时上一页里别的公式也记在这几行名下
+  const single = words(plainTex(text)).length < 9
+  const kept = onPage(told).filter((r) => !aside(index, text, r) && !(single && r.page < told[0].page))
+  const rects = kept.length ? kept : onPage(told)
   // 所选区域比源码行的范围更准，但修改可能不在批注处
   const close = (a: Rect, b: Rect) => a.page === b.page && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > -0.02
   if (marked.length && (!rects.length || marked.some((a) => rects.some((b) => close(a, b))))) return rectsToRegions(marked)
@@ -104,7 +262,12 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
     }
   }
   const guessed = [...pages.values()].flatMap((r) => rectsToRegions([r]))
-  if (guessed.length && !astray(index, text, guessed)) return guessed
+  if (guessed.length && !astray(index, text, guessed)) {
+    // 只有一两个词的标题，不连编号和后面的空白一起框
+    const few = c.file === PLAIN || pictured(c) ? [] : words(plainTex(text)).map((w) => w.t)
+    const own = few.length < 3 ? index.within(guessed, few) : null
+    return own ? snap(file, own).catch(() => own) : guessed
+  }
   return side === 'new' ? [] : rectsToRegions(notes.flatMap(textRects))
 }
 
@@ -126,7 +289,7 @@ export function placed(doc: Doc, v: Version, c: Change, file: PdfFile, side: Sid
   let p = looking.get(id)
   if (!p) {
     p = locateChange(doc, v, c, file, side, patched)
-      .then((rs) => (rs.length && pictured(c) ? enclose(file, rs) : rs))
+      .then((rs) => (rs.length && pictured(c) ? enclose(file, rs, !/(^|[^\\])&/.test([c.original, ...c.candidates].join('\n'))) : rs))
       .then((rs) => {
         // 没找到的下次再找：SyncTeX 可能还没有生成
         if (rs.length) known.set(id, rs)

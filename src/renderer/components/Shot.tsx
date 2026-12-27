@@ -82,15 +82,16 @@ function Piece({ file, region, marks, tone, scale }: Omit<Props, 'regions' | 'ov
 }
 
 /** 旧版面上，把第 k 块换成新的样子。 */
-export function Swap({ doc, v, c, inner, k, scale, size: [pw, ph], place, ready }: { doc: Doc; v: Version; c: Change; inner: Change[]; k: number; scale: number; size: [number, number]; place?: (rs: Region[]) => Region[]; ready: () => void }) {
+export function Swap({ doc, v, c, inner, k, scale, size: [pw, ph], place, tall = 0, ready }: { doc: Doc; v: Version; c: Change; inner: Change[]; k: number; scale: number; size: [number, number]; place?: (rs: Region[]) => Region[]; tall?: number; ready: () => void }) {
   const figure = useFigure(doc, v, c, c.chosen)
   useEffect(() => void (figure && ready()), [figure])
   const at = figure?.before[k]
   const l = at && (place?.([at])[0] ?? at).lines[0]
   if (!figure || !l) return null
-  const { regions, fit } = fitting(figure, k)
+  const { regions, fit } = fitting(figure, k, tall)
+  const [left, right] = figure.room[k]
   return (
-    <div className="crop" style={{ left: `${l.x0 * 100}%`, top: `${l.y0 * 100}%`, width: (l.x1 - l.x0) * pw * scale, height: (l.y1 - l.y0) * ph * scale }}>
+    <div className={`crop ${left < right ? 'flush' : ''}`} style={{ left: `${l.x0 * 100}%`, top: `${l.y0 * 100}%`, width: (l.x1 - l.x0) * pw * scale, height: ((l.y1 - l.y0) * ph + tall) * scale }}>
       <Shot file={figure.fresh} regions={regions} marks={figure.added} tone="add" scale={scale * fit} over={(r) => inner.map((x) => <Inner key={x.id} doc={doc} v={v} c={x} region={r} />)} />
     </div>
   )

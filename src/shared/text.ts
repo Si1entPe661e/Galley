@@ -26,11 +26,28 @@ export function words(text: string): Token[] {
 const blank = (s: string) => s.replace(/[^\n]/g, ' ')
 const MATH_ENV = 'equation|align|gather|multline|eqnarray|displaymath|math|flalign|alignat|tikzpicture'
 
+/** 一条脚注，印在页脚，不在这段话里。 */
+export const FOOTNOTE = /\\footnote(?:text)?\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*\}/g
+/** 一处公式，行内的和单独成行的。 */
+export const MATH = /(?<!\\)\$\$[^]*?\$\$|(?<!\\)\$(?:\\.|[^$\\])*\$|\\\((?:[^\\]|\\[^)])*\\\)|\\\[(?:[^\\]|\\[^\]])*\\\]|\\begin\{((?:equation|align|gather|multline|eqnarray|displaymath|math|flalign|alignat)\*?)\}[^]*?\\end\{\1\}/g
+/** 网址，里面的符号照原样印。 */
+export const ADDRESS = /\\(?:url|nolinkurl|path|href)\*?\s*\{[^{}]*\}/g
+const COMMENT = /(\\(?:url|nolinkurl|path|href)\*?\s*\{[^{}]*\}|\\verb\*?([^\w\s*])[^\n]*?\2)|(?<!\\)((?:\\\\)*)%[^\n]*(\n[ \t]*(?:\n\s*)?)?/g
+/** 去掉注释：连同行末的换行；后面空着一行的，仍旧另起一段。 */
+export const uncommented = (s: string) => s.replace(COMMENT, (_, kept: string | undefined, __, before = '', after = '') => kept ?? before + (/\n[^]*\n/.test(after) ? '\n\n' : ''))
+/** 图的替代文字，不印出来。 */
+export const ALT = /\\Description\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]|\{[^{}]*\})*\}/g
+/** 设置长度、计数，后面两个参数都不印。 */
+export const SETTING = /\\(?:set|addto)(?:length|counter)\*?\s*(?:\{[^{}]*\}|\\[a-zA-Z]+)\s*\{[^{}]*\}/g
+/** 整段就是一条脚注。 */
+export const footed = (tex: string) => /^\\footnote/.test(tex.trimStart()) && !tex.replace(FOOTNOTE, '').trim()
+
 /** 去掉 TeX 标记，只留正文；输出与输入等长，偏移量可以直接对应。 */
 export function plainTex(tex: string): string {
   let s = tex
-  s = s.replace(/(^|[^\\])(%[^\n]*)/g, (_, a: string, b: string) => a + blank(b))
+  s = s.replace(/(\\(?:url|nolinkurl|path|href)\*?\s*\{[^{}]*\})|(^|[^\\])(%[^\n]*)/g, (_, kept: string | undefined, a: string, b: string) => kept ?? a + blank(b))
   s = s.replace(new RegExp(`\\\\begin\\{(${MATH_ENV})\\*?\\}[\\s\\S]*?\\\\end\\{\\1\\*?\\}`, 'g'), blank)
+  s = s.replace(SETTING, blank)
   const math = (m: string) => m.replace(/\\[a-zA-Z]+/g, blank).replace(/[^0-9\n]/g, ' ')
   s = s.replace(/\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]/g, blank)
   s = s.replace(/(?<!\\)\$(?:\\.|[^$\\])*\$|\\\([\s\S]*?\\\)/g, math)
@@ -38,7 +55,8 @@ export function plainTex(tex: string): string {
     /\\(?:[a-zA-Z]*cite[a-zA-Z]*|[a-zA-Z]*ref|label|input|include|includegraphics|bibliography|bibliographystyle|usepackage|documentclass|vspace|hspace|setlength|url|begin|end)\*?(?:\s*\[[^\]]*\])*\s*\{[^{}]*\}/g,
     blank
   )
-  s = s.replace(/\\footnote\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g, blank)
+  if (!footed(s)) s = s.replace(FOOTNOTE, blank)
+  s = s.replace(ALT, blank)
   s = s.replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, blank)
   s = s.replace(/\\[^a-zA-Z]/g, '  ')
   return s.replace(/[{}~&#^_]/g, ' ')
@@ -167,7 +185,7 @@ export function counterpart(needle: string[], i: number, a: Marked, b: Marked): 
 export type DiffPart = { kind: 'same' | 'add' | 'del'; text: string }
 
 const PIECE =
-  /(?<!\\)\$(?:\\.|[^$\\])*\$|\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}|\\[a-zA-Z]+\*?|\\.|\s+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{N}\p{M}’'-])+|[\s\S]/gu
+  /(?<!\\)\$(?:\\.|[^$\\])*\$|\\\((?:[^\\]|\\[^)])*\\\)|\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}|\\(?:url|nolinkurl|path)\*?\s*\{[^{}]*\}|\\[a-zA-Z]+\*?|\\[^]|\s+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{N}\p{M}’'-])+|[\s\S]/gu
 
 export function pieces(s: string): string[] {
   return s.match(PIECE) ?? []
@@ -321,4 +339,19 @@ export function restoreEscapes(s: string, original = ''): string {
     .replace(/[\b](?=[a-zA-Z])/g, '\\b')
     .replace(/\f(?=[a-zA-Z])/g, '\\f')
     .replace(/\r(?=[a-zA-Z])/g, '\\r')
+}
+
+/** a 中每个词对应 b 的第几个，没有则为 -1。 */
+export function lcs(a: string[], b: string[]): number[] {
+  const w = b.length + 1
+  const L = new Uint16Array((a.length + 1) * w)
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--) L[i * w + j] = a[i] === b[j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1])
+  const out = a.map(() => -1)
+  for (let i = 0, j = 0; i < a.length && j < b.length; ) {
+    if (a[i] === b[j]) out[i++] = j++
+    else if (L[(i + 1) * w + j] >= L[i * w + j + 1]) i++
+    else j++
+  }
+  return out
 }

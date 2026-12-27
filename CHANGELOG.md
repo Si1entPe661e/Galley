@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- When a change needs more room than the old text had, such as a longer sentence, a new equation or an extra table row, the text below moves down and the change appears at its normal size. Before, it was shrunk to fit
+- Edits that only change the formatting, such as a word set in bold, show in After. Before, the page looked the same
+- Commands you define yourself, such as `\newcommand{\risk}`, are typeset like the rest of the formula in After, in the options and in the list of changes. Before, their source code showed through
+- Quotation marks, line breaks, web addresses and comments in the TeX read normally in the options and in the list of changes
+- The box around a changed figure fits the figure on the page. It used to be too big, or missing, for PDF figures that were scaled down in the text
+- The box around a changed table takes in all of it, also when the table has no line at the top or text runs beside it
+- A sentence that goes on in the next column, after a figure or after an equation is marked as one, and page numbers and footnotes in between are left out
+- Equations are marked in the right place in a PDF that was made on another computer, such as one from arXiv
+- Changes to a footnote are marked at the bottom of the page, where the footnote is, and the footnote keeps its number
+- Rewritten headings and titles stay bold, italic or centered, and use the blank space beside them before they get smaller
+- A replaced sentence no longer cuts off the bottoms of the letters in the line above it
+- A citation Codex adds appears the way it's printed as soon as the new PDF is ready, instead of as its key
+- Lists are shown as they print, with their bullets and numbers
+- In After, hats and other marks drawn over symbols are no longer missing, and an equation taken out of a sentence is crossed out like the words around it
+- A change that only sets a length, such as the space between paragraphs, is shown as a layout change. Before, its numbers were printed over the page
+- A paper that was just opening when macOS switched between light and dark sometimes kept the old page color. It follows the switch now
+
 ## 0.7.2 - 2026-12-26
 
 - Read a paper in your own language. Choose your native language under Get Started or in Settings → General, and a Translate button appears above papers written in another one. The translation goes below each paragraph, takes the place of the text, or sits on a second page beside the original. Equations, figures and tables stay as they are

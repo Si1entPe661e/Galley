@@ -367,6 +367,8 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .pane.pointing .textLayer, .pane.pointing .textLayer span { cursor: pointer; }
 
 .page svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+/* 公式里的帽子、根号照公式自己的大小 */
+.page .katex svg { inset: auto; height: inherit; overflow: hidden; }
 .notes { mix-blend-mode: multiply; }
 @media (prefers-color-scheme: dark) { .notes { mix-blend-mode: normal; } }
 /* 不认识的颜色也当黄色 */
@@ -481,11 +483,29 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 :is(.patch .add, .told [data-change]) { color: color-mix(in oklab, var(--tint) 78%, var(--ink)); }
 @media (prefers-color-scheme: dark) { :is(.patch .add, .told [data-change]) { color: color-mix(in oklab, var(--tint) 62%, var(--ink)); } }
 .patch .del { color: color-mix(in srgb, var(--ink) 48%, var(--paper)); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--ink) 55%, var(--paper)); text-decoration-thickness: 0.055em; }
+/* 删除线画不进公式里 */
+.patch .del .katex { background: linear-gradient(color-mix(in srgb, var(--ink) 55%, var(--paper)) 0 0) 0 60% / 100% 0.055em no-repeat; }
 .patch .del + .add { margin-left: 0.16em; }
 .patch b { font-weight: inherit; }
+.tb { font-weight: bold; }
+.patch.tm { text-align: center; hyphens: manual; }
+.patch.eased::first-line { word-spacing: -0.12em; }
+.patch b.tb { font-weight: bold; }
+.ti { font-style: italic; }
+.tc { font-variant-caps: small-caps; }
+.tt { font-family: var(--mono); font-size: 0.88em; }
+.ts { font-family: var(--sans); }
+.tu { text-decoration: underline; text-underline-offset: 0.14em; }
+.tn { font-size: 0.86em; }
+.tex .th { font-weight: 600; }
+:is(.patch, .tex) sup { font-size: 0.7em; line-height: 0; }
+.tp { font-size: 0.7em; line-height: 0; vertical-align: super; }
+.tq { font-size: 0.7em; line-height: 0; vertical-align: sub; }
+.patch .bullet { display: none; }
 .patch .command { display: none; }
 .patch .cite { color: var(--label-2); }
 .patch .katex { font-size: 1em; }
+.patch .katex-base { margin-block: -0.5em; }
 .pane.area .patch { pointer-events: none; }
 .pane.pointing .patch { cursor: pointer; }
 /* 译文 */
@@ -521,6 +541,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .lookup:active { transform: scale(0.94); }
 .lookup:disabled { opacity: 1; }
 .crop { position: absolute; display: grid; place-items: center; pointer-events: none; }
+.crop.flush { justify-items: start; }
 .crop:not(:empty) { background: var(--paper); }
 .piece { position: relative; width: fit-content; }
 .piece > div { overflow: hidden; }

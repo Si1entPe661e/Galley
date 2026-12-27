@@ -5,15 +5,20 @@ import { type PdfFile, type Region, INK, inkOf } from './pdf'
 
 type Box = Region['lines'][number]
 
-const found = new WeakMap<PdfFile, Map<number, Promise<Box[]>>>()
+const found = new WeakMap<PdfFile, Map<number, Promise<Ruled>>>()
+
+/** 一页上的细横线，和每两条左右对齐的横线之间的各块。 */
+interface Ruled {
+  rules: Box[]
+  boxes: Box[]
+}
 
 /** 横线至少多长、最多多粗，单位 pt。 */
 const LONG = 48
 const THICK = 3
 
-/** 一页上可能是表格的各块：每两条左右对齐的横线之间。 */
-function boxesOf(file: PdfFile, page: number): Promise<Box[]> {
-  const pages = found.get(file) ?? new Map<number, Promise<Box[]>>()
+function ruledOf(file: PdfFile, page: number): Promise<Ruled> {
+  const pages = found.get(file) ?? new Map<number, Promise<Ruled>>()
   found.set(file, pages)
   let p = pages.get(page)
   if (!p) {
@@ -33,12 +38,14 @@ function boxesOf(file: PdfFile, page: number): Promise<Box[]> {
           from = -1
         }
       const thin = rules.filter((r) => r.y1 - r.y0 < THICK * INK)
-      return thin.flatMap((a, i) =>
+      const box = (a: (typeof thin)[number], b = a) => ({ x0: Math.min(a.x0, b.x0) / width, x1: Math.max(a.x1, b.x1) / width, y0: a.y0 / height, y1: (b.y1 + 1) / height })
+      const boxes = thin.flatMap((a, i) =>
         thin
           .slice(i + 1)
           .filter((b) => b.y0 - a.y1 > 6 * INK && Math.abs(a.x0 - b.x0) < 2 * INK && Math.abs(a.x1 - b.x1) < 2 * INK)
-          .map((b) => ({ x0: Math.min(a.x0, b.x0) / width, x1: Math.max(a.x1, b.x1) / width, y0: a.y0 / height, y1: (b.y1 + 1) / height }))
+          .map((b) => box(a, b))
       )
+      return { rules: thin.map((r) => box(r)), boxes }
     })()
     pages.set(page, p)
   }
@@ -89,13 +96,26 @@ export async function findTable(file: PdfFile, { words: needle, once }: Pick<Sou
   const most = Math.max(...shares.map((s) => s.share))
   const pages = shares.filter((s) => s.share > 0.2 && s.share > most * 0.6).sort((a, b) => b.share - a.share || Math.abs(a.page - (near ?? a.page)) - Math.abs(b.page - (near ?? b.page))).slice(0, 5)
   const inside = async (page: number) =>
-    (await boxesOf(file, page)).map((box) => ({ page, box, list: index.inside({ page, lines: [box] }).map((i) => index.words[i]) })).filter((x) => x.list.length > 2)
-  let best: { page: number; box: Box; list: string[]; score: number } | null = null
+    (await ruledOf(file, page)).boxes.map((box) => ({ page, box, list: index.inside({ page, lines: [box] }).map((i) => index.words[i]) })).filter((x) => x.list.length > 2)
+  type Found = { page: number; box: Box; list: string[]; score: number }
+  let best = null as Found | null
   for (const { page } of pages)
     for (const x of await inside(page)) {
       const score = alike(x.list)
       if (score > (best?.score ?? 0)) best = { ...x, score }
     }
+  // 没有几条横线的，凭里面的字找
+  const hit = (best?.score ?? 0) < 0.8 ? index.span(needle, best ? undefined : near) : null
+  if (hit) {
+    const rs = index.strip(index.edge(hit.start), index.edge(hit.end - 1, true))
+    const lines = rs.flatMap((r) => r.lines)
+    if (rs.every((r) => r.page === rs[0].page) && lines.length > 1) {
+      const box = { x0: Math.min(...lines.map((l) => l.x0)), x1: Math.max(...lines.map((l) => l.x1)), y0: Math.min(...lines.map((l) => l.y0)), y1: Math.max(...lines.map((l) => l.y1)) }
+      const list = index.inside({ page: rs[0].page, lines: [box] }).map((i) => index.words[i])
+      const score = alike(list)
+      if (score > (best?.score ?? 0) + 0.05) best = { page: rs[0].page, box, list, score }
+    }
+  }
   if (!best) return null
   // 表头经过宏改写时和源码对不上，凭同宽的横线补进来
   const core = best
@@ -105,6 +125,27 @@ export async function findTable(file: PdfFile, { words: needle, once }: Pick<Sou
     if (Math.abs(a.x0 - b.x0) + Math.abs(a.x1 - b.x1) > 0.01 || b.y0 > a.y0 || b.y1 < a.y1 || b.y1 - b.y0 <= best.box.y1 - best.box.y0) continue
     if (BETWEEN.test(text(x.page, b.y0, a.y0, a)) || BETWEEN.test(text(x.page, a.y1, b.y1, a))) continue
     if (alike(x.list) > core.score - LESS) best = { ...x, score: core.score }
+  }
+  // 缺了顶线，或者横线只画在几列下面的：往外一条线、一行字地扩，越扩越像才算
+  if (best.score < 0.985) {
+    let now: Found = best
+    const { page } = best
+    const { rules } = await ruledOf(file, page)
+    const rows = index.pages[page - 1].items.filter((it) => it.str.trim()).map((it) => ({ x0: it.x, x1: it.x + it.w, y0: it.y, y1: it.y + it.h }))
+    for (let step = 0; step < 30; step++) {
+      const { box, score } = now
+      const outside = (l: Box) => l.y0 < box.y0 - 0.001 || l.y1 > box.y1 + 0.001 || l.x0 < box.x0 - 0.004 || l.x1 > box.x1 + 0.004
+      const beside = (l: Box, far: number) => l.y0 < box.y1 + far && l.y1 > box.y0 - far && Math.min(l.x1, box.x1) - Math.max(l.x0, box.x0) > Math.min(0.6 * Math.min(l.x1 - l.x0, box.x1 - box.x0), 0.015)
+      const wider = [...rules.filter((l) => outside(l) && beside(l, 0.12)), ...rows.filter((l) => outside(l) && beside(l, 0.012))].map((l) => {
+        const next = { x0: Math.min(box.x0, l.x0), x1: Math.max(box.x1, l.x1), y0: Math.min(box.y0, l.y0), y1: Math.max(box.y1, l.y1) }
+        const list = index.inside({ page, lines: [next] }).map((i) => index.words[i])
+        return { page, box: next, list, score: alike(list) }
+      })
+      const top = wider.reduce<Found>((a, b) => (b.score > a.score + 0.004 ? b : a), now)
+      if (top.score <= score) break
+      now = top
+    }
+    best = now
   }
   const out: Region[] = [{ page: best.page, lines: [best.box] }]
   // 长表续在前后页上

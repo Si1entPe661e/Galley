@@ -9,7 +9,7 @@ import { useTitles } from '../captions'
 import { Icon } from '../icon'
 import { defines, pictured, useFigure, usePreviews, waiting } from '../figure'
 import { PLAIN } from '../locate'
-import { labelsOf, learn } from '../marks'
+import { labelsOf, learn, legible } from '../marks'
 import { awake } from '../motion'
 import type { PdfFile } from '../pdf'
 import { attempt, comparisonOf, get, namesOf, partway, set, sourcesOf, stepChange, tintOf, useApp } from '../state'
@@ -36,11 +36,12 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
 
   const comment = beside(askedOf(version, change.annotationIds)) || change.note
   const place = useTitles(doc, version, [change])(change)
-  const parts = useMemo(() => change.candidates.map((c) => diff(change.original, c)), [change.original, change.candidates])
-  const focus = peek ?? change.chosen
-  const original = focus >= 0 && parts[focus] ? parts[focus].filter((p) => p.kind !== 'add') : [{ kind: 'same' as const, text: change.original }]
   // 命令的定义照原样显示
   const raw = change.file === PLAIN || defines(change)
+  const read = raw ? (s: string) => s : legible
+  const parts = useMemo(() => change.candidates.map((c) => diff(read(change.original), read(c))), [change.original, change.candidates])
+  const focus = peek ?? change.chosen
+  const original = focus >= 0 && parts[focus] ? parts[focus].filter((p) => p.kind !== 'add') : [{ kind: 'same' as const, text: read(change.original) }]
 
   // 表格、公式一类的看排好的样子，不看源码
   const drawn = pictured(change)
@@ -55,7 +56,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
     let live = true
     if (!raw)
       void file.index.then((index) => {
-        learn(file, index, change.original)
+        learn(file, index, legible(change.original))
         if (live) setLabels(new Map(labelsOf(file)))
       })
     return () => void (live = false)

@@ -1,4 +1,5 @@
 import type { Language } from './i18n'
+import type { Macros } from './macros'
 import type { CommandName } from './shortcuts'
 /** 页面坐标统一用 0–1 的比例，原点在左上角。 */
 export interface Rect {
@@ -470,6 +471,8 @@ export interface Api {
   readSource(docId: string, versionId: string, file: string): Promise<string>
   /** 这个版本的源码里，各处所在的表或图的标题。 */
   captions(docId: string, versionId: string, spans: Span[]): Promise<(string | null)[]>
+  /** 论文自己定义的命令。 */
+  macros(docId: string, versionId: string): Promise<Macros>
   setPlainText(docId: string, text: string): Promise<void>
   /** groups 是它正好属于的几组，不给时不变。 */
   addAnnotation(docId: string, versionId: string, a: NewAnnotation, groups?: string[]): Promise<string>

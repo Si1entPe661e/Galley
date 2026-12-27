@@ -11,6 +11,7 @@ import { folded, keyOf, lineOf, rounds } from '../shared/tree'
 import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
 import { partial } from '../shared/partial'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
+import { type Macros, macrosOf } from '../shared/macros'
 import { Captions } from './captions'
 import { type Codex, Stopped, type Stream, message } from './codex'
 import { ODD, type Rewrite, Stale, absent, decode, encode, fit, readTex, rewrite, strays } from './disk'
@@ -847,6 +848,23 @@ export class Docs extends EventEmitter {
     if (this.titles?.key !== key) this.titles = { key, captions: new Captions(e.doc.main, await e.store.texts(v)) }
     const { captions } = this.titles
     return spans.map((s) => captions.of(s))
+  }
+
+  private defined: { key: string; macros: Macros } | null = null
+
+  /** 论文自己定义的命令，显示公式时要用。 */
+  async macros(id: string, versionId: string): Promise<Macros> {
+    const e = this.entry(id)
+    const v = e.doc.versions.find((x) => x.id === versionId) ?? e.doc.versions[0]
+    if (!e.doc.main || !v) return {}
+    // 修改前的那一版里有、这一版里删掉了的，也还要认得
+    const list = [e.doc.versions.find((x) => x.id === v.parentId), v].filter((x) => !!x)
+    const key = list.map((x) => Object.values(x.sources).join()).join('\n')
+    if (this.defined?.key !== key) {
+      const all = await Promise.all(list.map((x) => e.store.texts(x).then(macrosOf)))
+      this.defined = { key, macros: Object.assign({}, ...all) }
+    }
+    return this.defined.macros
   }
 
   // 批注

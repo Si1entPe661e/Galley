@@ -143,7 +143,7 @@ const translated = (text, language) =>
       })
     : `${language}: ${text}`
 
-function answer(text) {
+function answer(text, plan) {
   const into = /^Translate (?:the selected text )?into (.+)\./.exec(text)
   if (into && text.includes('<selected>')) return { text: translated(/<selected>\n([\s\S]*)\n<\/selected>/.exec(text)[1], into[1]) }
   if (into) return { sentences: [...text.matchAll(/^(\d+): (.*?)(?: \((?:⟦\d+⟧ = .*)\))?$/gm)].map(([, n, s]) => ({ number: Number(n), text: translated(s, into[1]) })) }
@@ -170,6 +170,13 @@ function answer(text) {
     return out
   }
   const files = [...text.matchAll(/<file path="([^"]+)">\n([\s\S]*?)\n<\/file>/g)]
+  // 怎么改已经写好了：长论文先分工，再各写自己那几个文件
+  const next = process.env.ZHUPI_DATA && join(process.env.ZHUPI_DATA, 'next.json')
+  if (next && existsSync(next)) {
+    const all = JSON.parse(readFileSync(next, 'utf8'))
+    if (plan) return { decisions: '', files: [...new Set(all.edits.map((x) => x.file))] }
+    return { ...all, edits: all.edits.filter((x) => files.some((f) => f[1] === x.file)) }
+  }
   const edits = []
   const replies = []
   const wide = broad(text, files)
@@ -273,7 +280,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     note('item/reasoning/summaryTextDelta', { itemId: 'r', summaryIndex: 0, delta: '**Weighing the opening' })
     note('item/reasoning/summaryTextDelta', { itemId: 'r', summaryIndex: 0, delta: ' sentence**' })
     await wait(half)
-    const reply = process.env.FAKE_FAIL ? '' : JSON.stringify(answer(input[0].text))
+    const reply = process.env.FAKE_FAIL ? '' : JSON.stringify(answer(input[0].text, params.outputSchema?.required.includes('decisions')))
     if (reply) note('item/started', { item: { type: 'agentMessage', id: 'm', text: '' } })
     // 各处都写完了，但整个答复还没有结束
     const hold = process.env.FAKE_HOLD ? reply.indexOf('"replies":[') + 11 : 0

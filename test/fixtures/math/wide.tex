@@ -1,0 +1,10 @@
+\documentclass{standalone}
+\usepackage{tikz}
+\begin{document}
+\begin{tikzpicture}
+\draw[->] (0,0) -- (26,0); \draw[->] (0,0) -- (0,8);
+\begin{scope}[transparency group, opacity=0.6]
+\fill[blue!40] (2,0) rectangle (7,6); \fill[orange!60] (9,0) rectangle (14,4); \fill[green!50] (16,0) rectangle (21,3);
+\end{scope}
+\end{tikzpicture}
+\end{document}

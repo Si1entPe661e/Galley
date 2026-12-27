@@ -10,6 +10,8 @@ export interface Gap {
   next: number
   /** 要让出多高。 */
   need: number
+  /** 最后一行从 x 起是后面的话，跟着往下移；y 是这一行的顶边。 */
+  turn?: { x: number; y: number }
 }
 
 export interface Slab {
@@ -29,6 +31,18 @@ export interface Bent {
   knots: [number, number][]
 }
 
+/** 按行从上到下排好；底边差不到 4pt 的在同一行，一行里从左到右，没有 turn 的在最后。 */
+function inRows(list: Gap[]): { g: Gap; row: number }[] {
+  let [row, top] = [-1, -Infinity]
+  return [...list]
+    .sort((p, q) => p.end - q.end)
+    .map((g) => {
+      if (g.end - top >= 4) [row, top] = [row + 1, g.end]
+      return { g, row }
+    })
+    .sort((p, q) => p.row - q.row || (p.g.turn?.x ?? 1) - (q.g.turn?.x ?? 1) || p.g.id - q.g.id)
+}
+
 /** 两栏之间。 */
 const MIDDLE = 0.5
 
@@ -43,9 +57,23 @@ export function bend(height: number, gaps: Gap[], whole: [number, number][]): Be
   const run = (list: Gap[], x0: number, x1: number, a: number, b: number) => {
     let [off, from] = [base, a]
     const at: [number, number][] = []
-    for (const g of [...list].sort((p, q) => p.end - q.end || p.id - q.id)) {
-      const cut = Math.max(from, Math.min(b, g.end + Math.max(0, Math.min(1.2, (g.next - g.end) / 2))))
-      slabs.push({ x0, x1, y0: from, y1: cut, dy: off })
+    /** 上一处从中间切开的那一行的后半截。 */
+    let half = null as { slab: Slab; row: number } | null
+    for (const { g, row } of inRows(list)) {
+      const { turn } = g
+      // 同一行里前面已经切过一处
+      const again = half?.row === row && turn && turn.x < half.slab.x1 ? half.slab : null
+      const cut = again ? from : Math.max(from, Math.min(b, g.end + Math.max(0, Math.min(1.2, (g.next - g.end) / 2))))
+      if (turn && again) {
+        const rest: Slab = { ...again, x0: turn.x, dy: again.dy + g.need }
+        slabs.push(rest)
+        half = { slab: rest, row }
+        again.x1 = turn.x
+      } else if (turn) {
+        const top = Math.max(from, turn.y)
+        slabs.push({ x0, x1, y0: from, y1: top, dy: off }, { x0, x1: turn.x, y0: top, y1: cut, dy: off }, { x0: turn.x, x1, y0: top, y1: cut, dy: off + g.need })
+        half = { slab: slabs.at(-1)!, row }
+      } else slabs.push({ x0, x1, y0: from, y1: cut, dy: off })
       tops.set(g.id, cut + off)
       const end = Math.min(g.end, cut)
       at.push([end, end + off], [Math.max(end + 0.8, Math.min(g.next, b)), 0])
@@ -73,7 +101,12 @@ export function bend(height: number, gaps: Gap[], whole: [number, number][]): Be
     const runs = z.whole ? [run(own, 0, 1, z.a, z.b)] : [run(own.filter((g) => g.column !== 2), 0, MIDDLE, z.a, z.b), run(own.filter((g) => g.column === 2), MIDDLE, 1, z.a, z.b)]
     // 滚动照着多出来更多的一栏
     const main = runs.reduce((p, q) => (q.more > p.more ? q : p))
-    for (const k of main.at) if (k[0] > knots.at(-1)![0]) knots.push(k)
+    for (const [was, now] of main.at) {
+      const end = knots.at(-1)!
+      if (was > end[0]) knots.push([was, now])
+      // 同一行里又让出一处
+      else end[1] = Math.max(end[1], end[0] + now - was)
+    }
     base += main.more
     if (z.b > knots.at(-1)![0]) knots.push([z.b, z.b + base])
   }
@@ -124,4 +157,19 @@ export function shifted(b: Bent, l: Line, height: number): Line {
   // 一行字整个跟着走，框住几段的则把空位也框进去
   const [p, q] = z - a < 30 ? [moved(b, x, (a + z) / 2), moved(b, x, (a + z) / 2)] : [moved(b, x, a + 1), moved(b, x, z - 1)]
   return { x0: l.x0, x1: l.x1, y0: (a + p) / b.height, y1: (z + q) / b.height }
+}
+
+/** 一行字从中间切开的，前后两截各跟各的走。 */
+export function halves(b: Bent, l: Line, height: number): Line[] {
+  const y = ((l.y0 + l.y1) / 2) * height
+  if ((l.y1 - l.y0) * height >= 30) return [l]
+  const at = b.slabs.filter((s) => y >= s.y0 && y < s.y1 && s.x0 > l.x0 + 0.002 && s.x0 < l.x1 - 0.002).map((s) => s.x0).sort((p, q) => p - q)
+  const cuts = [l.x0, ...at.filter((x) => Math.abs(moved(b, x - 0.001, y) - moved(b, x + 0.001, y)) > 0.1), l.x1]
+  return cuts.slice(1).map((x1, i) => ({ ...l, x0: cuts[i], x1 }))
+}
+
+/** 同上，被切开的分成几块，各跟各的走。 */
+export function torn(b: Bent, l: Line, height: number): Line[] {
+  const x = (l.x0 + l.x1) / 2
+  return b.slabs.filter((s) => inside(s, x) && s.y1 > l.y0 * height && s.y0 < l.y1 * height).map((s) => ({ x0: l.x0, x1: l.x1, y0: (Math.max(s.y0, l.y0 * height) + s.dy) / b.height, y1: (Math.min(s.y1, l.y1 * height) + s.dy) / b.height }))
 }

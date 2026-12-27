@@ -8,7 +8,7 @@ import { PLAIN } from '../locate'
 import { labelsOf, learn } from '../marks'
 import { still } from '../motion'
 import type { PdfFile, Region } from '../pdf'
-import { RTL, type Sheet, type Told, formulaAt, layOut, tagOf } from '../told'
+import { RTL, type Room, type Sheet, type Told, formulaAt, layOut, tagOf } from '../told'
 import { passagesAt, passagesFor, stuck, tellings, useTold, want } from '../translation'
 
 export type Form = 'below' | 'only'
@@ -41,23 +41,24 @@ export const rewritten = (changes: Laid[], regions: Map<string, Region[]>): Rewr
 const keyOf = (list: Rewrite[]) => list.map((r) => `${r.ids} ${r.now} ${r.at.map((a) => `${a.page} ${a.lines[0].y0}`).join()}`).join('\n')
 
 /** 一份 PDF 上的译文怎样排；还没有分好段落时为空。 */
-export function tell(file: PdfFile, form: Form, language: string, passages: Passage[], solid: Region[] = []): Told | null {
+export function tell(file: PdfFile, form: Form, language: string, passages: Passage[], solid: Region[] = [], rooms: Room[] = []): Told | null {
   const parsed = passagesAt(file)
   if (!parsed) return null
-  return layOut(file, passages, form, language, (p) => tellings(language, p), solid, stuck(), parsed.items, parsed.drawn)
+  return layOut(file, passages, form, language, (p) => tellings(language, p), solid, stuck(), parsed.items, parsed.drawn, rooms)
 }
 
-/** form 为空时什么也不做。near 是眼前的几页，从 0 起；solid 是不能从中间分开的地方。placed 说明修改的位置都找到了。 */
-export function useTelling(file: PdfFile | null, form: Form | null, language: string | undefined, rewrites: Rewrite[], placed: boolean, solid: Region[], near: [number, number]): Told | null {
+/** form 为空时没有译文，只为 rooms 让出地方。near 是眼前的几页，从 0 起；solid 是不能从中间分开的地方。placed 说明修改的位置都找到了。 */
+export function useTelling(file: PdfFile | null, form: Form | null, language: string | undefined, rewrites: Rewrite[], placed: boolean, solid: Region[], near: [number, number], rooms: Room[]): Told | null {
   const count = useTold()
   const [, ready] = useState<PdfFile | null>(null)
-  const parsed = form ? passagesAt(file) : null
+  const wanted = !!form || rooms.length > 0
+  const parsed = wanted ? passagesAt(file) : null
   useEffect(() => {
-    if (!form || !file || parsed) return
+    if (!wanted || !file || parsed) return
     let live = true
     void passagesFor(file).then(() => live && ready(file), () => {})
     return () => void (live = false)
-  }, [form, file, parsed])
+  }, [wanted, file, parsed])
   const passages = useMemo(() => {
     if (!parsed || !file) return null
     // 编号先读出来，标记那边可能还没有轮到
@@ -66,25 +67,25 @@ export function useTelling(file: PdfFile | null, form: Form | null, language: st
   }, [parsed, keyOf(rewrites)])
   const last = useRef<{ file: PdfFile; key: string; bent: Bent[]; sizes: Told['sizes'] } | null>(null)
   const out = useMemo(() => {
-    const now = passages && file && form && language ? tell(file, form, language, passages, form === 'below' ? solid : []) : null
+    const now = !passages || !file ? null : form && language ? tell(file, form, language, passages, form === 'below' ? solid : [], form === 'below' ? rooms : []) : rooms.length ? layOut(file, passages, 'below', '', () => null, [], true, parsed!.items, parsed!.drawn, rooms) : null
     if (!now?.bent || !file) return now
     // 分开的地方没有变，就还用原来的，页面不重画
     const key = now.bent.map(bentKey).join()
     if (last.current?.file === file && last.current.key === key) return { ...now, bent: last.current.bent, sizes: last.current.sizes }
     last.current = { file, key, bent: now.bent, sizes: now.sizes }
     return now
-  }, [passages, file, form, language, count, form === 'below' && solid])
+  }, [passages, file, form, language, count, form === 'below' && solid, rooms])
   // 停下来再要，飞快翻过的几页不要
   const first = useRef(true)
   const me = useRef({}).current
   useEffect(() => {
-    if (!passages || !language) return want(me, '', [])
+    if (!passages || !language || !form) return want(me, '', [])
     // 修改的位置还没有找齐，先不要旧的那几句
     if (!placed) return
     const timer = setTimeout(() => want(me, language, passages.filter((p) => p.parts.some((q) => q.page > near[0] && q.page <= near[1] + 1))), first.current ? 0 : 260)
     first.current = false
     return () => clearTimeout(timer)
-  }, [passages, language, placed, near[0], near[1], count])
+  }, [passages, language, form, placed, near[0], near[1], count])
   useEffect(() => () => want(me, '', []), [])
   return out
 }

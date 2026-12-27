@@ -38,6 +38,11 @@ test('改了整篇的版式就看重新排好的，改正文不算', () => {
   const part = change('\\section{Data}\nWords.', '\\begin{multicols}{2}\n\\section{Data}\nWords.\n\\end{multicols}')
   assert.ok(!defines(part) && relaid([part]))
   for (const c of [change('Plain words here.', 'Other words here.'), change(table(1), table(2)), change('Rows are \\emph{fixed}.', '\\setlength{\\parskip}{3pt}\nRows are fixed.')]) assert.ok(!relaid([c]), c.original)
+  // 正文里加一句段距，也是整篇的版式；表格里设的长度只管那张表
+  const skip = change('\\printnotice{}  %', '\\printnotice{}  %\n\\setlength{\\parskip}{3pt plus 1pt minus 1pt}')
+  assert.ok(defines(skip) && relaid([skip]))
+  assert.deepEqual(partsOf(skip), ['paragraphs'])
+  assert.ok(!defines(change(table(1), table(1).replace('\\begin{tabular}', '\\setlength{\\tabcolsep}{4pt}\n\\begin{tabular}'))))
   // 没有选用的不算
   assert.ok(!relaid([{ ...page[0], chosen: -1 }]))
 })

@@ -1,5 +1,5 @@
 import { type Formula, type Part, type Passage, SLOT, type Sentence } from '../shared/passages'
-import { type Bent, type Gap, bend, moved, shifted } from '../shared/warp'
+import { type Bent, type Gap, bend, halves, moved, shifted, torn } from '../shared/warp'
 import type { Reading } from '../shared/types'
 import { render } from './components/TexText'
 import { type Block, html, metricsOf } from './marks'
@@ -34,6 +34,15 @@ export interface Sheet {
   /** 盖着有底色的地方时，底色从原来页面上的这一点取。 */
   ground?: [x: number, y: number]
   passage: Passage
+}
+
+/** 换上的比原来的地方高出多少（pt）。turn 是最后一行里后面的话从哪里开始、这一行的顶边在哪里，它跟着往下移。 */
+export interface Room {
+  region: Region
+  need: number
+  turn?: { x: number; y: number }
+  /** 在哪一栏里；不知道时看左右两边。 */
+  column?: 0 | 1 | 2
 }
 
 /** 一份 PDF 上的译文。 */
@@ -358,7 +367,7 @@ function wholes(passages: Passage[], page: number, height: number, items: Item[]
 }
 
 /** 把译文排到页面上。texts 给出一段各句的译文，没有译好时为空；solid 是不能从中间分开的地方，failed 时不再为没有译文的占地方。 */
-export function layOut(file: PdfFile, passages: Passage[], form: Exclude<Reading, 'beside'>, language: string, texts: (p: Passage) => string[] | null, solid: Region[], failed: boolean, items: Item[][], drawn: Drawn[][]): Told {
+export function layOut(file: PdfFile, passages: Passage[], form: Exclude<Reading, 'beside'>, language: string, texts: (p: Passage) => string[] | null, solid: Region[], failed: boolean, items: Item[][], drawn: Drawn[][], rooms: Room[] = []): Told {
   const sheets: Sheet[] = []
   const gaps: (Gap & { page: number })[] = []
   const put: { p: Passage; o: Over }[] = []
@@ -438,10 +447,26 @@ export function layOut(file: PdfFile, passages: Passage[], form: Exclude<Reading
     end = Math.min(deep, next)
     gaps.push({ id, page: part.page, column: part.column, end: end * ph, next: next * ph, need })
   })
-  const bent = gaps.length ? file.sizes.map(([, h], i) => bend(h, gaps.filter((g) => g.page === i + 1), wholes(passages, i + 1, h, items[i]))) : null
+  const across: { page: number; at: [number, number] }[] = []
+  const divided = new Set(passages.flatMap((p) => p.parts.filter((q) => q.column).map((q) => q.page)))
+  rooms.forEach(({ region: { page, lines }, need, turn, column: known }, i) => {
+    const h = file.sizes[page - 1][1]
+    const [x0, x1, y0, y1] = [Math.min(...lines.map((l) => l.x0)), Math.max(...lines.map((l) => l.x1)), lines[0].y0, Math.max(...lines.map((l) => l.y1))]
+    const column = known ?? (!divided.has(page) && !file.edges[page - 1]?.columns ? 0 : x1 < 0.51 ? 1 : x0 > 0.49 ? 2 : 0)
+    const [left, right] = column === 0 ? [0, 1] : column === 1 ? [0, 0.5] : [0.5, 1]
+    const next = Math.min(1, ...items[page - 1].filter((it) => it.str.trim() && it.y > y1 - 0.002 && meetsX(it, left, right)).map((it) => it.y), ...drawn[page - 1].filter((d) => d.y > y1 && meetsX(d, left, right)).map((d) => d.y))
+    gaps.push({ id: -1 - i, page, column, end: y1 * h, next: Math.max(y1, next) * h, need, turn: turn && { x: turn.x, y: turn.y * h } })
+    if (!column) across.push({ page, at: [y0 * h, y1 * h + 1.3] })
+  })
+  const bent = gaps.length ? file.sizes.map(([, h], i) => bend(h, gaps.filter((g) => g.page === i + 1), [...wholes(passages, i + 1, h, items[i]), ...across.filter((a) => a.page === i + 1).map((a) => a.at)])) : null
   const sizes = bent ? file.sizes.map(([w], i): [number, number] => [w, bent[i].height]) : file.sizes
-  const line = (page: number, l: Region['lines'][number]) => (bent ? shifted(bent[page - 1], l, file.sizes[page - 1][1]) : l)
-  const shift = (r: Region): Region => (bent ? { page: r.page, lines: r.lines.map((l) => line(r.page, l)) } : r)
+  const line = (page: number, l: Region['lines'][number]): Region['lines'][number] => {
+    if (!bent) return l
+    const out = shifted(bent[page - 1], l, file.sizes[page - 1][1])
+    return l.odd ? { ...out, odd: l.odd.flatMap((o) => torn(bent[page - 1], o, file.sizes[page - 1][1])) } : out
+  }
+  const shift = (r: Region): Region =>
+    bent ? { page: r.page, lines: r.lines.flatMap((l) => halves(bent[r.page - 1], l, file.sizes[r.page - 1][1]).map((h) => line(r.page, l.odd ? { ...h, odd: l.odd.filter((o) => o.x0 + o.x1 > 2 * h.x0 && o.x0 + o.x1 <= 2 * h.x1) } : h))) } : r
   for (const s of sheets) {
     const b = bent?.[s.page - 1]
     if (!b) continue
@@ -500,8 +525,15 @@ export function layOut(file: PdfFile, passages: Passage[], form: Exclude<Reading
     block(b) {
       if (!bent || !b.cover.length) return b
       let out = bentBlocks.get(b)
-      const [pw, ph] = file.sizes[b.page - 1]
-      if (!out) bentBlocks.set(b, (out = { ...b, top: b.top + moved(bent[b.page - 1], (b.left + 1) / pw, ((b.cover[0].y0 + b.cover[0].y1) / 2) * ph), cover: b.cover.map((l) => line(b.page, l)), used: b.used.map((l) => line(b.page, l)) }))
+      const ph = file.sizes[b.page - 1][1]
+      // 整块跟着第一行走；让出来的几行也是
+      const by = moved(bent[b.page - 1], (b.cover[0].x0 + b.cover[0].x1) / 2, ((b.cover[0].y0 + b.cover[0].y1) / 2) * ph)
+      if (!out && b.opened) {
+        const h = bent[b.page - 1].height
+        const along = (l: Region['lines'][number]): Region['lines'][number] => ({ ...l, y0: (l.y0 * ph + by) / h, y1: (l.y1 * ph + by) / h, ...(l.odd && { odd: l.odd.flatMap((o) => torn(bent[b.page - 1], o, ph)) }) })
+        bentBlocks.set(b, (out = { ...b, top: b.top + by, cover: b.cover.map(along), used: b.used.map(along) }))
+      }
+      if (!out) bentBlocks.set(b, (out = { ...b, top: b.top + by, cover: b.cover.map((l) => line(b.page, l)), used: b.used.map((l) => line(b.page, l)) }))
       return out
     }
   }

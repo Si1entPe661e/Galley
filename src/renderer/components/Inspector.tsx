@@ -10,6 +10,8 @@ import type { Annotation, Change, Doc, Progress, Version } from '../../shared/ty
 import { LAYOUT, attempt, changed, closeChat, comparable, comparisonOf, covered, get, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, scopesOf, set, startGroup, stayable, stepsIn, submit, tipOf, toggleGrouped, tintOf, useApp, versionOf, wholeName } from '../state'
 import { type Title, useTitles } from '../captions'
 import { Icon } from '../icon'
+import { legible } from '../marks'
+import { SPECIAL, tidied } from '../spelling'
 import { awake, leaving, still } from '../motion'
 import { PLAIN, defines, partsOf } from '../../shared/looks'
 import { Grip } from './Grip'
@@ -308,6 +310,7 @@ function layoutOf(c: Change): string {
     margins: tr('Margins', '页边距', '邊界'),
     titles: tr('Headings', '标题样式', '標題樣式'),
     spacing: tr('Line spacing', '行距', '行距'),
+    paragraphs: tr('Paragraph spacing', '段距', '段距'),
     captions: tr('Captions', '图表标题', '圖表標題')
   }
   return series(partsOf(c).map((k) => names[k])) || tr('Layout command', '排版命令', '排版指令')
@@ -351,16 +354,15 @@ const outside = (tex: string) => tablesIn(tex).reduceRight((s, t) => s.slice(0, 
 
 /** 一段源码印出来大致的样子，公式照原样。 */
 const excerpt = (tex: string) => {
-  const s = tex
-    .replace(/(^|[^\\])%.*$/gm, '$1')
+  const s = tidied(legible(tex))
     // 单独成行的公式和行内的一样排
     .replace(/\\begin\{((?:equation|align|gather|multline|eqnarray)\*?)\}([\s\S]*?)\\end\{\1\}|\\\[([\s\S]*?)\\\]/g, (_, __, a, b) => ` $${(a ?? b).replace(/\\label\{[^{}]*\}|\\(?:nonumber|notag)\b/g, '').trim()}$ `)
     .replace(/\\(?:begin|end)\{[^{}]*\}(?:\[[^\]]*\])?(?:\{[lcrpmbXS@|.\d\s]*\})?/g, ' ')
     .replace(/(^|[^\\])&|\\\\(?:\[[^\]]*\])?/g, '$1 ')
     .replace(/\\label\*?\{[^{}]*\}/g, '')
     .replace(/\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g, '…')
-    .split(/((?<!\\)\$(?:\\.|[^$\\])*\$)/)
-    .map((p, i) => (i % 2 ? p : p.replace(/\{[\w./-]*[_:/][\w:./-]*\}/g, ' ').replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, '').replace(/(?<!\\)[{}$~]/g, ' ')))
+    .split(/((?<!\\)\$(?:\\.|[^$\\])*\$|\\\((?:[^\\]|\\[^)])*\\\))/)
+    .map((p, i) => (i % 2 ? p : p.replace(/\\(?:url|nolinkurl|path)\*?\s*\{([^{}]*)\}/g, '$1').replace(/\{[\w./-]*[_:/][\w:./-]*\}/g, ' ').replace(/(\\[a-zA-Z]+)\*?(?:\[[^\]]*\])?(\s*)/g, (_, name: string, gap: string) => (Object.hasOwn(SPECIAL, name) ? SPECIAL[name] : gap)).replace(/(?<!\\)[{}$~]/g, ' ')))
     .join('')
     .replace(/[(\uff08]\s*[)\uff09]/g, '')
   return words(s).length ? s.replace(/\s+/g, ' ').trim() : tex

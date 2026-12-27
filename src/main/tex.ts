@@ -651,7 +651,9 @@ export async function sourceToPdf(s: SyncSource, file: string, from: number, to:
   }
   const last = Math.min(to, from + 40)
   const first = await look(from)
+  const low = Math.min(...[...seen.values()].map((r) => r.page))
   // 首尾指向同一块时，中间各行也是它，如 tabularray 的整张表格
   if (last > from && !(last > from + 1 && first && first === (await look(last)))) for (let line = from + 1; line <= last; line++) await look(line)
-  return [...seen.values()]
+  // 后面的行不会排到更前的一页：那是翻页时一起记下的页眉、页脚
+  return [...seen.values()].filter((r) => !first || r.page >= low)
 }

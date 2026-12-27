@@ -1,0 +1,44 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,graphicx,lipsum}
+\newcommand{\vect}[1]{\mathbf{#1}}
+\newcommand{\risk}[2][f]{\mathcal{R}_{#1}(#2)}
+\DeclareMathOperator{\Ex}{\mathbb{E}}
+\def\method{\textsc{Galley}}
+\title{Sampling Without Replacement in Long Sequences:\\ A Short Account}
+\author{A. Author \and B. Author}
+\date{}
+\begin{document}
+\maketitle
+
+\section{Setup}
+The estimator $\risk{\vect{x}}$ averages the loss that \method\ observes over every ordering of the sample. Its variance falls as the sequence grows.\footnote{The bound is tight when all orderings are equally likely.} The remainder is negligible.
+
+The three conditions below are used throughout.
+\begin{itemize}
+  \item The loss is bounded above by a known constant.
+  \item Orderings are drawn independently of the data.
+\end{itemize}
+
+\lipsum[1]
+
+\section{Results}
+We now turn to the estimates themselves.
+\begin{equation}
+  \Ex[\risk{\vect{x}}] = \frac{1}{n} \sum_{i=1}^{n} \ell(x_i)
+\end{equation}
+The equation holds for any sample size.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.8\linewidth]{wide.pdf}
+  \caption{Loss against sequence length.}
+\end{figure}
+
+\lipsum[4]
+
+\lipsum[7][1-11]
+Orderings that visit the longest sequences first settle on a stable estimate well before the remaining sequences have been read, and the gap between the two schedules closes only after every sequence in the sample has been visited at least once.
+
+\lipsum[5-6]
+\end{document}
