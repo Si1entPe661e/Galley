@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { diff } from '../shared/text'
+import { diff, uncommented } from '../shared/text'
 import type { Change, Doc, Version } from '../shared/types'
 import { type Figure, covers, figureAt, figureOf, nameOf, variant, wordy } from './figure'
 import { ordinary } from './formula'
@@ -78,6 +78,9 @@ export function agrees(said: Said[], there: Letter[]): boolean {
   return plain === undefined || pairs.filter((p) => p.styled === (p.font === plain)).length <= Math.max(1, 0.02 * pairs.length)
 }
 
+/** 头上或末尾多了换行：和源码里本来的换行合在一起，从这里另起一段。 */
+const parted = (was: string, now: string) => [/^\s*\n/, /\n\s*$/].some((re) => re.test(uncommented(now)) && !re.test(uncommented(was)))
+
 async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, regions: Region[], learnt: () => void): Promise<Verdict> {
   // 只划掉几个字的，划的就是原来印着的
   if (mark.cuts.length && !mark.blocks.length) {
@@ -90,6 +93,8 @@ async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, 
   if (!figure?.text) return 'keep'
   if (mark.crop) return 'crop'
   const { own, pair, styled } = figure.text
+  // 旁边的字要挪到另一行，嵌在旧稿里看不出来
+  if (parted(c.original, text)) return 'crop'
   if (!reworded(c)) {
     const index = await figure.fresh.index
     const mine = new Set(own.flatMap((r) => index.inside(r)))

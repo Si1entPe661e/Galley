@@ -6,6 +6,7 @@ import { userInfo } from 'node:os'
 import { basename, dirname } from 'node:path'
 import { promisify } from 'node:util'
 import { tr } from '../shared/i18n'
+import { uncommented } from '../shared/text'
 
 /** 一个文件写好时的大小和时间，之后对不上就是别处改过。 */
 export interface Mark {
@@ -178,25 +179,33 @@ const ACCENTS: Record<string, string> = { '\u0300': '`', '\u0301': "'", '\u0302'
 const LETTERS: Record<string, string> = { ß: 'ss', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', ı: 'i', '…': 'ldots' }
 const MARKS: Record<string, string> = { '–': '--', '—': '---', '‘': '`', '’': "'", '“': '``', '”': "''", '\u00a0': '~' }
 
-/** 这个文件大体上是另一种编码。 */
-const foreign = (file: string) => (file.match(/[\uee80-\ueeff]/g)?.length ?? 0) > (file.match(/[^\0-\x7f\uee80-\ueeff]/gu)?.length ?? 0)
+const count = (text: string, re: RegExp) => text.match(re)?.length ?? 0
+/** 另一种编码的字节比 UTF-8 的字多出几个。 */
+const odds = (text: string) => count(text, /[\uee80-\ueeff]/g) - count(text, /[^\0-\x7f\uee80-\ueeff]/gu)
+const ENCODING = /\\(?:usepackage|RequirePackage)\s*\[([^\]]*)\]\s*\{[^{}]*\binputenc\b[^{}]*\}|\\inputencoding\s*\{([^{}]*)\}/g
 
-/** 另一种编码的文件里写不进去的字，每个列一次。 */
-export const strays = (file: string, text: string): string => {
-  const odd = new Set(text.match(/[^\0-\x7f\uee80-\ueeff]/gu))
-  return odd.size && foreign(file) ? [...odd].slice(0, 12).join(' ') : ''
+/** 往 name 里添的字不能存成 UTF-8 时，是从哪个文件看出来的。它自己全是 ASCII 时看整篇论文：先看声明的，再看别的文件。 */
+export function foreign(texts: Record<string, string>, name: string): string | undefined {
+  const own = texts[name] ?? ''
+  if (/[^\0-\x7f]/.test(own)) return odds(own) > 0 ? name : undefined
+  const all = Object.entries(texts).filter(([p]) => !/\.(?:bib|bbl)$/i.test(p))
+  const said = all.flatMap(([p, t]) => [...uncommented(t).matchAll(ENCODING)].map((m) => ({ p, as: m[1] ?? m[2] })))
+  if (said.length) return said.some(({ as }) => /utf-?8/i.test(as)) ? undefined : said[0].p
+  const rest = all.map(([p, t]) => ({ p, n: odds(t) }))
+  return rest.reduce((n, x) => n + x.n, 0) > 0 ? rest.reduce((a, b) => (b.n > a.n ? b : a)).p : undefined
 }
 
+/** 另一种编码的文件里写不进去的字，每个列一次。 */
+export const strays = (text: string): string => [...new Set(text.match(/[^\0-\x7f\uee80-\ueeff]/gu))].slice(0, 12).join(' ')
+
 /** 往另一种编码的文件里添的字，写成 TeX 的，不管哪种编码都读得懂。 */
-export function fit(file: string, text: string): string {
-  if (!/[\u00a0-\u2026]/.test(text) || !foreign(file)) return text
-  return text.normalize('NFC').replace(/[\u00a0-\u2026]/g, (c) => {
+export const fit = (text: string): string =>
+  text.normalize('NFC').replace(/[\u00a0-\u2026]/g, (c) => {
     if (MARKS[c]) return MARKS[c]
     if (LETTERS[c]) return `{\\${LETTERS[c]}}`
     const [letter, mark, more] = c.normalize('NFD')
     return ACCENTS[mark] && !more ? `{\\${ACCENTS[mark]}${letter}}` : c
   })
-}
 
 export const readTex = async (file: string): Promise<string> => decode(await readFile(file))
 

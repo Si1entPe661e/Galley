@@ -35,7 +35,8 @@ Editing
 Requests for the whole document
 - When there are no annotations, <request> applies to the whole document. Work through every file from beginning to end, find every place the request concerns, and return one edit for each, with an empty "annotations" list. Do not stop after a few examples, and leave everything else alone.
 - Tables, figures and captions may be in files of their own or go through macros defined in the source. The files the paper reads while compiling are all included, wherever they are. Edit the words where they are written, file by file.
-- Write one version of each edit unless the request asks for more, and no replies.
+- Write one version of each edit unless the request asks for more. Write no replies, unless the request or a part of it leads to no edit: then say why in one reply with "annotation" 0, in a sentence or two in the language of the request.
+- <earlier> shows the passages that the last version changed, as they read before and as they read now. Use it only when the request refers to those changes, for example to bring the earlier wording back.
 
 References
 - An annotation or request may mention a skill or a file as @name. Its content is under <references>. A mention in an annotation counts for that annotation only, a mention in a group request for that group, a mention in the overall request for all of them.
@@ -45,11 +46,13 @@ References
 ${EDITS}`
 
 const PLANNED = `- "files": the path of every file in which the request requires a change, and no others.
+- If no file needs a change, or you cannot do what is asked, leave "files" empty and use "decisions" to tell the author why, in a sentence or two in the language of the request.
 - "decisions": what the editors must do in the same way. Give the exact wording for every term, variable name, heading, row or column label, note and abbreviation that occurs in more than one place, as "old → new", one per line, and settle how to treat recurring layouts. Say what to leave alone when that is easy to get wrong. Leave out what only concerns one file.`
 
 const PLAN = `You prepare the revision of a long manuscript. Several editors will carry out the author's request at the same time, each on some of the files and without seeing the others' work. You read the whole manuscript, decide what has to be the same everywhere, and answer with a single JSON object that matches the given schema. The source is included in the message, so do not run commands or read files, except for what <references> points to. In tables, cells without words are shown as they are or left out as "…".
 
 ${PLANNED}
+- <earlier> shows the passages that the last version changed, as they read before and as they read now. It matters only when the request refers to those changes.
 - Follow the request closely, the conventions of leading journals in the field where it refers to them, and the wording the manuscript already uses.`
 
 const DECIDING = `Deciding each difference

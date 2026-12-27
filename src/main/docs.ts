@@ -3,21 +3,22 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { beside, interrupted, locale, many, shown, tr, unnamed } from '../shared/i18n'
+import { beside, interrupted, locale, many, series, shown, tr, unnamed } from '../shared/i18n'
 import { type Annotation, type Built, type Change, type Compared, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Progress, type Rect, type Reply, type Settings, type Span, type Trashed, type Version } from '../shared/types'
+import { flattened } from '../shared/layers'
 import { common, compareSources, hunks, lineage, squash, tips } from '../shared/merge'
 import { textRects } from '../shared/sticky'
 import { folded, keyOf, lineOf, rounds } from '../shared/tree'
 import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
 import { partial } from '../shared/partial'
 import { promptOf } from '../shared/prompts'
-import { applyEdits, locate, restoreEscapes } from '../shared/text'
+import { applyEdits, lineTo, locate, remarkIn, restoreEscapes } from '../shared/text'
 import { type Macros, macrosOf } from '../shared/macros'
 import { Captions } from './captions'
 import { type Codex, Stopped, type Stream, message } from './codex'
 import { copied } from './copy'
-import { ODD, type Rewrite, Stale, absent, decode, encode, fit, readTex, rewrite, strays } from './disk'
-import { EDIT_SCHEMA, type EditReply, type Hint, MERGE_SCHEMA, type MergeReply, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
+import { ODD, type Rewrite, Stale, absent, decode, encode, fit, foreign, readTex, rewrite, strays } from './disk'
+import { EDIT_SCHEMA, type EditReply, type Hint, MERGE_SCHEMA, type MergeReply, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, earlierPrompt, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
 import { entire, settle, stepsOf } from '../shared/steps'
 import { asked, blank, join as merge, lacks, putBack, saw, unsure } from './join'
 import { log } from './log'
@@ -1332,41 +1333,47 @@ export class Docs extends EventEmitter {
           const now = finished(partial(s.text))
           if (now.length <= ready) return
           ready = now.length
-          const changes = settledIn(now, part, v.request, hints)
+          const changes = settledIn(now, part, v.request, hints, used)
           if (changes.length) publish(k, changes)
         })
-        let result = resolve(reply, part, v.request, hints)
+        const place = () => resolve(reply, part, v.request, hints, used)
+        /** 换上重新写好的几处，其余照旧，没有写到的不会丢；gone 是不再要的几处。 */
+        const swap = (next: EditReply, gone = new Set<number>()): EditReply => ({
+          edits: [...reply.edits.filter((x, i) => !gone.has(i) && !next.edits.some((y) => same(x, y))), ...next.edits],
+          replies: [...reply.replies.filter((x) => !next.replies.some((y) => y.annotation === x.annotation)), ...next.replies]
+        })
+        /** 改正时说了为什么不改的。各改几个文件时，说的话不给读者看。 */
+        const told = (x: Lost, { replies }: EditReply) =>
+          part === used && replies.some((r) => r.text.trim() && (x.notes.length ? x.notes.includes(v.request[r.annotation - 1]?.id) : !v.request[r.annotation - 1]))
+        let result = place()
+        /** 请它改正时没有再写的。 */
+        const dropped: Lost[] = []
         const wrong = () => [...result.problems, ...result.missing.map((i) => `annotation ${i + 1} has neither an edit nor a reply.`)]
         for (let n = 0; wrong().length && n < MAX_REPAIRS; n++) {
-          const list = `Some edits could not be applied:\n${wrong().map((p) => `- ${p}`).join('\n')}\n\n`
-          if (!v.request.length) {
-            // 针对全文时可能有几百处，只重写有问题的
-            const { edits } = await ask(`${list}Return the JSON with these edits only, corrected. The others are kept.`)
-            reply = { edits: [...reply.edits.filter((_, i) => !result.bad.has(i)), ...edits], replies: [] }
-            result = resolve(reply, part, v.request, hints)
-            continue
-          }
-          const next = resolve(await ask(`${list}Return the complete corrected JSON, including the edits that were fine.`), part, v.request, hints)
-          // 改正时漏掉了原本可用的修改，就保留上一次的
-          if (next.missing.length > result.missing.length) break
-          result = next
+          const next = await ask(`Some edits could not be applied:\n${wrong().map((p) => `- ${p}`).join('\n')}\n\nReturn the JSON with only these edits${v.request.length ? ' and replies' : ''}, corrected. The others are kept.`)
+          const { lost } = result
+          const bad = lost.filter((x) => x.rival === undefined)
+          const redone = remade(reply.edits, next.edits, lost)
+          const left = bad.filter((x) => !told(x, next))
+          for (const y of next.edits)
+            if (left.length && !redone.by.has(y) && !reply.edits.some((x, i) => same(x, y) && !bad.some((l) => l.edit === i))) left.splice(Math.max(0, left.findIndex((x) => named([x.file], y.file))), 1)
+          dropped.push(...left)
+          reply = swap(next, new Set([...redone.old, ...[...bad, ...lost.filter((x) => told(x, next))].map((x) => x.edit)]))
+          result = place()
         }
         return {
           k,
           files: Object.keys(part),
           get result() {
-            return result
+            return { ...result, lost: [...dropped, ...result.lost] }
           },
           fix: async (errors: string) => {
-            const whole = !!v.request.length
-            const next = await ask(`With the first candidate of every edit applied, LaTeX reports:\n${errors}\n\nReturn ${whole ? 'the complete corrected JSON' : 'the JSON with only the edits that have to change, each with the same "original" as before. The others are kept'}.`)
-            const same = (a: EditReply['edits'][number], b: typeof a) => a.file === b.file && squash(a.original) === squash(b.original)
-            if (!whole) next.edits.unshift(...reply.edits.filter((x) => !next.edits.some((y) => same(x, y))))
-            const fixed = resolve(next, part, v.request, hints)
-            if (!fixed.changes.length || fixed.problems.length > (whole ? 0 : result.problems.length)) return false
-            reply = next
-            result = fixed
-            return true
+            const was = [reply, result] as const
+            reply = swap(await ask(`With the first candidate of every edit applied, LaTeX reports:\n${errors}\n\nReturn the JSON with only the edits that have to change, each with the same "original" as before. The others are kept.`))
+            result = place()
+            if (result.changes.length && result.problems.length <= was[1].problems.length) return true
+            ;[reply, result] = was
+            return false
           }
         }
       }
@@ -1379,18 +1386,29 @@ export class Docs extends EventEmitter {
       }
 
       const crew: Awaited<ReturnType<typeof edit>>[] = []
+      const steps = stepsOf(doc.versions).get(base.id) ?? [base]
+      const before = flattened(steps.slice(0, steps.indexOf(base) + 1).map((x) => x.changes))
+      /** 针对全文时附上的：提到的文件，和这个版本在 part 里改过哪些地方。 */
+      const extra = (part: Record<string, string>) => [refs.text, v.request.length ? '' : earlierPrompt(before.filter((c) => c.file in part), (c) => part[c.file].slice(0, landed(before, c)))].filter(Boolean).join('\n\n')
       let left: string | undefined
+      /** 分工时说了为什么不用改；或者要改的文件不在给它的里面。 */
+      let why = ''
+      const astray: Pick<Lost, 'file' | 'notes'>[] = []
       if (v.request.length || weigh(Object.values(given).join('')) < WHOLE) {
-        crew.push(await edit(0, used, editPrompt(given, v.request, hints, v.overall, bib, base.changes, refs.text, v.asked), this.watch(v, (r) => drafted(r, v.request)), [...images, ...refs.images]))
+        crew.push(await edit(0, used, editPrompt(given, v.request, hints, v.overall, bib, base.changes, extra(given), v.asked), this.watch(v, (r) => drafted(r, v.request)), [...images, ...refs.images]))
         await proofread(crew[0])
       } else {
         // 一次写不完：先通读全文定下统一的写法，再分成几份同时改
         const thread = await this.codex.thread(model, promptOf(this.settings(), 'planPrompt'))
         const plan = await this.codex.ask<{ decisions: string; files: string[] }>(
-          thread, { text: planPrompt(given, v.overall, refs.text), images: refs.images }, PLAN_SCHEMA, power, signal,
+          thread, { text: planPrompt(given, v.overall, extra(given)), images: refs.images }, PLAN_SCHEMA, power, signal,
           (s) => this.report(v, { step: 'thinking', thought: s.thought.replace(/\*\*/g, '').trim() })
         )
-        const parts = shares(Object.fromEntries(Object.entries(given).filter(([p]) => plan.files.some((f) => f.replace(/^\.\//, '') === p))))
+        const names = Object.keys(given)
+        const touched = new Set(plan.files.map((f) => named(names, f)))
+        const parts = shares(Object.fromEntries(Object.entries(given).filter(([p]) => touched.has(p))))
+        astray.push(...plan.files.filter((f) => !named(names, f)).map((file) => ({ file, notes: [] })))
+        if (!plan.files.length) why = plan.decisions.trim()
         const eyes = this.watchers(v, parts.length)
         const queue = parts.map((_, k) => k)
         const done: typeof crew = []
@@ -1399,7 +1417,7 @@ export class Docs extends EventEmitter {
         const hand = async () => {
           for (let k = queue.shift(); k !== undefined; k = queue.shift()) {
             const part = parts[k]
-            const once = () => edit(k, part, partPrompt(part, v.overall, plan.decisions, refs.text), eyes[k!].watch, refs.images)
+            const once = () => edit(k, part, partPrompt(part, v.overall, plan.decisions, extra(part)), eyes[k!].watch, refs.images)
             try {
               done[k] = await once().catch((err) => {
                 if (signal.aborted) throw err
@@ -1423,18 +1441,30 @@ export class Docs extends EventEmitter {
       }
 
       const adopt = () => {
-        const changes = crew.flatMap((x) => x.result.changes)
-        const replies = crew.flatMap((x) => x.result.replies)
-        const missing = crew.flatMap((x) => x.result.missing)
+        const all = crew.map((x) => x.result)
+        const changes = all.flatMap((x) => x.changes)
+        const missing = all.flatMap((x) => x.missing.map((i) => v.request[i].id))
+        const replies = why ? [{ annotationId: '', text: why }] : all.flatMap((x) => x.replies)
+        // 几份同时改时，各自说的只管它那几个文件，都没有改才算
+        const said = crew.length < 2 ? replies : changes.length ? [] : replies.slice(0, 1)
         this.advance(e, v, changes, false)
-        v.replies = changes.length ? [...replies, ...missing.map((i) => ({ annotationId: v.request[i].id, text: tr('Not changed', '未修改', '未修改') }))] : replies
+        v.replies = [
+          ...said,
+          ...unplaced([...astray, ...all.flatMap((x) => x.lost)], missing),
+          ...missing.map((annotationId) => ({ annotationId, text: tr('Not changed', '未修改', '未修改') }))
+        ]
         v.builds = {}
         press?.update(v.changes)
+        return !!said.length
       }
-      adopt()
+      const said = adopt()
       if (!v.changes.length) {
         const odd = crew.find((x) => x.result.odd)?.result.odd
-        if (!v.replies.length) throw new Error(odd ? notUtf8(odd) : left ?? tr('Codex returned no usable edits', '没有得到可用的修改', '沒有得到可用的修改'))
+        if (!said) {
+          const lost = v.replies.find((r) => !r.annotationId)?.text
+          v.replies = []
+          throw new Error(odd ? notUtf8(odd) : left ?? lost ?? tr('Codex returned no usable edits', '没有得到可用的修改', '沒有得到可用的修改'))
+        }
         Object.assign(v, { sources: base.sources, ...built(base), status: 'ready' })
         this.finish(e, v)
         return
@@ -1913,8 +1943,8 @@ export class Docs extends EventEmitter {
     c.rolling = count
     this.commit(e)
     try {
-      const base = this.version(e, v.parentId!)
-      const source = await e.store.text(base.sources[c.file])
+      const texts = await e.store.texts(this.version(e, v.parentId!))
+      const source = texts[c.file]
       const comments = v.request.filter((a) => c.annotationIds.includes(a.id)).map(wish)
       comments.push(...groupAsks(v.asked, c.annotationIds))
       if (c.note) comments.push(c.note)
@@ -1928,10 +1958,13 @@ export class Docs extends EventEmitter {
         ROLL_SCHEMA,
         this.effort(model, effort)
       )
-      const more = clean(r.candidates, c.original, c.candidates, source)
-      const good = more.filter((s) => !strays(source, s))
-      if (more.length && !good.length) throw new Error(notUtf8(c.file))
-      c.candidates.push(...good)
+      const by = foreign(texts, c.file)
+      const more = clean(r.candidates.map((s) => restoreEscapes(s, c.original)).map((s) => (by ? fit(s) : s)), c, c.candidates, source)
+      const good = more.filter((s) => !by || !strays(s))
+      if (by && more.length && !good.length) throw new Error(notUtf8(by))
+      const next = { ...c, candidates: [...c.candidates, ...good] }
+      const { offset, original, candidates } = good.every((s) => s.trim()) ? next : closed(v.changes.map((x) => (x === c ? next : x)), texts, next)[v.changes.indexOf(c)]
+      Object.assign(c, { offset, original, candidates })
     } finally {
       c.rolling = 0
       this.commit(e)
@@ -2153,18 +2186,85 @@ function halted(v: Version) {
 
 const notUtf8 = (file: string) => tr(`“${file}” isn’t UTF-8. Save it as UTF-8 and try again`, `“${file}”不是 UTF-8 编码，另存为 UTF-8 后再试`, `「${file}」不是 UTF-8 編碼，另存為 UTF-8 後再試`)
 
-/** source 是这处所在的文件；换行照它的写。 */
-function clean(list: string[], original: string, have: string[], source: string): string[] {
-  const seen = new Set([original, ...have].map((s) => s.trim()))
+/** 空着一行，在 TeX 里是另起一段。 */
+const PAR = /\n[^\S\n]*\n/
+const ahead = (s: string) => /^\s*/.exec(s)![0]
+const behind = (s: string) => s.slice(s.trimEnd().length)
+
+/** 几个方案写进 source 里各是什么样子，没有改动的和重复的不要。旁边的字读起来要和原来一样：两头的空白照原来的，除非是要另起一段；后面同一行还有字的，不能一起进了注释。 */
+function clean(list: string[], { offset, original }: Pick<Change, 'offset' | 'original'>, have: string[], source: string): string[] {
+  const seen = new Set([original, ...have].map((s) => (s.trim() ? s : '')))
   const out: string[] = []
   const crlf = source.split('\r\n').length * 2 > source.split('\n').length + 1
+  const line = lineTo(source, offset)
+  const rest = behind(original) + source.slice(offset + original.length)
+  const [front, back] = [behind(source.slice(0, offset)) + ahead(original), ahead(rest)]
+  const shared = /^[^\S\n]*\S/.test(rest)
+  /** 写到这里，最后一行从哪里起是注释。 */
+  const remark = (s: string) => remarkIn((line + s).split('\n').at(-1)!)
+  const was = remark(original.trimEnd())
+  const added = (gap: string) => (gap.includes('\n') ? '\n' : '\n\n')
   for (const raw of list) {
-    let s = fit(source, restoreEscapes(raw, original))
+    let s = raw.trim()
+    if (s) s = ahead(original) + (PAR.test(ahead(raw)) && !PAR.test(front) ? added(front) : '') + s
+    const now = remark(s)
+    if (PAR.test(behind(raw)) && !PAR.test(back) && s) s += added(back)
+    else if (shared && was >= 0 && now < 0) s += s ? ' %' : '%'
+    else if (shared && was < 0 && now >= 0 && s) {
+      const at = Math.max(0, s.length - (line + s).split('\n').at(-1)!.length + now)
+      const head = back ? s.slice(0, at) + (/(?:^|\s)$/.test(line + s.slice(0, at)) ? '' : ' ') : s.slice(0, at).replace(/[^\S\n]+$/, '')
+      s = `${head}${s.slice(at)}\n`
+    }
+    if (s) s += behind(original)
     if (crlf) s = s.replace(/\r?\n/g, '\r\n')
-    if (seen.has(s.trim())) continue
-    seen.add(s.trim())
-    if (s.trim()) s = (/^\s*/.exec(original)?.[0] ?? '') + s.trim() + (/\s*$/.exec(original)?.[0] ?? '')
+    if (seen.has(s)) continue
+    seen.add(s)
     out.push(s)
+  }
+  return out
+}
+
+/** 删掉以后整行都空了的，连这一行一起去掉，不然前后断成两段；几处合起来才占满一行的，由头尾两处带上。别的几处不能再动时，only 是要改的那一处。 */
+function closed(changes: Change[], texts: Record<string, string>, only?: Change): Change[] {
+  const out = [...changes]
+  const end = (c: Change) => c.offset + c.original.length
+  const gone = (c: Change) => c.candidates.some((s) => !s.trim())
+  const grow = (i: number, lead: string, tail: string) => {
+    const c = out[i]
+    out[i] = { ...c, offset: c.offset - lead.length, original: lead + c.original + tail, candidates: c.candidates.map((s) => (s.trim() ? lead + s + tail : '')) }
+  }
+  for (let i = 0, j = 0; i < out.length; i = j + 1) {
+    const { file } = out[i]
+    const source = texts[file] ?? ''
+    /** 同一行上，后一处紧接着前一处。 */
+    const next = (a?: Change, b?: Change) => a?.file === file && b?.file === file && /^[^\S\n]+$/.test(source.slice(end(a), b.offset))
+    /** 写到最后换了行，如行末加了注释：后面的字自成一行。 */
+    const wraps = (c: Change) => c.candidates.some((s) => /\n[^\S\n]*$/.test(s))
+    j = i
+    if (!gone(out[i])) continue
+    while (next(out[j], out[j + 1]) && gone(out[j + 1])) j++
+    const lead = lineTo(source, out[i].offset)
+    const rest = source.slice(end(out[j]))
+    // 后面本来就空着一行的，前后已经是两段
+    const tail = /^[^\S\n]*(?:\n(?![^\S\n]*\n)|$)/.exec(rest)?.[0]
+    if (lead.trim()) {
+      if (tail && ((next(out[i - 1], out[i]) && wraps(out[i - 1])) || out.slice(i, j).some(wraps))) grow(j, '', tail)
+      continue
+    }
+    const start = out[i].offset - lead.length
+    const prev = out[i - 1]?.file === file ? end(out[i - 1]) : -1
+    const last = lineTo(source, out[j].offset + out[j].original.trimEnd().length)
+    // 上一行末尾的 % 去掉了换行，直接接上就和后面的词连在一起；括号刚打开的、删掉的后面本来就不空的照旧
+    const spaced = remarkIn(last) < 0 && !/\\[a-zA-Z]+$/.test(last)
+    const glue = spaced ? /(?<=[^\s{[(~%\\])%\r?\n$/.exec(source.slice(0, start))?.[0] : undefined
+    if (tail === undefined && !(glue && /^[^\S\n]+\S/.test(rest))) continue
+    // 那个 % 归前一处的，两处不能叠在一起；它前面的字也删掉了的，用不着去掉它
+    const held = !!glue && prev >= start - glue.length && gone(out[i - 1])
+    if (glue && !held && prev > start - glue.length) continue
+    // 后面几处带不上行末的换行，就带上一行的；上一行是注释的不行
+    const up = only && out[i] === only && i < j && prev < start && remarkIn(lineTo(source, start - 1)) < 0 ? /(?<=\S[^\S\n]*)\r?\n$/.exec(source.slice(0, start))?.[0] : undefined
+    grow(i, ((held ? '' : glue) || up || '') + lead, '')
+    if (!glue || held) grow(j, '', tail ?? '')
   }
   return out
 }
@@ -2183,8 +2283,10 @@ export function arrange(reply: MergeReply, texts: Record<string, string>, list: 
     const who = ids[ids.findIndex((_, i) => letter(i) === p.use.trim())]
     if (who) c.chosen = c.from!.findIndex((f) => f.includes(who))
     else if (p.use === 'new') {
-      const [text] = clean([p.text], c.original, [], texts[c.file] ?? '')
-      const odd = strays(texts[c.file] ?? '', text ?? '')
+      const by = foreign(texts, c.file)
+      const said = restoreEscapes(p.text, c.original)
+      const [text] = clean([by ? fit(said) : said], c, [], texts[c.file] ?? '')
+      const odd = by && strays(text ?? '')
       if (odd) {
         problems.push(`difference ${p.difference}: ${c.file} is not saved as UTF-8 and can't hold ${odd}. Write these with TeX commands.`)
         continue
@@ -2214,21 +2316,39 @@ export function arrange(reply: MergeReply, texts: Record<string, string>, list: 
   problems.push(...more.problems)
   for (const x of more.changes) {
     const hit = changes.find((c) => c.file === x.file && c.offset < x.offset + x.original.length && x.offset < c.offset + c.original.length)
-    if (hit) problems.push(`the edit on "${x.original.slice(0, 50)}…" overlaps difference ${all.indexOf(hit) + 1}; write the text there with "use": "new".`)
+    if (hit) problems.push(`the edit on "${x.original.slice(0, 50)}…" overlaps difference ${all.findIndex((c) => c.id === hit.id) + 1}; write the text there with "use": "new".`)
     else changes.push({ ...x, from: x.candidates.map(() => []) })
   }
   const order = new Map(Object.keys(texts).map((n, i) => [n, i]))
   changes.sort((a, b) => order.get(a.file)! - order.get(b.file)! || a.offset - b.offset)
-  return { changes, problems }
+  return { changes: closed(changes, texts), problems }
+}
+
+type Edited = EditReply['edits'][number]
+const same = (a: Edited, b: Edited) => a.file === b.file && squash(a.original) === squash(b.original)
+
+/** 叠在一起的几处里，改正时重新写过的是第几处（old），是哪几处写的（by）：合成了一处的，或者只把它改短了的。没有再写的还留着。 */
+function remade(edits: Edited[], next: Edited[], lost: Lost[]): { old: number[]; by: Set<Edited> } {
+  const torn = [...new Set(lost.flatMap((x) => (x.rival === undefined ? [] : [x.edit, x.rival])))]
+  const within = (a: Edited, b: Edited) => a.file === b.file && squash(b.original).includes(squash(a.original))
+  const by = new Set<Edited>()
+  const old = torn.filter((i) => {
+    const x = edits[i]
+    // 照原样又写一遍的不算；同时在两处里面的，分不清改的是哪一处
+    const hits = next.filter((y) => !edits.some((z) => same(y, z) && y.candidates.join('\0') === z.candidates.join('\0')) && (within(x, y) || (within(y, x) && !torn.some((k) => k !== i && within(y, edits[k])))))
+    for (const y of hits) by.add(y)
+    return hits.length > 0
+  })
+  return { old, by }
 }
 
 /** 答复里已经写完的几处；最后一处可能还在写。 */
-const finished = (reply: Partial<EditReply> | null): EditReply['edits'] =>
+const finished = (reply: Partial<EditReply> | null): Edited[] =>
   (reply?.edits ?? []).slice(0, reply?.replies ? undefined : -1).filter((x) => x.file && typeof x.original === 'string' && Array.isArray(x.annotations) && x.candidates?.length)
 
 /** 其中可以先拿出来看的；一张表逐格改时，要等这张表写完。 */
-function settledIn(edits: EditReply['edits'], texts: Record<string, string>, request: Annotation[], hints: (Hint | null)[]): Change[] {
-  const { changes } = resolve({ edits, replies: [] }, texts, request, hints)
+function settledIn(edits: Edited[], texts: Record<string, string>, request: Annotation[], hints: (Hint | null)[], paper: Record<string, string>): Change[] {
+  const { changes } = resolve({ edits, replies: [] }, texts, request, hints, paper)
   const last = edits.at(-1)
   const same = (c: Change) => !!last && basename(c.file) === basename(last.file) && squash(c.original).includes(squash(last.original))
   const whole = (c: Change) => squash(c.original) === squash(last!.original)
@@ -2240,60 +2360,75 @@ function settledIn(edits: EditReply['edits'], texts: Record<string, string>, req
 const landed = (all: Change[], c: Change) =>
   c.offset + all.reduce((n, x) => (x.file === c.file && x.offset < c.offset && x.chosen >= 0 ? n + x.candidates[x.chosen].length - x.original.length : n), 0)
 
+const named = (names: string[], file: string) => {
+  const want = file.replace(/^\.\//, '')
+  return names.find((n) => n === want) ?? names.find((n) => n.endsWith('/' + want) || basename(n) === basename(want))
+}
+
+/** 没有放进去的一处：在哪个文件，是哪几条批注要的。 */
+interface Lost {
+  file: string
+  notes: string[]
+  /** 是答复里的第几处；和放进去了的一处叠在一起时，那一处是第几处。 */
+  edit: number
+  rival?: number
+}
+
+/** 告诉读者有几处没有放进去、在哪几个文件；整条批注都没有改的另有说明。 */
+function unplaced(lost: Pick<Lost, 'file' | 'notes'>[], missing: string[]): Reply[] {
+  const by = new Map<string, string[]>()
+  for (const { file, notes } of lost) {
+    const id = notes.length ? notes.find((x) => !missing.includes(x)) : ''
+    if (id !== undefined) by.set(id, [...(by.get(id) ?? []), file])
+  }
+  return [...by].map(([annotationId, all]) => {
+    const files = series([...new Set(all)])
+    return { annotationId, text: tr(`${many(all.length, 'edit')} not applied: ${files}`, `${all.length} 处修改未能应用：${files}`, `${all.length} 處修改未能套用：${files}`) }
+  })
+}
+
+/** texts 是这一路要改的文件，paper 是整篇论文的。 */
 export function resolve(
   reply: EditReply,
   texts: Record<string, string>,
   request: Annotation[],
-  hints: (Hint | null)[]
-): { changes: Change[]; replies: Reply[]; problems: string[]; missing: number[]; bad: Set<number>; odd?: string } {
+  hints: (Hint | null)[],
+  paper = texts
+): { changes: Change[]; replies: Reply[]; problems: string[]; lost: Lost[]; missing: number[]; odd?: string } {
   const problems: string[] = []
-  /** 有问题的是第几处。 */
-  const bad = new Set<number>()
+  const lost: Lost[] = []
   /** 不是 UTF-8、写不进新字的文件。 */
   let odd: string | undefined
   const from = new Map<string, number>()
   const changes: Change[] = []
   const names = Object.keys(texts)
+  const asks = (list: number[]) => list.map((n) => request[n - 1]?.id).filter(Boolean)
+  const miss = (i: number, file: string, problem: string, rival?: number) => {
+    lost.push({ file, notes: asks(reply.edits[i].annotations), edit: i, rival })
+    problems.push(problem)
+  }
   reply.edits.forEach((edit, i) => {
     const label = `edit ${i + 1} (${edit.original.slice(0, 60).replace(/\s+/g, ' ')}…)`
-    const want = edit.file.replace(/^\.\//, '')
-    const file = names.find((n) => n === want) ?? names.find((n) => n.endsWith('/' + want) || basename(n) === basename(want))
-    if (!file) {
-      bad.add(i)
-      problems.push(`${label}: file "${edit.file}" does not exist. Files: ${names.join(', ')}`)
-      return
-    }
+    const file = named(names, edit.file)
+    if (!file) return miss(i, edit.file, `${label}: file "${edit.file}" does not exist. Files: ${names.join(', ')}`)
     const source = texts[file]
     const h = edit.annotations.map((n) => hints[n - 1]).find((x) => x?.file === file)
     const near = h ? source.split('\n').slice(0, h.line - 1).join('\n').length : undefined
-    const at = locate(source, edit.original, near) ?? locate(source, restoreEscapes(edit.original), near)
-    if (!at) {
-      bad.add(i)
-      problems.push(`${label}: "original" must be copied verbatim from ${file} and occur exactly once.`)
-      return
-    }
-    const candidates = clean(edit.candidates, at.text, [], source)
+    const hit = locate(source, edit.original, near) ?? locate(source, restoreEscapes(edit.original), near)
+    if (!hit) return miss(i, file, `${label}: "original" must be copied verbatim from ${file} and occur exactly once.`)
+    // 两头的空白不归这一处管
+    const at = { offset: hit.offset + ahead(hit.text).length, original: hit.text.trim() }
+    const by = /[^\0-\x7f]/.test(edit.candidates.join('')) ? foreign(paper, file) : undefined
+    const candidates = clean(edit.candidates.map((s) => restoreEscapes(s, hit.text)).map((s) => (by ? fit(s) : s)), at, [], source)
     if (!candidates.length) return
-    const stray = strays(source, candidates.join(''))
+    const stray = by && strays(candidates.join(''))
     if (stray) {
-      odd = file
-      bad.add(i)
-      problems.push(`${label}: ${file} is not saved as UTF-8 and can't hold ${stray}. Write these with TeX commands, such as math or accents, in every candidate.`)
-      return
+      odd = by
+      return miss(i, file, `${label}: ${file} is not saved as UTF-8 and can't hold ${stray}. Write these with TeX commands, such as math or accents, in every candidate.`)
     }
     const id = uid()
     from.set(id, i)
-    changes.push({
-      id,
-      annotationIds: edit.annotations.map((n) => request[n - 1]?.id).filter(Boolean),
-      file,
-      offset: at.offset,
-      original: at.text,
-      candidates,
-      chosen: 0,
-      seen: false,
-      rolling: 0
-    })
+    changes.push({ id, annotationIds: asks(edit.annotations), file, ...at, candidates, chosen: 0, seen: false, rolling: 0 })
   })
   const order = new Map(names.map((n, i) => [n, i]))
   changes.sort((a, b) => order.get(a.file)! - order.get(b.file)! || a.offset - b.offset)
@@ -2301,19 +2436,20 @@ export function resolve(
   for (const c of changes) {
     const last = kept.at(-1)
     if (last && last.file === c.file && c.offset < last.offset + last.original.length) {
-      bad.add(from.get(last.id)!).add(from.get(c.id)!)
-      problems.push(`edits on "${last.original.slice(0, 50)}…" and "${c.original.slice(0, 50)}…" overlap; merge them into one.`)
+      // 一样的写了两遍，算一处
+      if (c.offset === last.offset && c.original === last.original && c.candidates.join('\0') === last.candidates.join('\0')) last.annotationIds = [...new Set([...last.annotationIds, ...c.annotationIds])]
+      else miss(from.get(c.id)!, c.file, `edits on "${last.original.slice(0, 50)}…" and "${c.original.slice(0, 50)}…" overlap; merge them into one.`, from.get(last.id))
       continue
     }
     kept.push(c)
   }
-  const gathered = gather(kept, texts)
+  // 针对全文的答复不属于哪条批注
   const replies = reply.replies
-    .filter((r) => request[r.annotation - 1] && r.text.trim())
-    .map((r) => ({ annotationId: request[r.annotation - 1].id, text: r.text.trim() }))
+    .filter((r) => (request.length && r.annotation ? request[r.annotation - 1] : true) && r.text.trim())
+    .map((r) => ({ annotationId: request[r.annotation - 1]?.id ?? '', text: r.text.trim() }))
   const answered = new Set([...kept.flatMap((c) => c.annotationIds), ...replies.map((r) => r.annotationId)])
   const missing = request.flatMap((a, i) => (answered.has(a.id) ? [] : [i]))
-  return { changes: gathered, replies, problems, missing, bad, odd }
+  return { changes: gather(closed(kept, texts), texts), replies, problems, lost, missing, odd }
 }
 
 const TABLE = /\\(begin|end)\{(tabular[xy]?\*?|tabulary|longtable|sidewaystable|(?:long|tall)?tblr|NiceTabular[X*]?)\}/g
@@ -2331,7 +2467,7 @@ function tables(source: string): [number, number][] {
   return out
 }
 
-/** 同一张表格里为同一件事改的几格合成一处，整张表格一起看、一起选。 */
+/** 同一张表格里为同一件事改的几格合成一处，整张表格一起看、一起选；表里还有为别的事改的，只合到最后改的那一格。 */
 export function gather(changes: Change[], texts: Record<string, string>): Change[] {
   const spans = new Map<string, [number, number][]>()
   const spanOf = (c: Change) => {
@@ -2348,11 +2484,13 @@ export function gather(changes: Change[], texts: Record<string, string>): Change
       out.push(c)
       continue
     }
-    const original = texts[c.file].slice(...at!)
+    const alone = changes.every((x) => list.includes(x) || x.file !== c.file || x.offset >= at![1] || x.offset + x.original.length <= at![0])
+    const [from, to] = alone ? at! : [c.offset, list.at(-1)!.offset + list.at(-1)!.original.length]
+    const original = texts[c.file].slice(from, to)
     const candidates = Array.from({ length: Math.max(...list.map((x) => x.candidates.length)) }, (_, k) =>
-      applyEdits(original, list.map((x) => ({ file: x.file, offset: x.offset - at![0], original: x.original, text: x.candidates[k] ?? x.candidates[0] })))
+      applyEdits(original, list.map((x) => ({ file: x.file, offset: x.offset - from, original: x.original, text: x.candidates[k] ?? x.candidates[0] })))
     )
-    out.push({ ...c, offset: at![0], original, candidates: [...new Set(candidates)] })
+    out.push({ ...c, offset: from, original, candidates: [...new Set(candidates)] })
   }
   return out
 }

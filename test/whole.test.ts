@@ -381,8 +381,8 @@ test('去掉 \\includeonly 以后有一章编译不过：每一章都交给 Code
   const root = thesis('stuck', 'ch2')
   writeFileSync(join(root, 'ch1.tex'), chapter(1) + '\\input{tables/reg1}\n')
   const { codex, seen } = fake((_, text) => {
-    if (text.includes('\\includeonly{ch2}')) return { edits: [{ annotations: [], file: 'main.tex', original: '\\includeonly{ch2}', candidates: ['% all'] }], replies: [] }
-    return { edits: text.includes('再精简') ? [{ annotations: [], file: 'ch1.tex', original: '\\input{tables/reg1}', candidates: ['% later'] }] : [], replies: [] }
+    if (text.includes('再精简')) return { edits: [{ annotations: [], file: 'ch1.tex', original: '\\input{tables/reg1}', candidates: ['% later'] }], replies: [] }
+    return { edits: text.includes('\\includeonly{ch2}') ? [{ annotations: [], file: 'main.tex', original: '\\includeonly{ch2}', candidates: ['% all'] }] : [], replies: [] }
   })
   const { docs, doc, v } = await submit(root, codex)
   assert.ok(!v.pdf && /reg1/.test(v.buildError!), v.buildError)
@@ -520,8 +520,10 @@ test('同一张表格里各写几个方案：逐个合成；不同批注的仍�
   const edit = (annotations: number[], original: string, ...candidates: string[]) => ({ annotations, file: 'a.tex', original, candidates })
   const note = (id: string) => ({ id }) as any
   const r = resolve({ edits: [edit([1], '甲 & 1', 'A & 1', 'a & 1'), edit([1], '乙 & 2', 'B & 2', 'b & 2'), edit([2], '丙 & 3', 'C & 3')], replies: [] }, { 'a.tex': text }, [note('x'), note('y')], [null, null])
-  assert.equal(r.changes.length, 2)
-  assert.deepEqual(r.changes[0].candidates.map((c) => c.replace(/\s+/g, ' ')), ['\\begin{tblr}{colspec={ll}} A & 1 \\\\ B & 2 \\\\ 丙 & 3 \\\\ \\end{tblr}', '\\begin{tblr}{colspec={ll}} a & 1 \\\\ b & 2 \\\\ 丙 & 3 \\\\ \\end{tblr}'])
+  // 别的批注也改了这张表：只合到自己改的那几格，不然两处叠在一起
+  assert.deepEqual(r.changes.map((c) => c.candidates), [['A & 1 \\\\\nB & 2', 'a & 1 \\\\\nb & 2'], ['C & 3']])
+  const alone = resolve({ edits: [edit([1], '甲 & 1', 'A & 1', 'a & 1'), edit([1], '乙 & 2', 'B & 2', 'b & 2')], replies: [] }, { 'a.tex': text }, [note('x')], [null])
+  assert.deepEqual(alone.changes.map((c) => c.candidates.map((x) => x.replace(/\s+/g, ' '))), [['\\begin{tblr}{colspec={ll}} A & 1 \\\\ B & 2 \\\\ 丙 & 3 \\\\ \\end{tblr}', '\\begin{tblr}{colspec={ll}} a & 1 \\\\ b & 2 \\\\ 丙 & 3 \\\\ \\end{tblr}']])
 })
 
 test('分份：不拆文件，不漏文件，每份不太大', () => {

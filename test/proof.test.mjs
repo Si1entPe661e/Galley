@@ -132,6 +132,33 @@ test('用了自定义命令的句子换成新 PDF 上的整段；选字、批注
   }
 })
 
+test('改了几个字，又从这句后面另起一段：后面的话也挪到新的一段里', { timeout: 150000 * slow }, async () => {
+  const [original, to] = ['Airports are important for cities.', 'Airports shape cities.\n\n']
+  const ui = await launch({ language: 'zh' })
+  const { page } = ui
+  try {
+    await page.locator('.pane .textLayer span').first().waitFor()
+    writeFileSync(join(ui.base, 'data/next.json'), JSON.stringify({ edits: [{ annotations: [], file: 'sections/intro.tex', original, candidates: [to] }], replies: [] }))
+    await page.locator('.dock textarea').fill('分成两段')
+    await page.locator('.dock .primary').click()
+    let v
+    for (let i = 0; i < 300 * slow; i++) {
+      v = (() => { try { return saved(ui).versions[1] } catch {} })()
+      if (v?.status === 'ready' && !v.building) break
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    assert.equal(v?.buildError, undefined)
+    await view(page, 1)
+    const now = await until(page, v.changes[0].id, (x) => x.swapped, '换成新版的两段')
+    assert.equal(now.set, '')
+    assert.match(now.framed, /^Airports shape cities\.$/)
+    await ui.shot('proof-parted')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
 test('几处新加同一条引用，编号由哪一处先读到，别处都要跟着印出来', { timeout: 150000 * slow }, async () => {
   const cites = [
     ['Airports are important for cities.', 'Airports are important for cities \\citep{nelson2004}.', /cities \[Nelson, 2004\]\./],

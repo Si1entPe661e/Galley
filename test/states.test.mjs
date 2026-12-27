@@ -113,6 +113,29 @@ test('失败可见，重启后批注与版本仍在，外部改动收为新版�
   }
 })
 
+test('针对全文的要求：没有放进去的几处和 Codex 的说明都写在要求下面', { timeout: 60000 * slow }, async () => {
+  const ui = await launch()
+  const { page } = ui
+  const file = 'sections/intro.tex'
+  const say = async (reply, want) => {
+    writeFileSync(join(ui.base, 'data/next.json'), JSON.stringify(reply))
+    await page.locator('.dock textarea').fill('统一用词')
+    await page.locator('.dock .primary').click()
+    await page.locator('.inspector .rows .ask + .outcome').getByText(want, { exact: true }).waitFor({ timeout: 40000 * slow })
+  }
+  const edit = (original, to) => ({ annotations: [], file, original, candidates: [to] })
+  try {
+    await say({ edits: [edit('Airports are important for cities.', 'Airports shape cities.'), edit('No such words', 'x'), edit('Nor these', 'x')], replies: [] }, `2 处修改未能应用：${file}`)
+    assert.equal(await page.locator('.inspector .rows .row').count(), 1)
+    await page.locator('.inspector [role=radio]').nth(1).click()
+    await say({ edits: [], replies: [{ annotation: 0, text: '用词已经一致。' }] }, '用词已经一致。')
+    assert.equal(await page.locator('.inspector .rows .row').count(), 0)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
 test('新版 PDF 打不开时，批注照样留下', { timeout: 90000 * slow }, async () => {
   let ui = await launch()
   const at = () => join(ui.root, '.galley')

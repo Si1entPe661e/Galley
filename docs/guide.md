@@ -80,7 +80,7 @@ To get several versions of a sentence, raise the number next to the dice in the 
 
 You can comment in any view, on either side. Everything goes to the current version and is submitted together. If you comment on a sentence that has already been rewritten, the comment follows the rewritten one. When several comments land on the same sentence they become one edit, and if they disagree, the later one wins.
 
-"Overall instructions", above the buttons for submitting, apply to the whole batch. Without any comments they apply to the whole paper, so "translate all tables into English" is enough on its own.
+"Overall instructions", above the buttons for submitting, apply to the whole batch. Without any comments they apply to the whole paper, so "translate all tables into English" is enough on its own. If some of the edits couldn't be applied, Changes says how many and in which files.
 
 ### Groups
 

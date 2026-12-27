@@ -683,6 +683,8 @@ li:hover > .remove, .remove:focus-visible { opacity: 1; }
 li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hidden; }
 .problem { padding: 10px 12px; color: var(--red-text); overflow-wrap: anywhere; user-select: text; }
 .rows .ask { padding: 10px 12px; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rows .outcome { padding: 10px 12px; color: var(--label-2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.rows .ask + .outcome { margin-top: -8px; }
 .shimmer { animation: breathe 1.8s ease-in-out infinite; }
 .dock { margin: 0 8px 8px; padding: 12px; border-radius: var(--inner); background: var(--card); box-shadow: inset 0 0 0 0.5px var(--line); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 /* 整体要求与分组换着用同一张卡片：下面的输入框和按钮不动，多出来的往上展开 */

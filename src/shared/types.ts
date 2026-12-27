@@ -100,6 +100,7 @@ export interface Answer {
 }
 
 export interface Reply {
+  /** 针对全文的为空。 */
   annotationId: string
   text: string
 }

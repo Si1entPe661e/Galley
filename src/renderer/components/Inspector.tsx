@@ -247,9 +247,12 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
     const names = v.merged || several ? namesOf(doc, v, c)?.candidates.filter((n) => n !== null) : []
     return beside(askedOf(v, c.annotationIds)) || c.note || series(names ?? [])
   }
+  // 针对全文的答复
+  const about = v.replies.filter((r) => !r.annotationId)
   return (
     <ul ref={awake} className="rows">
       {v.overall && <li className="ask">{v.overall}</li>}
+      {about.map((r, i) => <li key={i} className="outcome">{shown(r.text)}</li>)}
       {v.changes.map((c) => {
         const place = titles(c)
         const count = c.candidates.length > 1 && !c.conflict && !c.by
@@ -271,10 +274,11 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
           </button>
         </li>
       })}
-      {v.replies.map((r) => {
+      {v.replies.map((r, i) => {
+        if (!r.annotationId) return null
         const a = v.request.find((x) => x.id === r.annotationId)
         return (
-          <li key={r.annotationId}>
+          <li key={`${r.annotationId} ${i}`}>
             <button className="row reply" onClick={() => a && revealNote(a.id)}>
               <i className="mark" data-ink={a?.ink ?? 'yellow'} />
               <Who ids={[a?.author]} />

@@ -43,7 +43,7 @@ export const series = (names: string[]) => names.join(tr(', ', '、', '、'))
 /** 几条批注写在同一行里。 */
 export const beside = (texts: (string | null | undefined)[]) => texts.filter(Boolean).join(tr(' · ', '　', '　'))
 
-/** 会存进版本里的文字，存的时候可能是另一种语言。每行依次是英文、简体、繁体，$1 处是变的。 */
+/** 会存进版本里的文字，存的时候可能是另一种语言。每行依次是英文、简体、繁体，$1、$2 处是变的。 */
 const STORED: [string, string, string][] = [
   ['Original', '原稿', '原稿'],
   ['Version $1', '版本 $1', '版本 $1'],
@@ -55,6 +55,8 @@ const STORED: [string, string, string][] = [
   ['Compiling took more than $1 minutes and was stopped', '编译超过 $1 分钟，已停止', '編譯超過 $1 分鐘，已停止'],
   ['Compiling took more than $1 minute and was stopped', '编译超过 $1 分钟，已停止', '編譯超過 $1 分鐘，已停止'],
   ['Not changed', '未修改', '未修改'],
+  ['1 edit not applied: $1', '1 处修改未能应用：$1', '1 處修改未能套用：$1'],
+  ['$1 edits not applied: $2', '$1 处修改未能应用：$2', '$1 處修改未能套用：$2'],
   ['There’s no text to edit', '没有可修改的正文', '沒有可修改的內文'],
   ['Codex returned no usable edits', '没有得到可用的修改', '沒有得到可用的修改'],
   ['Couldn’t read the reply from Codex', '返回内容无法解析', '無法解析傳回的內容'],
@@ -71,7 +73,7 @@ const STORED: [string, string, string][] = [
   ['Couldn’t read “$1”', '无法读取“$1”', '無法讀取「$1」'],
   ['Can’t typeset with $1', '无法用 $1 排版', '無法用 $1 排版']
 ]
-const KNOWN = STORED.map((say) => ({ say, res: say.map((s) => new RegExp(`^${s.replace('$1', /^(Version|版本)/.test(s) ? '(\\d+)' : '(.+)')}$`)) }))
+const KNOWN = STORED.map((say) => ({ say, res: say.map((s) => new RegExp(`^${s.replace(/\$\d/g, /^(Version|版本)/.test(s) ? '(\\d+)' : '(.+)')}$`)) }))
 
 /** 没有改过名的版本，名字里的序号。 */
 export const numbered = (name: string) => Number(/^(?:Version|版本) (\d+)$/.exec(name)?.[1] ?? 0)
@@ -87,7 +89,7 @@ export function shown(text: string): string {
   for (const { say, res } of KNOWN)
     for (const re of res) {
       const hit = re.exec(text)
-      if (hit) return tr(...say).replace('$1', () => hit[1])
+      if (hit) return tr(...say).replace(/\$(\d)/g, (_, i) => hit[i])
     }
   return text
 }

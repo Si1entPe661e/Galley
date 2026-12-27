@@ -49,6 +49,11 @@ export const ADDRESS = /\\(?:url|nolinkurl|path|href)\*?\s*\{[^{}]*\}/g
 const COMMENT = /(\\(?:url|nolinkurl|path|href)\*?\s*\{[^{}]*\}|\\verb\*?([^\w\s*])[^\n]*?\2)|(?<!\\)((?:\\\\)*)%[^\n]*(\n[ \t]*(?:\n\s*)?)?/g
 /** 去掉注释：连同行末的换行；后面空着一行的，仍旧另起一段。 */
 export const uncommented = (s: string) => s.replace(COMMENT, (_, kept: string | undefined, __, before = '', after = '') => kept ?? before + (/\n[^]*\n/.test(after) ? '\n\n' : ''))
+/** 这一行从第几个字符起是注释，没有时为 -1。 */
+export function remarkIn(line: string): number {
+  for (const m of line.matchAll(COMMENT)) if (!m[1]) return m.index + m[3].length
+  return -1
+}
 /** 图的替代文字，不印出来。 */
 export const ALT = /\\Description\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]|\{[^{}]*\})*\}/g
 /** 设置长度、计数，后面两个参数都不印。 */
@@ -316,10 +321,15 @@ export function applyEdits(source: string, edits: Edit[]): string {
   return s
 }
 
-/** 定位模型返回的原文：先精确匹配，再忽略空白差异；重复出现时取离 near 最近的一处。 */
+/** 第 at 个字符所在的那一行，到它为止。 */
+export const lineTo = (source: string, at: number) => source.slice(source.lastIndexOf('\n', at - 1) + 1, at)
+
+/** 定位模型返回的原文：先精确匹配，再忽略空白差异；重复出现时不算注释里的，再取离 near 最近的一处。 */
 export function locate(source: string, original: string, near?: number): { offset: number; text: string } | null {
   if (!original.trim()) return null
-  const pick = (hits: { offset: number; text: string }[]) => {
+  const pick = (all: { offset: number; text: string }[]) => {
+    const live = all.filter((h) => remarkIn(lineTo(source, h.offset)) < 0)
+    const hits = live.length ? live : all
     if (!hits.length) return null
     if (hits.length === 1) return hits[0]
     if (near === undefined) return null

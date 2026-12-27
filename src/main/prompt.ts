@@ -55,6 +55,23 @@ export const PLAN_SCHEMA = {
 /** 表格里只有数字的格子对统一用词没有用处，通读时略去。 */
 const lean = (text: string) => text.replace(/^.*(?<!\\)&.*$/gm, (row) => row.split(/(?<!\\)&/).map((x) => (/\p{L}{2}|\p{Script=Han}/u.test(x) ? x : '…')).join('&').replace(/…(?:&…)+/g, '…'))
 
+/** 先前改过的地方最多附这么多。 */
+const EARLIER = 12_000
+
+/** 这个版本改过哪些地方，原来是怎么写的：要求里可能说改回去。放不下的不附。to 是一处之前的文字。 */
+export function earlierPrompt(changes: Change[], to: (c: Change) => string): string {
+  let room = EARLIER
+  const list = changes.flatMap((c) => {
+    const now = c.candidates[c.chosen]
+    const text = `<change file="${c.file}">\npassage before: ${c.original.trim()}\npassage now: ${now.trim() || `(deleted, after “${to(c).trimEnd().slice(-120).trimStart()}”)`}\n</change>`
+    const size = weigh(text)
+    if (size > room) return []
+    room -= size
+    return [text]
+  })
+  return list.length ? `<earlier>\n${list.join('\n')}\n</earlier>` : ''
+}
+
 export function planPrompt(sources: Record<string, string>, overall: string, references = ''): string {
   return [Object.entries(sources).map(([p, t]) => fence(p, lean(t))).join('\n\n'), references, `<request scope="whole document">\n${overall}\n</request>`].filter(Boolean).join('\n\n')
 }
@@ -63,7 +80,7 @@ export function partPrompt(sources: Record<string, string>, overall: string, dec
   return [
     editPrompt(sources, [], [], overall, [], [], references),
     `<decisions>\n${decisions}\n</decisions>`,
-    'These files are one part of the manuscript; the rest is being edited at the same time. Edit only the files given here, and follow the decisions to the letter so that the parts agree.'
+    'These files are one part of the manuscript; the rest is being edited at the same time. Edit only the files given here, and follow the decisions to the letter so that the parts agree. Write no replies.'
   ].join('\n\n')
 }
 
