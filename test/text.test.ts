@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { align, applyEdits, counterpart, diff, joinAccents, locate, matched, once, plainTex, rejoined, restoreEscapes, settle, words } from '../src/shared/text'
+import { align, applyEdits, counterpart, diff, joinAccents, locate, matched, once, pieces, plainTex, rejoined, restoreEscapes, settle, words } from '../src/shared/text'
 import { spans } from '../src/shared/notes'
 
 const toks = (s: string) => words(s).map((w) => w.t)
@@ -138,6 +138,31 @@ test('settle：小改动逐词标出，整句改写不逐字穿插', () => {
   assert.deepEqual(show('全美4878条记录以已运行的单体设施为主，规划与在建项目合计约占三成。', '投运年份缺失是主要局限。'), ['-全美4878条记录以已运行的单体设施为主，规划与在建项目合计约占三成。', '+投运年份缺失是主要局限。'])
   assert.deepEqual(show('This paper look at prices.', 'This paper looks at prices.'), ['This paper', '-look', '+looks', 'at prices.'])
   assert.deepEqual(show('Airports matter.', 'Airports matter. They shape cities and prices.'), ['Airports matter.', '+They shape cities and prices.'])
+})
+
+test('数是一个词：小数、版本号、单位和分隔号不拆开', () => {
+  const show = (a: string, b: string) => settle(diff(a, b)).filter((p) => p.kind !== 'same').map((p) => (p.kind === 'del' ? '-' : '+') + p.text.trim())
+  assert.deepEqual(show('It improved by 0.115 at zero reviews.', 'It improved by 0.121 at zero reviews.'), ['-0.115', '+0.121'])
+  assert.deepEqual(show('We train on 3.5T tokens with GPT-3.5.', 'We train on 3.7T tokens with GPT-4.1.'), ['-3.5T', '+3.7T', '-GPT-3.5.', '+GPT-4.1.'].map((s) => s.replace(/\.$/, '')))
+  assert.deepEqual(show('A sample of 10,000 firms and 20{,}000 plants.', 'A sample of 12,000 firms and 21{,}000 plants.'), ['-10,000', '+12,000', '-20{,}000', '+21{,}000'])
+  // 句末的句号、列举的逗号还是分开的
+  assert.deepEqual(pieces('to 0.5, 1.0.'), ['to', ' ', '0.5', ',', ' ', '1.0', '.'])
+})
+
+test('公式里的空格不印出来，多写少写不算改过', () => {
+  const same = (a: string, b: string) => diff(a, b).every((p) => p.kind === 'same')
+  assert.ok(same('where $\\sigma(XW_\\theta)$ is the gate', 'where $ \\sigma ( X W_\\theta ) $ is the gate'))
+  assert.ok(same('\\(a+b\\) holds', '\\( a + b \\) holds'))
+  assert.ok(same('$\\alpha  x$', '$\\alpha x$'))
+  // 隔开的命令、文字里的空格要印
+  assert.ok(!same('$\\alpha x$', '$\\alphax$'))
+  assert.ok(!same('$a \\text{if and only}$', '$a \\text{ifand only}$'))
+  assert.ok(!same('$a\\ b$', '$ab$'))
+})
+
+test('只改了公式的，中间的字不跟着算改过', () => {
+  const show = (a: string, b: string) => settle(diff(a, b)).filter((p) => p.kind !== 'same').map((p) => (p.kind === 'del' ? '-' : '+') + p.text.trim())
+  assert.deepEqual(show('Hence $g(x)\\geq 0$ for all $x\\in X$.', 'Hence $g(\\ell)\\geq 0$ for all $\\ell\\in X$.'), ['-$g(x)\\geq 0$', '+$g(\\ell)\\geq 0$', '-$x\\in X$', '+$\\ell\\in X$'])
 })
 
 test('分组的序号：三个以上相连的写成一段', () => {

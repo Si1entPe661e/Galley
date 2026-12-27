@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { diff, uncommented } from '../shared/text'
+import { heading } from '../shared/looks'
+import { diff, matched, plainTex, rejoined, uncommented, words } from '../shared/text'
 import type { Change, Doc, Version } from '../shared/types'
-import { type Figure, covers, figureAt, figureOf, nameOf, variant, wordy } from './figure'
+import { type Figure, covers, figureAt, figureOf, nameOf, sizeIn, variant, wordy } from './figure'
 import { ordinary } from './formula'
 import { gradually } from './later'
 import { PLAIN, placed } from './locate'
-import { type Mark, type Said, borrow, reworded, sayings } from './marks'
+import { type Mark, type Said, borrow, reworded, runsOf, sayings, tight } from './marks'
 import { flat, moved, stylesOf } from './paragraph'
 import { type PdfFile, type Region, fontsOn, typeOf } from './pdf'
-import { cutOf } from './sound'
+import { cutOf, fall } from './sound'
+import { set } from './state'
 
 // 原处排的字要和新排好的 PDF 核对：对得上的才留着，拿不准、对不上的，整段换成新 PDF 上的样子。
 // 认不得的命令不必再教它认；以前全靠认命令时的那些表，存在 docs/archive/command-tables.md。
@@ -38,10 +40,11 @@ async function lettersOf(file: PdfFile, at: Region[]): Promise<Letter[]> {
   return out
 }
 
-/** 排的这些字，新版上一字不差地依次印着，后面也没有多出来的；夹着的公式只看长短。粗体、斜体一类，两边也要一样。 */
+/** 排的这些字都认得，新版上一字不差地依次印着，后面也没有多出来的；夹着的公式只看长短。粗体、斜体一类，两边也要一样。 */
 export function agrees(said: Said[], there: Letter[]): boolean {
   const runs: { text: string; styled: boolean[]; gap: number }[] = [{ text: '', styled: [], gap: 0 }]
   for (const s of said) {
+    if (!s) return false
     if ('gap' in s) {
       if (runs.at(-1)!.text) runs.push({ text: '', styled: [], gap: 0 })
       runs.at(-1)!.gap += s.gap + 4
@@ -81,6 +84,41 @@ export function agrees(said: Said[], there: Letter[]): boolean {
 /** 头上或末尾多了换行：和源码里本来的换行合在一起，从这里另起一段。 */
 const parted = (was: string, now: string) => [/^\s*\n/, /\n\s*$/].some((re) => re.test(uncommented(now)) && !re.test(uncommented(was)))
 
+/** 这几行上，同一栏里没有别的字。 */
+async function alone(file: PdfFile, rs: Region[]): Promise<boolean> {
+  const index = await file.index
+  return rs.every(({ page, lines }) => {
+    const own = new Set(index.inside({ page, lines }))
+    const [low, high] = [Math.min(...lines.map((l) => l.x0)), Math.max(...lines.map((l) => l.x1))]
+    const [x0, x1] = !file.edges[page - 1]?.columns ? [0, 1] : high < 0.51 ? [0, 0.5] : low > 0.49 ? [0.5, 1] : [0, 1]
+    return index.inside({ page, lines: lines.map((l) => ({ ...l, x0, x1 })) }).every((i) => own.has(i))
+  })
+}
+
+/** 新版上这几处印成了几截：换了行，或者隔开一大段（如并排的作者），都另算一截。 */
+async function piecesIn(file: PdfFile, rs: Region[]): Promise<number> {
+  const index = await file.index
+  const own = rs.flatMap((r) => index.inside(r))
+  const at = own.flatMap((i, k) => {
+    const [a, b] = [index.edge(own[k - 1] ?? i, true), index.edge(i)]
+    // 两个词之间夹着的标点也占地方
+    const marks = index.pages[b.page].text.slice(a.c, b.c).replace(/\s/g, '').length
+    return index.strip(b, index.edge(i, true)).map(({ page, lines: [l] }) => ({ ...l, page, wide: ((1.5 + marks) * (l.y1 - l.y0) * file.sizes[page - 1][1]) / file.sizes[page - 1][0] }))
+  })
+  return at.filter((l, i) => !i || l.page !== at[i - 1].page || Math.abs(l.y0 - at[i - 1].y0) > 0.5 * (l.y1 - l.y0) || l.x0 - at[i - 1].x1 > l.wide).length
+}
+
+/** 旧稿上要换掉的地方有没改到的话，新版上换来的里面却没有：框大了，或者认成了另一处相像的话。 */
+async function strayed(f: Figure, changes: Change[]): Promise<boolean> {
+  const [a, b] = [await f.old.index, await f.fresh.index]
+  const { x, y, pair } = f.text?.pair ?? { x: f.before.flatMap((r) => a.inside(r)), y: f.after.flatMap((r) => b.inside(r)), pair: null }
+  const [xs, ys] = [x.map((i) => a.words[i]), y.map((j) => b.words[j])]
+  const met = pair ?? matched(xs, ys)
+  const [split] = rejoined(xs, ys, met)
+  const own = new Set(changes.flatMap((c) => words(plainTex(c.original)).map((w) => w.t)))
+  return xs.filter((w, i) => met[i] < 0 && !split.has(i) && !own.has(w) && /\p{L}{3}|\p{Script=Han}/u.test(w)).length > 2
+}
+
 async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, regions: Region[], learnt: () => void): Promise<Verdict> {
   // 只划掉几个字的，划的就是原来印着的
   if (mark.cuts.length && !mark.blocks.length) {
@@ -90,7 +128,29 @@ async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, 
   }
   const text = c.candidates[c.chosen]
   const figure = await figureOf(doc, v, c)
-  if (!figure?.text) return 'keep'
+  const plain = ordinary(c.original) && ordinary(text)
+  const clipped = mark.blocks.some((b) => b.clipped)
+  // 原处放不下，后面又让不出地方
+  const stuck = tight(mark.blocks) && !mark.opened
+  const size = figure ? sizeIn(figure) : 0
+  /** 换上的图更好认：比原处排的大；原处没有排完、排得不对的，小一点也算。 */
+  const better = (wrong = clipped) => size > (wrong ? 0.6 : Math.min(0.9, ...mark.blocks.map((b) => b.ratio)))
+  /** 原处没有排完，又换不了：整页直接看新版。 */
+  const give = (): Verdict => {
+    if (stuck && clipped) {
+      fall(v.pdf!)
+      set((s) => ({ checked: s.checked + 1 }))
+    }
+    return 'keep'
+  }
+  if (!figure?.text) {
+    if (!figure || !mark.blocks.length) return 'keep'
+    // 找不到整段的（如作者、单位）：字都排得出来，也没有分成更多截，就留着
+    const fine = plain || (agrees(sayings(c, old), await lettersOf(figure.fresh, figure.after)) && (await piecesIn(figure.fresh, figure.after)) <= mark.blocks.reduce((n, b) => n + b.used.length, 0))
+    if (fine && !stuck) return 'keep'
+    // 自己占着整行的，才换得了
+    return better(clipped || !fine) && (await alone(figure.old, figure.before)) && (await alone(figure.fresh, figure.after)) && !(await strayed(figure, [c])) ? 'crop' : give()
+  }
   if (mark.crop) return 'crop'
   const { own, pair, styled } = figure.text
   // 旁边的字要挪到另一行，嵌在旧稿里看不出来
@@ -101,22 +161,26 @@ async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, 
     const differs = [...styled].some((j) => mine.has(pair.y[j])) || (pair.ids.length === 1 && moved(pair, figure.old, figure.fresh))
     if (!differs && diff(c.original, text).every((p) => p.kind === 'same' || ordinary(p.text))) return 'same'
   }
-  if (!ordinary(c.original) || !ordinary(text) || !mark.blocks.length) return 'crop'
+  if (!plain || !mark.blocks.length) return 'crop'
+  if (stuck && (better() || clipped) && !(await strayed(figure, v.changes.filter((x) => pair.ids.includes(x.id))))) return better() ? 'crop' : give()
+  const { font, ratio, face, look } = mark.blocks[0]
+  // 居中的标题，前面的编号要跟着字的长短一起挪；不止一行的，原处排不成居中
+  if (!/\btm\b/.test(look) && pair.old.some((p) => p.centered) && (moved(pair, figure.old, figure.fresh) || (heading(c.original) && (await piecesIn(figure.fresh, own)) > 1))) return 'crop'
   // 新加的引用，编号先从新版上读来
   if (await borrow(c, old, figure.fresh, regions).catch(() => false)) learnt()
   const said = sayings(c, old)
   // 没有文献库时，新版上的引用只印成问号；原处排的还留着旧稿上的编号
-  if (said && !text.includes('?') && figure.text.words.some((w) => w.text.includes('?') && w.at.some((r) => covers(own, r)))) return 'keep'
-  if (!said || !agrees(said, await lettersOf(figure.fresh, own))) return 'crop'
+  if (!said.includes(null) && !text.includes('?') && figure.text.words.some((w) => w.text.includes('?') && w.at.some((r) => covers(own, r)))) return 'keep'
+  if (!agrees(said, await lettersOf(figure.fresh, own))) return 'crop'
   // 旧稿的框偏高时，字号会估大
   const index = await figure.fresh.index
   const sizes = (await stylesOf(figure.fresh, own.flatMap((r) => index.inside(r)))).map((s) => s.size).sort((a, b) => a - b)
-  const { font, ratio, face, look } = mark.blocks[0]
   if (sizes.length && Math.abs(font / ratio / sizes[sizes.length >> 1] - 1) > 0.1) return 'crop'
   // 整句的字体也要一样，如小型大写的标题；字体是照拉丁字母认的，没有几个就不比
-  if ((said.map((x) => ('text' in x ? x.text : '')).join('').match(/[A-Za-z]/g)?.length ?? 0) < 8) return 'keep'
-  const base = (s: string) => s.split(' ').filter((x) => /^t[bic]$/.test(x)).join(' ')
-  const now = await typeOf(figure.fresh, own)
+  const runs = runsOf(said)
+  if ((runs.map((x) => x.text).join('').match(/[A-Za-z]/g)?.length ?? 0) < 8) return 'keep'
+  const base = (s: string) => s.split(' ').filter((x) => /^t[bick]$/.test(x)).join(' ')
+  const now = await typeOf(figure.fresh, own, runs)
   return now.face === face && base(now.look) === base(look) ? 'keep' : 'crop'
 }
 

@@ -210,30 +210,36 @@ export function counterpart(needle: string[], i: number, a: Marked, b: Marked): 
 
 export type DiffPart = { kind: 'same' | 'add' | 'del'; text: string }
 
+/** 小数、版本号、带分隔的数是一个词：0.115、GPT-3.5、10,000。 */
 const PIECE =
-  /(?<!\\)\$(?:\\.|[^$\\])*\$|\\\((?:[^\\]|\\[^)])*\\\)|\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}|\\(?:url|nolinkurl|path)\*?\s*\{[^{}]*\}|\\[a-zA-Z]+\*?|\\[^]|\s+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{N}\p{M}’'-])+|[\s\S]/gu
+  /(?<!\\)\$(?:\\.|[^$\\])*\$|\\\((?:[^\\]|\\[^)])*\\\)|\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}|\\(?:url|nolinkurl|path)\*?\s*\{[^{}]*\}|\\[a-zA-Z]+\*?|\\[^]|\s+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{N}\p{M}’'-]|(?<=\p{N})(?:[.,:/]|\{,\})(?=\p{N}))+|[\s\S]/gu
 
 export function pieces(s: string): string[] {
   return s.match(PIECE) ?? []
 }
 
+/** 公式里的空格不印，隔开命令和字母的、\text 里面的除外。 */
+const SPACES = /\\(?:text[a-z]*|[mhf]box)\s*\{[^{}]*\}|(\\[a-zA-Z]+)\s+(?=[a-zA-Z])|\\\s|\s+/g
+/** 印出来一样的，写法也变成一样。 */
+const printed = (p: string) => (!p.trim() ? ' ' : /^(?:\$|\\\()[^]/.test(p) ? p.replace(SPACES, (s, name?: string) => (name ? `${name} ` : s.trim() && s)) : p)
+
 /** 词级差异，空白差异视为相同。 */
 export function diff(a: string, b: string): DiffPart[] {
   const x = pieces(a)
   const y = pieces(b)
-  const eq = (p: string, q: string) => p === q || (/^\s+$/.test(p) && /^\s+$/.test(q))
+  const [p, q] = [x.map(printed), y.map(printed)]
   const n = x.length
   const m = y.length
   const w = m + 1
   const L = new Uint16Array((n + 1) * w)
   for (let i = n - 1; i >= 0; i--)
     for (let j = m - 1; j >= 0; j--)
-      L[i * w + j] = eq(x[i], y[j]) ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1])
+      L[i * w + j] = p[i] === q[j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1])
   const raw: DiffPart[] = []
   let i = 0
   let j = 0
   while (i < n || j < m) {
-    if (i < n && j < m && eq(x[i], y[j])) {
+    if (i < n && j < m && p[i] === q[j]) {
       raw.push({ kind: 'same', text: y[j] })
       i++
       j++
@@ -285,7 +291,11 @@ const HAN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hang
 /** 一段相同文字有多少分量：一个汉字算 1，一个词算 2，三个字母以内的词算 1。 */
 const heft = (s: string) => (s.match(HAN)?.length ?? 0) + (s.replace(HAN, ' ').match(/[\p{L}\p{N}]+|\$/gu) ?? []).reduce((n, w) => n + (w.length > 3 ? 2 : 1), 0)
 
-/** 供连读的差异：两处改动之间零星相同的字并入改动；改动过大时视为整段换掉。 */
+/** 公式、引用、别的命令和数，不是连着读的词。 */
+const QUIET = /\\[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}|\\[a-zA-Z]+\*?|(?<![\p{L}\p{N}])\p{N}(?:[\p{L}\p{N}]|(?:[.,:/]|\{,\})(?=\p{N}))*/gu
+const prose = (s: string) => heft(s.replace(MATH, ' ').replace(QUIET, ' '))
+
+/** 供连读的差异：两处改动之间零星相同的字并入改动，只改了公式和数的不并；改动过大时视为整段换掉。 */
 export function settle(parts: DiffPart[]): DiffPart[] {
   const text = (kind: DiffPart['kind']) => parts.filter((p) => p.kind !== kind).map((p) => p.text).join('')
   const [before, after] = [text('add'), text('del')]
@@ -299,17 +309,17 @@ export function settle(parts: DiffPart[]): DiffPart[] {
   parts.forEach((p, i) => {
     if (p.kind === 'del') del += p.text
     else if (p.kind === 'add') add += p.text
-    else if (i > 0 && i < parts.length - 1 && del && add && heft(p.text) < 4) {
+    else if (i > 0 && i < parts.length - 1 && del && add && heft(p.text) < 4 && prose(del + add)) {
       del += p.text
       add += p.text
     } else {
       flush()
       out.push(p)
-      kept += heft(p.text)
+      kept += prose(p.text)
     }
   })
   flush()
-  if (before.trim() && after.trim() && kept < 0.5 * Math.min(heft(before), heft(after))) return [{ kind: 'del', text: before + ' ' }, { kind: 'add', text: after }]
+  if (before.trim() && after.trim() && kept < 0.5 * Math.min(prose(before), prose(after))) return [{ kind: 'del', text: before + ' ' }, { kind: 'add', text: after }]
   return out
 }
 

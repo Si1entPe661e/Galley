@@ -1,5 +1,5 @@
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
-import { type Marked, type Match, align, counterpart, everywhere, normalize, once, plainTex, weight, words } from '../shared/text'
+import { type Marked, type Match, align, counterpart, everywhere, lcs, normalize, once, plainTex, weight, words } from '../shared/text'
 import type { Rect } from '../shared/types'
 import { type Box, both, divided, joined, numbered, owned } from './boxes'
 import { pdfjsLib } from './pdfjs'
@@ -266,10 +266,15 @@ export class TextIndex {
         return this.strip(p < 0 ? this.edge(hit.start) : this.cut(hit.start, p), q < 0 ? this.edge(hit.end - 1, true) : this.cut(hit.end - 1, q + tail.length))
       }
     }
-    const most = on.filter((o) => o.share > 0.5)
-    const i = (most.find((o) => w[o.i] === head) ?? most[0])?.i
+    const most = other.most(at)
+    const i = most.find((i) => w[i] === head) ?? most[0]
     const hit = i === undefined ? null : counterpart(needle, i, other.marks, this.marks)
     return hit ? this.quoted(hit, needle) : this.find(needle, at[0]?.page, least)
+  }
+
+  /** 盖住一半以上的词。 */
+  most(at: Region[]): number[] {
+    return this.under(at).filter((o) => o.share > 0.5).map((o) => o.i)
   }
 
   /** 第 i 个词的前 n 个字之后的位置；连在一起印的 fi 算两个。 */
@@ -833,12 +838,21 @@ const SLANT = /ital|obliq|slant|^(?:CMTI|CMSL|SFTI|SFSL)|-It$|^Lin\w+T[BZ]?[IO]$
 function centred(file: PdfFile, index: TextIndex, { page, lines }: Region): [number, number] | null {
   let [left, right] = index.sides(page) ?? [0, 1]
   const all = [Math.min(...lines.map((l) => l.x0)), Math.max(...lines.map((l) => l.x1))]
-  if (file.edges[page - 1]?.columns && (all[1] < 0.51 || all[0] > 0.49)) all[1] < 0.51 ? (right = Math.min(right, 0.49)) : (left = Math.max(left, 0.51))
-  const middle = (left + right) / 2
-  // 左边还有编号的标题，只是恰好一样宽
-  const beside = (l: Line) => index.pages[page - 1].items.some((it) => it.str.trim() && it.x + it.w < l.x0 + 0.002 && it.x > left - 0.01 && Math.min(it.y + it.h, l.y1) - Math.max(it.y, l.y0) > 0.5 * (l.y1 - l.y0))
-  const even = lines.every((l) => Math.abs((l.x0 + l.x1) / 2 - middle) < 0.012 && !beside(l))
-  return even && lines.at(-1)!.x0 - left > 0.012 && right - lines.at(-1)!.x1 > 0.012 ? [left, right] : null
+  const half = file.edges[page - 1]?.columns ? (all[1] < 0.51 ? 1 : all[0] > 0.49 ? 2 : 0) : 0
+  if (half === 1) right = Math.min(right, 0.49)
+  if (half === 2) left = Math.max(left, 0.51)
+  const mid = (l: Line) => (l.x0 + l.x1) / 2
+  // 几行的中点在一处、起点不在一处，不看两边也知道是居中；标题页上齐边的行少，两边估得不准
+  const nested = lines.every((l) => Math.abs(mid(l) - mid(lines[0])) < 0.005) && lines.some((l) => Math.abs(l.x0 - lines[0].x0) > 0.012)
+  const middle = nested ? mid(lines[0]) : (left + right) / 2
+  if (nested) {
+    const wide = half === 1 ? middle - left : half === 2 ? right - middle : Math.max(middle - left, right - middle)
+    ;[left, right] = [Math.min(all[0], middle - wide), Math.max(all[1], middle + wide)]
+  }
+  // 左边还有编号的标题，只是恰好一样宽；编号和头一个字母可能印成一截
+  const beside = (l: Line) => index.pages[page - 1].items.some((it) => it.str.trim() && it.x < l.x0 - 0.006 && it.x > left - 0.01 && Math.min(it.y + it.h, l.y1) - Math.max(it.y, l.y0) > 0.5 * (l.y1 - l.y0))
+  const even = lines.every((l) => Math.abs(mid(l) - middle) < 0.012 && !beside(l))
+  return even && (nested || (lines.at(-1)!.x0 - left > 0.012 && right - lines.at(-1)!.x1 > 0.012)) ? [left, right] : null
 }
 
 const named = new WeakMap<PdfFile, Map<number, Promise<Map<string, string>>>>()
@@ -873,29 +887,43 @@ export function ready(face: string): Promise<unknown> {
   return p
 }
 
-/** 一处文字主要用的字体与样子，如粗体的标题。 */
-export async function typeOf(file: PdfFile, regions: Region[]): Promise<{ face: string; look: string }> {
+/** 印着的一截字；styled 是源码里自己套着粗体、斜体一类的。 */
+export interface Run {
+  text: string
+  styled: boolean
+}
+/** 一处文字主要用的字体与样子，如粗体的标题。said 是源码里的字：自己套着样子的那几个不算，它们各排各的。 */
+export async function typeOf(file: PdfFile, regions: Region[], said: Run[]): Promise<{ face: string; look: string }> {
   const index = await file.index
-  const count = new Map<string, number>()
-  let text = ''
-  for (const { page: n, lines } of regions) {
-    const names = await fontsOn(file, n)
-    for (const it of index.pages[n - 1].items) {
-      const [x, y] = [it.x + it.w / 2, it.y + it.h / 2]
-      const letters = it.str.match(/[A-Za-z]/g)?.length
-      const name = names.get(it.font ?? '')
-      if (!letters || name === undefined || !lines.some((l) => x >= l.x0 && x <= l.x1 && y >= l.y0 && y <= l.y1)) continue
-      count.set(name, (count.get(name) ?? 0) + letters)
-      text += it.str
-    }
+  // 编号和标题的头一个字母印成一截时，它在哪里是估的，可能落在框外
+  const here = index.most(regions)
+  const own = said.flatMap(({ text, styled }) => words(text).map((w) => ({ t: w.t, raw: text.slice(w.s, w.e), styled })))
+  const every = own.length > 0 && own.every((w) => w.styled)
+  const met = lcs(own.map((w) => w.t), here.map((i) => index.words[i])).flatMap((j, k) => (j >= 0 && (every || !own[k].styled) ? [{ i: here[j], raw: own[k].raw }] : []))
+  const list: { c: string; h: number; name: string; font?: string }[] = []
+  for (const i of met.length ? met.map((m) => m.i) : here) {
+    const names = await fontsOn(file, index.edge(i).page + 1)
+    for (const { c, item } of index.bits(i)) if (/[A-Za-z]/.test(c) && names.has(item.font ?? '')) list.push({ c, h: item.h, name: names.get(item.font!)!, font: item.font })
   }
-  const all = [...count.values()].reduce((a, b) => a + b, 0)
-  if (!all) return { face: file.face, look: '' }
-  const share = (re: RegExp) => [...count].reduce((n, [name, k]) => n + (re.test(name) ? k : 0), 0) / all
+  if (!list.length) return { face: file.face, look: '' }
+  const count = new Map<string, number>()
+  for (const { name } of list) count.set(name, (count.get(name) ?? 0) + 1)
+  const share = (is: (x: (typeof list)[number]) => boolean) => list.filter(is).length / list.length
   const face = faceFor([...count].sort((a, b) => b[1] - a[1])[0][0])
-  const [bold, slant] = [share(BOLD) > 0.8, share(SLANT) > 0.8]
+  const [bold, slant] = [BOLD, SLANT].map((re) => !every && share((x) => re.test(x.name)) > 0.8)
+  // 源码里的小写印成了大写：大小不一的是小型大写
+  const raised = met.some((m) => /[a-z]/.test(m.raw)) && !list.some((x) => /[a-z]/.test(x.c))
+  const tall = Math.max(...list.map((x) => x.h))
+  // 源码里就全是大写的，自己看不出来：同一种字别处的大写后面跟着小一号的，也是小型大写
+  const after = here.at(-1)! + 1
+  const ends = index.words[after] === undefined || Math.abs(index.spot(after).y - index.spot(after - 1).y) > 0.5 * tall
+  const twin = () => index.words.some((_, i) => {
+    const [first, ...rest] = index.bits(i).filter((b) => /\p{L}/u.test(b.c))
+    return rest.length > 1 && /[A-Z]/.test(first.c) && first.item.font === list[0].font && Math.abs(first.item.h - tall) < 0.02 * tall && rest.every((b) => /[A-Z]/.test(b.c) && b.item.font === list[0].font && b.item.h < 0.9 * tall)
+  })
+  const small = !every && (share((x) => CAPS.test(x.name)) > 0.8 || (raised && share((x) => x.h < 0.9 * tall) > 0.3) || (!raised && ends && !list.some((x) => /[a-z]/.test(x.c)) && twin()))
   await ready(face)
-  return { face, look: [bold && 'tb', slant && 'ti', all > 5 && !/[a-z]/.test(text) && 'tc', regions.length === 1 && centred(file, index, regions[0]) && 'tm'].filter(Boolean).join(' ') }
+  return { face, look: [bold && 'tb', slant && 'ti', small ? 'tc' : raised && 'tk', regions.length === 1 && centred(file, index, regions[0]) && 'tm'].filter(Boolean).join(' ') }
 }
 
 /** 前两页中西文用得最多的字体，换成本机最接近的一款。 */
@@ -1323,12 +1351,16 @@ export async function widen(file: PdfFile, regions: Region[]): Promise<Region[]>
   for (const it of index.pages[r.page - 1].items) if (it.str.trim()) count.set(Math.round((it.x + it.w) * 200), (count.get(Math.round((it.x + it.w) * 200)) ?? 0) + 1)
   // 齐行的几行都到这里为止
   const limit = file.edges[r.page - 1]?.columns && l.x0 < 0.49 && most < 0.51 ? 0.51 : 1
-  const edge = [...count].filter(([x, n]) => n > 3 && x / 200 > most - 0.004 && x / 200 < limit).sort((a, b) => (r.lines.length > 1 ? a[0] - b[0] : b[1] - a[1]))[0]
-  const x1 = edge ? edge[0] / 200 : most
+  const edges = [...count].filter(([x, n]) => n > 3 && x / 200 > most - 0.004 && x / 200 < limit).sort((a, b) => (r.lines.length > 1 ? a[0] - b[0] : b[1] - a[1])).map(([x]) => x / 200)
   const { width, height, dark } = await inkOf(file, r.page)
+  const clear = (x1: number) => {
+    for (let y = Math.floor(l.y0 * height); y < l.y1 * height; y++) for (let x = Math.ceil(l.x1 * width + 2 * INK); x < Math.min(width, x1 * width); x++) if (dark[y * width + x]) return false
+    return true
+  }
+  // 没有认出是两栏的，最多行到头的可能是另一栏的边
+  const x1 = [...edges, most].find(clear) ?? l.x1
   // 紧接着还有句号的，后面不是空的
   if ((x1 - l.x1) * width < 4 * INK || index.tight(r.page, l, true) > 0) return regions
-  for (let y = Math.floor(l.y0 * height); y < l.y1 * height; y++) for (let x = Math.ceil(l.x1 * width + 2 * INK); x < Math.min(width, x1 * width); x++) if (dark[y * width + x]) return regions
   return [...regions.slice(0, -1), { ...r, lines: [...r.lines.slice(0, -1), { ...l, x1 }] }]
 }
 

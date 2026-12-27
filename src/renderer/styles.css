@@ -503,6 +503,8 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .patch b.tb { font-weight: bold; }
 .ti { font-style: italic; }
 .tc { font-variant-caps: small-caps; }
+.tk { text-transform: uppercase; }
+.tk .katex { text-transform: none; }
 .tt { font-family: var(--mono); font-size: 0.88em; }
 .ts { font-family: var(--sans); }
 .tu { text-decoration: underline; text-underline-offset: 0.14em; }

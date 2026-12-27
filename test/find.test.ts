@@ -5,14 +5,16 @@ import { test } from 'node:test'
 const shell: any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => '' : shell), apply: () => shell })
 /** 应用给界面的接口，用到哪个给哪个。 */
 const shellWindow: any = { api: {} }
-Object.assign(globalThis, { Worker: class {}, document: shell, window: new Proxy(shellWindow, { get: (t, k) => t[k] ?? shell }) })
-const { INK, TextIndex, enclose, legible, lined, outline, snap } = await import('../src/renderer/pdf')
+const page: any = { fonts: Object.assign([], { load: async () => [] }) }
+Object.assign(globalThis, { Worker: class {}, document: new Proxy(page, { get: (t, k) => t[k] ?? shell }), window: new Proxy(shellWindow, { get: (t, k) => t[k] ?? shell }) })
+const { INK, TextIndex, enclose, legible, lined, outline, snap, typeOf } = await import('../src/renderer/pdf')
 const { around } = await import('../src/renderer/printed')
 const { pdfjsLib } = await import('../src/renderer/pdfjs')
 const { tidy } = await import('../src/renderer/told')
 const { locateChange } = await import('../src/renderer/locate')
-const { addedIn } = await import('../src/renderer/marks')
+const { addedIn, markAt, marked, tight } = await import('../src/renderer/marks')
 const { agrees } = await import('../src/renderer/proof')
+const { lacking, sizeIn } = await import('../src/renderer/figure')
 
 const [W, H] = [600, 800]
 /** 印好的几页，每行 [文字, x, 基线]，字宽一律半个字号，汉字是一个字号。 */
@@ -35,7 +37,7 @@ const index = (...pages: [string, number, number][][]) =>
 const printed = (...pages: [string, number, number][][]) => {
   const it = index(...pages)
   const canvas = () => { const own = { width: 0, height: 0, ink: new Uint8ClampedArray(), getContext: () => ({ getImageData: () => ({ data: own.ink }) }) }; return own }
-  Object.assign(globalThis, { document: { createElement: canvas } })
+  page.createElement = canvas
   const getPage = async (n: number) => ({
     getViewport: ({ scale }: { scale: number }) => ({ width: W * scale, height: H * scale }),
     render: ({ canvas }: { canvas: { width: number; height: number; ink: Uint8ClampedArray } }) => {
@@ -778,4 +780,97 @@ test('大号符号的字体里只有号码的，换成它印的符号；写明�
   assert.equal(await read('named', 'body', 'bare'), '(∑) XZb (∑)')
   assert.equal(await read('bare', 'named'), '(∑) (∑)')
   assert.equal(tidy('so that |ˆf (x)|'), 'so that |f\u0302 (x)|')
+})
+
+test('只划掉删去的词：词自己的连字符断在行末，前后两截都还留着', async () => {
+  const rows: [string, number][] = [['Every mask was drawn by hand, but this process is time-', 100], ['consuming, labor-intensive, and it often needs an expert.', 112]]
+  const items = rows.map(([str, y]) => ({ str, transform: [10, 0, 0, 10, 60, H - y], width: str.length * 5, height: 10, hasEOL: true, fontName: 'body' }))
+  const it = await TextIndex.build({ getPage: async () => ({ view: [0, 0, W, H], getTextContent: async () => ({ items }) }) } as any, [[W, H]])
+  assert.ok(it.words.includes('timeconsuming'), String(it.words))
+  const print = 'Every mask was drawn by hand, but this process is time-consuming, labor-intensive, and it often needs an expert.'
+  const c = { id: 'c', file: 'main.tex', original: 'Every mask was drawn by hand, but this process is time-consuming and it often needs an expert.', candidates: [print], chosen: 0 }
+  const rs = await addedIn(c as any, { index: Promise.resolve(it) } as any, it.findTex(print)!)
+  const struck = rs.flatMap((r) => r.lines.map((l) => rows.find(([, y]) => Math.abs(l.y0 * H + 7.6 - y) < 3)![0].slice(Math.round((l.x0 * W - 60) / 5), Math.round((l.x1 * W - 60) / 5))))
+  assert.deepEqual(struck, [', labor-intensive,'])
+})
+
+test('删去和留着原文是两回事，标记不混用', async () => {
+  const at = [{ page: 1, lines: [{ x0: 0.1, x1: 0.5, y0: 0.1, y1: 0.12 }] }]
+  const c: any = { id: 'c', file: 'main.tex', original: 'This sentence can go.', candidates: ['', 'This can go.'], chosen: 0 }
+  assert.deepEqual((await marked(c, {} as any, at)).cuts, at)
+  assert.ok(markAt(c, at))
+  assert.equal(markAt({ ...c, chosen: -1 }, at), undefined)
+})
+
+/** 印好的一页，每行 [文字, x, 基线, 字体, 字号]；一行可以由几截拼成。 */
+const typed = async (rows: [string, number, number, string, number?][], tex: string, said: { text: string; styled: boolean }[], columns = false, cut = 0) => {
+  const out = { text: '', item: [] as number[], at: [] as number[], items: [] as any[] }
+  rows.forEach(([str, x, y, font, size = 10], id) => {
+    out.items.push({ str, x: x / W, y: (y - 0.76 * size) / H, w: (str.length * size) / 2 / W, h: size / H, em: size / 2, font })
+    for (let k = 0; k < str.length; k++) out.item.push(id), out.at.push(k)
+    const joined = rows[id + 1]?.[2] === y
+    out.text += str + (joined ? '' : '\n')
+    if (!joined) out.item.push(-1), out.at.push(0)
+  })
+  const it = new TextIndex([out])
+  const names = new Map(rows.map((r) => [r[3], { name: r[3] }]))
+  const doc = { getPage: async () => ({ getOperatorList: async () => {}, commonObjs: names }) }
+  return (await typeOf({ index: Promise.resolve(it), doc, face: 'serif', edges: [{ left: 0.1, right: 0.9, columns }] } as any, (it.findTex(tex) ?? it.find([tex.toLowerCase()]))!.map((r) => ({ ...r, lines: r.lines.map((l) => ({ ...l, x0: l.x0 + cut / W })) })), said)).look
+}
+const plain = (text: string) => ({ text, styled: false })
+const body: [string, number, number, string][] = [300, 312, 324, 336].map((y) => ['Words of the text run from one side of the page to the other side of it, line by line.', 60, y, 'CMR10'])
+
+test('粗体的开头不把后面的字也变粗', async () => {
+  const lead = 'Samples drawn from the model at a high resolution.'
+  const rows: [string, number, number, string][] = [[lead, 60, 100, 'CMBX10'], [' We show', 60 + 5 * lead.length, 100, 'CMR10'], ...body]
+  assert.equal(await typed(rows, `\\textbf{${lead}} We show`, [{ text: lead, styled: true }, plain(' We show')]), '')
+  // 整句都是粗的标题，源码里没有写，就是粗的
+  assert.equal(await typed([[lead, 60, 100, 'CMBX10'], ...body], lead, [plain(lead)]), 'tb')
+})
+
+test('印成大写的标题：大小一样的是大写，头一个字母大的是小型大写', async () => {
+  const title = 'Quantum memories below'
+  assert.equal(await typed([['QUANTUM MEMORIES BELOW', 60, 100, 'CMR10'], ...body], title, [plain(title)]), 'tk')
+  const small: [string, number, number, string, number?][] = [['Q', 60, 100, 'CMR10', 12], ['UANTUM MEMORIES BELOW', 66, 100, 'CMR10', 9], ...body]
+  assert.equal(await typed(small, title, [plain(title)]), 'tc')
+  // 本来就写成大写的缩写不算
+  assert.equal(await typed([['GPT AND LLAMA', 60, 100, 'CMR10'], ...body], 'GPT AND LLAMA', [plain('GPT AND LLAMA')]), '')
+  // 源码里就是大写的标题，看别处同样的字：后面跟着小一号的大写，就是小型大写；一行没有完的缩写不算
+  const heads: [string, number, number, string, number?][] = [['R', 60, 200, 'CMR10', 12], ['ESULTS', 66, 200, 'CMR10', 9], ...body]
+  assert.equal(await typed([['ACKNOWLEDGMENT', 60, 100, 'CMR10', 12], ...heads], 'ACKNOWLEDGMENT', [plain('ACKNOWLEDGMENT')]), 'tc')
+  assert.equal(await typed([['GPT AND LLAMA', 60, 100, 'CMR10', 12], [' are models.', 140, 100, 'CMR10', 12], ...heads], 'GPT AND LLAMA', [plain('GPT AND LLAMA')]), '')
+})
+
+test('几行都对着同一条中线的标题是居中的，两边估不准时也一样', async () => {
+  const title = 'Autoregressive modeling of images: scalable generation by predicting the next scale'
+  const rows: [string, number, number, string][] = [['Autoregressive modeling of images: scalable generation by', 160, 100, 'CMR10'], ['predicting the next scale', 240, 112, 'CMR10'], ['Some One', 60, 160, 'CMR10']]
+  assert.equal(await typed(rows, title, [plain(title)]), 'tm')
+})
+
+test('缩小了或没有排完的，算放不下', () => {
+  const block = (ratio: number, clipped = false): any => ({ ratio, clipped })
+  assert.deepEqual([[block(1)], [block(0.92)], [block(0.8)], [block(1), block(1, true)]].map(tight), [false, false, true, true])
+})
+
+test('新 PDF 上认不得的地方，不能算对上了', () => {
+  assert.ok(!agrees([plain('prices fall '), null], [...'pricesfall'].map((c) => ({ c, font: 'R' }))))
+})
+
+test('编号和标题印成一截、框偏了一点，也认得出标题的样子', async () => {
+  const rows: [string, number, number, string][] = [['E. Conclusion', 60, 100, 'CMTI10'], ...body]
+  assert.equal(await typed(rows, 'Conclusion', [plain('Conclusion')], false, 4), 'ti')
+  // 编号连着标题的头一个字母：标题不是单独居中的一行
+  const head: [string, number, number, string, number?][] = [['V. E', 250, 100, 'CMR10', 12], ['XPERIMENTS', 274, 100, 'CMR10', 9], ...body]
+  assert.equal(await typed(head, 'Experiments', [plain('Experiments')]), 'tc')
+})
+
+test('换上的一段变高了：旁边空着就让地方，旁边有东西就缩小一点，不把它切开', () => {
+  const box = (tall: number) => ({ page: 1, lines: [{ x0: 0.1, x1: 0.5, y0: 0.1, y1: 0.1 + tall }] })
+  const file: any = { sizes: [[W, H]] }
+  const figure = (tall: number, hemmed: boolean): any => ({ old: file, fresh: file, before: [box(0.1)], after: [box(tall)], room: [[0, 0]], hemmed: [hemmed], text: { share: [[box(tall)]] } })
+  const round = (x: number) => Math.round(x * 100) / 100
+  assert.deepEqual([lacking(figure(0.11, false), 0), sizeIn(figure(0.11, false))].map(round), [8, 1])
+  assert.deepEqual([lacking(figure(0.11, true), 0), sizeIn(figure(0.11, true))].map(round), [0, 0.91])
+  // 缩到看不清也放不下的，不算放得下
+  assert.equal(sizeIn(figure(0.15, true)), 0)
 })

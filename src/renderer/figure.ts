@@ -5,10 +5,11 @@ import type { Change, Doc, Rect, Version } from '../shared/types'
 import { unfolded } from './formula'
 import { placed } from './locate'
 import { type Pair, paired, poured, restyled } from './paragraph'
-import { type PdfFile, type Region, type TextIndex, enclose, inkOf, openPdf, regionsToRects } from './pdf'
+import { INK, type PdfFile, type Region, type TextIndex, enclose, inkOf, inked, openPdf, regionsToRects } from './pdf'
 import { cutOf, fall, leaking, refute } from './sound'
 import { attempt, basis, get, partway, set, versionOf } from './state'
 import type { Room } from './told'
+import { passagesFor } from './translation'
 
 // 表格、公式、图和自定义的排版命令无法用文字重排，改为截取重新排好的 PDF。
 
@@ -24,6 +25,8 @@ export interface Figure {
   room: [left: number, right: number][]
   /** 换的是整段文字：它在新版上的句子、旧的每块里放新的哪几行、新旧各段怎样对上。 */
   text?: { own: Region[]; share: Region[][]; pair: Pair; styled: Set<number>; words: Word[] }
+  /** 换的是文字时，各块的最后一行旁边是不是还有别的东西：从那里让地方，会把它切开。 */
+  hemmed?: boolean[]
 }
 /** 新版上的一个词，连同它后面的标点和空白；old 是它在旧稿上的位置，by 是哪一处写的。 */
 export interface Word {
@@ -49,6 +52,31 @@ async function roomOf(file: PdfFile, r: Region): Promise<[number, number]> {
   if (more > 0.012 && clear(l.x0 - more, l.x0) && clear(l.x1, l.x1 + more)) return [more * pw, more * pw]
   // 顶着左边的短短一行，只往右用
   return Math.abs(l.x0 - left) < 0.02 && right > l.x1 && clear(l.x1 + 2 / pw, right) ? [0, (right - l.x1) * pw] : [0, 0]
+}
+
+/** 在这一块下面让地方时一起切开的那一截里，底边旁边还印着别的。 */
+async function hemmedIn(file: PdfFile, { page, lines: [l] }: Region): Promise<boolean> {
+  const parts = (await passagesFor(file)).flatMap((p) => p.parts).filter((q) => q.page === page)
+  // 两栏的页上，通栏的段落那里还是整页一起切
+  const split = (file.edges[page - 1]?.columns || parts.some((q) => q.column)) && !parts.some((q) => !q.column && q.lines[0].y0 < l.y1 && q.lines.at(-1)!.y1 > l.y1 - 0.004)
+  const [left, right] = (await file.index).sides(page) ?? [0, 1]
+  const [pw, ph] = file.sizes[page - 1]
+  const row = { y0: l.y1 - 4 / ph, y1: l.y1 + 4 / ph }
+  const beside = await Promise.all([
+    inked(file, page, { ...row, x0: split && l.x0 > 0.49 ? 0.505 : left, x1: l.x0 - 1 / pw }),
+    inked(file, page, { ...row, x0: l.x1 + 1 / pw, x1: split && l.x1 < 0.51 ? 0.495 : right })
+  ])
+  return beside.some((x) => x !== null)
+}
+/** 旁边有东西、让不出地方的一块，下面空着的先用上：一直到下一样东西跟前。 */
+async function lowered(file: PdfFile, r: Region): Promise<Region> {
+  const [l] = r.lines
+  const { width, height, dark } = await inkOf(file, r.page)
+  const end = Math.max(l.y1, ...(await file.index).pages[r.page - 1].items.filter((it) => it.str.trim()).map((it) => it.y + it.h))
+  const [from, to] = [Math.floor(l.x0 * width), Math.min(width, Math.ceil(l.x1 * width))]
+  let y = Math.ceil(l.y1 * height)
+  while (y < end * height && !dark.subarray(y * width + from, y * width + to).some(Boolean)) y++
+  return { ...r, lines: [{ ...l, y1: Math.max(l.y1, (y - 5 * INK) / height) }] }
 }
 
 /** 图片里变动的字多到这个程度就不再标出。 */
@@ -150,13 +178,15 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
       if (pair) {
         const { share, ...both } = await poured(pair, old, fresh)
         const { styled, ...marks } = await marksOf(old, both.before, fresh, both.after, pair)
-        const figure: Figure = { old, fresh, ...both, ...marks, room: both.before.map(() => [0, 0]), text: { own: after, share, pair, styled, words: await wordsIn(old, fresh, pair) } }
+        const hemmed = await Promise.all(both.before.map((r) => hemmedIn(old, r)))
+        const before = await Promise.all(both.before.map((r, k) => (hemmed[k] ? lowered(old, r) : r)))
+        const figure: Figure = { old, fresh, ...both, before, ...marks, room: both.before.map(() => [0, 0]), text: { own: after, share, pair, styled, words: await wordsIn(old, fresh, pair) }, hemmed }
         ready.set(id, figure)
         return figure
       }
       if (!pictured(c)) [before, after] = await Promise.all([enclose(old, before, true), enclose(fresh, after, true)])
       const { styled, ...marks } = await marksOf(old, before, fresh, after)
-      const figure = { old, before, fresh, after, room: await Promise.all(before.map((r) => roomOf(old, r))), ...marks }
+      const figure: Figure = { old, before, fresh, after, room: await Promise.all(before.map((r) => roomOf(old, r))), ...marks, hemmed: pictured(c) ? undefined : await Promise.all(before.map((r) => hemmedIn(old, r))) }
       const wrong = pictured(c) && (await misplaced(figure, v.changes))
       if (wrong) fall(v.pdf!)
       const more = !!cutOf(c) && (wrong || (await beyondCut(figure, styled.size, c, await placed(doc, v, c, old, 'old', false))))
@@ -269,13 +299,21 @@ const widest = ({ old, before, room }: Figure, k: number) => sizeOf(old, before[
 
 /** 换上的图照原来的大小放，比第 k 块高出多少（pt）；高得不多的缩小一点就放得下。 */
 export function lacking(figure: Figure, k: number): number {
-  const { regions } = fitting(figure, k)
+  const { regions, fit } = fitting(figure, k)
+  // 旁边的东西不能切开，缩小一点看得清就缩小
+  if (figure.hemmed?.[k] && fit > 0.8) return 0
   const need = regions.map((r) => sizeOf(figure.fresh, r))
   const all = need.reduce((n, s) => n + s.h, 0) * Math.min(1, widest(figure, k) / Math.max(1, ...need.map((s) => s.w)))
   const has = sizeOf(figure.old, figure.before[k]).h
   // 整段文字不缩小
   return all * (figure.text ? 1 : 0.88) > has + (figure.text ? 0.5 : 0) ? all - has : 0
 }
+
+/** 换上的图在旧稿里有多大，1 是原来的大小；要切开旁边的东西才放得下的是 0。 */
+export const sizeIn = (figure: Figure) => Math.min(...figure.before.map((_, k) => {
+  const need = lacking(figure, k)
+  return need && figure.hemmed?.[k] ? 0 : fitting(figure, k, need).fit
+}))
 
 const shares = new WeakMap<Figure, Region[][]>()
 

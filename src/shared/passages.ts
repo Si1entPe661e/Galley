@@ -742,11 +742,14 @@ export function passagesOf(pages: { items: Glyphs[]; rules?: { x: number; y: num
     const large = size > 1.07 * body
     // 几行的中点在一处、起点不在一处，也是居中
     const middle = (l: Line) => (l.x0 + l.x1) / 2
-    const centered = !MARKER.test(head.text) && (
+    /** 每行两边空得一样多，左边至少空出几个字宽。 */
+    const amid = (least: number) => b.lines.every((l) => Math.abs(l.x0 - b.left - (b.right - l.x1)) < (l.x1 - l.x0 > 0.6 * (b.right - b.left) ? 0.5 : 1.2) * size && l.x0 > b.left + least * size)
+    // “1. 标题”像列表的一条；空出的比列表的缩进多，才是居中
+    const centered = MARKER.test(head.text) ? b.lines.length === 1 && /^\d+\.\s+\p{Lu}/u.test(text) && amid(4) : (
       (b.lines.length > 1 && b.lines.every((l) => Math.abs(middle(l) - middle(head)) < 0.4 * size) && b.lines.some((l) => Math.abs(l.x0 - head.x0) > 0.6 * size)) ||
       // 快占满一栏的图注
       (b.lines.length === 1 && LABELLED.test(head.text) && head.x0 > b.left + 0.4 * size && Math.abs(head.x0 - b.left - (b.right - head.x1)) < 0.3 * size) ||
-      b.lines.every((l) => Math.abs(l.x0 - b.left - (b.right - l.x1)) < (l.x1 - l.x0 > 0.6 * (b.right - b.left) ? 0.5 : 1.2) * size && l.x0 > b.left + 1.2 * size)
+      amid(1.2)
     )
     const short = b.lines.length === 1 && words < 14 && !STOP.test(text) && head.x1 < b.right - 3 * size
     const numbered = short && NUMBERED.test(text) && (centered || /^(\d+(\.\d+)*\.?|[A-Z]\.|[IVX]+\.)\s+\p{Lu}/u.test(text)) && !b.after

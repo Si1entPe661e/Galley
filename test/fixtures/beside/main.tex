@@ -1,0 +1,23 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\title{Reading the Longest Sequences First}
+\author{The Sampling Group}
+\date{March 3, 2021}
+\begin{document}
+\maketitle
+
+The order in which the sequences are read changes how early the estimate settles. We compare two schedules on the same data and report the loss after every hundred sequences.
+
+\begin{figure}[h]
+  \begin{minipage}[t]{0.45\linewidth}
+    \centering\rule{4cm}{2cm}
+    \caption{The left panel shows the loss when the longest sequences are read first.}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.45\linewidth}
+    \centering\rule{4cm}{2cm}
+    \caption{The right panel shows the loss when the shortest sequences are read first. It starts lower, rises while the sequences of medium length are read, and settles only after the longest ones have been read as well, so that the two panels end at the same value in every ordering we have tried so far.}
+  \end{minipage}
+\end{figure}
+
+Both schedules end at the same value. The gap between them closes only after the last sequence has been read.
+\end{document}

@@ -61,6 +61,11 @@ test('居中与列表：几行的中点对齐就是居中；圆点后面缩进�
   assert.deepEqual(ps.map((p) => [p.kind, p.centered, Math.round(p.hang)]), [['heading', true, 0], ['caption', true, 0], ['heading', true, 0], ['text', false, 0], ['text', false, 15], ['text', false, 15]])
 })
 
+test('写着“2.”的标题排在正中，也认得出居中；列表的一条不算', () => {
+  const ps = cut([line(LONG, 100, 100), line(LONG, 100, 112), line('the opening.', 100, 124), line('2. THE THERMAL CASE', 250, 156), line(LONG, 100, 188), line(LONG, 100, 200), line('the opening.', 100, 212), line('3. Loss Of The Whole Sample At Every Step Of The Runs With Every Seed Used', 114, 236)])
+  assert.deepEqual(ps.map((p) => [spelled(p.sentences[0]).slice(0, 6), p.centered]), [['We stu', false], ['2. THE', true], ['We stu', false], ['3. Los', false]])
+})
+
 test('分句：缩写、小数、编号后面的点不断开', () => {
   const at = (s: string) => sentencesIn(s).map(([a, b]) => s.slice(a, b))
   assert.deepEqual(at('See Fig. 2 and Smith et al. (2019). It is 0.05, e.g. small. Done.'), ['See Fig. 2 and Smith et al. (2019).', 'It is 0.05, e.g. small.', 'Done.'])

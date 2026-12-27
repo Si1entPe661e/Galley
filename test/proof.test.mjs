@@ -191,3 +191,82 @@ test('几处新加同一条引用，编号由哪一处先读到，别处都要�
     await ui.close()
   }
 })
+
+test('原处放不下的标题、不成段的作者，都换成新 PDF 上的样子', { timeout: 150000 * slow }, async () => {
+  const edits = {
+    title: ['\\title{Sampling Without Replacement in Long Sequences:\\\\ A Short Account}', '\\title{Sampling Without Replacement in Long Sequences:\\\\ A Short Account of the Two Schedules and of the Error That Remains When Only a Part of the Data Is Read}'],
+    author: ['\\author{A. Author \\and B. Author}', '\\author{A. Author \\and C. Writer}']
+  }
+  const ui = await launch({ fixture: 'math', language: 'zh' })
+  const { page } = ui
+  try {
+    await page.locator('.pane .textLayer span').first().waitFor()
+    writeFileSync(join(ui.base, 'data/next.json'), JSON.stringify({ edits: Object.values(edits).map(([original, to]) => ({ annotations: [], file: 'main.tex', original, candidates: [to] })), replies: [] }))
+    await page.locator('.dock textarea').fill('标题写全')
+    await page.locator('.dock .primary').click()
+    let v
+    for (let i = 0; i < 300 * slow; i++) {
+      v = (() => { try { return saved(ui).versions[1] } catch {} })()
+      if (v?.status === 'ready' && !v.building) break
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    assert.equal(v?.buildError, undefined)
+    await view(page, 1)
+    const id = Object.fromEntries(Object.entries(edits).map(([k, [original]]) => [k, v.changes.find((c) => c.original === original).id]))
+    const title = await until(page, id.title, (x) => x.swapped, '标题换成新版的')
+    assert.match(title.framed.replace(/\s+/g, ' '), /^Sampling Without .* Part of the Data Is Read$/)
+    assert.equal(title.set, '')
+    // 作者之间隔着多宽，原处排不出来
+    await page.locator(`.pane[data-side="new"] .mark[data-change="${id.author}"] .crop canvas`).first().waitFor()
+    assert.equal((await seen(page, id.author)).set, '')
+    await ui.shot('proof-title')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('日期和作者放得下，旧的照样划掉；图注变长，不把旁边那条图注切开', { timeout: 150000 * slow }, async () => {
+  const caption = '\\caption{The left panel shows the loss when the longest sequences are read first.}'
+  const edits = {
+    date: ['\\date{March 3, 2021}', '\\date{9 May 2022}'],
+    author: ['\\author{The Sampling Group}', '\\author{The Sampling Group and Its Partners}'],
+    caption: [caption, caption.replace('}', ' The same holds for every sample size and for each of the four data sets, and it holds with and without weights.}')]
+  }
+  const ui = await launch({ fixture: 'beside', language: 'zh' })
+  const { page } = ui
+  try {
+    await page.locator('.pane .textLayer span').first().waitFor()
+    writeFileSync(join(ui.base, 'data/next.json'), JSON.stringify({ edits: Object.values(edits).map(([original, to]) => ({ annotations: [], file: 'main.tex', original, candidates: [to] })), replies: [] }))
+    await page.locator('.dock textarea').fill('标题和图注')
+    await page.locator('.dock .primary').click()
+    let v
+    for (let i = 0; i < 300 * slow; i++) {
+      v = (() => { try { return saved(ui).versions[1] } catch {} })()
+      if (v?.status === 'ready' && !v.building) break
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    assert.equal(v?.buildError, undefined)
+    await view(page, 1)
+    const id = Object.fromEntries(Object.entries(edits).map(([k, [original]]) => [k, v.changes.find((c) => c.original === original).id]))
+    const looks = async () => Object.fromEntries(await Promise.all(Object.entries(id).map(async ([k, x]) => [k, await seen(page, x)])))
+    await until(page, id.caption, (x) => x.swapped || x.set, '图注')
+    // 和新版核对完，不再变了
+    let now, was
+    do {
+      was = now
+      await new Promise((r) => setTimeout(r, 1500 * slow))
+      now = await looks()
+    } while (JSON.stringify(now) !== JSON.stringify(was))
+    await ui.shot('proof-date')
+    assert.match(now.date.set.replace(/\s+/g, ' '), /^March 3, 2021 9 May 2022$/)
+    assert.match(now.author.set.replace(/\s+/g, ' '), /^The Sampling Group and Its Partners$/)
+    assert.equal(now.date.swapped + now.author.swapped, 0)
+    // 页面没有从中间分开
+    const shape = (side) => page.locator(`.pane[data-side="${side}"] .page`).first().evaluate((e) => e.offsetHeight / e.offsetWidth)
+    assert.ok(Math.abs((await shape('new')) - 11 / 8.5) < 0.01, String(await shape('new')))
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})

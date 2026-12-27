@@ -1,11 +1,11 @@
-import { type DiffPart, FOOTNOTE, diff, footed, joinAccents, lcs, pieces, plainTex, settle, uncommented, words } from '../shared/text'
+import { type DiffPart, FOOTNOTE, diff, footed, joinAccents, lcs, normalize, pieces, plainTex, settle, uncommented, words } from '../shared/text'
 import { heading } from '../shared/looks'
 import type { Change } from '../shared/types'
 import { ahead, hand, render } from './components/TexText'
 import { pictured } from './figure'
 import { written } from './formula'
 import { PLAIN } from './locate'
-import { type PdfFile, type Region, type TextIndex, between, inked, ready, snug, typeOf, widen } from './pdf'
+import { type PdfFile, type Region, type Run, type Spot, type TextIndex, between, inked, ready, snug, typeOf, widen } from './pdf'
 import { cutOf } from './sound'
 import { tidied } from './spelling'
 import type { Room } from './told'
@@ -71,7 +71,8 @@ function patched(s: string, other: string): string {
 const visible = (s: string) => tidied(uncommented(s).replace(FOOTNOTE, '')).replace(/\\(?![a-zA-Z]*(?:cite|ref))[a-zA-Z]+\*?/g, '').replace(/[{}~\s]/g, '')
 
 const made = new WeakMap<Region[], Map<string, Mark>>()
-const looks = (c: Change) => `${c.chosen < 0 ? '' : c.candidates[c.chosen]}\n${c.original}`
+/** 留着原文和换成空白不是一回事。 */
+const looks = (c: Change) => JSON.stringify([c.original, c.chosen < 0 ? null : c.candidates[c.chosen]])
 
 /** 已经排过的标记。 */
 export const markAt = (c: Change, regions: Region[]) => made.get(regions)?.get(looks(c))
@@ -85,6 +86,8 @@ export async function marked(c: Change & { over?: boolean }, file: PdfFile, regi
   return hit
 }
 
+/** 原来的地方放不下：缩小了，或者没有排完。 */
+export const tight = (blocks: Block[]) => blocks.some((b) => b.clipped || b.ratio < 0.9)
 /** 挤得太小、不好读的，另外浮现重新排好的样子。 */
 export const cramped = (blocks: Block[]) => blocks.some((b) => b.clipped || b.ratio < 0.8)
 
@@ -98,10 +101,14 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
     await ready(type.face)
     const covers = await Promise.all(regions.map((r) => Promise.all(r.lines.map((l) => snug(file, r.page, l)))))
     const over = (blocks: Block[]) => blocks.map((b, i) => ({ ...b, cover: covers[i] ?? b.cover }))
-    const blocks = over(typeset(parts, raw, regions, file, type))
-    const tight = !c.over && blocks.some((b) => b.clipped || b.ratio < 0.9)
-    const opened = tight ? await open(parts, raw, regions, file, type, heading(c.original)).catch(() => null) : null
-    return { ...none, blocks, opened: opened ? { ...opened, blocks: over(opened.blocks) } : undefined }
+    let blocks = typeset(parts, raw, regions, file, type)
+    const opened = !c.over && tight(blocks) ? await open(parts, raw, regions, file, type, heading(c.original)).catch(() => null) : null
+    // 后面让不出地方：带着删去的字要缩小，只排新文字也许就不用
+    if (tight(blocks) && !opened) {
+      const clean = typeset(parts.filter((p) => p.kind !== 'del'), raw, regions, file, type)
+      if (!tight(clean)) blocks = clean
+    }
+    return { ...none, blocks: over(blocks), opened: opened ? { ...opened, blocks: over(opened.blocks) } : undefined }
   }
   let same: Region[] = []
   const changed = parts.filter((p) => p.kind !== 'same' && (raw ? p.text.trim() : visible(p.text)))
@@ -120,20 +127,52 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
   // 位置只由源码估出来，那里印着的字比原文多得多：不能把别的话盖住
   if (!c.over && regions.flatMap((r) => index.inside(r)).length > 2 * words(c.original).length + 15) return { ...none, dots: regions }
   learn(file, index, was, regions[0].page)
-  const [wide, type] = await Promise.all([c.over ? regions : widen(file, regions), typeOf(file, regions)])
+  const [wide, type] = await Promise.all([c.over ? regions : widen(file, regions), typeOf(file, regions, runsOf(saying(patched(was, now), file)))])
   const missing = [...`${was}\n${now}`.matchAll(REFERENCE)].flatMap(([r]) => (labelsOf(file).has(r) ? [] : [r]))
   return { ...(await set(settle(diff(patched(was, now), patched(now, was))), wide, type)), dots: same, missing }
 }
 
 const CITED = /\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/
+/** 这几个词各印在页面文字的哪里到哪里；对不上的为空。 */
+function seats(index: TextIndex, own: string[], start: number, end: number): ([from: Spot, to: Spot] | null)[] {
+  const pair = lcs(own, index.words.slice(start, end))
+  const out = pair.map((j): [Spot, Spot] | null => (j < 0 ? null : [index.edge(start + j), index.edge(start + j, true)]))
+  let free = start
+  own.forEach((w, i) => {
+    if (pair[i] >= 0) return void (free = start + pair[i] + 1)
+    if (out[i]) return
+    const next = pair.findIndex((j, k) => k > i && j >= 0)
+    const stop = next < 0 ? end : start + pair[next]
+    for (let j = free; j < stop; j++) {
+      const [a, b] = [index.edge(j), index.edge(j, true)]
+      if (pair[i + 1] < 0 && index.words[j] === w + own[i + 1]) {
+        // 词自己的连字符断在行末，前后两截连成了一个词
+        const { text } = index.pages[a.page]
+        let c = a.c + 1
+        while (c < b.c && normalize(text.slice(a.c, c)).length < w.length) c++
+        out[i] = [a, { ...a, c }]
+        out[i + 1] = [{ ...a, c }, b]
+        free = j + 1
+        return
+      }
+      // 换页时断开的词，成了两个
+      if (j + 1 < stop && index.words[j] + index.words[j + 1] === w) {
+        out[i] = [a, index.edge(j + 1, true)]
+        free = j + 2
+        return
+      }
+    }
+  })
+  return out
+}
 /** 原文中改动的部分在页面上的位置。 */
 function inPlace(index: TextIndex, original: string, raw: boolean, parts: DiffPart[], regions: Region[], cuts: boolean): Region[] | null {
   const own = words(raw ? original : plainTex(original))
   const hit = index.span(own.map((w) => w.t), regions[0].page)
   if (!hit) return null
-  const pair = lcs(own.map((w) => w.t), index.words.slice(hit.start, hit.end)).map((j) => (j < 0 ? -1 : j + hit.start))
-  const before = (at: number) => own.findLastIndex((w, i) => w.e <= at && pair[i] >= 0)
-  const after = (at: number) => own.findIndex((w, i) => w.s >= at && pair[i] >= 0)
+  const seat = seats(index, own.map((w) => w.t), hit.start, hit.end)
+  const before = (at: number) => own.findLastIndex((w, i) => w.e <= at && seat[i])
+  const after = (at: number) => own.findIndex((w, i) => w.s >= at && seat[i])
   // 句末是公式的，最后几个字母不在词里
   const final = regions.length ? index.inside({ page: regions.at(-1)!.page, lines: regions.at(-1)!.lines.slice(-1) }).at(-1) ?? -1 : -1
   const range = (s: number, e: number): Region[] => {
@@ -141,11 +180,11 @@ function inPlace(index: TextIndex, original: string, raw: boolean, parts: DiffPa
     const lead = s + body.length - body.trimStart().length
     const tail = s + body.trimEnd().length
     // 以文字开头或结尾时精确到该词，否则（标点、引文、公式）取到相邻的词为止
-    const first = own.findIndex((w, i) => w.s === lead && pair[i] >= 0)
-    const last = own.findIndex((w, i) => w.e === tail && pair[i] >= 0)
+    const first = own.findIndex((w, i) => w.s === lead && seat[i])
+    const last = own.findIndex((w, i) => w.e === tail && seat[i])
     const [p, n] = [before(s), after(e)]
-    const from = first >= 0 ? index.edge(pair[first]) : p >= 0 ? index.edge(pair[p], true) : index.edge(hit.start)
-    const to = last >= 0 ? index.edge(pair[last], true) : n >= 0 ? index.edge(pair[n]) : index.edge(final < hit.end + 12 ? Math.max(final, hit.end - 1) : hit.end - 1, true)
+    const from = { ...(first >= 0 ? seat[first]![0] : p >= 0 ? seat[p]![1] : index.edge(hit.start)) }
+    const to = last >= 0 ? { ...seat[last]![1] } : n >= 0 ? { ...seat[n]![0] } : index.edge(final < hit.end + 12 ? Math.max(final, hit.end - 1) : hit.end - 1, true)
     // 挨着删掉的字、自己还留着的引文，不跟着划掉
     const [kept, later] = [first < 0 && p >= 0 ? original.slice(own[p].e, s) : '', last < 0 ? original.slice(e, own[n]?.s) : '']
     if (CITED.test(kept)) from.c += /^[\s.,;:]*(?:\[[^\]]{1,90}\]|\([^()]{1,160}\))/.exec(index.pages[from.page].text.slice(from.c, from.c + 200))?.[0].length ?? 0
@@ -200,26 +239,24 @@ export const labelsOf = (file: PdfFile): Map<string, string> => {
   return m
 }
 
-/** 排在原处的一截：印着的字，或者中间隔着的公式（大约几个字）。 */
-export type Said = { text: string; styled: boolean } | { gap: number }
+/** 排在原处的一截：印着的字，中间隔着的公式（大约几个字），或者认不出来的命令和引用。 */
+export type Said = Run | { gap: number } | null
 
-/** 选中的方案在原处排成了哪些字；有认不出来的命令或引用时为空。 */
-export function sayings(c: Change, file: PdfFile): Said[] | null {
-  const [was, now] = [legible(c.original), legible(c.candidates[c.chosen] ?? '')]
-  const out: Said[] = []
-  for (const node of render(patched(now, was), labelsOf(file))) {
-    if (node === null) continue
-    if (typeof node === 'string') {
-      out.push({ text: node, styled: false })
-      continue
-    }
+/** 一段源码在原处排成了哪些字。 */
+function saying(tex: string, file: PdfFile): Said[] {
+  return render(tex, labelsOf(file)).flatMap((node): Said[] => {
+    if (node === null) return []
+    if (typeof node === 'string') return [{ text: node, styled: false }]
     const { className = '', children = '', dangerouslySetInnerHTML: inner } = node.props as { className?: string; children?: string; dangerouslySetInnerHTML?: { __html: string } }
-    if (/\b(?:cite|command)\b/.test(className)) return null
-    if (inner || node.type === 'sup' || className === 'bullet') out.push({ gap: inner ? inner.__html.replace(/<[^>]*>/g, '').length : 3 })
-    else out.push({ text: children, styled: /\bt[bitcs]\b/.test(className) })
-  }
-  return out
+    if (/\b(?:cite|command)\b/.test(className)) return [null]
+    if (inner || node.type === 'sup' || className === 'bullet') return [{ gap: inner ? inner.__html.replace(/<[^>]*>/g, '').length : 3 }]
+    return [{ text: children, styled: /\bt[bitcs]\b/.test(className) }]
+  })
 }
+/** 选中的方案排成了哪些字。 */
+export const sayings = (c: Change, file: PdfFile) => saying(patched(legible(c.candidates[c.chosen] ?? ''), legible(c.original)), file)
+/** 其中认得的字。 */
+export const runsOf = (said: Said[]) => said.filter((s): s is Run => !!s && 'text' in s)
 
 const notesOf = (s: string) => uncommented(s).match(FOOTNOTE)?.length ?? 0
 /** 字改了，不只是样子；多了或少了一条脚注也算。 */
@@ -468,7 +505,10 @@ async function open(parts: DiffPart[], raw: boolean, regions: Region[], file: Pd
   // 并排的两块，左边那块是别人的
   const side = (await file.index).beside(region.page, first)
   const x0 = centre ? base.left / pw : hang ? first.x0 : Math.max(side, Math.min(first.x0, last.x0, ...(under.length ? under.map((l) => l.x0) : [part.left + (p.hang + p.indent) / pw])))
-  const x1 = centre ? (base.left + base.width) / pw : Math.max(part.right, last.x1)
+  // 比一栏窄的一段（如摘要），几行都齐到同一处、右边又一直空着：到那里为止
+  const edge = Math.max(...part.lines.map((l) => l.x1))
+  const narrow = part.lines.filter((l) => l.x1 > edge - 0.006).length > 1 && (await inked(file, region.page, { x0: edge + 0.005, x1: part.right, y0: part.lines[0].y0, y1: part.lines.at(-1)!.y1 })) === null
+  const x1 = centre ? (base.left + base.width) / pw : Math.max(narrow ? edge : part.right, last.x1)
   // 绕着图表排的，下面几行窄一截；句子的第一行本来就可能从半行起
   const beside = (l: Region['lines'][number]) => !centre && (l.x1 < x1 - 0.06 || (l !== first && l.x0 > x0 + 0.06))
   const from = part.lines.findIndex((l) => l.y0 > first.y0 - 0.002)
