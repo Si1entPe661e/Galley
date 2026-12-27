@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { briefOf, digest, excerpt, near, styled } from '../src/renderer/brief'
-import { inWords, render } from '../src/renderer/components/TexText'
+import { TexText, alike, inWords, optionLabels, render } from '../src/renderer/components/TexText'
 import { drawn, use } from '../src/renderer/formula'
+import { diff } from '../src/shared/text'
 import { macrosIn } from '../src/shared/macros'
 import type { Change } from '../src/shared/types'
 
@@ -140,7 +141,7 @@ test('只改了图的大小算排版，换了图写文件名', () => {
 test('表格里自定义的命令换成印出来的字', () => {
   use(macrosIn(tex`\newcommand{\tint}[1]{\cellcolor[HTML]{#1}}\newcommand{\std}[1]{{\small ±#1}}`))
   const table = (x: string) => tex`\begin{tabular}{lr} Loans & \tint{7FA5E5}${x}\std{0.2} \\ \end{tabular}`
-  assert.deepEqual(digest(table('1.5'), table('1.6')).cells, [['1.5±0.2', '1.6±0.2']])
+  assert.deepEqual(digest(table('1.5'), table('1.6')).cells, [['1.5 ±0.2', '1.6 ±0.2']])
   use({})
 })
 
@@ -253,4 +254,93 @@ test('面板里读得到印出来的字：引用留着，另起的段分开', ()
 test('只换了公式编号的，写编号', () => {
   use({})
   assert.deepEqual(digest(tex`\[ a = b \]`, tex`\[ a = b \tag{$\star$} \]`), { was: '', now: tex`($\star$)` })
+})
+
+test('横线没有必选参数，占位符只有一个，后面括起来的格子仍然要印', () => {
+  use(macrosIn(tex`\newcommand{\gray}[1]{\textcolor{gray}{#1}}`))
+  for (const before of [tex`\midrule`, tex`\toprule[1pt]`, tex`\hline`, tex`\phantom{0}`, tex`\cmidrule(lr){1-2}`]) {
+    const row = (word: string) => tex`\begin{tabular}{lr}${before} {\bf ${word}} & 2 \\ \end{tabular}`
+    assert.deepEqual(digest(row('Oak'), row('Ash')).cells, [['Oak', 'Ash']], before)
+    assert.equal(shown(inWords(row('Ash'))), 'Ash · 2', before)
+  }
+  const cell = (n: number) => tex`\midrule
+\gray{${n}} & Trees`
+  assert.deepEqual(digest(cell(1), cell(0)).cells, [['1', '0']])
+  use({})
+})
+
+test('数字的正负和参数的位置不能决定它印不印', () => {
+  use({})
+  for (const [s, want] of [
+    [tex`\SI{12}{\second}`, '12'], [tex`\qty{15}{mm}`, '15 mm'], [tex`\num{-0.12}`, '-0.12'], [tex`\ang{-15}`, '-15'],
+    [tex`\numrange{3}{4}`, '3 4'], [tex`\SIrange{2}{5}{mm}`, '2 5 mm'], [tex`\nicefrac{1}{2}`, '1 2'],
+    [tex`\multicolumn{1}{c}{-0.12}`, '-0.12'], [tex`\multirow{2}{*}{-0.12}`, '-0.12'], [tex`\makecell{-0.12}`, '-0.12']
+  ]) {
+    assert.equal(excerpt(s), want, s)
+    assert.equal(shown(inWords(s)), want, s)
+  }
+  const row = (n: string) => tex`Oak & \multicolumn{1}{c}{${n}} \\`
+  assert.deepEqual(digest(row('-0.12'), row('-0.15')).cells, [['-0.12', '-0.15']])
+})
+
+test('不认识的命令和环境保留文字，不按名字的一部分猜用途', () => {
+  use(macrosIn(tex`\newcommand{\new}[1]{\ifdraft\textcolor{blue}{#1}\else#1\fi}`))
+  for (const name of ['new', 'newterm', 'user', 'usecase', 'defined', 'required', 'provider', 'mylabel', 'setting']) {
+    assert.equal(excerpt(`\\${name}{very tall}`), 'very tall', name)
+  }
+  for (const [s, want] of [[tex`\pair{oak}{ash}`, 'oak ash'], [tex`\tooltip{bush}{short plant}`, 'bush short plant'], [tex`\hl{oak} {\em trees}`, 'oak trees'], [tex`\replaced{tall}{short}`, 'tall short'], [tex`\begin{problem}{Sorting}`, 'Sorting'], [tex`\hl{10:30}`, '10:30']]) {
+    assert.equal(shown(inWords(s)), want, s)
+    assert.equal(excerpt(s), want, s)
+  }
+  use({})
+})
+
+test('方案里换了引用又查不到编号时，仍能分清各个选项', () => {
+  use({})
+  const flat = (x: any): string => Array.isArray(x) ? x.map(flat).join('') : x?.props ? flat(x.props.children) : x ?? ''
+  const option = (s: string, labels = new Map<string, string>()) => {
+    const parts = diff(inWords(tex`See \cite{oak} and \ref{a}.`), inWords(s)).filter((p) => p.kind !== 'del')
+    return flat((TexText as any).type({ parts, labels: optionLabels([tex`See \cite{oak} and \ref{a}.`, s], labels), raw: false }))
+  }
+  const notes = [tex`\citep[see]{oak}`, tex`\citep[cf.]{oak}`]
+  const different = optionLabels(notes)
+  assert.notEqual(different.get(notes[0]), different.get(notes[1]))
+  const pair = optionLabels([tex`Original.`, tex`See \cite{ash}.`, tex`See \cite{elm}.`])
+  assert.equal(pair.get(tex`\cite{ash}`), 'ash')
+  assert.equal(pair.get(tex`\cite{elm}`), 'elm')
+  assert.equal(optionLabels([tex`See \ref{a}.`, tex`See also \ref{a}.`]).size, 0)
+  assert.equal(option(tex`See \cite{ash} and \ref{a}.`), 'See ash and ….')
+  assert.equal(option(tex`See \cite{elm} and \ref{a}.`), 'See elm and ….')
+  assert.equal(option(tex`See \cite{elm} and \ref{a}.`, new Map([[tex`\cite{elm}`, '[7]']])), 'See [7] and ….')
+})
+
+test('有两个方案印出来的字一样时，要看源码才分得清', () => {
+  use({})
+  const time = (unit: string) => `Each run takes \\SI{12}{\\${unit}}.`
+  assert.ok(alike([tex`Each run is short.`, time('second'), time('minute')]))
+  assert.ok(alike([tex`Trees\vspace{1em}`, tex`Trees\vspace{2em}`]))
+  // 一字不差的，和只差引用、样子的，不必
+  assert.ok(!alike([tex`Trees grow.`, time('second'), time('second')]))
+  assert.ok(!alike([tex`Trees \cite{oak}.`, tex`Trees \cite{ash}.`, tex`Trees \textbf{grow} \cite{oak}.`]))
+})
+
+test('有固定用途的参数只略过指定的几个，后面的文字和标点都留着', () => {
+  use({})
+  for (const [s, want] of [
+    [tex`\begin{thebibliography}{10}\bibitem{key} Author.\end{thebibliography}`, 'Author.'],
+    [tex`\newcolumntype{Y}{>{\small}r} {Text}`, 'Text'],
+    [tex`\fancypagestyle{first}{\fancyhead{}}{Text}`, 'Text'],
+    [tex`\DeclareMathOperator{\rank}{rank} Text`, 'Text'],
+    [tex`\icmlaffiliation{lab}{Research Institute}`, 'Research Institute'],
+    [tex`\caption{\small Short title}`, 'Short title'],
+    [tex`\hl{A:B} \mylabel{test:word}`, 'A:B test:word'],
+    [tex`\Copy{note:key}{See above.}`, 'See above.'],
+    [tex`\begin{adjustwidth}{-1cm}{} Text \end{adjustwidth}`, 'Text'],
+    [tex`\begin{column}[T]{0.5\textwidth}{Text} here \end{column}`, 'Text here'],
+    [tex`\cmidrule[1pt](lr){2-3} {Text}`, 'Text'],
+    [tex`\begin{tabular}{c}{3cm}\end{tabular}`, '3cm']
+  ]) {
+    assert.equal(excerpt(s), want, s)
+    assert.equal(shown(inWords(s)), want, s)
+  }
 })

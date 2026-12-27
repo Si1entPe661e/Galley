@@ -2,8 +2,10 @@ import { hunks, squash } from './merge'
 import { align, plainTex, words } from './text'
 
 /** 表格环境，以及正文之前有几组花括号参数。 */
-const ENV = /\\begin\s*\{((?:long|tall)?tblr|tabular[xy*]?|longtable|xltabular|supertabular|(?:long)?tabu|NiceTabular[X*]?)\}/g
-const args = (name: string) => (/^(?:tabular[xy*]|xltabular|NiceTabular[X*])$/.test(name) ? 2 : 1)
+const TABLE = /(?:long|tall)?tblr|tabular[xy*]?|longtable|xltabular|supertabular|(?:long)?tabu|NiceTabular[X*]?/
+const ENV = new RegExp(String.raw`\\begin\s*\{(${TABLE.source})\}`, 'g')
+const NAME = new RegExp(`^(?:${TABLE.source})$`)
+export const tableArgs = (name: string) => !NAME.test(name) ? 0 : /^(?:tabular[xy*]|xltabular|NiceTabular[X*])$/.test(name) ? 2 : 1
 
 export interface SourceTable {
   start: number
@@ -52,7 +54,7 @@ export function tablesIn(tex: string): SourceTable[] {
     while ((close = mark.exec(s)) && (depth += close[1] === 'begin' ? 1 : -1));
     if (!close) continue
     let at = m.index + m[0].length
-    for (let left = args(m[1]); at < close.index; ) {
+    for (let left = tableArgs(m[1]); at < close.index; ) {
       const gap = /^\s*/.exec(s.slice(at))![0].length
       if (s[at + gap] === '[') at = skip(s, at + gap)
       else if (s[at + gap] === '{' && left-- > 0) at = skip(s, at + gap)

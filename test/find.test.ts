@@ -12,7 +12,9 @@ const { around } = await import('../src/renderer/printed')
 const { pdfjsLib } = await import('../src/renderer/pdfjs')
 const { tidy } = await import('../src/renderer/told')
 const { locateChange } = await import('../src/renderer/locate')
-const { addedIn, markAt, marked, tight } = await import('../src/renderer/marks')
+const { numbersIn } = await import('../src/renderer/captions')
+const { addedIn, markAt, marked, runsOf, sayings, tight } = await import('../src/renderer/marks')
+const { learn } = await import('../src/renderer/references')
 const { agrees } = await import('../src/renderer/proof')
 const { lacking, misplaced, sizeIn } = await import('../src/renderer/figure')
 const { scaled, wordsOf } = await import('../src/renderer/paragraph')
@@ -970,4 +972,29 @@ test('换上的一段变高了：旁边空着就让地方，旁边有东西就�
   assert.deepEqual([lacking(figure(0.11, true), 0), sizeIn(figure(0.11, true))].map(round), [0, 0.91])
   // 缩到看不清也放不下的，不算放得下
   assert.equal(sizeIn(figure(0.15, true)), 0)
+})
+test('在原处排字时，认不出的引文、编号和命令都要看新版', async () => {
+  const read = async (s: string, refs = {}) => {
+    const file: any = { docId: 'd', sha: 's', index: Promise.resolve(index([])) }
+    shellWindow.api = { numbers: async () => ({ texts: {}, numbers: { refs, cites: {} } }) }
+    await learn(file)
+    return sayings({ original: s + ' grew.', candidates: [s + ' fell.'], chosen: 0 } as any, file)
+  }
+  for (const s of ['\\citet{tree}', '\\ref{fig:a}', '\\unknown{Sales}']) assert.ok((await read(s)).includes(null), s)
+  const said = await read('\\ref{fig:a}', { 'fig:a': { n: '2' } })
+  assert.ok(!said.includes(null))
+  assert.equal(runsOf(said).map((x) => x.text).join(''), '2 fell.')
+})
+
+test('标题相同的图和表各用自己的编号，标题里的字体和公式照页面读', () => {
+  const it = index([['Figure 2. Visits over time', 60, 100], ['Table 1. Visits over time', 60, 160], ['Table A.2: Effects of size on hours', 60, 220]])
+  const figure = { kind: 'figure', tex: '\\textbf{Visits} over time' }
+  const table = { ...figure, kind: 'table' }
+  const hours = { kind: 'table', tex: 'Effects of size on $h$ hours' }
+  for (const all of [[figure, table, hours], [hours, table, figure]]) {
+    const numbers = numbersIn(all, it)
+    assert.equal(numbers.get({ ...figure }), 'Figure 2')
+    assert.equal(numbers.get({ ...table }), 'Table 1')
+    assert.equal(numbers.get({ ...hours }), 'Table A.2')
+  }
 })

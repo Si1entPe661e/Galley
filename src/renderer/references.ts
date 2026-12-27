@@ -6,13 +6,12 @@ import { render } from './components/TexText'
 import { written } from './formula'
 import { turn } from './later'
 import { type PdfFile, type TextIndex, openPdf, pdfAt } from './pdf'
+import { REFERENCE } from './spelling'
 import { get } from './state'
 
 // 交叉引用与引文在一份 PDF 上印成什么。
 // 照着源码前后的字，从页面上读；编译时留下的 .aux 里记着编号，读到的要和它一致。
 // 读不到的（前后没有字，或者这一份上没有印过），拿 .aux 里的编号，照同一个命令在别处的样子写。
-
-export const REFERENCE = /\\(?!href|hyperref|refstepcounter)[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g
 
 interface Ref {
   /** 命令，带星号。 */

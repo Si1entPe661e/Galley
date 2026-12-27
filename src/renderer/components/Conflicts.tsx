@@ -6,7 +6,7 @@ import { Icon } from '../icon'
 import { PLAIN } from '../locate'
 import { answerOf, attempt, basis, keepAnswer, namesOf, revealChange, set, sourcesOf, versionOf } from '../state'
 import { PrintedText } from './PrintedText'
-import { Said, inWords, render } from './TexText'
+import { Said, alike, inWords, render } from './TexText'
 import { GrowText } from './controls'
 
 interface Way {
@@ -59,7 +59,7 @@ export function Conflicts({ doc, v }: { doc: Doc; v: Version }) {
               {ways.get(c.id)!.map((w) => (
                 <button key={w.index} role="radio" aria-checked={picks[c.id] === w.index} className={`way ${picks[c.id] === w.index ? 'chosen' : ''}`} onClick={() => write({ picks: { ...picks, [c.id]: w.index } })}>
                   <b>{w.name}<span className="check"><Icon name="checkmark" size={0.6} /></span></b>
-                  {w.text.trim() ? <PrintedText docId={doc.id} pdfs={w.pdfs} parts={w.parts} raw={w.raw} /> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
+                  {w.text.trim() ? <PrintedText docId={doc.id} pdfs={w.pdfs} options={[c.original, ...c.candidates]} parts={w.parts} raw={w.raw} /> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
                 </button>
               ))}
             </div>
@@ -78,10 +78,10 @@ function waysOf(doc: Doc, v: Version, c: Change): Way[] {
   const names = namesOf(doc, v, c)!
   const { original, candidates } = sourcesOf(v, c)!
   const base = c.conflict!.base
-  // 印出来的字都一样时，看源码
-  const raw = c.file === PLAIN || c.candidates.every((x) => inWords(x) === inWords(c.original))
+  const options = [c.original, ...c.candidates]
+  const raw = c.file === PLAIN || alike(options)
   const read = raw ? (s: string) => s : inWords
-  return [c.original, ...c.candidates].map((text, i) => ({
+  return options.map((text, i) => ({
     index: i - 1,
     name: i ? (names.candidates[i - 1] ?? String(i)) : names.original,
     text,

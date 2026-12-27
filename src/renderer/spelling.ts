@@ -6,6 +6,9 @@ const HIDDEN = /^(?:text(?:normal|up|md|rm)?|[mhf]box|(?:foot)?notesize|scriptsi
 /** 自己不印出字来的命令。 */
 export const silent = (p: string) => /^\\[,;:!/@-]$/.test(p) || (p[0] === '\\' && HIDDEN.test(p.slice(1).replace(/\*$/, '')))
 
+/** 交叉引用与引文；花括号里的是名字。 */
+export const REFERENCE = /\\(?!href|hyperref|refstepcounter)[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^{}]*)\}/g
+
 /** 命令 → 括号里的字的样子。 */
 export const LOOKS: Record<string, string> = {
   textbf: 'tb', textit: 'ti', emph: 'ti', textsl: 'ti', textsc: 'tc', texttt: 'tt', textsf: 'ts', underline: 'tu', uline: 'tu', footnote: 'tn', url: 'tt', nolinkurl: 'tt', path: 'tt', textsuperscript: 'tp', textsubscript: 'tq',

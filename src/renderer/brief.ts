@@ -1,7 +1,7 @@
 import { series, tr } from '../shared/i18n'
 import { PLAIN, defines, formulaic, partsOf } from '../shared/looks'
 import { closing } from '../shared/macros'
-import { editedCells, tabular, tablesIn } from '../shared/tables'
+import { editedCells, tableArgs, tabular, tablesIn } from '../shared/tables'
 import { pieces, uncommented, unset } from '../shared/text'
 import type { Change } from '../shared/types'
 import { bareOf, drawable, edition, framed, mathy, opened, unfolded, written } from './formula'
@@ -156,16 +156,25 @@ function line(tex: string): string {
 }
 
 const LENGTH = String.raw`[-+]?(?:\d*\.?\d+\s*(?:pt|pc|in|cm|mm|em|ex|bp|sp|mu|fil+)(?![a-z])|[\d.]*\s*\\[a-zA-Z]*(?:width|height|skip|sep|size|space|indent)(?![a-zA-Z]))`
-const LONG = new RegExp(String.raw`^(?:${LENGTH}|[\s*!]|plus|minus)+$`)
+const LONG = new RegExp(`^${LENGTH}$`)
 /** 后面直接写着多长的命令：\vskip 2em plus 1em、\hsize=3in。 */
 const GAP = /(?:skip|kern|width|height|depth|sep|size|space|spacing|stretch|indent|penalty)$/
 const AFTER = new RegExp(String.raw`\s*=?\s*${LENGTH}(?:\s*(?:plus|minus)\s*${LENGTH})*|\s*=\s*-?[\d.]+`, 'y')
-/** 参数都不印出来的：定义、设置、读入的文件、图、标签、画线。 */
-const UNSAID = /^(?:set(?=[a-z])|(?:re)?new|provide|declare|define|use|require|input|include|(?:sub)?import$|bib|(?:c|h|hh)line$|description$)|(?:style|numbering|label|index|anchor|rule|setup|phantom|graphics|path|counter|length)$/i
-/** 标签、网址一类的名字。 */
-const NAMING = /^(?:[\w./-]*[_:][\w:./-]*|(?:https?:|www\.|mailto:)\S*|[\w-]*\/[\w./-]*\.\w+)$/
-/** 后面还有别的参数时，这一个是设置：数字、位置、颜色、列的格式、键和值。 */
-const OPTION = /^(?:[^\p{L}]*|[\w!.,-]+|(?:[lcrpmbXSRLIO@|<>!*.\d\s]|\{(?:[^{}]|\{[^{}]*\})*\})+|\s*[\w ./-]+=[^]*)$/u
+/** 只略过确定是设置的几个花括号。横线后面可能就是第一格；不认识的命令保留全部文字。 */
+const SETTINGS: Record<string, number> = {
+  phantom: 1, hphantom: 1, vphantom: 1, scalebox: 1, rotatebox: 1, raisebox: 1, parbox: 1, colorbox: 1, resizebox: 2, fcolorbox: 2,
+  adjustbox: 1, rule: 2, specialrule: 3, cmidrule: 1, cline: 1, cdashline: 1, hhline: 1, Xhline: 1, arrayrulecolor: 1, rowcolors: 3, ctable: 1, multicolumn: 2, multirow: 2, newcolumntype: 2,
+  input: 1, include: 1, includegraphics: 1, graphicspath: 1, import: 2, subimport: 2, usepackage: 1, RequirePackage: 1,
+  bibliography: 1, bibliographystyle: 1, bibitem: 1, label: 1, index: 1, Copy: 1, icmlaffiliation: 1, foreignlanguage: 1,
+  setcopyright: 1, pagenumbering: 1, fancypagestyle: 2, newtheorem: 2, definecolor: 3, hskip: 1, vskip: 1, kern: 1
+}
+
+/** 环境开头的宽度、位置和列格式等。 */
+function setup(name: string): number {
+  if (/^(?:wrap(?:figure|table)|restatable|list)\*?$/.test(name)) return 2
+  if (/^(?:array|subfigure|subtable|multicols|thebibliography)\*?$/.test(name)) return 1
+  return tableArgs(name)
+}
 /** 画出来的图。 */
 const DRAWN = /^(?:tikz|pgf|circuit|forest|axis|picture|comment)/
 /** 画图的一句：\draw … ;、\Qcircuit … {…}。 */
@@ -183,7 +192,7 @@ const loose = (tex: string) =>
   (tex.replace(REFERENCE, '').replace(/(?:\\(?:text|math|operator|mbox)[a-zA-Z]*\*?\s*|[_^])\{[^{}]*\}|\\[a-zA-Z]+/g, ' ').match(/[a-z]{2,}/gi) ?? []).length < 3
 
 /** 夹在中间的定义，不印：\renewcommand\arraystretch{1.2}。 */
-const DEFINED = /\\(?:(?:re)?new|provide)command\*?\s*(?:\{\s*\\[a-zA-Z]+\s*\}|\\[a-zA-Z]+)\s*(?:\[[^\]]*\]\s*)*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g
+const DEFINED = /\\(?:(?:(?:re)?new|provide)command|DeclareMathOperator|DeclareRobustCommand)\*?\s*(?:\{\s*\\[a-zA-Z]+\s*\}|\\[a-zA-Z]+)\s*(?:\[[^\]]*\]\s*)*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g
 /** 程序清单里的符号照原样印。 */
 const CODE = /\\begin\{(verbatim\*?|Verbatim|lstlisting|minted)\}(?:\[[^\]]*\]|\{[^{}]*\})*([^]*?)\\end\{\1\}|\\(?:verb\*?|lstinline(?:\[[^\]]*\])?)([^\w\s*{[])([^\n]*?)\3/g
 const MARKS: Record<string, string> = { '\\': '\\textbackslash ', '~': '\\textasciitilde ', '^': '\\textasciicircum ', '`': '\\textasciigrave ', "'": '\\textquotesingle ', '-': '-\\/' }
@@ -296,11 +305,8 @@ function textOf(s: string, panel: boolean): string {
     }
     const c = s[i]
     if (c !== '\\') {
-      // 只当名字用的参数；前面没有命令的，是印出来的字
-      const end = c === '{' && /[}\]]\s*$/.test(s.slice(Math.max(0, i - 9), i)) ? closing(s, i) : -1
-      const named = end > 0 && NAMING.test(inner(i, end))
-      out += named ? '\0' : c === '&' ? (table ? ' · ' : ' ') : c === '$' ? ' ' : c === '{' && s[i - 1] === '}' ? ' {' : c
-      i = named ? end : i + 1
+      out += c === '&' ? (table ? ' · ' : ' ') : c === '$' ? ' ' : c === '{' && s[i - 1] === '}' ? ' {' : c
+      i++
       continue
     }
     const [all, name] = at(NAME_AT, s, i) ?? [s.slice(i, i + 2), '']
@@ -328,42 +334,40 @@ function textOf(s: string, panel: boolean): string {
         i = close < 0 ? s.length : close + kind.length + 6
         continue
       }
-      // 表格后面一定有列的格式
-      let must = /tab|array|tblr/i.test(kind) ? (/[*xyX]$|tabu$/.test(kind) ? 2 : 1) : 0
+      let must = setup(kind)
+      // 别的环境里，紧跟在名字后面、空着的或者写着多长的，也是设置
+      const sized = !must
       for (const [from, end] of rest) {
         const body = inner(from, end)
         if (s[from] === '[') out += option(body) || (/^\p{Lu}[\p{L}\p{N}]{3,}|\p{L}\s+\p{L}/u.test(body) && !body.includes('=') ? `(${textOf(body, panel)}) ` : '')
-        else if (must-- <= 0 && !LONG.test(body) && !NAMING.test(body) && !OPTION.test(body)) break
+        else if (must-- <= 0 && !(sized && from === i && (!body || LONG.test(body)))) break
         i = end
       }
-    } else if (silent(`\\${name}`)) out += name === 'par' ? (panel ? '\n\n' : ' \0 ') : GAP.test(name) ? ' \0 ' : '\0'
-    else if (PEN.test(name) && /^\s*(?:[[(\\@]|at\b)/.test(s.slice(i, i + 9))) {
+    } else if (silent(`\\${name}`)) {
+      // 紧跟在数值后的一组小字（如误差）和前面的数字隔开。
+      if (name === 'par') out += panel ? '\n\n' : ' \0 '
+      else if (!/\d\{$/.test(out)) out += GAP.test(name) ? ' \0 ' : '\0'
+    } else if (PEN.test(name) && /^\s*(?:[[(\\@]|at\b)/.test(s.slice(i, i + 9))) {
       const end = /^[a-z]/.test(name) ? s.indexOf(';', i) + 1 : closing(s, s.indexOf('{', i))
       const rest = s.slice(i, end > 0 ? end : undefined)
       i += rest.length
       out += (/^[a-z]/.test(name) && labelled(rest).map((t) => `{${textOf(t, panel)}}`).join(' ')) || ' \0 '
     } else {
-      const unsaid = UNSAID.test(name)
-      // \renewcommand\arraystretch{1.2}
-      if (/^(?:re)?new|^provide|^def|^let$|^set/.test(name)) i += /^\s*\\[a-zA-Z@]+(?=\s*[[{])/.exec(s.slice(i, i + 60))?.[0].length ?? 0
+      // \cmidrule[1pt](lr){2-3}
+      if (name === 'cmidrule') i += /^(?:\[[^[\]]*\])?\([^()]*\)/.exec(s.slice(i, i + 40))?.[0].length ?? 0
       const list = argsAt(s, i)
-      const [first, last] = [list.findIndex(([from]) => s[from] === '{'), list.findLastIndex(([from]) => s[from] === '{')]
-      const said = list.map(([from, end], k) => {
+      const skip = Object.hasOwn(SETTINGS, name) ? SETTINGS[name] : 0
+      let arg = 0
+      const said = list.map(([from, end]) => {
         const body = inner(from, end)
-        if (s[from] === '[') return unsaid ? '' : /^sub/.test(name) ? `{${textOf(body, panel)}}` : option(body)
-        if (unsaid || NAMING.test(body) || !/[\p{L}\p{N}$\\]/u.test(body) || (/colou?r$/.test(name) && k === first)) return ''
-        const size = LONG.test(body) || !/[^\s\d.,-]/.test(body)
-        if (size && (k < last || /\\|^-/.test(body) || GAP.test(name))) return ''
-        if (name === 'texorpdfstring' ? k : k < last && OPTION.test(body)) return ''
+        if (s[from] === '[') return /^sub/.test(name) ? `{${textOf(body, panel)}}` : option(body)
+        if (++arg <= skip || (name === 'texorpdfstring' && arg === 2)) return ''
         const text = textOf(s.slice(from + 1, end - 1), panel)
         return blank(text) ? '' : `{${text}}`
       }).filter(Boolean).join(' ')
       i = list.at(-1)?.[1] ?? i
-      // 画线的：\cmidrule(lr){2-3}
-      const span = unsaid && !list.length && /^\([^()]*\)(?:\{[^{}]*\})?/.exec(s.slice(i, i + 40))
       const after = GAP.test(name) || !list.length ? at(AFTER, s, i)?.[0] : ''
-      if (span) i += span[0].length
-      else if (after && (GAP.test(name) || after.includes('='))) i += after.length
+      if (after && (GAP.test(name) || after.includes('='))) i += after.length
       out += (said && out.endsWith('}') ? ' ' : '') + said || (GAP.test(name) || /graphics|rule|line|box$/.test(name) ? ' \0 ' : '\0')
     }
   }

@@ -3,7 +3,7 @@ import { tr } from '../../shared/i18n'
 import { type DiffPart, pieces } from '../../shared/text'
 import { styled } from '../brief'
 import { drawn, edition, written } from '../formula'
-import { LOOKS, SPECIAL, SWITCHES, silent, tidied } from '../spelling'
+import { LOOKS, REFERENCE, SPECIAL, SWITCHES, silent, tidied } from '../spelling'
 
 /** 读到哪里、字是什么样子；一段话分成几截显示时接着用。 */
 export interface Hand {
@@ -41,7 +41,7 @@ export function render(text: string, labels?: Map<string, string>, at = hand(), 
     if (!p.trim()) {
       // 源码里的换行只当空格，空一行才另起一段；命令后面的空白不印
       if (/\n\s*\n/.test(p)) return p
-      if (/^\\[a-zA-Z]+$/.test(all[i - 1] ?? '') && Object.hasOwn(SPECIAL, all[i - 1])) return null
+      if (/^\\[a-zA-Z]+$/.test(all[i - 1] ?? '') && (Object.hasOwn(SPECIAL, all[i - 1]) || Object.hasOwn(SWITCHES, all[i - 1].slice(1)))) return null
       if (!p.includes('\n')) return ' '
       if (/^\\item\*?$/.test(all[i + 1] ?? '') || at.ended === 'th') return '\n'
       const after = all.slice(i + 1).find((q) => q.trim() && !quiet(q))?.[0] ?? next
@@ -83,6 +83,30 @@ export function inWords(tex: string): string {
     cache.set(id, (hit = styled(tex, true)))
   }
   return hit
+}
+
+/** 有两个方案印出来的字一样，只有源码看得出哪里不同。 */
+export const alike = (options: string[]) => {
+  const all = [...new Set(options)]
+  return new Set(all.map(inWords)).size < all.length
+}
+
+/** 只差引用的方案都写成省略号就分不清了。查不到印法时，只给不同的引用写出名字。 */
+export function optionLabels(options: string[], known = new Map<string, string>()) {
+  const labels = new Map(known)
+  const groups = Map.groupBy(options.map(inWords), (text) => text.replace(REFERENCE, '…'))
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const refs = group.map((s) => [...s.matchAll(REFERENCE)])
+    for (const i of refs[0].keys()) {
+      const choices = new Map(refs.flatMap((row) => row[i] ? [[row[i][0], row[i][1]] as const] : []))
+      if (choices.size < 2) continue
+      // 同一个名字，改的是引文前后的注或引用方式，只有源码分得清。
+      const distinct = new Set(choices.values()).size === choices.size
+      for (const [ref, key] of choices) if (!known.has(ref)) labels.set(ref, distinct ? key : ref)
+    }
+  }
+  return labels
 }
 
 /** 表或图的编号和标题。 */

@@ -19,7 +19,7 @@ import { VersionName } from './LineKey'
 import { panes } from './panes'
 import { PrintedText } from './PrintedText'
 import { Fitted } from './Shot'
-import { TitleText, inWords } from './TexText'
+import { TitleText, alike, inWords } from './TexText'
 import { Who } from './Who'
 
 /** fresh 是这一处在页面上看到的是新排好的样子。 */
@@ -41,9 +41,10 @@ export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { 
   const comment = beside(askedOf(version, change.annotationIds)) || change.note
   const place = useTitles(doc, version, [change])(change)
   const { was, now } = briefOf(change)
-  // 命令的定义照原样显示；印出来的字没有变的，也只有源码看得出改了什么
+  const options = [change.original, ...change.candidates]
+  // 命令的定义照原样显示
   const plain = change.file === PLAIN || defines(change)
-  const raw = plain || (change.candidates.length > 0 && change.candidates.every((c) => c !== change.original && inWords(c) === inWords(change.original)))
+  const raw = plain || alike(options)
   const read = raw ? (s: string) => s : inWords
   useApp((s) => s.checked)
   // 每个方案都只是删了几句话的，写删了什么
@@ -108,7 +109,7 @@ export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { 
       <div ref={awake} className="options">
         <button className={`option original ${change.chosen < 0 ? 'chosen' : ''}`} aria-pressed={change.chosen < 0} onClick={() => choose(-1)}>
           <b>{from ? title(from.original) : (names?.original ?? tr('Original', '原文', '原文'))}<Check /></b>
-          <Look doc={doc} version={version} change={change} i={-1} on={drawn}><PrintedText docId={doc.id} pdfs={[old, version.pdf]} parts={original} raw={raw} /></Look>
+          <Look doc={doc} version={version} change={change} i={-1} on={drawn}><PrintedText docId={doc.id} pdfs={[old, version.pdf]} options={options} parts={original} raw={raw} /></Look>
         </button>
         <div className={grid ? 'grid' : 'list'}>
           {parts.map((p, i) => (
@@ -121,7 +122,7 @@ export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { 
               onMouseLeave={() => setPeek(null)}
             >
               <b>{from ? title(from.candidates[i]) : (names?.candidates[i] ?? (whole ? tr('After', '修改后', '修改後') : i + 1))}<Check /></b>
-              {!dropped({ ...change, chosen: i }) && !cut ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><PrintedText docId={doc.id} pdfs={fresh ? [...of(i), old] : [old, ...of(i)]} one parts={p.filter((x) => x.kind !== 'del')} raw={raw} /></Look> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
+              {!dropped({ ...change, chosen: i }) && !cut ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><PrintedText docId={doc.id} pdfs={fresh ? [...of(i), old] : [old, ...of(i)]} one options={options} parts={p.filter((x) => x.kind !== 'del')} raw={raw} /></Look> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
             </button>
           ))}
           {Array.from({ length: change.rolling }, (_, i) => (
