@@ -1,5 +1,5 @@
 import { type Formula, type Part, type Passage, SLOT, type Sentence } from '../shared/passages'
-import { type Bent, type Gap, bend, halves, moved, shifted, torn } from '../shared/warp'
+import { type Bent, type Gap, bend, halves, moved, shifted, stepped, torn } from '../shared/warp'
 import { joinAccents } from '../shared/text'
 import type { Reading } from '../shared/types'
 import { render } from './components/TexText'
@@ -455,9 +455,11 @@ export function layOut(file: PdfFile, passages: Passage[], form: Exclude<Reading
     const [x0, x1, y0, y1] = [Math.min(...lines.map((l) => l.x0)), Math.max(...lines.map((l) => l.x1)), lines[0].y0, Math.max(...lines.map((l) => l.y1))]
     const column = known ?? (!divided.has(page) && !file.edges[page - 1]?.columns ? 0 : x1 < 0.51 ? 1 : x0 > 0.49 ? 2 : 0)
     const [left, right] = column === 0 ? [0, 1] : column === 1 ? [0, 0.5] : [0.5, 1]
-    const next = Math.min(1, ...items[page - 1].filter((it) => it.str.trim() && it.y > y1 - 0.002 && meetsX(it, left, right)).map((it) => it.y), ...drawn[page - 1].filter((d) => d.y > y1 && meetsX(d, left, right)).map((d) => d.y))
-    gaps.push({ id: -1 - i, page, column, end: y1 * h, next: Math.max(y1, next) * h, need, turn: turn && { x: turn.x, y: turn.y * h } })
-    if (!column) across.push({ page, at: [y0 * h, y1 * h + 1.3] })
+    const near = items[page - 1].filter((it) => it.str.trim() && meetsX(it, left, right))
+    const { end, turn: step } = turn ? { end: y1, turn } : stepped(near, x0, x1, y1)
+    const next = Math.min(1, ...near.filter((it) => it.y > end - 0.002).map((it) => it.y), ...drawn[page - 1].filter((d) => d.y > end && meetsX(d, left, right)).map((d) => d.y))
+    gaps.push({ id: -1 - i, page, column, end: end * h, next: Math.max(end, next) * h, need, turn: step && { x: step.x, y: step.y * h } })
+    if (!column) across.push({ page, at: [Math.min(y0, step?.y ?? y0) * h, end * h + 1.3] })
   })
   const bent = gaps.length ? file.sizes.map(([, h], i) => bend(h, gaps.filter((g) => g.page === i + 1), [...wholes(passages, i + 1, h, items[i]), ...across.filter((a) => a.page === i + 1).map((a) => a.at)])) : null
   const sizes = bent ? file.sizes.map(([w], i): [number, number] => [w, bent[i].height]) : file.sizes

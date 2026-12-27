@@ -223,27 +223,30 @@ const SPACES = /\\(?:text[a-z]*|[mhf]box)\s*\{[^{}]*\}|(\\[a-zA-Z]+)\s+(?=[a-zA-
 /** 印出来一样的，写法也变成一样。 */
 const printed = (p: string) => (!p.trim() ? ' ' : /^(?:\$|\\\()[^]/.test(p) ? p.replace(SPACES, (s, name?: string) => (name ? `${name} ` : s.trim() && s)) : p)
 
-/** 词级差异，空白差异视为相同。 */
-export function diff(a: string, b: string): DiffPart[] {
+/** 词级差异，空白差异视为相同。rows 是表格一类一行一行写的，去掉的、加上的尽量是整行。 */
+export function diff(a: string, b: string, rows = false): DiffPart[] {
   const x = pieces(a)
   const y = pieces(b)
   const [p, q] = [x.map(printed), y.map(printed)]
+  const first = (l: string[]) => l.map((_, i) => !i || l[i - 1].includes('\n'))
+  const pair = rows ? byRow(p, q, first(x), first(y)) : null
   const n = x.length
   const m = y.length
   const w = m + 1
-  const L = new Uint16Array((n + 1) * w)
-  for (let i = n - 1; i >= 0; i--)
-    for (let j = m - 1; j >= 0; j--)
-      L[i * w + j] = p[i] === q[j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1])
+  const L = new Uint16Array(pair ? 0 : (n + 1) * w)
+  if (!pair)
+    for (let i = n - 1; i >= 0; i--)
+      for (let j = m - 1; j >= 0; j--)
+        L[i * w + j] = p[i] === q[j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1])
   const raw: DiffPart[] = []
   let i = 0
   let j = 0
   while (i < n || j < m) {
-    if (i < n && j < m && p[i] === q[j]) {
+    if (pair ? pair[i] === j : i < n && j < m && p[i] === q[j]) {
       raw.push({ kind: 'same', text: y[j] })
       i++
       j++
-    } else if (j >= m || (i < n && L[(i + 1) * w + j] >= L[i * w + j + 1])) raw.push({ kind: 'del', text: x[i++] })
+    } else if (j >= m || (i < n && (pair ? pair[i] < 0 : L[(i + 1) * w + j] >= L[i * w + j + 1]))) raw.push({ kind: 'del', text: x[i++] })
     else raw.push({ kind: 'add', text: y[j++] })
   }
   return tidy(raw)
@@ -412,6 +415,33 @@ export function matched(a: string[], b: string[]): number[] {
     const n = e - i + 1
     if (out[i] > last + 1 && next - n > out[e] && b.slice(next - n, next).every((w, k) => w === b[out[i] + k])) for (let k = 0; k < n; k++) out[i + k] = next - n + k
     i = e + 1
+  }
+  return out
+}
+
+/** 同 lcs，用在表格一类一行一行的地方：对上的字差不多一样多时，从行首断到行末，删掉的、加上的是整行。firstA、firstB 是各个词是不是一行的头一个。 */
+export function byRow(a: string[], b: string[], firstA: boolean[], firstB: boolean[]): number[] {
+  const w = b.length + 1
+  /** 走到这里该怎么走：4 是能接着上一对往下对；余下的 0 是从这里起头对，1、2 是跳过左边、右边的一个。 */
+  const way = new Uint8Array((a.length + 1) * w)
+  // 各从这里往后最多得多少分：on 是正接着上一对，off 是断开着。对上一个得 10 分，断在行中间扣 3 分，两边都是末尾的多 1 分
+  let [on, off, on1, off1] = Array.from({ length: 4 }, () => new Int32Array(w))
+  for (let i = a.length; i >= 0; i--) {
+    ;[on, off, on1, off1] = [on1, off1, on, off]
+    for (let j = b.length; j >= 0; j--) {
+      const cut = firstA[i] === false || firstB[j] === false ? 3 : 0
+      const hit = i < a.length && a[i] === b[j] ? 10 + on1[j + 1] + (i + 1 === a.length && j + 2 === w ? 1 : 0) : -Infinity
+      const [down, right] = [i < a.length ? off1[j] : 0, j < b.length ? off[j + 1] : 0]
+      off[j] = Math.max(hit - cut, down, right)
+      on[j] = Math.max(hit, off[j] - cut)
+      way[i * w + j] = (hit >= off[j] - cut ? 4 : 0) + (hit - cut === off[j] ? 0 : down === off[j] ? 1 : 2)
+    }
+  }
+  const out = a.map(() => -1)
+  for (let i = 0, j = 0, run = false; i < a.length && j < b.length; ) {
+    const at = way[i * w + j]
+    if ((run && at & 4) || !(at & 3)) (out[i++] = j++), (run = true)
+    else (at & 3) === 1 ? i++ : j++, (run = false)
   }
   return out
 }

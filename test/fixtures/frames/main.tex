@@ -1,0 +1,94 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,booktabs,graphicx}
+\begin{document}
+\section{Setting}
+Every shop sets one price each week, and the gap between two shops is the distance used below.
+\[ d(p, q) = | p - q | \]
+The distance is zero only when both shops ask the same price.
+Two streets are compared by the ratio of their mean gaps,
+\[
+\frac{g(p_1)}{g(p_2)}
+\ge
+\frac{3 - a}{1 + a} \cdot \frac{b_1}{b_2}
+\ge
+3 - k.
+\]
+A ratio above one means that the first street is the more expensive one.
+The loss of a shop is the part of its revenue that it gives up,
+\begin{equation}
+  L(p) = r(p) - c(p) + \int_0^1 v(t)\, dt\label{eq:loss}
+\end{equation}
+and it falls when the price moves toward the average of the street.
+We sum the losses over the weeks and over the shops,
+\begin{equation}
+  S = \sum_{i=1}^{n} \sum_{t=1}^{T} L(p_{it})\label{eq:sum}
+\end{equation}
+which gives the total that the owner of the street cares about.
+
+\section{Prices}
+Table~\ref{tab:prices} lists the prices by street, Table~\ref{tab:costs} the costs, Table~\ref{tab:staff} the staff, and Table~\ref{tab:visits} the visits.
+
+\begin{table}[h]
+\centering
+\caption{Prices by street}\label{tab:prices}
+\footnotesize
+\begin{tabular}{lrrr}
+\hline
+Street & Shops & Price & Change \\
+\hline
+Harbour & 14 & 3.20 & 0.10 \\
+Market & 22 & 2.85 & 0.05 \\
+Station & 9 & 3.60 & 0.15 \\
+B6 & 17 & 2.95 & 0.08 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Costs by street}\label{tab:costs}
+\begin{tabular}{lrr}
+\hline
+Street & Rent & Wages \\
+\hline
+Bridge & 710 & 940 \\
+Canal & 655 & 880 \\
+Canal & 590 & 925 \\
+Chapel & 640 & 905 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Staff by street}\label{tab:staff}
+\footnotesize
+\begin{tabular}{lrr}
+\hline
+Street & Clerks & Drivers \\
+\hline
+Mill & 11 & 27 \\
+Quay & 16 & 34 \\
+Tower & 13 & 21 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Visits by street}\label{tab:visits}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrr}
+\toprule
+Street & Monday & Friday & Sunday \\
+\midrule
+Harbour & 410 & 520 & 610 \\
+Market & 380 & 455 & 720 \\
+Station & 295 & 640 & 330 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+The tables use different streets, and the prices are averages over the year.
+\end{document}

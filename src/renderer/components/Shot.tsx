@@ -1,7 +1,7 @@
 import { type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Change, Doc, Version } from '../../shared/types'
 import { colour, useTone } from '../dark'
-import { type Figure, fitting, sizeOf, useFigure } from '../figure'
+import { type Figure, fitting, seated, sizeOf, useFigure } from '../figure'
 import { leaving, still } from '../motion'
 import type { PdfFile, Region } from '../pdf'
 import { tintOf, useApp } from '../state'
@@ -14,15 +14,17 @@ interface Props {
   tone: 'add' | 'del'
   /** 每 pt 的像素；放不下时整体缩小。 */
   scale: number
+  /** 各块离左边多远，像素；没有时靠左。 */
+  at?: number[]
   /** 画在每一块上面的内容。 */
   over?: (region: Region) => ReactNode
 }
 
 /** 从 PDF 上截下的几块，自上而下排列。 */
-export function Shot({ file, regions, marks, tone, scale, over }: Props) {
+export function Shot({ file, regions, marks, tone, scale, at, over }: Props) {
   return (
     <div className="shot">
-      {regions.map((r, i) => <div key={i} className="piece"><Piece file={file} region={r} marks={marks} tone={tone} scale={scale} />{over?.(r)}</div>)}
+      {regions.map((r, i) => <div key={i} className="piece" style={{ marginLeft: at?.[i] }}><Piece file={file} region={r} marks={marks} tone={tone} scale={scale} />{over?.(r)}</div>)}
     </div>
   )
 }
@@ -41,7 +43,7 @@ export function Fitted(props: Omit<Props, 'scale'>) {
   return <div ref={host} className="fitted">{room > 0 && <Shot {...props} scale={Math.min(1.4, room / wide)} />}</div>
 }
 
-function Piece({ file, region, marks, tone, scale }: Omit<Props, 'regions' | 'over'> & { region: Region }) {
+function Piece({ file, region, marks, tone, scale }: Omit<Props, 'regions' | 'at' | 'over'> & { region: Region }) {
   const host = useRef<HTMLDivElement>(null)
   const tint = useTone()
   const dark = !!tint?.dark
@@ -91,10 +93,9 @@ export function Swap({ doc, v, c, inner, k, scale, size: [pw, ph], place, tall =
   const l = at && (place?.([at])[0] ?? at).lines[0]
   if (!figure || !l) return null
   const { regions, fit } = fitting(figure, k, tall)
-  const [left, right] = figure.room[k]
   return (
-    <div className={`crop ${figure.text ? 'prose' : left < right ? 'flush' : ''}`} style={{ left: `${l.x0 * 100}%`, top: `${l.y0 * 100}%`, width: (l.x1 - l.x0) * pw * scale, height: ((l.y1 - l.y0) * ph + tall) * scale }}>
-      <Shot file={figure.fresh} regions={regions} marks={figure.added} tone="add" scale={scale * fit} over={(r) => (figure.text ? <Printed figure={figure} region={r} scale={scale * fit} /> : inner.map((x) => <Inner key={x.id} doc={doc} v={v} c={x} region={r} />))} />
+    <div className={`crop ${figure.text ? 'prose' : ''}`} style={{ left: `${l.x0 * 100}%`, top: `${l.y0 * 100}%`, width: (l.x1 - l.x0) * pw * scale, height: ((l.y1 - l.y0) * ph + tall) * scale }}>
+      <Shot file={figure.fresh} regions={regions} marks={figure.added} tone="add" scale={scale * fit} at={seated(figure, k, fit).map((x) => x * scale)} over={(r) => (figure.text ? <Printed figure={figure} region={r} scale={scale * fit} /> : inner.map((x) => <Inner key={x.id} doc={doc} v={v} c={x} region={r} />))} />
     </div>
   )
 }

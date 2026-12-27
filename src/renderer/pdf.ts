@@ -1194,6 +1194,21 @@ export async function columnOf(file: PdfFile, { page, lines: [l] }: Region): Pro
   return l.x0 < 0.49 ? left : right
 }
 
+/** 一块占着的几行上，这一栏里还印着的字：tag 是公式的编号，就是顶着栏边的括号，也可能已经框在里面；near 是框外别的字，said 是其中的词：一截里可能有几个词在框内。 */
+export async function besides(file: PdfFile, r: Region): Promise<{ tag?: Item; near: Item[]; said: string }> {
+  const [l] = r.lines
+  const [[from, to], index] = await Promise.all([columnOf(file, r), file.index])
+  const row = index.pages[r.page - 1].items.filter((it) => it.str.trim() && it.y + it.h / 2 > l.y0 && it.y + it.h / 2 < l.y1)
+  const tag = row.find((it) => /^\([\w.]{1,9}\)$/.test(it.str.trim()) && Math.min(Math.abs(it.x + it.w - to), Math.abs(it.x - from)) < 0.007)
+  const mid = (it: Item) => it.x + it.w / 2
+  const own = new Set([r, ...(tag ? [{ page: r.page, lines: [{ x0: tag.x, x1: tag.x + tag.w, y0: l.y0, y1: l.y1 }] }] : [])].flatMap((q) => index.inside(q)))
+  return {
+    tag,
+    near: row.filter((it) => it !== tag && mid(it) > from && mid(it) < to && (mid(it) < l.x0 || mid(it) > l.x1)),
+    said: index.inside({ page: r.page, lines: [{ ...l, x0: from - 0.01, x1: to + 0.01 }] }).filter((i) => !own.has(i)).map((i) => index.words[i]).join(' '),
+  }
+}
+
 /** 各页上的外框，连同表格上下的横线。apart 是两栏各框各的。 */
 export async function enclose(file: PdfFile, regions: Region[], apart = false): Promise<Region[]> {
   const pages = new Map<number, Record<string, Box>>()
@@ -1206,7 +1221,7 @@ export async function enclose(file: PdfFile, regions: Region[], apart = false): 
   }
   const all = await Promise.all(
     [...pages].sort(([a], [b]) => a - b).map(async ([page, own]) => {
-      const { width, height, dark } = await inkOf(file, page)
+      const [{ width, height, dark }, index] = await Promise.all([inkOf(file, page), file.index])
       const across = (a: Box, b: Box) => {
         const [x0, x1] = [Math.floor(0.47 * width), Math.ceil(0.53 * width)]
         for (let y = Math.floor(Math.max(a.y0, b.y0) * height); y < Math.min(a.y1, b.y1) * height; y++) {
@@ -1222,7 +1237,11 @@ export async function enclose(file: PdfFile, regions: Region[], apart = false): 
         const [x0, x1, y0, y1] = [b.x0 * width, b.x1 * width, b.y0 * height, b.y1 * height]
         const reach = 14 * INK
         const out = { x0, x1, y0, y1 }
-        for (let y = Math.max(0, Math.floor(y0 - reach)); y < Math.min(height, y1 + reach); y++)
+        // 横线管着挨着它的那一行：中间隔着别的字的，不是这里的
+        const rows = index.pages[page - 1].items.filter((it) => it.str.trim() && it.x < b.x1 && it.x + it.w > b.x0)
+        const low = Math.max(0, y0 - reach, ...rows.map((it) => (it.y + 0.75 * it.h) * height).filter((y) => y < y0))
+        const high = Math.min(height, y1 + reach, ...rows.map((it) => (it.y + 0.25 * it.h) * height).filter((y) => y > y1))
+        for (let y = Math.floor(low); y < high; y++)
           for (let x = 0, from = -1; x <= width; x++) {
             const ink = x < width && dark[y * width + x]
             if (ink && from < 0) from = x

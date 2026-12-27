@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { align, applyEdits, counterpart, diff, joinAccents, locate, matched, once, pieces, plainTex, rejoined, restoreEscapes, settle, words } from '../src/shared/text'
+import { align, applyEdits, byRow, counterpart, diff, joinAccents, locate, matched, once, pieces, plainTex, rejoined, restoreEscapes, settle, words } from '../src/shared/text'
 import { spans } from '../src/shared/notes'
 
 const toks = (s: string) => words(s).map((w) => w.t)
@@ -177,6 +177,31 @@ test('加在句首的一句连成一片，不和后面相同的字对错', () =>
   assert.deepEqual(matched(a, b), [6, 7, 8, 9])
   // 别处不动
   assert.deepEqual(matched(['a', 'b', 'c'], ['a', 'x', 'b', 'c', 'y']), [0, 2, 3])
+})
+
+test('表格少了几行，去掉的是整行；一样的开头不和下一行对错', () => {
+  const kept = (a: string[], b: string[]) => {
+    const [x, y] = [a, b].map((rows) => rows.map((r) => r.split(' ')))
+    const first = (rows: string[][]) => rows.flatMap((r) => r.map((_, i) => !i))
+    const pair = byRow(x.flat(), y.flat(), first(x), first(y))
+    let n = 0
+    return x.map((r) => r.map(() => (pair[n++] < 0 ? '-' : '+')).join(''))
+  }
+  const [head, one, two, three] = ['model score', 'before 10 20', 'before 30 40', 'before 50 60']
+  assert.deepEqual(kept([head, one, two, three], [head, one, three]), ['++', '+++', '---', '+++'])
+  assert.deepEqual(kept([head, one, two, three], [head, three]), ['++', '---', '---', '+++'])
+  assert.deepEqual(kept([head, one, three], [head, one, two, three]), ['++', '+++', '+++'])
+  // 只改了一格、只多了一列的，还是逐字对
+  assert.deepEqual(kept([head, one, two], [head, one, 'before 30 45']), ['++', '+++', '++-'])
+  assert.deepEqual(kept([head, one, two], [`${head} rank`, `${one} 1`, `${two} 2`]), ['++', '+++', '+++'])
+  assert.deepEqual(kept([], [head]), [])
+  // 公式里多了一个和编号一样的数，末尾的还是编号
+  assert.deepEqual(kept(['s x', '2', '2'], ['s x', '2']), ['++', '-', '+'])
+  // 源码也一样
+  const table = (...rows: string[]) => rows.map((r) => `Before & ${r} \\\\\n\\midrule\n`).join('')
+  const struck = (a: string, b: string, rows: boolean) => diff(a, b, rows).filter((p) => p.kind !== 'same').map((p) => [p.kind, p.text.trim()])
+  assert.deepEqual(struck(table('1.2 & 3', '4.1 & 2', '2.6 & 3'), table('1.2 & 3', '2.6 & 3'), true), [['del', 'Before & 4.1 & 2 \\\\\n\\midrule']])
+  assert.deepEqual(struck(table('1.2 & 3'), table('1.2 & 5'), true), [['del', '3'], ['add', '5']])
 })
 
 test('带连字符的词断在行末，不算改过', () => {

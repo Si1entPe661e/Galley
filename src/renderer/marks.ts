@@ -96,7 +96,7 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
   const text = c.candidates[c.chosen]
   if (!c.over && (!text.trim() || cutOf(c))) return { ...none, cuts: regions }
   const raw = c.file === PLAIN
-  const parts = diff(c.original, text)
+  const parts = diff(c.original, text, pictured(c))
   const set = async (parts: DiffPart[], regions: Region[], type: { face: string; look: string }): Promise<Mark> => {
     await ready(type.face)
     const covers = await Promise.all(regions.map((r) => Promise.all(r.lines.map((l) => snug(file, r.page, l)))))

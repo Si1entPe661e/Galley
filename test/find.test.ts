@@ -14,7 +14,8 @@ const { tidy } = await import('../src/renderer/told')
 const { locateChange } = await import('../src/renderer/locate')
 const { addedIn, markAt, marked, tight } = await import('../src/renderer/marks')
 const { agrees } = await import('../src/renderer/proof')
-const { lacking, sizeIn } = await import('../src/renderer/figure')
+const { lacking, misplaced, sizeIn } = await import('../src/renderer/figure')
+const { scaled, wordsOf } = await import('../src/renderer/paragraph')
 
 const [W, H] = [600, 800]
 /** 印好的几页，每行 [文字, x, 基线]，字宽一律半个字号，汉字是一个字号。 */
@@ -52,6 +53,44 @@ const printed = (...pages: [string, number, number][][]) => {
 }
 /** 框住的每一行：[左, 右, 顶]。 */
 const found = (it: InstanceType<typeof TextIndex>, tex: string, whole = false) => (it.findTex(tex, undefined, whole) ?? []).flatMap((r) => r.lines.map((l) => [Math.round(l.x0 * W), Math.round(l.x1 * W), Math.round(l.y0 * H)]))
+
+test('整张表放大缩小了的，字大小跟着变不算改过；只有一行、一列变了的算', () => {
+  /** 三列四行，列距 60，行距 12，字宽 20；k 是整张表放大几倍，small 是哪几格的字另外缩小几倍。 */
+  const table = (k: number, small = (_row: number, _col: number) => 1) =>
+    Array.from({ length: 12 }, (_, i) => {
+      const [row, col] = [Math.floor(i / 3), i % 3]
+      const size = 10 * k * small(row, col)
+      return { size, at: { page: 0, x0: 60 * k * col, x1: 60 * k * col + 2 * size, y0: 12 * k * row, y1: 12 * k * row + size } }
+    })
+  const by = (fresh: ReturnType<typeof table>) => {
+    const old = table(1)
+    const out = scaled(old.map((s, i) => fresh[i].size / s.size), old.map((_, i) => i), old.map((s) => s.at), fresh.map((s) => s.at), old.map((s) => s.size))
+    return old.flatMap((_, i) => (out.has(i) ? [`${i} ${out.get(i)!.toFixed(1)}`] : []))
+  }
+  const all = (k: string) => Array.from({ length: 12 }, (_, i) => `${i} ${k}`)
+  assert.deepEqual(by(table(0.8)), all('0.8'))
+  assert.deepEqual(by(table(1)), [])
+  // 每一格的字都小了，列距没有变
+  assert.deepEqual(by(table(1, () => 0.7)), all('0.7'))
+  assert.deepEqual(by(table(1, (row) => (row === 2 ? 0.7 : 1))), [])
+  assert.deepEqual(by(table(1, (_, col) => (col === 2 ? 0.7 : 1))), [])
+  // 整张表缩小了，其中一行又另外小了一号
+  assert.deepEqual(by(table(0.8, (row) => (row === 2 ? 0.7 : 1))), all('0.8').filter((_, i) => i < 6 || i > 8))
+})
+
+test('图里末一个词和图注连成了一个，只算框里的几个字', () => {
+  const [figure, caption] = [{ str: 'mean score', x: 0.1, y: 0.2, w: 0.1, h: 0.01, em: 5 }, { str: 'Figure 2', x: 0.1, y: 0.215, w: 0.1, h: 0.015, em: 4 }]
+  const text = figure.str + caption.str
+  const it = new TextIndex([{ text, item: [...text].map((_, k) => (k < 10 ? 0 : 1)), at: [...text].map((_, k) => (k < 10 ? k : k - 10)), items: [figure, caption] }])
+  const box = (y1: number) => [{ page: 1, lines: [{ x0: 0, x1: 1, y0: 0.1, y1 }] }]
+  const read = (y1: number) => wordsOf(it, it.inside(box(y1)[0]), box(y1))
+  assert.deepEqual(read(0.216), ['mean', 'score'])
+  assert.deepEqual(read(0.3), ['mean', 'scorefigure', '2'])
+  // 挨着框边的上标还是这个词的
+  const [base, power] = [{ str: 'x', x: 0.1, y: 0.2, w: 0.01, h: 0.012, em: 1 }, { str: '4', x: 0.11, y: 0.196, w: 0.01, h: 0.008, em: 1 }]
+  const raised = new TextIndex([{ text: 'x4', item: [0, 1], at: [0, 0], items: [base, power] }])
+  assert.deepEqual(wordsOf(raised, [0], [{ page: 1, lines: [{ x0: 0, x1: 1, y0: 0.202, y1: 0.215 }] }]), ['x4'])
+})
 
 test('公式结尾的句子不去别处找一个数字', () => {
   const it = index([
@@ -173,20 +212,22 @@ test('并排的两块，右边那块的左边界是它自己的开头', () => {
   assert.equal(it.beside(1, line(175, 140)), 0)
 })
 
-/** 重新排的那份里各行的位置，和打开的那份差着几行；源码每行是一处。 */
-const formulaAt = async (rows: [string, number, number][], source: string[], said: Record<number, [number, number][]>) => {
+/** 重新排的那份里各行的位置，和打开的那份差着几行；源码每行是一处：[顶, 高, 左, 宽]。drawn 是批注框选的一块：[左, 右, 顶, 底]。返回框住的 [左, 右, 顶]。 */
+const formulaIn = async (rows: [string, number, number][], source: string[], said: Record<number, [y: number, h: number, x?: number, w?: number][]>, drawn?: [number, number, number, number]) => {
   const it = index(rows)
   const starts = source.map((_, i) => source.slice(0, i).join('\n').length + (i ? 1 : 0))
-  const rects = (from: number, to: number) => source.flatMap((l, i) => (starts[i] < to && starts[i] + l.length > from ? (said[i] ?? []) : [])).map(([y, h]) => ({ page: 1, x: 60 / W, y: (y - 7.6) / H, w: 480 / W, h: h / H }))
+  const rects = (from: number, to: number) => source.flatMap((l, i) => (starts[i] < to && starts[i] + l.length > from ? (said[i] ?? []) : [])).map(([y, h, x = 60, w = 480]) => ({ page: 1, x: x / W, y: (y - 7.6) / H, w: w / W, h: h / H }))
   shellWindow.api = { sourceRects: async (_d: string, _v: string, _f: string, from: number, to: number) => rects(from, to), readSource: async () => source.join('\n') }
   const at = source.findIndex((l) => l.startsWith('\\['))
-  const c = { id: 'c', file: 'main.tex', offset: starts[at], original: source[at], candidates: [source[at]], chosen: 0, annotationIds: [] }
+  const c = { id: 'c', file: 'main.tex', offset: starts[at], original: source[at], candidates: [source[at]], chosen: 0, annotationIds: drawn ? ['a'] : [] }
   const v0 = { id: 'v0', parentId: null, pdf: 'a.pdf', request: [], changes: [] }
-  const v1 = { id: 'v1', parentId: 'v0', pdf: null, request: [], changes: [c] }
+  const request = drawn ? [{ id: 'a', kind: 'area', rects: [{ page: 1, x: drawn[0] / W, y: drawn[2] / H, w: (drawn[1] - drawn[0]) / W, h: (drawn[3] - drawn[2]) / H }] }] : []
+  const v1 = { id: 'v1', parentId: 'v0', pdf: null, request, changes: [c] }
   const file = { index: Promise.resolve(it), sizes: [[W, H]], edges: [], sha: 'x' }
   const found = await locateChange({ id: 'd', versions: [v0, v1] } as any, v1 as any, c as any, file as any, 'old', false)
-  return found.flatMap((r) => r.lines.map((l) => Math.round(l.y0 * H)))
+  return found.flatMap((r) => r.lines.map((l) => [l.x0 * W, l.x1 * W, l.y0 * H].map(Math.round)))
 }
+const formulaAt = async (...given: Parameters<typeof formulaIn>) => (await formulaIn(...given)).map((l) => l[2])
 
 test('打开的 PDF 差了几行，旁边几句说法不一时，公式照字母对', async () => {
   const [up, down, more] = ['The first of these sentences stands right above the display and gives the law.', 'From this relation it follows that the energy of every particle is bounded.', 'Another sentence comes later and the distance has changed once more by then.']
@@ -197,6 +238,61 @@ test('打开的 PDF 差了几行，旁边几句说法不一时，公式照字母
     { 0: [[200, 10]], 1: [[200, 10], [224, 10]], 2: [[240, 10]], 3: [[270, 10]] }
   )
   assert.deepEqual(at, [316])
+})
+
+test('源码位置只记着公式的一截，这一行上余下的也是它的；编号和正文不是', async () => {
+  const prose = 'Every one of these sentences reaches from the left edge of the column to the right edge of the page'.slice(0, 96)
+  const page = (row: [string, number, number][]): [string, number, number][] => [...[100, 114, 128, 142, 350, 364].map((y): [string, number, number] => [prose, 60, y]), ...row]
+  const tex = '\\[ \\rho = \\frac{q_1}{q_2} \\ge 3 - \\tau. \\]'
+  const formula: [string, number, number][] = [['ρ =', 200, 246], ['q1', 220, 240], ['q2', 220, 252], ['≥ 3 − τ .', 235, 246], ['(7)', 525, 246]]
+  const part: [number, number, number, number][] = [[240, 22, 220, 10]]
+  assert.deepEqual(await formulaIn(page(formula), [tex], { 0: part }), [[200, 280, 232]])
+  // 找到了一句话的末尾：那句话不是它的
+  assert.deepEqual(await formulaIn(page([['The proof follows at once from the proposition', 60, 246], ['□', 300, 246]]), [tex], { 0: [[246, 10, 300, 5]] }), [[300, 305, 238]])
+  // 框选的批注：找到了整条就照整条的，只找到一截、余下的认不出来，就照画的框
+  const drawn: [number, number, number, number] = [180, 420, 220, 262]
+  assert.deepEqual(await formulaIn(page(formula), [tex], { 0: part }, drawn), [[200, 280, 232]])
+  assert.deepEqual(await formulaIn(page([...formula, ['for every price of the week', 285, 246]]), [tex.replace(' \\]', ' \\always \\]')], { 0: part }, drawn), [[180, 420, 220]])
+})
+
+test('旧公式只找到一截、或者找到了别处，不往上贴图', async () => {
+  const prose = 'Every one of these sentences reaches from the left edge of the column to the right edge of the page'.slice(0, 96)
+  const file = (...row: [string, number, number][]) => ({ sha: '', sizes: [[W, H]], index: Promise.resolve(index([...[100, 114, 128, 142, 350, 364].map((y): [string, number, number] => [prose, 60, y]), ...row])) })
+  const box = (x0: number, x1: number) => ({ page: 1, lines: [{ x0: x0 / W, x1: x1 / W, y0: 236 / H, y1: 250 / H }] })
+  type Row = [string, number, number][]
+  const change = (more = '', tex = ['\\[ a_1 = b_2 + c_3 \\]', `\\[ a_1 = b_2 + c_3 ${more} \\]`]) => ({ id: 'c', file: 'main.tex', offset: 0, original: tex[0], candidates: [tex[1]], chosen: 0, annotationIds: [], seen: true, rolling: 0 })
+  /** 旧稿、新稿这一行上的字，各框了哪里到哪里；room 是旧的左右各空多少。 */
+  const wrong = ([was, a0, a1]: [Row, number, number], [now, b0, b1]: [Row, number, number], more = '', room: [number, number] = [a0 - 60, 540 - a1], tex?: string[]) =>
+    misplaced({ old: file(...was), before: [box(a0, a1)], fresh: file(...now), after: [box(b0, b1)], gone: [], added: [], room: [room], seat: [[b0 - a0]] } as any, null, change(more, tex), [])
+  const [short, number]: Row = [['a1 = b2 + c3', 270, 246], ['(3)', 525, 246]]
+  const [add, long]: [string, [Row, number, number]] = ['+ d_4 + e_5 + f_6 + g_7 + h_8', [[['a1 = b2 + c3 + d4 + e5 + f6 + g7 + h8', 208, 246]], 208, 393]]
+  assert.equal(await wrong([[short, number], 270, 330], [[['a1 = b2 + c3 + d4', 258, 246], number], 258, 343], '+ d_4'), false)
+  // 变得很宽，两旁空着，正好放在新版上的位置
+  assert.equal(await wrong([[short], 270, 330], long, add), false)
+  // 只有一边空着，挤到了一旁
+  assert.equal(await wrong([[short], 270, 330], long, add, [200, 0]), true)
+  // 框住的是证明末尾的方块
+  assert.equal(await wrong([[['□', 300, 246]], 300, 305], long, add), true)
+  // 找到了两处，一处是上一页的方块：真的那一处不能替它作数
+  const square = { old: file(['□', 535, 200], short), before: [{ page: 1, lines: [{ x0: 535 / W, x1: 540 / W, y0: 190 / H, y1: 204 / H }] }, box(270, 330)], fresh: file(...long[0]), after: [box(208, 393)], gone: [], added: [], room: [[475, 0], [210, 210]], seat: [[-327], [-62]] }
+  assert.equal(await misplaced(square as any, null, change(add), []), true)
+  // 只有三四个字母的公式也认得出来
+  assert.equal(await wrong([[['b ≥ γ', 285, 246]], 285, 315], [[['w0 + y0 = b ≥ γ', 263, 246]], 263, 338], '', undefined, ['\\[ b \\geq \\gamma \\]', '\\[ w_0 + y_0 = b \\geq \\gamma \\]']), false)
+  // 差得不多，末尾的字留在旁边：换上去就印了两遍
+  assert.equal(await wrong([[['a1 = b2 +', 270, 246], ['c3', 320, 246]], 270, 315], [[short], 270, 330]), true)
+  assert.equal(await wrong([[short], 270, 330], [[['a1 = b2 +', 270, 246], ['c3', 320, 246]], 270, 315]), true)
+  // 上面那行正文框进了一半，新的多框了一个词：换上去这个词就印了两遍
+  const lead: Row[number] = ['Suppose for each of them', 60, 246]
+  assert.equal(await wrong([[lead, short], 140, 330], [[lead, short], 121, 330]), true)
+  assert.equal(await wrong([[lead, short], 140, 330], [[lead, short], 140, 330]), false)
+  // 旁边另一条公式也改了，不是切错了地方
+  const [other, changed]: [Row[number], Row[number]] = [['p = q', 440, 246], ['p = q + r + s', 420, 246]]
+  assert.equal(await wrong([[short, other], 270, 330], [[['a1 = b2 + c3 + d4', 258, 246], changed], 258, 343], '+ d_4'), false)
+  // 一样宽的另一条公式
+  assert.equal(await wrong([[['x7 y8 > z9 w', 270, 246]], 270, 330], [[short], 270, 330]), true)
+  // 两边旁边都排着别的
+  const figure: Row[number] = ['Figure', 440, 246]
+  assert.equal(await wrong([[short, figure], 270, 330], [[['a1 = b2 + c3 + d4', 258, 246], figure], 258, 343], '+ d_4'), false)
 })
 
 test('公式里连写的几个字母不当成上一行的正文', async () => {

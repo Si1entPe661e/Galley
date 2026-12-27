@@ -5,9 +5,9 @@ import { cellsIn, tablesIn } from '../shared/tables'
 import type { Passage } from '../shared/trim'
 import type { Change, Doc, Rect, Version } from '../shared/types'
 import { asPrinted, unfolded, written } from './formula'
-import { strays } from './boxes'
+import { both, strays } from './boxes'
 import { around } from './printed'
-import { type Hint, type PdfFile, type Region, type Spot, type TextIndex, cutBetween, enclose, lined, picturesOf, rectsToRegions, regionsToRects, rowsIn, snap } from './pdf'
+import { type Hint, type PdfFile, type Region, type Spot, type TextIndex, besides, cutBetween, enclose, lined, picturesOf, rectsToRegions, regionsToRects, rowsIn, snap } from './pdf'
 import { type Side, basis, versionOf } from './state'
 import { cutOf, dropped, refute } from './sound'
 import { findTable } from './tables'
@@ -89,12 +89,40 @@ const signs = (tex: string) =>
     .replace(/\\([a-zA-Z]+)/g, (_, n: string) => GREEK.get(n.toLowerCase()) ?? (/^(?:log|ln|exp|max|min|sup|inf|lim|sin|cos|tan|det|dim|arg|argmax|argmin|Pr)$/.test(n) ? n : ' '))
 const letters = (s: string) => [...s.normalize('NFKD').toLowerCase().replace(/ς/g, 'σ').replace(/ϵ/g, 'ε').replace(/[^\p{L}\p{N}]/gu, '')]
 /** 两处的字母和数字有多大一部分相同，不论先后；太短的分不出来。 */
-function alike(a: string[], b: string[]): number | null {
-  return a.length < 5 ? null : (2 * common(a, b)) / (a.length + b.length)
+function alike(a: string[], b: string[], least = 5): number | null {
+  return a.length < least ? null : (2 * common(a, b)) / (a.length + b.length)
 }
 function common(a: string[], b: string[]): number {
   const left = [...b]
   return a.filter((c) => { const i = left.indexOf(c); return i >= 0 && left.splice(i, 1) }).length
+}
+const lettersIn = (index: TextIndex, rs: Region[]) => letters(rs.flatMap((r) => index.inside(r)).map((i) => index.words[i]).join(''))
+
+/** 印着的字是不是这条公式：字母和数字有多大一部分相同，不到 least 个的分不出来。 */
+export const resembling = (tex: string, said: string, least?: number) => alike(letters(signs(tex)), letters(said), least)
+
+/** 从旁边 a 变成 b 时少了的字，大多是框里从 x 变成 y 时多出来的：同一句话，两边切在不同的地方。旁边另一条公式也改了的不算。 */
+export function crossed([a, b]: [string, string], [x, y]: [string, string]): boolean {
+  const less = (p: string, q: string) => { const left = letters(q); return letters(p).filter((c) => { const i = left.indexOf(c); return i < 0 || !left.splice(i, 1) }) }
+  const gone = less(a, b)
+  return gone.length > 0 && common(gone, less(y, x)) >= 0.7 * gone.length
+}
+
+/** 源码位置只记着公式里的分式、根号一类，开头末尾的几个字常漏在外面：这几行上还有别的字，大多是公式里还没有找到的字母，也是它的。 */
+async function filled(file: PdfFile, tex: string, regions: Region[]): Promise<Region[]> {
+  const [index, said] = [await file.index, letters(signs(tex))]
+  let out = regions
+  for (const [k, { page, lines }] of regions.entries()) {
+    const l = lines.reduce(both)
+    const { near } = await besides(file, { page, lines: [l] })
+    for (const side of [near.filter((it) => it.x < l.x0), near.filter((it) => it.x >= l.x0)]) {
+      if (!side.length) continue
+      const more = out.with(k, { page, lines: [side.map((it) => ({ x0: it.x, x1: it.x + it.w, y0: it.y, y1: it.y + it.h })).reduce(both, out[k].lines.reduce(both))] })
+      const [was, now] = [lettersIn(index, out), lettersIn(index, more)]
+      if (common(said, now) - common(said, was) >= 0.7 * (now.length - was.length)) out = more
+    }
+  }
+  return out
 }
 
 /** 表体作为一个参数排版时，各行都记在同一处。相同的一行印了几次、写了几次，两边数得齐才按顺序认。 */
@@ -217,7 +245,7 @@ const tokensOf = (file: string, text: string) => (file === PLAIN ? words(text).m
 
 /** 另起一行的公式；DISPLAY 是整段就是一条的。 */
 const APART = /\\begin\s*\{(?:equation|align|gather|multline|eqnarray|displaymath|flalign|alignat)\*?\}|(?<!\\)\\\[|\$\$/
-const DISPLAY = new RegExp(`^\\s*(?:${APART.source})`)
+export const DISPLAY = new RegExp(`^\\s*(?:${APART.source})`)
 
 const GRAPHICS = /\\includegraphics\*?\s*(?:\[[^\]]*\]\s*)?\{[^{}]*\}/g
 /** 整段说的就是图，不是夹着图的正文。 */
@@ -404,7 +432,9 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   const [from, to] = block(0, text.length)
   const piece = at.length > 0 && from <= 0 && to - from > text.trim().length
   const found = piece ? null : (repeatedRow(index, at, full, start, text) ?? byWords())
-  if (found && !called(c)) return snap(file, found).catch(() => found)
+  const whole = DISPLAY.test(text)
+  const line = (rs: Region[]) => (whole ? filled(file, text, rs) : rs)
+  if (found && !called(c)) return line(await snap(file, found).catch(() => found))
   const said = letters(signs(full.slice(start + from, start + to)))
   const fits = (by: Shift | null) => alike(said, letters(index.held(at.map((r) => shifted(r, by))).map((i) => index.words[i]).join('')))
   const by = printed && at.length ? await drift(index, full, start, start + text.length, near, (from, to) => source(from - start, to - start), fits) : null
@@ -420,7 +450,6 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   // 挪过去上下都没有字，不会在那里
   let rects = by && !index.held(moved.map((r) => ({ ...r, y: r.y - 0.02, h: r.h + 0.04 }))).length ? [] : onPage(moved)
   // 整条的公式连着编号，照源码位置取；说得太宽的，像写在命令的参数里的，和别的一样逐个字母地对
-  const whole = DISPLAY.test(text)
   if (whole && rects.length > 1 && hint.before) {
     // 公式上面的末行也可能记在公式名下。只去掉确实属于上文的字，保留公式和编号。
     const rows = rects.map((r) => {
@@ -432,13 +461,14 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   }
   const part = whole && index.held(rects).flatMap((i) => letters(index.words[i])).length < 1.5 * said.length + 12 ? null : spelled(index, text, rects, hint)
   if (part && !whole) return part
-  if (part) return gathered(index, rects.filter((r) => part.some((p) => p.page === r.page && p.lines.some((l) => Math.min(l.y1, r.y + r.h) - Math.max(l.y0, r.y) > 0.5 * Math.min(l.y1 - l.y0, r.h)))))
-  // 所选区域比源码行的范围更准，但修改可能不在批注处
+  if (part) return line(gathered(index, rects.filter((r) => part.some((p) => p.page === r.page && p.lines.some((l) => Math.min(l.y1, r.y + r.h) - Math.max(l.y0, r.y) > 0.5 * Math.min(l.y1 - l.y0, r.h))))))
+  const guessed = await line(gathered(index, rects))
+  // 所选区域比源码行的范围更准，但修改可能不在批注处；换成图的，旧的范围要和新的一样由源码得出，换下来的才是换上去的那一块，除非只找到了框里的一截
   const area = side === 'old' ? notes.filter((a) => a.kind === 'area' || (a.kind === 'text' && notes.length === 1)) : []
   const marked = v.changes.filter((x) => x.annotationIds.some((id) => area.some((a) => a.id === id))).length === 1 ? area.flatMap((a) => a.rects) : []
   const close = (a: Rect, b: Rect) => a.page === b.page && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > -0.02
-  if (marked.length && (!rects.length || marked.some((a) => rects.some((b) => close(a, b))))) return rectsToRegions(marked)
-  const guessed = gathered(index, rects)
+  const cropped = async () => (await Promise.all(guessed.map(async (r) => (await besides(file, r)).near.some((it) => marked.some((a) => a.page === r.page && it.x + it.w / 2 > a.x && it.x + it.w / 2 < a.x + a.w))))).some(Boolean)
+  if (marked.length && (!rects.length || (marked.some((a) => rects.some((b) => close(a, b))) && (!pictured(c) || (await cropped()))))) return rectsToRegions(marked)
   if (guessed.length && !astray(index, text, guessed)) return guessed
   return side === 'new' ? [] : rectsToRegions(notes.flatMap(textRects))
 }
