@@ -30,10 +30,7 @@ import { leaving } from './motion'
 import { openPdf } from './pdf'
 import { identify, listen, pdfOf, retry } from './translation'
 import { Selected } from './components/Selected'
-import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, drafting, get, intoOf, modeOf, nameOf, newChat, openChat, readingOf, receiveChat, receiveDoc, refresh, removeNote, renameNow, saveGroups, saveWords, set, setTool, settled, show, showCompare, stepChange, stepVersion, submit, toast, togglePreview, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
-
-/** 光标在哪个输入框里。 */
-const field = () => document.activeElement?.closest<HTMLElement>('input, textarea, select') ?? null
+import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, drafting, field, get, intoOf, look, modeOf, nameOf, newChat, openChat, readingOf, receiveChat, receiveDoc, refresh, removeNote, renameNow, saveGroups, saveWords, set, setTool, settled, show, showCompare, stepChange, stepVersion, submit, toast, togglePreview, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
 
 /** 在打字时撤销的是文字；批注框刚打开、还没动过字时，撤销的是批注。 */
 function step(name: 'undo' | 'redo') {
@@ -50,10 +47,10 @@ function onKey(e: KeyboardEvent) {
 }
 
 /** 这些命令作用在列表里高亮的那一版上。 */
-const ON_VERSION: (CommandName | 'chat-open')[] = ['source', 'sourceAs', 'export', 'reveal', 'rename', 'delete', 'old', 'new', 'split', 'preview', 'translate', 'undo', 'redo', 'submit', 'changeBack', 'changeNext', 'reroll']
-const commands = (name: CommandName | 'chat-open') => (ON_VERSION.includes(name) ? settled(() => run(name)) : run(name))
+const ON_VERSION: (CommandName | 'chat-open' | 'look')[] = ['source', 'sourceAs', 'export', 'reveal', 'rename', 'delete', 'old', 'new', 'split', 'preview', 'translate', 'undo', 'redo', 'submit', 'changeBack', 'changeNext', 'reroll']
+const commands = (name: CommandName | 'chat-open' | 'look') => (ON_VERSION.includes(name) ? settled(() => run(name)) : run(name))
 
-function run(name: CommandName | 'chat-open') {
+function run(name: CommandName | 'chat-open' | 'look') {
   const { doc, folder, sheet } = get()
   const whole = get().compare?.whole
   const v = versionOf(doc)
@@ -104,6 +101,8 @@ function run(name: CommandName | 'chat-open') {
       return void newChat()
     case 'chat-open':
       return void openChat()
+    case 'look':
+      return look()
     case 'inspector':
       return set({ inspector: !get().inspector })
     case 'select':
@@ -226,12 +225,11 @@ function App() {
   }, [])
 
   // 只有 PDF、没有 TeX 时，以 PDF 正文作为可修改的文本
-  const root = s.doc?.versions[0]
+  const bared = s.doc?.main ? undefined : s.doc?.versions.findLast((v) => v.origin === 'import' && v.pdf && !Object.keys(v.sources).length)?.pdf
   useEffect(() => {
     const { doc } = get()
-    if (!doc || doc.main || !root?.pdf || Object.keys(root.sources).length) return
-    void openPdf(doc.id, root.pdf).then(async (f) => window.api.setPlainText(doc.id, (await f.index).plain))
-  }, [s.doc?.id, s.doc?.main])
+    if (doc && bared) void openPdf(doc.id, bared).then(async (f) => (await f.index).plain).catch(() => '').then((text) => window.api.setPlainText(doc.id, bared, text)).catch(() => {})
+  }, [s.doc?.id, bared])
 
   const v = versionOf(s.doc)
   const compare = comparable(s.doc, v)

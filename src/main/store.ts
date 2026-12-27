@@ -4,7 +4,7 @@ import { access, constants, copyFile, mkdir, open, readFile, readdir, rename, rm
 import { basename, dirname, join } from 'node:path'
 import { tr } from '../shared/i18n'
 import type { Doc, Version } from '../shared/types'
-import { type Mark, Stale, absent, flushed, read, remove, replace } from './disk'
+import { type Mark, Stale, absent, brief, flushed, leftovers, read, remove, replace } from './disk'
 import { join as merge, saw, unsure } from './join'
 import { log } from './log'
 import { FORMAT, Newer, parse, write } from './record'
@@ -152,6 +152,13 @@ async function clear(dir: string): Promise<void> {
   await sweep(join(dir, BACKUP), /^$/)
   await sweep(join(dir, 'objects'), /^[0-9a-f]{64}(\.[0-9a-f]{8})?(\.tmp)?$/)
   await sweep(dir, /^$/)
+}
+
+/** 建好一个版本文件夹。 */
+async function lay(dir: string): Promise<void> {
+  await mkdir(join(dir, 'objects'), { recursive: true })
+  // 有人想让它进 git 时会改这个文件，已经有的不动
+  await writeFile(join(dir, '.gitignore'), '*\n', { flag: 'wx' }).catch(() => {})
 }
 
 const canWrite = (dir: string) => access(dir, constants.W_OK).then(() => true, () => false)
@@ -379,7 +386,9 @@ export class Store {
   }
 
   private static fileName(pdfPath: string) {
-    return `${basename(pdfPath, '.pdf').replace(/[^\p{L}\p{N}_-]+/gu, '-')}-${sha256(pdfPath).slice(0, 6)}.json`
+    const name = basename(pdfPath, '.pdf').replace(/[^\p{L}\p{N}_-]+/gu, '-')
+    // 文件名最多 255 个字，写的时候后面还要接一段；以前存得下的不变，不然就找不到了
+    return `${name.length > 230 ? name.slice(0, 200).replace(/[\ud800-\udbff]$/, '') : name}-${sha256(pdfPath).slice(0, 6)}.json`
   }
 
   /** 一个项目的版本现在存在哪里；没有时为空。 */
@@ -430,9 +439,7 @@ export class Store {
         log('app', 'carry', { from: x, to: dir }, { error: String(err) })
         left.push({ dir: x, err })
       }
-    await mkdir(join(dir, 'objects'), { recursive: true })
-    // 有人想让它进 git 时会改这个文件，已经有的不动
-    await writeFile(join(dir, '.gitignore'), '*\n', { flag: 'wx' }).catch(() => {})
+    await lay(dir)
     return { dir, apart, moved, left }
   }
 
@@ -479,9 +486,20 @@ export class Store {
     const sha = sha256(data)
     stored.set(sha, Date.now())
     const file = this.objectPath(sha)
+    await this.stand()
     // 以前写坏了的，趁这次换成好的
     if (!(await readFile(file).catch(() => null))?.equals(Buffer.from(data))) await replace(file, data)
     return sha
+  }
+
+  /** 正用着的时候被整个删掉了，如 git clean：项目还在，就重新建一个接着存。 */
+  private async stand(): Promise<void> {
+    if (!existsSync(join(this.dir, 'objects')) && existsSync(dirname(this.dir))) await lay(this.dir)
+  }
+
+  /** 这篇论文的记录读过或存下过，现在却没有了。项目也不在的不算，可能只是硬盘没有接上。 */
+  gone(pdfPath: string): boolean {
+    return !this.moving && this.known.has(Store.fileName(pdfPath)) && !this.holds(pdfPath) && existsSync(dirname(this.dir))
   }
 
   /** 批注附的图，等着和提到它的记录一起写下。 */
@@ -736,6 +754,19 @@ export class Store {
     })
   }
 
+  /** 收拾写好还没换上就被关掉时留下的。记录读得懂才能收拾，坏了要靠它们；doc 里没有见过的，和同步盘另存的一样合进来。 */
+  tidy(doc: Doc): Promise<void> {
+    const name = Store.fileName(doc.pdfPath)
+    return this.use(async () => {
+      for (const file of await leftovers(this.dir, (n) => n === brief(name))) {
+        const text = await readFile(file, 'utf8')
+        if (!trouble(text) && !saw(doc, parse(text, ''))) await rename(file, join(this.dir, name.replace(/\.json$/, ` ${file.slice(-12, -4)}.json`)))
+        else await remove(file)
+      }
+      for (const file of await leftovers(join(this.dir, 'objects'), isHash)) await remove(file)
+    })
+  }
+
   /** 这篇论文还有记录留在别处、没能搬过来时报错，除非这里的就是接着它改的。 */
   async complete(pdfPath: string): Promise<void> {
     const name = Store.fileName(pdfPath)
@@ -812,6 +843,7 @@ export class Store {
     const data = this.waiting.get(name)
     if (data === undefined) return null
     const file = join(this.dir, name)
+    await this.stand()
     await this.unload()
     for (let tries = 5; ; tries--) {
       const seen = await this.look(name)

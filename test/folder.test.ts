@@ -1,0 +1,453 @@
+// 论文开着的时候，文件夹里的东西变了：做过的不丢，在别处写的看得到，写到一半的不收。
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { failed, leftovers, rewrite } from '../src/main/disk'
+import type { Docs } from '../src/main/docs'
+import { emptyVersion } from '../src/main/record'
+import { sha256, uid } from '../src/main/store'
+import { shown } from '../src/shared/i18n'
+import { entire } from '../src/shared/steps'
+import type { Doc, Version } from '../src/shared/types'
+import { TEX, fake, note, paper, until } from './paper'
+
+const MINE = TEX.replace('It grows slowly.', 'It grows in spring.')
+/** 直接添一个改过的版本。 */
+const grow = async (docs: Docs, doc: Doc, text: string, more: Partial<Version> = {}): Promise<Version> => {
+  const e = (docs as any).entry(doc.id)
+  const from = doc.versions.find((x) => x.id === (more.parentId ?? doc.versions[0].id))!
+  const v: Version = { ...emptyVersion(), id: uid(), name: `Version ${doc.versions.length + 1}`, parentId: from.id, origin: 'edit', status: 'ready', createdAt: Date.now() + doc.versions.length, sources: { ...from.sources, 'main.tex': await e.store.put(text) }, changes: (docs as any).edited(await e.store.texts(from), { 'main.tex': text }), ...more }
+  doc.versions.push(v)
+  ;(docs as any).commit(e)
+  return v
+}
+/** 回到窗口，手上没有正在写的。 */
+const back = async (docs: Docs, doc: Doc) => { if (await docs.refresh(doc.id)) docs.catchUp(doc.id) }
+/** 每个版本里等着提交的批注。 */
+const waiting = (doc: Doc) => doc.versions.map((v) => v.annotations.filter((a) => !a.submitted).map((a) => a.comment))
+const write = (p: { root: string }, name: string, data: string) => writeFileSync(join(p.root, name), data)
+const words = (doc: Doc) => doc.versions.flatMap((v) => v.annotations.map((a) => a.comment)).sort()
+
+test('同一个文件夹经过替身又打开一次：是同一篇，两边写的批注都在', async () => {
+  for (const together of [false, true]) {
+    const p = paper()
+    const link = join(p.base, 'link')
+    symlinkSync(p.root, link)
+    const { docs } = p.mac('ann', 'Ann')
+    const first = docs.open(p.root, 'main.pdf')
+    if (!together) await first
+    const [a, b] = await Promise.all([first, docs.open(link, 'main.pdf')])
+    assert.equal(a, b)
+    for (const [i, doc] of [a, b, a, b].entries()) await docs.addAnnotation(doc.id, doc.versions[0].id, note(`${i}`))
+    await docs.flush()
+    assert.deepEqual(words(await p.mac('ann', 'Ann').open()), ['0', '1', '2', '3'])
+  }
+})
+
+test('开着的时候 .galley 被删掉：重新建好，先前的和之后写的批注、改过的版本都还能用', async () => {
+  for (const later of [true, false]) {
+    const p = paper()
+    const { docs, open, notices } = p.mac('ann', 'Ann')
+    const doc = await open()
+    const v = await grow(docs, doc, MINE)
+    await docs.addAnnotation(doc.id, doc.versions[0].id, note('before'))
+    await docs.flush()
+    rmSync(p.dir, { recursive: true })
+    if (later) await docs.addAnnotation(doc.id, doc.versions[0].id, note('after'))
+    assert.deepEqual(await docs.flush(), [])
+    const other = p.mac('ann', 'Ann')
+    const now = await other.open()
+    assert.deepEqual([words(now), notices, existsSync(join(p.dir, '.gitignore'))], [later ? ['after', 'before'] : ['before'], [], true])
+    assert.equal(await other.docs.source(now.id, v.id, 'main.tex'), MINE)
+    assert.equal(sha256(await other.docs.object(now.id, now.versions[0].pdf!)), now.versions[0].pdf)
+  }
+})
+
+test('在别处改过源文件，回到窗口时收进来：正看着它就换过去，等着提交的批注跟着；看着别的不换', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const [first] = doc.versions
+  await docs.addAnnotation(doc.id, first.id, note('shorter'))
+  write(p, 'main.tex', MINE)
+  await back(docs, doc)
+  const [, next] = doc.versions
+  assert.deepEqual([doc.versions.length, doc.current, doc.synced, next.origin], [2, next.id, next.id, 'import'])
+  assert.deepEqual([first.annotations.length, next.annotations.map((a) => a.comment)], [0, ['shorter']])
+  // 没有再改过
+  await back(docs, doc)
+  assert.equal(doc.versions.length, 2)
+
+  const asked: string[] = []
+  fake(docs, (text) => (asked.push(text), { edits: [{ file: 'main.tex', original: 'in spring', annotations: [1], candidates: ['fast'] }], replies: [] }))
+  // 窗口里还是原来那一版
+  await docs.submit(doc.id, first.id, '')
+  const made = doc.versions[2]
+  await until(() => made.status === 'ready')
+  assert.deepEqual([made.parentId, made.request.map((a) => a.comment), asked[0].includes('in spring')], [next.id, ['shorter'], true])
+
+  write(p, 'main.tex', MINE.replace('spring', 'autumn'))
+  await back(docs, doc)
+  assert.deepEqual([doc.versions.length, doc.current], [4, made.id])
+  await docs.flush()
+})
+
+test('在别处改了又撤掉、换到别的分支又换回来：看的和批注都跟着回去，撤掉的话不会再写回文件', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const [first] = doc.versions
+  await docs.addAnnotation(doc.id, first.id, note('one'))
+  write(p, 'main.tex', MINE)
+  await back(docs, doc)
+  await docs.addAnnotation(doc.id, doc.current, note('two'))
+  const [, theirs] = doc.versions
+  write(p, 'main.tex', TEX)
+  await back(docs, doc)
+  assert.deepEqual([doc.versions.length, doc.current, doc.synced, waiting(doc)], [2, first.id, first.id, [['one', 'two'], []]])
+  // 又换过去、换回来
+  write(p, 'main.tex', MINE)
+  await back(docs, doc)
+  assert.deepEqual([doc.versions.length, doc.current, waiting(doc)], [2, theirs.id, [[], ['one', 'two']]])
+  write(p, 'main.tex', TEX)
+  // 没有回到窗口，直接提交
+  await docs.refresh(doc.id)
+  fake(docs, () => ({ edits: [{ file: 'main.tex', original: 'trade', annotations: [1, 2], candidates: ['growth'] }], replies: [] }))
+  await docs.submit(doc.id, theirs.id, '')
+  const made = doc.versions[2]
+  await until(() => made.status === 'ready')
+  assert.equal(made.parentId, first.id)
+  await docs.writeBack(doc.id, made.id)
+  assert.equal(readFileSync(join(p.root, 'main.tex'), 'utf8'), TEX.replace('trade', 'growth'))
+  await docs.flush()
+})
+
+test('在别处撤掉的，别的版本里还带着：更新源文件时说得出会写回去', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  write(p, 'main.tex', MINE)
+  await back(docs, doc)
+  const [first, theirs] = doc.versions
+  const v = await grow(docs, doc, MINE.replace('trade', 'growth'), { parentId: theirs.id })
+  docs.select(doc.id, v.id)
+  write(p, 'main.tex', TEX)
+  await back(docs, doc)
+  assert.deepEqual([doc.current, doc.synced], [v.id, first.id])
+  const { left, back: again } = docs.outside(doc.id, v.id, ['main.tex'])
+  assert.deepEqual([left, again.map((x) => x.id)], [[], [theirs.id]])
+  await docs.flush()
+})
+
+test('正写着什么时先不换过去，下次回来再换；自己选了别的版本就不再换', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const [first] = doc.versions
+  write(p, 'main.tex', MINE)
+  assert.equal(await docs.refresh(doc.id), true)
+  await docs.addAnnotation(doc.id, first.id, note('typed meanwhile'))
+  assert.deepEqual([doc.current, doc.synced, waiting(doc)], [first.id, doc.versions[1].id, [['typed meanwhile'], []]])
+  await back(docs, doc)
+  assert.deepEqual([doc.current, waiting(doc)], [doc.synced, [[], ['typed meanwhile']]])
+  docs.select(doc.id, first.id)
+  assert.equal(await docs.refresh(doc.id), false)
+  assert.equal(doc.current, first.id)
+  await docs.flush()
+})
+
+test('删掉收进来的一版：跟过去的批注回到原处，不马上又收一遍；放回来时又跟过去；要盖掉它时仍先收好', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const [first] = doc.versions
+  const one = await docs.addAnnotation(doc.id, first.id, note('one'))
+  docs.saveGroup(doc.id, first.id, { id: null, name: 'Tone', comment: 'plain', notes: [one] })
+  write(p, 'main.tex', MINE)
+  await back(docs, doc)
+  const [, theirs] = doc.versions
+  await new Promise((r) => setTimeout(r, 5))
+  await docs.addAnnotation(doc.id, theirs.id, note('on the new one'))
+  docs.remove(doc.id, theirs.id)
+  assert.deepEqual([doc.current, waiting(doc), first.groups!.map((g) => [g.name, g.notes])], [first.id, [['one']], [['Tone', [one]]]])
+  assert.deepEqual(doc.trash![0].versions[0].annotations.map((a) => a.comment), ['on the new one'])
+  await back(docs, doc)
+  assert.equal(doc.versions.length, 1)
+
+  docs.restore(doc.id, theirs.id)
+  assert.deepEqual([doc.current, waiting(doc)], [theirs.id, [[], ['on the new one', 'one']]])
+  assert.deepEqual(doc.versions[1].groups!.map((g) => g.notes), [[one]])
+
+  // 提交过的，连同照它做的一起删掉：又等着提交
+  fake(docs, () => ({ edits: [{ file: 'main.tex', original: 'trade', annotations: [1], candidates: ['growth'] }], replies: [{ annotation: 2, text: 'Done.' }] }))
+  await docs.submit(doc.id, theirs.id, '')
+  await until(() => doc.versions[2].status === 'ready')
+  docs.remove(doc.id, theirs.id)
+  assert.deepEqual(waiting(doc), [['one']])
+  // 一起放回来，又是照它做过的
+  docs.restore(doc.id, theirs.id)
+  assert.deepEqual(doc.versions.map((v) => v.annotations.map((a) => [a.comment, a.submitted])), [[], [['on the new one', true], ['one', true]], []])
+  docs.remove(doc.id, theirs.id)
+
+  const v = await grow(docs, doc, TEX.replace('slowly', 'fast'))
+  const seen = doc.synced
+  await docs.refresh(doc.id, true)
+  assert.notEqual(doc.synced, seen)
+  assert.equal(docs.outside(doc.id, v.id, ['main.tex']).left.length, 1)
+  await docs.writeBack(doc.id, v.id)
+  assert.ok(doc.versions.some((x) => x.sources['main.tex'] === sha256(MINE)))
+  await docs.flush()
+})
+
+test('在别处接连改，每次都回来看一眼：列表里只多一个版本，每一次都还在；有人在上面做过了才另起一个', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  await docs.addAnnotation(doc.id, doc.versions[0].id, note('one'))
+  const texts = ['fast', 'well', 'in spring'].map((x) => TEX.replace('slowly', x))
+  for (const text of texts) {
+    write(p, 'main.tex', text)
+    await back(docs, doc)
+  }
+  assert.deepEqual([entire(doc.versions).map((v) => [v.name, v.steps]), waiting(doc).at(-1)], [[[doc.versions[0].name, undefined], [doc.versions[1].name, 3]], ['one']])
+  assert.deepEqual(doc.versions.slice(1).map((v) => v.sources['main.tex']), texts.map((x) => sha256(x)))
+  // 又改回前面某一次的：接着算一次，看着的仍是最近的
+  write(p, 'main.tex', texts[0])
+  await back(docs, doc)
+  assert.deepEqual([doc.current, doc.synced, entire(doc.versions)[1].steps, waiting(doc).at(-1)], [doc.versions.at(-1)!.id, doc.current, 4, ['one']])
+  // 没有换过去就去看别的、就退出：写在前一次上的不会看不到
+  write(p, 'main.tex', texts[1])
+  await docs.refresh(doc.id)
+  docs.select(doc.id, doc.versions[0].id)
+  assert.deepEqual(waiting(doc).at(-1), ['one'])
+  write(p, 'main.tex', texts[2])
+  await back(docs, doc)
+  assert.deepEqual([doc.current, waiting(doc).at(-1)], [doc.versions[0].id, ['one']])
+  docs.remove(doc.id, doc.synced)
+  assert.deepEqual(waiting(doc), [['one']])
+  docs.restore(doc.id, doc.trash![0].versions[0].id)
+  await grow(docs, doc, texts[2].replace('trade', 'growth'), { parentId: doc.current })
+  write(p, 'main.tex', TEX.replace('slowly', 'in autumn'))
+  await back(docs, doc)
+  assert.equal(entire(doc.versions).length, 4)
+  await docs.flush()
+})
+
+test('关着时在别处改过，再打开就在新的一版上，等着提交的批注也在；撤掉了就回到原来那版', async () => {
+  const p = paper()
+  let { docs, open } = p.mac('ann', 'Ann')
+  let doc = await open()
+  await docs.addAnnotation(doc.id, doc.current, note('one'))
+  for (const [text, at, want] of [[MINE, 1, [[], ['one']]], [TEX, 0, [['one'], []]]] as const) {
+    await docs.flush()
+    write(p, 'main.tex', text)
+    ;({ docs, open } = p.mac('ann', 'Ann'))
+    doc = await open()
+    assert.deepEqual([doc.current, doc.synced, waiting(doc)], [doc.versions[at].id, doc.versions[at].id, want])
+  }
+  await docs.flush()
+})
+
+test('更新源文件会盖掉在别处写的时，说得出是哪一版；答应以后又改过的，先不写', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const v = await grow(docs, doc, TEX.replace('slowly', 'fast'))
+  write(p, 'main.tex', MINE)
+  await back(docs, doc)
+  const theirs = doc.versions[2]
+  const said = (v: Version) => { const { left, back } = docs.outside(doc.id, v.id, ['main.tex']); return [left, back].map((l) => l.map((x) => x.id)) }
+  assert.deepEqual(said(v), [[theirs.id], []])
+  // 接着它改的、合并了它的都有它
+  const both = await grow(docs, doc, MINE.replace('trade', 'growth'), { merged: [theirs.id] })
+  assert.deepEqual([said(both), said(theirs)], [[[], []], [[], []]])
+  const seen = doc.synced
+  const last = MINE.replace('spring', 'autumn')
+  write(p, 'main.tex', last)
+  assert.equal(await docs.writeBack(doc.id, v.id, seen), false)
+  assert.deepEqual([readFileSync(join(p.root, 'main.tex'), 'utf8'), said(v)[0].length], [last, 2])
+  assert.equal(await docs.writeBack(doc.id, v.id, doc.synced), true)
+  assert.equal(readFileSync(join(p.root, 'main.tex'), 'utf8'), TEX.replace('slowly', 'fast'))
+  assert.ok(doc.versions.some((x) => x.sources['main.tex'] === sha256(last)))
+  await docs.flush()
+})
+
+test('源文件正写到一半：等写完再收；Galley 自己刚写的不等', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  Object.assign(docs, { quiet: 200 })
+  write(p, 'main.tex', MINE.slice(0, 60))
+  setTimeout(() => write(p, 'main.tex', MINE), 100)
+  await back(docs, doc)
+  assert.deepEqual([doc.versions.length, doc.versions[1].sources['main.tex']], [2, sha256(MINE)])
+
+  await docs.writeBack(doc.id, doc.versions[0].id)
+  Object.assign(docs, { quiet: 60000 })
+  await back(docs, doc)
+  assert.equal(doc.versions.length, 2)
+  await docs.flush()
+})
+
+test('源文件没有变，PDF 重新排过：还没有做过什么的换成新的；比源文件旧的、已经在上面做过的不换', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const [first] = doc.versions
+  write(p, 'main.pdf', '%PDF-1.5 again %%EOF')
+  await back(docs, doc)
+  assert.deepEqual([doc.versions.length, first.pdf], [1, sha256('%PDF-1.5 again %%EOF')])
+  write(p, 'main.pdf', '%PDF-1.5 third %%EOF')
+  const hour = Date.now() / 1000 - 3600
+  utimesSync(join(p.root, 'main.pdf'), hour, hour)
+  await back(docs, doc)
+  assert.equal(first.pdf, sha256('%PDF-1.5 again %%EOF'))
+  await docs.addAnnotation(doc.id, first.id, note('here'))
+  write(p, 'main.pdf', '%PDF-1.5 third %%EOF')
+  await back(docs, doc)
+  assert.deepEqual([doc.versions.length, first.pdf], [1, sha256('%PDF-1.5 again %%EOF')])
+  await docs.flush()
+})
+
+test('只有 PDF 的论文换了 PDF：还没有做过什么的换成新的，写过批注的另收成一版，没有提交的跟过去；只写了一半的等写完', async () => {
+  const p = paper({})
+  const { docs, open } = p.mac('ann', 'Ann')
+  write(p, 'main.pdf', '%PDF-1.5 half')
+  const doc = await open()
+  const [first] = doc.versions
+  let looks = 0
+  docs.on('look', () => looks++)
+  await back(docs, doc)
+  assert.equal(first.pdf, sha256('%PDF-1.5 half'))
+  // 过一会儿自己再看
+  await new Promise((r) => setTimeout(r, 2200))
+  assert.equal(looks, 1)
+  const [one, two] = ['%PDF-1.5 half, whole %%EOF', '%PDF-1.5 second %%EOF']
+  write(p, 'main.pdf', one)
+  await back(docs, doc)
+  await docs.setPlainText(doc.id, sha256(one), 'We study trade.')
+  assert.deepEqual([doc.versions.length, first.pdf, first.sources], [1, sha256(one), { 'document.txt': sha256('We study trade.') }])
+  await docs.addAnnotation(doc.id, first.id, note('shorter'))
+  write(p, 'main.pdf', two)
+  await back(docs, doc)
+  const [, next] = doc.versions
+  assert.deepEqual([doc.versions.length, doc.current, first.pdf, next.pdf, next.annotations.length], [2, next.id, sha256(one), sha256(two), 1])
+  // 从原来那份 PDF 里取出来的，不当作新的这份的
+  await docs.setPlainText(doc.id, sha256(one), 'Old.')
+  assert.deepEqual(next.sources, {})
+  await docs.setPlainText(doc.id, sha256(two), 'We study growth.')
+  assert.deepEqual([first.sources['document.txt'], next.sources['document.txt']], [sha256('We study trade.'), sha256('We study growth.')])
+  await docs.flush()
+})
+
+test('只有 PDF 的论文刚换了 PDF 就提交：等窗口取出正文再改；换回原来那份，看的也跟着回去', async () => {
+  const p = paper({})
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const [first] = doc.versions
+  await docs.setPlainText(doc.id, first.pdf!, 'We study trade.')
+  await docs.addAnnotation(doc.id, first.id, note('shorter'))
+  const was = readFileSync(join(p.root, 'main.pdf'), 'utf8')
+  const now = '%PDF-1.5 second %%EOF'
+  write(p, 'main.pdf', now)
+  let asked = ''
+  fake(docs, (text) => ((asked = text), { edits: [{ file: 'document.txt', original: 'growth', annotations: [1], candidates: ['trade'] }], replies: [] }))
+  await docs.refresh(doc.id)
+  await docs.submit(doc.id, first.id, '')
+  setTimeout(() => void docs.setPlainText(doc.id, sha256(now), 'We study growth.'), 50)
+  const made = doc.versions[2]
+  await until(() => made.status !== 'writing')
+  assert.deepEqual([made.status, made.error, asked.includes('We study growth.')], ['ready', undefined, true])
+
+  docs.select(doc.id, doc.versions[1].id)
+  write(p, 'main.pdf', was)
+  await back(docs, doc)
+  assert.deepEqual([doc.versions.length, doc.current], [3, first.id])
+  // 里面没有文字的，不等
+  write(p, 'main.pdf', '%PDF-1.5 scan %%EOF')
+  await back(docs, doc)
+  await docs.setPlainText(doc.id, sha256('%PDF-1.5 scan %%EOF'), ' ')
+  await docs.submit(doc.id, doc.current, 'shorter')
+  await until(() => doc.versions.at(-1)!.status === 'failed')
+  await docs.flush()
+})
+
+test('从 PDF 里取出来的正文不写进文件夹，用户自己的 document.txt 不动', async () => {
+  const p = paper({ 'document.txt': 'My notes.' })
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  await docs.setPlainText(doc.id, doc.versions[0].pdf!, 'We study trade.')
+  fake(docs, () => ({ edits: [{ file: 'document.txt', original: 'trade', annotations: [], candidates: ['growth'] }], replies: [] }))
+  await docs.submit(doc.id, doc.versions[0].id, 'Another word.')
+  const v = doc.versions[1]
+  await until(() => v.status === 'ready')
+  write(p, 'main.tex', TEX)
+  await docs.setMain(doc.id, 'main.tex')
+  assert.deepEqual(Object.keys(doc.versions[2].sources), ['main.tex'])
+  for (const x of [doc.versions[0], v]) assert.deepEqual(await docs.pendingWrites(doc.id, x.id), [])
+  assert.equal(readFileSync(join(p.root, 'document.txt'), 'utf8'), 'My notes.')
+  await docs.flush()
+})
+
+test('两个人的界面语言不同，各做出一个 Version 2：合到一起时后一个换个名字', async () => {
+  const p = paper()
+  const [a, b] = [p.mac('ann', 'Ann'), p.mac('ben', 'Ben')]
+  const [mine, theirs] = [await a.open(), await b.open()]
+  await grow(a.docs, mine, TEX.replace('slowly', 'fast'))
+  await a.docs.flush()
+  await grow(b.docs, theirs, TEX.replace('slowly', 'well'), { name: '版本 2' })
+  await b.docs.flush()
+  const now = await p.mac('ann', 'Ann').open()
+  const names = now.versions.map((v) => shown(v.name))
+  assert.deepEqual([names.length, new Set(names).size], [3, 3])
+})
+
+test('名字很长的 PDF 也存得下；以前存得下的，记录的名字不变', async () => {
+  for (const [name, kept] of [['long name '.repeat(24), 200], ['论文'.repeat(120), 200], ['a'.repeat(230), 230]] as const) {
+    const p = paper()
+    const pdf = `${name.trim()}.pdf`
+    renameSync(join(p.root, 'main.pdf'), join(p.root, pdf))
+    const one = p.mac('ann', 'Ann')
+    const doc = await one.docs.open(p.root, pdf)
+    await one.docs.addAnnotation(doc.id, doc.versions[0].id, note('here'))
+    assert.deepEqual([await one.docs.flush(), one.notices], [[], []])
+    assert.equal(readdirSync(p.dir).find((f) => f.endsWith('.json'))!.length, kept + '-000000.json'.length)
+    assert.deepEqual(words(await p.mac('ann', 'Ann').docs.open(p.root, pdf)), ['here'])
+  }
+})
+
+test('本来是一章的地方成了文件夹：说出是哪一个', async () => {
+  const p = paper({ 'main.tex': TEX.replace('It grows slowly.', '\\input{more}'), 'more.tex': 'It grows slowly.' })
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const e = (docs as any).entry(doc.id)
+  const v = await grow(docs, doc, TEX.replace('It grows slowly.', '\\input{more}'), { sources: { ...doc.versions[0].sources, 'more.tex': await e.store.put('It grows fast.') } })
+  rmSync(join(p.root, 'more.tex'))
+  mkdirSync(join(p.root, 'more.tex'))
+  await assert.rejects(docs.writeBack(doc.id, v.id), /Couldn’t (read|write) “more\.tex”/)
+  await docs.flush()
+})
+
+test('写到一半被关掉留下的，只认 Galley 起的名字，这次启动以后的不算', async () => {
+  const p = paper()
+  for (const name of ['main.tex.0a1b2c3d.tmp', 'main.tex.tmp', 'other.tex.0a1b2c3d.tmp']) write(p, name, 'x')
+  const ours = (n: string) => n === 'main.tex'
+  assert.deepEqual(await leftovers(p.root, ours, Date.now() + 1000), [join(p.root, 'main.tex.0a1b2c3d.tmp')])
+  assert.deepEqual(await leftovers(p.root, ours), [])
+})
+
+test('磁盘满了时说得出来', () => {
+  assert.equal(failed('/a/main.tex', { code: 'ENOSPC' }).message, 'Couldn’t save “main.tex”: the disk is full')
+})
+
+test('名字已经很长的文件也写得下、换得掉', async () => {
+  const p = paper()
+  for (const name of [`${'n'.repeat(246)}.pdf`, `${'长'.repeat(80)}.pdf`]) {
+    const file = join(p.root, name)
+    await rewrite([{ file, data: Buffer.from('new'), was: null }])
+    await rewrite([{ file, data: Buffer.from('newer'), was: Buffer.from('new') }])
+    assert.equal(readFileSync(file, 'utf8'), 'newer')
+  }
+  assert.equal(readdirSync(p.root).filter((n) => n.endsWith('.tmp')).length, 0)
+})

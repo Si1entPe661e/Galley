@@ -535,7 +535,11 @@ export async function useFolder(p: Promise<Folder | null>) {
   const moved = get().folder?.root !== folder.root
   set({ folder, ...(moved ? { chat: null, chatNews: false } : {}) })
   if (moved && get().chatOpen) void openChat()
+  const before = get().doc
   if (folder.open) await openPdfEntry(folder.open)
+  // 新的文件夹里没有打开成的，不留着原来那个文件夹里的论文
+  const { doc, going } = get()
+  if (moved && n === browsing && doc && doc.id === before?.id && going?.kind !== 'pdf' && !`${doc.root}/${doc.pdfPath}`.startsWith(`${folder.root}/`)) show(null)
 }
 
 /** 进入一层目录，不影响正在看的 PDF。 */
@@ -547,6 +551,21 @@ export async function refresh() {
   if (!folder) return
   const next = await window.api.browse(folder.path).catch(() => null)
   if (next && get().folder === folder) set({ folder: next })
+}
+
+/** 光标在哪个输入框里。 */
+export const field = () => document.activeElement?.closest<HTMLElement>('input, textarea, select') ?? null
+
+/** 正写着、按着、比较着什么，这时换掉页面会打断。 */
+const engaged = () => {
+  const { draft, group } = get()
+  return !!(draft || group || comparisonOf(get()) || field() || document.querySelector(':active'))
+}
+
+/** 回到窗口：正看着的论文在别处改过的收进来，换过去看。收的时候开始写什么了就先不换，下次回来或者提交时再换。 */
+export async function look() {
+  const { doc } = get()
+  if (doc && (await window.api.look(doc.id).catch(() => false)) && get().doc?.id === doc.id && !engaged()) await window.api.catchUp(doc.id).catch(() => {})
 }
 
 export const openPdfEntry = (path: string) =>

@@ -27,8 +27,8 @@ export function paper(files: Record<string, string | Uint8Array> = { 'main.tex':
   const mac = (me: string, name: string) => {
     const settings: Settings = { model: null, effort: 'low', recents: [root], lastPdf: {}, me, name }
     const docs = new Docs({ state: { models: [] }, on() {} } as unknown as Codex, join(base, 'data'), () => settings)
-    // 不真的编译
-    Object.assign(docs, { baseline: async () => {}, recompile() {}, rebuild: async () => {} })
+    // 不真的编译，刚写好的也不等
+    Object.assign(docs, { baseline: async () => {}, recompile() {}, rebuild: async () => {}, quiet: 0 })
     const notices: string[] = []
     docs.on('notice', (text) => notices.push(text))
     return { docs, settings, notices, open: (fresh = false) => docs.open(root, 'main.pdf', fresh) }

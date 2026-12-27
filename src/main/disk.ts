@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { access, constants, copyFile, lstat, mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { access, constants, copyFile, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { userInfo } from 'node:os'
-import { basename, dirname } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { tr } from '../shared/i18n'
 import { uncommented } from '../shared/text'
@@ -25,11 +25,15 @@ export async function flushed(file: string): Promise<void> {
   }
 }
 
+/** 文件名最多 255 个字，有的磁盘按字节算：太长的去掉中间一段，写的时候后面才接得上。 */
+export const brief = (name: string) => (Buffer.byteLength(name) > 240 ? name.slice(0, 40).replace(/[\ud800-\udbff]$/, '') + name.slice(-20).replace(/^[\udc00-\udfff]/, '') : name)
+
 /** 在 file 旁边写好一份，还没有换上。like 的权限和标签照样带上。 */
 async function draft(file: string, data: string | Uint8Array, like?: string | null): Promise<{ half: string; mark: Mark }> {
-  const half = `${file}.${randomUUID().slice(0, 8)}.tmp`
+  const half = join(dirname(file), `${brief(basename(file))}.${randomUUID().slice(0, 8)}.tmp`)
   try {
-    if (like) await promisify(execFile)('/bin/cp', ['-p', like, half])
+    // 磁盘满了的，要说得出来
+    if (like) await promisify(execFile)('/bin/cp', ['-p', like, half]).catch((err) => Promise.reject(/No space left/.test(err.stderr) ? Object.assign(err, { code: 'ENOSPC' }) : err))
     const f = await open(half, 'w')
     try {
       await f.writeFile(data)
@@ -51,6 +55,16 @@ const drop = (half: string) =>
     for (const rule of [['-N'], ['+a', `${userInfo().username} allow delete`]]) await promisify(execFile)('/bin/chmod', [...rule, half]).catch(() => {})
     await rm(half, { force: true }).catch(() => {})
   })
+
+const DRAFT = /\.[0-9a-f]{8}\.tmp$/
+const STARTED = Date.now() - process.uptime() * 1000
+
+/** 写好还没换上就被关掉、断了电，留在 dir 里的；ours 看它是哪个文件的。这次启动以后的可能还在用，不算。 */
+export async function leftovers(dir: string, ours: (name: string) => boolean, before = STARTED): Promise<string[]> {
+  const names = (await readdir(dir).catch(() => [])).filter((n) => DRAFT.test(n) && ours(n.replace(DRAFT, '')))
+  const at = await Promise.all(names.map((n) => stat(join(dir, n)).then((s) => (s.isFile() ? s.ctimeMs : Infinity), () => Infinity)))
+  return names.filter((_, i) => at[i] < before).map((n) => join(dir, n))
+}
 
 async function swap(half: string, file: string): Promise<void> {
   try {
@@ -94,11 +108,17 @@ export interface Rewrite {
 /** 看过以后又有别人写过，再换就会盖掉没有见过的内容。 */
 export class Stale extends Error {}
 
+/** 磁盘满了，没有存下。 */
+export const full = (name: string) => new Error(tr(`Couldn’t save “${name}”: the disk is full`, `无法保存“${name}”：磁盘已满`, `無法儲存「${name}」：磁碟已滿`))
+
+/** 写不进去时怎么说。 */
+export const failed = (file: string, err?: any) => (err?.code === 'ENOSPC' ? full(basename(file)) : new Error(tr(`Couldn’t write “${basename(file)}”`, `无法写入“${basename(file)}”`, `無法寫入「${basename(file)}」`)))
+
 /** 换掉用户自己的几个文件：全都写好了才一起换上，有一个写不了就都不动。是替身的，换它指着的那个。 */
 export async function rewrite(files: Rewrite[]): Promise<void> {
-  const failed = (file: string) => new Error(tr(`Couldn’t write “${basename(file)}”`, `无法写入“${basename(file)}”`, `無法寫入「${basename(file)}」`))
+  const refuse = (file: string) => (err: any) => Promise.reject(failed(file, err))
   const check = async ({ file, was }: Rewrite) => {
-    const now = await readFile(file).catch(absent)
+    const now = await readFile(file).catch(absent).catch(refuse(file))
     if (was && now ? !was.equals(now) : was || now) throw new Stale(failed(file).message)
   }
   const ready: (Rewrite & { half: string | null })[] = []
@@ -113,18 +133,17 @@ export async function rewrite(files: Rewrite[]): Promise<void> {
         else await mkdir(dirname(file), { recursive: true })
         // 文件夹里不能添文件时，只好直接改
         ready.push({ ...x, file, half: !real || (await canWrite(dirname(real))) ? (await draft(file, x.data, real)).half : null })
-      } catch (err: any) {
-        if (err.code === 'ENOSPC') throw err
-        throw failed(x.file)
+      } catch (err) {
+        throw failed(x.file, err)
       }
     for (const x of ready) await check(x)
     while (ready.length) {
       const [{ file, data, half }] = ready
       await check(ready[0])
       ready.shift()
-      const done = half && (await swap(half, file).then(() => true, (err) => /^(EACCES|EPERM)$/.test(err.code) ? false : Promise.reject(err)))
+      const done = half && (await swap(half, file).then(() => true, (err) => /^(EACCES|EPERM)$/.test(err.code) ? false : refuse(file)(err)))
       // 不许替换、却可以写的，也直接改
-      if (!done) await writeFile(file, data)
+      if (!done) await writeFile(file, data).catch(refuse(file))
     }
   } finally {
     for (const { half } of ready) if (half) await drop(half)
@@ -206,6 +225,9 @@ export const fit = (text: string): string =>
     const [letter, mark, more] = c.normalize('NFD')
     return ACCENTS[mark] && !more ? `{\\${ACCENTS[mark]}${letter}}` : c
   })
+
+/** 一个文件最后写下的时间，没有时为 0。 */
+export const written = (file: string): Promise<number> => stat(file).then((s) => s.mtimeMs, () => 0)
 
 export const readTex = async (file: string): Promise<string> => decode(await readFile(file))
 

@@ -510,7 +510,7 @@ export interface Api {
   captions(docId: string, versionId: string, spans: Span[]): Promise<(string | null)[]>
   /** 论文自己定义的命令。 */
   macros(docId: string, versionId: string): Promise<Macros>
-  setPlainText(docId: string, text: string): Promise<void>
+  setPlainText(docId: string, pdf: string, text: string): Promise<void>
   /** groups 是它正好属于的几组，不给时不变。 */
   addAnnotation(docId: string, versionId: string, a: NewAnnotation, groups?: string[]): Promise<string>
   /** was 是打开时的样子：之后在别处删掉了，或者两边都改了字的，另存一条。返回存在哪一条里。 */
@@ -521,6 +521,10 @@ export interface Api {
   removeGroup(docId: string, versionId: string, id: string): Promise<void>
   /** 撤销或重做一步批注与分组，note 是因此出现或改变的那条；没有可退的时为空。 */
   stepNotes(docId: string, versionId: string, back: boolean): Promise<{ note?: string } | null>
+  /** 看看源文件有没有在别处改过，改过就收成一个版本。正看着的原来就是文件夹里的、现在不是了，返回 true。 */
+  look(docId: string): Promise<boolean>
+  /** 换到文件夹里现在的那一版，等着提交的批注跟过去。 */
+  catchUp(docId: string): Promise<void>
   /** stay 时在原地改，不推进版本；versionId 不是它那个版本里最近一次的，仍然推进。 */
   submit(docId: string, versionId: string, overall: string, stay?: boolean): Promise<void>
   retry(docId: string, versionId: string): Promise<void>
@@ -613,5 +617,5 @@ export interface Api {
   onProgress(fn: (list: Progress[]) => void): () => void
   onCodex(fn: (s: CodexState) => void): () => void
   onChat(fn: (u: ChatUpdate) => void): () => void
-  onCommand(fn: (name: CommandName | 'chat-open') => void): () => void
+  onCommand(fn: (name: CommandName | 'chat-open' | 'look') => void): () => void
 }

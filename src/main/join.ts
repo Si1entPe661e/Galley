@@ -63,7 +63,7 @@ export function putBack(doc: Doc, id: string | null): void {
     const was = t.links[x.id]
     if (was) x.merged = [...new Set([...was.filter((m) => doc.versions.some((v) => v.id === m)), ...(x.merged ?? [])])]
   }
-  const sent = (a: Annotation) => !a.submitted && asked([first], a)
+  const sent = (a: Annotation) => !a.submitted && asked(t.versions, a)
   if (parent.annotations.some(sent)) parent.annotations = parent.annotations.map((a) => (sent(a) ? { ...a, submitted: true } : a))
   if (t.synced && doc.synced === parent.id) doc.synced = t.synced
 }

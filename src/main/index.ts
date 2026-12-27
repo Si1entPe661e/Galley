@@ -1,6 +1,6 @@
 import { BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { existsSync } from 'node:fs'
-import { access, constants, cp, mkdir, realpath, writeFile } from 'node:fs/promises'
+import { access, constants, cp, mkdir, readFile, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { NATIVES, locale, many, setLanguage, shown, tr } from '../shared/i18n'
@@ -8,12 +8,12 @@ import { backdropOf } from '../shared/palettes'
 import { translatorOf } from '../shared/models'
 import { type CommandName, commands, glyphs } from '../shared/shortcuts'
 import { entire, stepsOf } from '../shared/steps'
-import { joinable, keyOf, rounds } from '../shared/tree'
-import type { Change, Chat, Doc, FileKind, Folder, MenuItem, Passaged, Reading, Settings, Setup } from '../shared/types'
+import { called, joinable, keyOf, rounds } from '../shared/tree'
+import type { Change, Chat, Doc, FileKind, Folder, MenuItem, Passaged, Reading, Settings, Setup, Version } from '../shared/types'
 import { Chats } from './chat'
 import { Codex, message } from './codex'
-import { readSafely, replace } from './disk'
-import { Docs } from './docs'
+import { absent, readSafely, replace, rewrite } from './disk'
+import { Docs, extracted } from './docs'
 import { firstPdf, listFolder, rootFor } from './files'
 import { LOGS, OLD_STORES, TRASH, moveIn } from './home'
 import { clearLog, flushLog, log, logFolder, readLog, startLog } from './log'
@@ -88,7 +88,8 @@ async function browse(path: string): Promise<Folder> {
 /** 最近一次选中的项目文件夹。 */
 const project = () => settings.recents.find((r) => existsSync(r)) ?? null
 
-async function openFolder(path: string): Promise<Folder> {
+async function openFolder(at: string): Promise<Folder> {
+  const path = await docs.rooted(at)
   await listFolder(path)
   await saveSettings({ recents: [path, ...settings.recents.filter((r) => r !== path && r !== sample())].slice(0, 8) })
   const folder = await browse(path)
@@ -118,7 +119,7 @@ async function startTour(): Promise<Folder> {
     whenIdle()
     await docs.forget(root)
     if (existsSync(root)) await trash(root)
-    await cp(join(__dirname, 'sample'), root, { recursive: true })
+    await cp(join(__dirname, 'sample'), root, { recursive: true, preserveTimestamps: true })
     await saveSettings({ tour: root })
   }
   return openFolder(root)
@@ -185,34 +186,57 @@ async function exportPdf(docId: string, versionId: string) {
   const v = latest(doc, versionId)
   if (!v?.pdf) return
   const r = await dialog.showSaveDialog(win!, {
-    defaultPath: join(doc.root, `${doc.name} ${shown(v.name)}.pdf`),
+    defaultPath: join(doc.root, `${doc.name} ${shown(v.name)}.pdf`.replace(/[/:]/g, '-')),
     filters: [{ name: 'PDF', extensions: ['pdf'] }]
   })
-  if (!r.canceled && r.filePath) await writeFile(r.filePath, await docs.object(docId, v.pdf))
+  if (r.canceled || !r.filePath) return
+  const data = await docs.object(docId, v.pdf)
+  await rewrite([{ file: r.filePath, data, was: await readFile(r.filePath).catch(absent) }])
 }
 
-async function writeBack(docId: string, versionId: string) {
+/** 从 PDF 里取出来的正文，不能当源文件写出去。 */
+const writable = (doc: Doc, v?: Version): v is Version => !!doc.main && !!v && !extracted(v)
+
+/** 收进刚在别处改过的。Codex 正在直接改文件时先不收，那是它改到一半的。 */
+const refresh = async (docId: string, writing = false) => !chats.busy && docs.refresh(docId, writing)
+
+/** 几个版本怎样称呼；接连收进来的几次同名，只说一遍。 */
+const named = (list: Version[]) => {
+  const names = [...new Set(list.map((v) => shown(v.name)))]
+  return names.length > 1 ? called(names) : tr(`“${names[0]}”`, `「${names[0]}」`, `「${names[0]}」`)
+}
+
+async function writeBack(docId: string, versionId: string): Promise<void> {
+  await refresh(docId, true)
   const doc = docs.get(docId)
   const v = latest(doc, versionId)
-  if (!doc.main || !v) return
-  const files = await docs.pendingWrites(docId, v.id)
+  if (!writable(doc, v)) return
+  const { synced } = doc
+  const files = (await docs.pendingWrites(docId, v.id)).map((f) => f.file)
   if (!files.length) return
+  // 在别处写的要盖掉、在别处撤掉的要写回去，先说一声
+  const { left, back } = docs.outside(docId, v.id, files)
+  const notes = [
+    left.length && tr(`The changes in ${named(left)} aren’t included`, `不含${named(left)}里的改动`, `不含${named(left)}裡的變更`),
+    back.length && tr(`Brings back the changes in ${named(back)}`, `会带回${named(back)}里的改动`, `會帶回${named(back)}裡的變更`)
+  ].filter((x) => !!x)
   const r = await dialog.showMessageBox(win!, {
     type: 'question',
     message: tr(`Update the source files with “${shown(v.name)}”?`, `用「${shown(v.name)}」更新源文件？`, `用「${shown(v.name)}」更新原始檔？`),
-    detail: files.map((f) => f.file).join('\n'),
+    detail: [files.join('\n'), ...(notes.length ? [notes.join('\n')] : [])].join('\n\n'),
     buttons: [tr('Update', '更新', '更新'), commands().sourceAs.label, tr('Cancel', '取消', '取消')],
     defaultId: 0,
     cancelId: 2
   })
-  if (r.response === 0) await docs.writeBack(docId, v.id)
-  if (r.response === 1) await saveAs(docId, versionId)
+  if (r.response === 1) return saveAs(docId, versionId)
+  // 问的时候又在别处改过，再问一次
+  if (r.response === 0 && !(await docs.writeBack(docId, v.id, synced))) return writeBack(docId, versionId)
 }
 
 async function saveAs(docId: string, versionId: string) {
   const doc = docs.get(docId)
   const v = latest(doc, versionId)
-  if (!doc.main || !v) return
+  if (!doc.main || !writable(doc, v)) return
   const beside = dirname(join(doc.root, doc.main))
   const name = shown(v.name).replace(new RegExp(`^${tr('Version', '版本', '版本')} (?=\\d+$)`), 'v').replace(/[\s/\\:*?"<>|{}#%~$&^]+/g, '-')
   const r = await dialog.showSaveDialog(win!, {
@@ -244,8 +268,9 @@ async function deleteVersion(docId: string, versionId: string) {
 }
 
 async function openDoc(pdf: string) {
-  const root = await rootFor(pdf, settings.recents, docs.places)
-  const open = (fresh = false) => docs.open(root, relative(root, pdf), fresh)
+  const at = await rootFor(pdf, settings.recents, docs.places)
+  const root = await docs.rooted(at)
+  const open = (fresh = false) => docs.open(root, relative(at, pdf), fresh)
   const doc = await open().catch(async (err) => {
     // 版本坏了，或以前存版本的移动硬盘不在时，可以先不要那些版本
     if (!(err instanceof Broken || (err instanceof Away && !settings.store)) || !(await confirm(err.message, tr('Open Without Them', '不带版本打开', '不帶版本打開')))) throw err
@@ -255,7 +280,7 @@ async function openDoc(pdf: string) {
     await saveSettings({ homes, left })
     return open()
   })
-  await saveSettings({ pdf, lastPdf: { ...settings.lastPdf, [root]: doc.pdfPath }, ...housed(settings, root, docs.home(doc.id), docs.behind(doc.id)) })
+  await saveSettings({ pdf: join(doc.root, doc.pdfPath), lastPdf: { ...settings.lastPdf, [doc.root]: doc.pdfPath }, ...housed(settings, doc.root, docs.home(doc.id), docs.behind(doc.id)) })
   return doc
 }
 
@@ -314,7 +339,7 @@ async function installUpdate() {
 }
 
 /** 只是读取，次数又多，出错才记。 */
-const QUIET = /^(pickMenu$|get|read|list|translate|captions$|macros$|checkSetup$|sourceRects$|markSeen$|browse$)/
+const QUIET = /^(pickMenu$|get|read|list|translate|captions$|macros$|checkSetup$|sourceRects$|markSeen$|browse$|look$)/
 
 const handlers: Record<string, (...a: any[]) => unknown> = {
   openFolderDialog: pickFolder,
@@ -344,14 +369,19 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   readSource: (id: string, v: string, f: string) => docs.source(id, v, f),
   captions: (id, v, spans) => docs.captions(id, v, spans),
   macros: (id, versionId) => docs.macros(id, versionId),
-  setPlainText: (id: string, t: string) => docs.setPlainText(id, t),
+  setPlainText: (id: string, pdf: string, t: string) => docs.setPlainText(id, pdf, t),
   addAnnotation: (id, v, a, g) => docs.addAnnotation(id, v, a, g),
   updateAnnotation: (id, v, a, p, was, g) => docs.updateAnnotation(id, v, a, p, was, g),
   removeAnnotation: (id, v, a) => docs.removeAnnotation(id, v, a),
   saveGroup: (id, v, g, was) => docs.saveGroup(id, v, g, was),
   removeGroup: (id, v, g) => docs.removeGroup(id, v, g),
   stepNotes: (id, v, back) => docs.stepNotes(id, v, back),
-  submit: (id, v, o, stay) => docs.submit(id, v, o, stay),
+  look: (id: string) => refresh(id),
+  catchUp: (id: string) => docs.catchUp(id),
+  submit: async (id, v, o, stay) => {
+    await refresh(id)
+    return docs.submit(id, v, o, stay)
+  },
   retry: (id, v) => docs.retry(id, v),
   stop: (id, v) => docs.stop(id, v),
   revert: (id, v) => docs.revert(id, v),
@@ -368,8 +398,8 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     return popup<'rename'>((done) => [
       { ...item('rename'), label: tr('Rename', '重命名', '重新命名'), click: () => done('rename') },
       { ...item('export'), enabled: !!v?.pdf, click: () => told(exportPdf(id, versionId)) },
-      { ...item('source'), enabled: !!doc.main && !!v, click: () => told(writeBack(id, versionId)) },
-      { ...item('sourceAs'), enabled: !!doc.main && !!v, click: () => told(saveAs(id, versionId)) },
+      { ...item('source'), enabled: writable(doc, v), click: () => told(writeBack(id, versionId)) },
+      { ...item('sourceAs'), enabled: writable(doc, v), click: () => told(saveAs(id, versionId)) },
       ...(inside
         ? [{ label: tr('Start a New Group Here', '从这里另起一组', '從這裡另起群組'), click: () => docs.split(id, versionId, true) }]
         : joinable(all, first)
@@ -391,8 +421,8 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     return popup<'rename'>((done) => [
       { ...item('rename'), label: tr('Rename', '重命名', '重新命名'), click: () => done('rename') },
       { ...item('export'), enabled: !!v?.pdf, click: () => told(exportPdf(id, v!.id)) },
-      { ...item('source'), enabled: !!doc.main && !!v, click: () => told(writeBack(id, v!.id)) },
-      { ...item('sourceAs'), enabled: !!doc.main && !!v, click: () => told(saveAs(id, v!.id)) },
+      { ...item('source'), enabled: writable(doc, v), click: () => told(writeBack(id, v!.id)) },
+      { ...item('sourceAs'), enabled: writable(doc, v), click: () => told(saveAs(id, v!.id)) },
       { label: tr('Ungroup', '拆开', '取消群組'), click: () => docs.ungroup(id, key) },
       { type: 'separator' },
       { ...item('delete'), label: merged ? tr(`Delete ${merged}`, `删除${merged}`, `刪除${merged}`) : tr('Delete', '删除', '刪除'), click: () => told(deleteVersion(id, key)) }
@@ -407,8 +437,8 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     const v = latest(doc, versionId)
     await popup<null>(() => [
       { ...item('export'), enabled: !!v?.pdf, click: () => told(exportPdf(id, versionId)) },
-      { ...item('source'), enabled: !!doc.main && !!v, click: () => told(writeBack(id, versionId)) },
-      { ...item('sourceAs'), enabled: !!doc.main && !!v, click: () => told(saveAs(id, versionId)) },
+      { ...item('source'), enabled: writable(doc, v), click: () => told(writeBack(id, versionId)) },
+      { ...item('sourceAs'), enabled: writable(doc, v), click: () => told(saveAs(id, versionId)) },
       { type: 'separator' },
       { ...item('reveal'), click: () => shell.showItemInFolder(join(doc.root, doc.pdfPath)) }
     ])
@@ -528,7 +558,7 @@ function createWindow() {
   win.webContents.on('render-process-gone', (_e, d) => log('app', 'window', d, { error: `gone: ${d.reason}` }))
   const { palette, paper } = settings
   void win.loadFile(join(__dirname, 'index.html'), { query: { ...(palette && { palette }), ...(paper && { paper }) } })
-  win.on('focus', () => void docs.check())
+  win.on('focus', () => void docs.check().then(() => send('command', 'look')))
   const own = win
   let saving: Promise<void> | null = null
   let saved = false
@@ -675,6 +705,7 @@ void app.whenReady().then(async () => {
   docs.on('doc', (d) => send('doc', d))
   docs.on('progress', (list) => send('progress', list))
   docs.on('notice', (text) => send('notice', text))
+  docs.on('look', () => send('command', 'look'))
   const notify = (title: string, body: string, click?: () => void) => {
     if (background || win?.isFocused() || !Notification.isSupported()) return
     const n = new Notification({ title, body })

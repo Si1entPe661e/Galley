@@ -12,7 +12,7 @@ Read this before you change `Doc` in `src/shared/types.ts`, or any type used in 
 
 | | |
 | --- | --- |
-| `main-3b1eb1.json` | The record of one PDF: its `Doc`. The name ends in the first six digits of the SHA-256 of the PDF's path |
+| `main-3b1eb1.json` | The record of one PDF: its `Doc`. The name ends in the first six digits of the SHA-256 of the PDF's path. If the PDF's name is longer than 230 characters, only the first 200 are used |
 | `objects/` | TeX files, PDFs, SyncTeX and pictures. Each is named by the SHA-256 of its contents and never changes |
 | `backup/main-3b1eb1/` | Earlier copies of the record |
 | `.gitignore` | Keeps the folder out of Git. If you edit it, Galley leaves it as you had it |
@@ -21,7 +21,7 @@ Up to 0.5.9 the folder was called `.zhupi/`. Galley renames it when a paper is o
 
 `src/main/store.ts` reads and writes the folder, and `src/main/record.ts` turns a `Doc` into a file and back.
 
-A file is written next to the old one, flushed to the disk and then renamed over it, so a full disk or a pulled cable leaves the old one in place. Opening a paper doesn't write anything unless something in the record changes. Galley deletes only files it wrote itself.
+A file is written next to the old one, flushed to the disk and then renamed over it, so a full disk or a pulled cable leaves the old one in place. If the folder is deleted while a paper is open, the next save makes it again, with the PDF and the TeX that are still in the project. Opening a paper doesn't write anything unless something in the record changes. Galley deletes only files it wrote itself.
 
 People can keep their versions in another folder. A `.galley` that someone else has worked in stays in the project all the same, or the others would lose sight of it. Records from 0.6.4 and earlier have no names in them, so a folder with nothing newer does move.
 
@@ -72,7 +72,7 @@ The rules below are what older releases can live with.
 
 ## Versions edited in place
 
-Every submission is saved as a `Version` of its own, also when it stays on the version it was made from. `stays` then says that it belongs with its parent, and `steps.ts` puts the two together for the list. A Galley up to 0.7.0 shows them as separate versions with the same name.
+Every submission is saved as a `Version` of its own, also when it stays on the version it was made from. `stays` then says that it belongs with its parent, and `steps.ts` puts the two together for the list. A Galley up to 0.7.0 shows them as separate versions with the same name. TeX changed in another app several times in a row is kept the same way, as long as nobody has worked on it in between.
 
 Such a version is a single line. If two versions with `stays` have the same parent, because two Macs edited at the same time or 0.7.0 copied one, the first belongs to it and the other becomes a version of its own. `settle()` clears its `stays`. It does the same where the parent is the original or is gone.
 

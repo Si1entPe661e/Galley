@@ -1,6 +1,6 @@
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { beside, interrupted, locale, many, series, shown, tr, unnamed } from '../shared/i18n'
@@ -17,7 +17,7 @@ import { type Macros, macrosOf } from '../shared/macros'
 import { Captions } from './captions'
 import { type Codex, Stopped, type Stream, message } from './codex'
 import { copied } from './copy'
-import { ODD, type Rewrite, Stale, absent, decode, encode, fit, foreign, readTex, rewrite, strays } from './disk'
+import { ODD, type Rewrite, Stale, absent, decode, encode, failed, fit, foreign, full, leftovers, readTex, remove, rewrite, strays, written } from './disk'
 import { EDIT_SCHEMA, type EditReply, type Hint, MERGE_SCHEMA, type MergeReply, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, earlierPrompt, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
 import { entire, settle, stepsOf } from '../shared/steps'
 import { asked, blank, join as merge, lacks, putBack, saw, unsure } from './join'
@@ -45,6 +45,14 @@ interface Entry {
   previews: Map<string, Promise<void>>
   /** 原稿的编译，论文由哪些文件组成要等它。 */
   base: Promise<void>
+  /** 正看着的这一版原来就是文件夹里的，文件夹里又变了，还没有换过去。 */
+  behind?: string
+  /** 刚从哪一版换到了哪一版，窗口里可能还是原来的。 */
+  renewed?: { from: string; to: string }
+  /** 删版本时回到上级去的批注 → 原来在哪一版，放回来时又跟过去。 */
+  lent: Map<string, string>
+  /** 等着再看一眼文件夹。 */
+  later?: NodeJS.Timeout
   /** 正在边写边排的版本。 */
   presses: Map<string, Press>
   /** 先排出来的 PDF，以及排它时的源文件。 */
@@ -120,7 +128,8 @@ export class Docs extends EventEmitter {
       this.emit('doc', now.doc)
       return { doc: this.counted(now.doc), left: met.left }
     }
-    return store.save(this.counted(e.doc), meet).catch(async (err) => {
+    const put = () => store.save(this.counted(e.doc), meet)
+    return (store.gone(e.doc.pdfPath) ? this.refill(e).then(put, put) : put()).catch(async (err) => {
       log('app', 'save', { dir: store.dir }, { error: message(err) })
       // 更新的 Galley 接着写过，这里的不能再写进去：另存在旁边，更新以后打开时会合到一起
       if (err instanceof Newer && (await store.aside(now.doc, this.run).then(() => true, () => false))) {
@@ -129,6 +138,20 @@ export class Docs extends EventEmitter {
       }
       throw unsaved(name, err)
     })
+  }
+
+  /** 版本文件夹在用的时候被整个删掉了：文件夹里还有的、推得出来的内容放回去，记录里提到的才打得开。 */
+  private async refill(e: Entry): Promise<void> {
+    const { doc, store } = e
+    const lost = new Set(doc.versions.flatMap((v) => [v.pdf, ...Object.values(v.sources)]).filter((sha) => sha && store.lacks(sha)))
+    const back = async (data: Buffer | string | null) => void (data !== null && lost.delete(sha256(data)) && (await store.put(data)))
+    await back(await readFile(join(doc.root, doc.pdfPath)).catch(() => null))
+    for (const p of new Set(doc.versions.flatMap((v) => Object.keys(v.sources)))) await back(await readSource(doc.root, p).catch(() => null))
+    for (const v of doc.versions) {
+      if (v.origin !== 'edit' || !Object.values(v.sources).some((sha) => lost.has(sha))) continue
+      const texts = await this.origin(e, v).then((from) => this.applied(from, v.changes), () => ({}))
+      for (const text of Object.values(texts)) await back(text)
+    }
   }
 
   /** 记录已经由更新的 Galley 接着写，说过一次的论文。 */
@@ -200,8 +223,8 @@ export class Docs extends EventEmitter {
       const [first] = of.get(v.id)!
       if (first !== v) v.name = first.name
       // 两边各有一个 Version 3，或者都在同一个版本里接着改过时，后做的那个换个名字
-      else if (met.added.length && names.has(v.name) && (unnamed(v.name) || (stayed.has(v) && !v.stays))) v.name = this.nextName(doc)
-      names.add(v.name)
+      else if (met.added.length && names.has(shown(v.name)) && (unnamed(v.name) || (stayed.has(v) && !v.stays))) v.name = this.nextName(doc)
+      names.add(shown(v.name))
       // 撤销以后的样子里没有刚合进来的
       if (notes.get(v.id) !== JSON.stringify(notesOf(v))) this.remember(e, v)
     }
@@ -329,7 +352,7 @@ export class Docs extends EventEmitter {
   /** 都写下来；没有存成的再试一次。返回还是不行的论文。 */
   async flush(): Promise<string[]> {
     const again = (e: Entry) => this.keep(e).then(() => true, () => false)
-    const list = await Promise.all([...this.entries.values()].map(async (e) => ((await e.store.flush()) || (await again(e)) ? [] : [e.doc.name])))
+    const list = await Promise.all([...this.entries.values()].map(async (e) => (((await e.store.flush()) && !e.store.gone(e.doc.pdfPath)) || (await again(e)) ? [] : [e.doc.name])))
     return list.flat()
   }
 
@@ -361,11 +384,30 @@ export class Docs extends EventEmitter {
   /** 这次运行的编号。 */
   private run = uid()
 
+  /** 这次运行里打开过论文的文件夹，照最先用的写法。 */
+  private roots = new Set<string>()
+
+  /** 同一个文件夹换一种写法打开，如经过替身：照先前的写法。不然一份记录有两处在写，却都当是自己写的。 */
+  async rooted(root: string): Promise<string> {
+    const at = (p: string) => realpath(p).catch(() => null)
+    const real = !this.roots.has(root) && (await at(root))
+    for (const r of this.roots) if (real && (await at(r)) === real) return r
+    return root
+  }
+
   /** 还在打开时又点了一次，等的是同一次。 */
   open(root: string, pdfPath: string, fresh = false): Promise<Doc> {
     const key = join(root, pdfPath)
     let p = this.opening.get(key)
-    if (!p) this.opening.set(key, (p = this.turn(root, () => this.load(root, pdfPath, fresh)).finally(() => this.opening.delete(key))))
+    if (!p) {
+      // 一个接一个地认，同时用两种写法打开的也认得出来
+      const known = this.turn('', async () => {
+        const r = await this.rooted(root)
+        this.roots.add(r)
+        return r
+      })
+      this.opening.set(key, (p = known.then((r) => this.turn(r, () => this.load(r, pdfPath, fresh))).finally(() => this.opening.delete(key))))
+    }
     return p
   }
 
@@ -383,16 +425,17 @@ export class Docs extends EventEmitter {
     if (!old && !fresh && (await store.headless(pdfPath))) throw new Broken(basename(pdfPath, '.pdf'))
     const doc = old ?? (await this.create(store, root, pdfPath))
     const e = await this.ready(store, doc, root)
-    // 这次运行里改了名的，原来的那个不再用；复制出来的另一份项目，编号也一样
+    // 这次运行里改了名的，只换了大小写的也是，原来的那个不再用；复制出来的另一份项目，编号也一样
     const same = this.entries.get(doc.id)
-    if (same?.doc.root === root && !same.doc.versions.some(working) && !existsSync(join(root, same.doc.pdfPath))) this.entries.delete(doc.id)
-    const twin = this.entries.get(doc.id)
-    if (twin) doc.id = uid() + uid()
+    if (same?.doc.root === root && !same.doc.versions.some(working) && (!existsSync(join(root, same.doc.pdfPath)) || (await twin(root, [same.doc.pdfPath], pdfPath)))) this.entries.delete(doc.id)
+    const other = this.entries.get(doc.id)
+    if (other) doc.id = uid() + uid()
     this.entries.set(doc.id, e)
     store.took(pdfPath)
     // 新的编号当时就记下，以后单独打开时才不会又认成原来那一篇
-    if (twin && existsSync(join(twin.doc.root, twin.doc.pdfPath))) await this.save(e)
+    if (other && existsSync(join(other.doc.root, other.doc.pdfPath))) await this.save(e)
     await this.sweep(doc.id)
+    await this.sweepUp(doc, store).catch(() => {})
     return this.reopen(await this.gather(e, [...strays, ...(await store.former(root, doc))]), true)
   }
 
@@ -422,7 +465,10 @@ export class Docs extends EventEmitter {
       broken = err
       return null
     })
-    if (doc) return doc
+    if (doc) {
+      await store.tidy(doc).catch(() => {})
+      return doc
+    }
     const copy = await store.recall(pdfPath)
     if (!copy && broken) throw broken
     if (!copy) return store.adopt(root, pdfPath)
@@ -436,12 +482,14 @@ export class Docs extends EventEmitter {
 
   private async ready(store: Store, doc: Doc, root: string): Promise<Entry> {
     doc.root = root
-    const e: Entry = { doc, store, aborts: new Map(), builds: new Map(), undoing: new Map(), retried: new Set(), previews: new Map(), base: Promise.resolve(), presses: new Map(), proofs: new Map(), history: new Map() }
+    const e: Entry = { doc, store, aborts: new Map(), builds: new Map(), undoing: new Map(), retried: new Set(), previews: new Map(), base: Promise.resolve(), presses: new Map(), proofs: new Map(), history: new Map(), lent: new Map() }
     for (const v of doc.versions) {
       await this.rescue(e, v)
       halted(v)
     }
     settle(doc.versions)
+    // 退出时还没有换到后面收进来的那一次
+    if (stepsOf(doc.versions).get(doc.current)?.at(-1)?.id === doc.synced) e.behind = doc.current
     await this.mend(store, doc)
     return e
   }
@@ -497,6 +545,21 @@ export class Docs extends EventEmitter {
       }
   }
 
+  /** 更新源文件时被关掉，留在用户文件旁边的半份。内容在哪个版本里都有，才是 Galley 写的，可以删。 */
+  private async sweepUp(doc: Doc, store: Store): Promise<void> {
+    const names = new Set(doc.versions.flatMap((v) => Object.keys(v.sources)))
+    for (const dir of new Set([...names].map(dirname)))
+      for (const file of await leftovers(join(doc.root, dir), (n) => names.has(join(dir, n)))) {
+        const data = await readFile(file)
+        const own = join(dir, basename(file).slice(0, -13))
+        for (const sha of new Set(doc.versions.map((v) => v.sources[own])))
+          if (sha && encode(await store.text(sha).catch(() => '')).subarray(0, data.length).equals(data)) {
+            await remove(file)
+            break
+          }
+      }
+  }
+
   /** 上次还没改完就退出时，缓存里留下的先排的几份。 */
   private async sweep(id: string) {
     const dir = join(CACHE, 'proofs', id)
@@ -526,7 +589,12 @@ export class Docs extends EventEmitter {
   private async reopen(e: Entry, opened = false): Promise<Doc> {
     const was = JSON.stringify(e.doc)
     await this.expire(e)
-    await this.look(e)
+    if (opened) {
+      const n = e.doc.versions.length
+      await this.look(e, '', 'look')
+      if (lagging(e)) this.along(e)
+      else if (e.doc.versions.length > n) e.doc.current = e.doc.synced
+    }
     if (opened) this.sign(e.doc, true)
     // 只是打开看看的不重写，别的 Mac 可能正在改同一份
     if (!e.store.holds(e.doc.pdfPath) || JSON.stringify(e.doc) !== was) await this.save(e)
@@ -552,21 +620,60 @@ export class Docs extends EventEmitter {
   /** 源文件可能刚被改动，逐个核对已打开的文档。asked 是在 Chat 里提的要求。 */
   async pull(asked = ''): Promise<void> {
     for (const e of this.entries.values()) {
-      const { synced, current } = e.doc
-      const count = e.doc.versions.length
-      const busy = e.doc.versions.some((v) => v.status === 'writing' || v.status === 'compiling')
-      await this.look(e, asked)
+      const was = JSON.stringify(e.doc)
       // 正在改的接着看
-      if (busy) e.doc.current = current
-      if (e.doc.versions.length === count && e.doc.synced === synced) continue
+      const busy = e.doc.versions.some((v) => v.status === 'writing' || v.status === 'compiling')
+      await this.look(e, asked, !busy)
+      if (JSON.stringify(e.doc) === was) continue
       this.commit(e)
       e.base = this.baseline(e)
     }
   }
 
+  /** 正看着的论文，刚在别处改过的收进来；读不出来的先不说，要用时会说。writing 是马上要更新源文件。返回要不要换过去看，由窗口看准了再换：可能正写着什么。 */
+  async refresh(id: string, writing = false): Promise<boolean> {
+    const e = this.entry(id)
+    const was = JSON.stringify(e.doc)
+    await this.pullFolder(e, '', [], writing ? false : 'look').catch((err) => log('app', 'pull', { root: e.doc.root }, { error: message(err) }))
+    if (this.entries.get(id) !== e) return false
+    if (JSON.stringify(e.doc) !== was) {
+      this.commit(e)
+      e.base = this.baseline(e)
+    }
+    return lagging(e)
+  }
+
+  /** 换到文件夹里现在的那一版。 */
+  catchUp(id: string) {
+    const e = this.entry(id)
+    if (!lagging(e)) return
+    this.along(e)
+    this.commit(e)
+    e.base = this.baseline(e)
+  }
+
+  /** 自己写的。 */
+  private mine = ({ author }: Annotation) => !author || author === this.settings().me
+
+  /** 从正看着的换到文件夹里现在的那一版，自己等着提交的批注跟过去，提交时照现在的文字改。别人的留在原处，他还看着那一版。 */
+  private along(e: Entry) {
+    const [from, to] = [e.doc.current, e.doc.synced].map((x) => this.version(e, x))
+    this.bring(e, from, to, pending(from).filter(this.mine))
+    e.renewed = { from: from.id, to: to.id }
+    e.doc.current = to.id
+  }
+
+  /** 还有人在写的，过一会儿再看。 */
+  private later(e: Entry) {
+    e.later ??= setTimeout(() => {
+      e.later = undefined
+      this.emit('look')
+    }, 2000).unref()
+  }
+
   /** 看看文件夹里有没有改过；有读不出来的就先不收，说一声。 */
-  private look(e: Entry, asked?: string): Promise<void> {
-    return this.pullFolder(e, asked).catch((err) => {
+  private look(e: Entry, asked?: string, go?: boolean | 'look'): Promise<void> {
+    return this.pullFolder(e, asked, [], go).catch((err) => {
       log('app', 'pull', { root: e.doc.root }, { error: message(err) })
       this.emit('notice', message(err.code ? unsaved(e.doc.name, err) : err))
     })
@@ -579,7 +686,7 @@ export class Docs extends EventEmitter {
   private async create(store: Store, root: string, pdfPath: string): Promise<Doc> {
     const pdf = await readFile(join(root, pdfPath))
     const main = await findMain(root, pdfPath)
-    const files = main ? await collect(root, main, undefined, true) : {}
+    const files = main ? (await this.gathered(root, main, undefined, true)).files : {}
     const by: Pick<Doc, 'people'> = {}
     const first = this.blank(by, { name: tr('Original', '原稿', '原稿'), origin: 'import', pdf: await store.put(pdf), sources: await store.putAll(files) })
     return {
@@ -596,20 +703,79 @@ export class Docs extends EventEmitter {
     }
   }
 
-  /** 文件夹里的源文件在别处被改过时，收为一个新版本。also 是马上要盖掉的几个文件，论文没有用到的也要看。 */
-  private async pullFolder(e: Entry, asked = '', also: string[] = []): Promise<void> {
+  /** 源文件刚改过这么久以内的，可能还没有写完。 */
+  private quiet = 500
+
+  /** 论文的各个源文件。有人正在写时等它停下，免得收下的只有一半；一直不停的，busy 为真。had 是已经有的，和它一样的不用等，如 Galley 自己刚写的。 */
+  private async gathered(root: string, main: string, inputs?: string[], easy = false, had: Record<string, string> = {}): Promise<{ files: Record<string, string>; busy: boolean }> {
+    for (let left = 3; ; left--) {
+      const files = await collect(root, main, inputs, easy)
+      // 钟对不上的磁盘，写下的时间可能在后面，不等
+      const busy = (await Promise.all(Object.keys(files).filter((p) => sha256(files[p]) !== had[p]).map((p) => written(join(root, p))))).some((at) => Math.abs(Date.now() - at) < this.quiet)
+      if (!busy || !left) return { files, busy }
+      await new Promise((done) => setTimeout(done, this.quiet))
+    }
+  }
+
+  private pulling = new Map<string, Promise<unknown>>()
+
+  /** 一篇论文和文件夹之间，收进来和写出去一次只做一件：写到一半时去收，收到的新旧混着。 */
+  private alone<T>({ doc: { id } }: Entry, work: () => Promise<T>): Promise<T> {
+    const p = (this.pulling.get(id) ?? Promise.resolve()).then(work, work)
+    this.pulling.set(id, p)
+    return p
+  }
+
+  private pullFolder(e: Entry, ...how: [asked?: string, also?: string[], go?: boolean | 'look']): Promise<void> {
+    return this.alone(e, () => this.take(e, ...how))
+  }
+
+  /** 文件夹里的源文件在别处被改过时，收为一个新版本。also 是马上要盖掉的几个文件，论文没有用到的也要看。go 是换不换到新的一版；look 时只是看看，刚删掉的不再收。 */
+  private async take(e: Entry, asked = '', also: string[] = [], go: boolean | 'look' = true): Promise<void> {
     const { doc, store } = e
-    if (!doc.main) return
-    const files = await collect(doc.root, doc.main, doc.inputs)
     const synced = doc.versions.find((v) => v.id === doc.synced)
+    const parent = synced ?? doc.versions[0]
+    /** 文件夹里现在是这一版。 */
+    const settled = (v: Version) => {
+      if (doc.current === doc.synced) e.behind = doc.current
+      doc.synced = v.id
+    }
+    const add = (more: Partial<Version>) => {
+      // 一次次回到窗口时接连收进来的，还没有人在上面做过什么，算一个版本改过几次
+      const on = go !== true && parent.origin === 'import' && parent.parentId && !parent.overall && parent.annotations.every((a) => !a.submitted && this.mine(a)) && !doc.versions.some((x) => x.parentId === parent.id || x.merged?.includes(parent.id))
+      const v = this.blank(doc, { ...(on ? { stays: true, name: parent.name } : { name: this.nextName(doc), starts: doc.wrote === parent.id || undefined }), origin: 'import', parentId: parent.id, overall: asked, ...more })
+      v.changes = signed(v)
+      doc.versions.push(v)
+      settled(v)
+      // 列表里只看得到最近一次
+      if (on && doc.current !== parent.id) this.bring(e, parent, v, parent.annotations)
+      if (go === true) doc.current = v.id
+    }
+    /** 收过、列表里看得到的。 */
+    const had = (is: (v: Version) => boolean) => doc.versions.findLast((v) => is(v) && this.steps(e, v.id).at(-1) === v)
+    /** 就是刚删掉的那一版：要盖掉它时才再收。 */
+    const dropped = (is: (v: Version) => boolean) => go === 'look' && doc.trash?.some((t) => t.versions[0].parentId === doc.synced && t.versions.some((v) => v.id === t.synced && is(v)))
+    if (!doc.main) {
+      const now = await readFile(join(doc.root, doc.pdfPath)).then(sha256, () => null)
+      const known = had((v) => v.origin === 'import' && v.pdf === now)
+      if (known && known !== synced) return settled(known)
+      return dropped((v) => v.pdf === now) ? undefined : this.reprint(e, parent, add)
+    }
+    const { files, busy } = await this.gathered(doc.root, doc.main, doc.inputs, false, synced?.sources)
+    if (busy) {
+      this.later(e)
+      // 正有人在写的，不能盖掉
+      if (also.length) throw failed(also[0])
+      return
+    }
     if (!(doc.main in files)) {
       // 主文件改了名或删掉了，别的几个要盖掉时仍要收进来
       const main = also.length && synced?.sources[doc.main]
       if (!main) return
       files[doc.main] = await store.text(main)
     }
-    const last = synced?.sources ?? {}
-    const parent = synced ?? doc.versions[0]
+    // 还没有选主文件时，从 PDF 里取出来的正文不是文件夹里的
+    const last = synced && !extracted(synced) ? synced.sources : {}
     // 以前收进来、论文没有用到的文件，没有删掉就照样带着
     for (const p of [...Object.keys(last), ...also]) {
       if (p in files || (await twin(doc.root, Object.keys(files), p))) continue
@@ -631,37 +797,57 @@ export class Docs extends EventEmitter {
     /** 哪个版本里有它现在的样子。 */
     const held = (p: string) => doc.versions.some((v) => v.sources[p] === now[p])
     const same = (v: Version) => Object.keys({ ...now, ...v.sources }).every((p) => v.sources[p] === now[p] || !(part(doc, v, p) || (also.includes(p) && p in now && !held(p))))
-    if (synced && same(synced)) return this.whole(e, synced)
-    const known = [...doc.versions].reverse().find(same)
-    if (known) {
-      doc.synced = known.id
-      return
-    }
-    const pdf = await readFile(join(doc.root, doc.pdfPath)).catch(() => null)
-    // 还没有写完的不收，自己编译
-    const fresh = pdf && whole(pdf) && !doc.versions.some((v) => v.pdf === sha256(pdf)) ? await store.put(pdf) : null
-    const v = this.blank(doc, {
-      name: this.nextName(doc),
-      origin: 'import',
-      parentId: parent.id,
-      starts: doc.wrote === parent.id || undefined,
+    if (synced && same(synced)) return this.reprint(e, synced)
+    const known = had(same)
+    if (known) return settled(known)
+    if (dropped(same)) return
+    // 还没有写完的、比源文件旧的不收，自己编译
+    const pdf = await this.printed(e, Object.keys(files))
+    add({
       sources: await store.putAll(files),
-      pdf: fresh,
-      overall: asked,
+      pdf: pdf && (await store.put(pdf)),
       // 上一版的内容不全时，只是列不出改了哪里
       changes: await store.texts(parent).then((before) => this.edited(before, files), () => [])
     })
-    v.changes = signed(v)
-    doc.versions.push(v)
-    doc.synced = v.id
-    doc.current = v.id
   }
 
-  /** 收进来时 PDF 还没有写完的，换上写完的。 */
-  private async whole({ doc, store }: Entry, v: Version) {
-    if (v.origin !== 'import' || v.annotations.length || (v.pdf && !(await store.cut(v.pdf)))) return
-    const pdf = await readFile(join(doc.root, doc.pdfPath)).catch(() => null)
-    if (pdf && whole(pdf) && !doc.versions.some((x) => x.pdf === sha256(pdf))) Object.assign(v, { pdf: await store.put(pdf), synctex: null, buildError: undefined })
+  /** list 这几条批注从 from 挪到 to 上，连同它们的分组和还空着的组。 */
+  private bring(e: Entry, from: Version, to: Version, list: Annotation[]) {
+    if (!list.length) return
+    to.annotations = [...to.annotations, ...list.map(({ parentRects, changeIds, ...a }) => ({ ...a, pdf: a.pdf ?? from.pdf }))]
+    to.groups = pooled([...(to.groups ?? []), ...within(from.groups, list), ...(from.groups ?? []).filter((g) => !g.notes.length)])
+    from.annotations = from.annotations.filter((a) => !list.includes(a))
+    from.groups = within(from.groups, from.annotations)
+    for (const v of [from, to]) this.remember(e, v)
+  }
+
+  /** 文件夹里的 PDF，没有收过的才给出。files 是排它用的源文件，排完又改过的不算；还没有写完的过一会儿再看。 */
+  private async printed(e: Entry, files: string[]): Promise<Buffer | null> {
+    const { doc } = e
+    const file = join(doc.root, doc.pdfPath)
+    const [pdf, at] = [await readFile(file).catch(() => null), await written(file)]
+    if (!pdf) return null
+    if (!whole(pdf)) {
+      if (Date.now() - at < 60000) this.later(e)
+      return null
+    }
+    const sha = sha256(pdf)
+    if (doc.versions.some((v) => v.pdf === sha)) return null
+    // 一起复制来、一起同步来的，先后差一点不算
+    return (await Promise.all(files.map((p) => written(join(doc.root, p))))).every((x) => x < at + 2000) ? pdf : null
+  }
+
+  /** 源文件没有变，或者只有 PDF 的：PDF 重新排过时换上。已经照着原来的写过批注、改过的不换；只有 PDF 的，用 add 另收成一版。 */
+  private async reprint(e: Entry, v: Version, add?: (more: Partial<Version>) => void): Promise<void> {
+    const { doc, store } = e
+    const used = v.annotations.length || doc.versions.some((x) => x.parentId === v.id || x.merged?.includes(v.id))
+    if (v.origin !== 'import' || (used && !add)) return
+    // 收进来时只有一截的，写完了的总比它好
+    const pdf = await this.printed(e, add || (v.pdf && (await store.cut(v.pdf))) ? [] : Object.keys(v.sources))
+    if (!pdf) return
+    const now = { pdf: await store.put(pdf), synctex: null, buildError: undefined, builds: {} }
+    if (used) add!(now)
+    else Object.assign(v, now, add && { sources: {} })
   }
 
   /** 从 before 改成 after 的各处，逐处换上去就是 after；比 most 多时为空。 */
@@ -692,10 +878,13 @@ export class Docs extends EventEmitter {
     const { doc, store } = e
     const now = doc.versions.find((x) => x.id === doc.current)
     const v = now?.origin === 'import' ? now : doc.versions[0]
-    if (!doc.main || v.building) return
-    if (v.synctex && doc.inputs) return this.reads(e, now ?? v, Promise.resolve()).catch(() => {})
+    if (!doc.main) return
+    const { pdf } = v
+    // 收进来时只有一截的，看不了
+    const needPdf = !pdf || (!v.annotations.length && (await store.cut(pdf)))
+    if (v.building) return
+    if (!needPdf && v.synctex && doc.inputs) return this.reads(e, now ?? v, Promise.resolve()).catch(() => {})
     const was = JSON.stringify([v, doc.inputs])
-    const needPdf = !v.pdf
     if (needPdf) {
       v.building = true
       this.commit(e)
@@ -709,8 +898,9 @@ export class Docs extends EventEmitter {
     v.inputs = parts(texts, r, laid(doc, v) ?? (above && laid(doc, above)))
     if (needPdf) {
       v.building = false
-      v.buildError = r.pdf ? undefined : (r.errors[0] ?? tr('Couldn’t compile', '编译失败', '編譯失敗'))
-      if (r.pdf) v.pdf = await store.put(r.pdf)
+      const made = r.pdf && (await store.put(r.pdf))
+      // 编译的时候，文件夹里的已经写完、换上了
+      if (v.pdf === pdf) Object.assign(v, { buildError: made ? undefined : (r.errors[0] ?? tr('Couldn’t compile', '编译失败', '編譯失敗')) }, made && { pdf: made })
     }
     v.knownErrors = r.errors.map(bare)
     if (v.changes.length && v.pdf) v.builds[key(v)] = built(v)
@@ -790,16 +980,29 @@ export class Docs extends EventEmitter {
     return texts
   }
 
-  async setPlainText(id: string, text: string) {
-    const bare = ({ doc }: Entry) => !doc.main && !Object.keys(doc.versions[0].sources).length
+  /** 只有 PDF 时，用从 pdf 里取出来的正文来改。 */
+  async setPlainText(id: string, pdf: string, text: string) {
+    const bare = ({ doc }: Entry) => doc.versions.filter((v) => !doc.main && v.origin === 'import' && v.pdf === pdf && !Object.keys(v.sources).length)
     const { store } = this.entry(id)
-    if (!text.trim() || !bare(this.entry(id))) return
+    if (!text.trim()) this.wordless.add(pdf)
+    if (!text.trim() || !bare(this.entry(id)).length) return void this.emit(`text ${pdf}`)
     const sources = { [PLAIN]: await store.put(text) }
     // 存的时候可能换成了别处改过的那份
     const e = this.entry(id)
-    if (!bare(e)) return
-    e.doc.versions[0].sources = sources
+    const list = bare(e)
+    if (!list.length) return
+    for (const v of list) v.sources = { ...sources }
+    this.emit(`text ${pdf}`)
     this.commit(e)
+  }
+
+  /** 窗口读过、里面没有文字的 PDF。 */
+  private wordless = new Set<string>()
+
+  /** 只有 PDF 的，正文由窗口取出来。刚换上的可能还在取，等它送来。 */
+  private async worded({ doc }: Entry, v: Version, signal: AbortSignal): Promise<void> {
+    if (doc.main || !v.pdf || Object.keys(v.sources).length || this.wordless.has(v.pdf)) return
+    await once(this, `text ${v.pdf}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]) }).catch(() => {})
   }
 
   async listTex(id: string) {
@@ -984,10 +1187,15 @@ export class Docs extends EventEmitter {
 
   select(id: string, versionId: string) {
     const e = this.entry(id)
-    this.version(e, versionId)
+    const v = this.version(e, versionId)
+    // 离开的那一次后面又收进来过
+    if (lagging(e) && this.steps(e, e.doc.current).at(-1)!.id === e.doc.synced) this.along(e)
     e.doc.current = versionId
+    e.behind = undefined
     this.commit(e)
     this.recompile(e)
+    // 收进来时没有换过去看的，还没有编译
+    if (v.origin === 'import' && !v.pdf && !v.buildError) e.base = this.baseline(e)
   }
 
   rename(id: string, versionId: string, name: string) {
@@ -1052,6 +1260,12 @@ export class Docs extends EventEmitter {
     if (!v.parentId) return
     const gone = [v, ...this.descendants(id, v.id)]
     const ids = new Set(gone.map((x) => x.id))
+    // 收进来以前就写好、跟着它过来的批注，回到原处
+    for (const x of gone) {
+      const early = x.annotations.filter((a) => a.createdAt < v.createdAt)
+      for (const a of early) e.lent.set(a.id, x.id)
+      this.bring(e, x, this.version(e, v.parentId), early)
+    }
     const links = Object.fromEntries(all(doc).filter((x) => !ids.has(x.id) && x.merged?.some((m) => ids.has(m))).map((x) => [x.id, x.merged!]))
     const kept = structuredClone(gone)
     kept.forEach(halted)
@@ -1076,6 +1290,7 @@ export class Docs extends EventEmitter {
     this.remember(e, parent)
     if (ids.has(doc.current)) doc.current = parent.id
     if (ids.has(doc.synced)) doc.synced = parent.id
+    e.behind = undefined
   }
 
   /** 从最近删除里放回来，并转到它。 */
@@ -1083,9 +1298,17 @@ export class Docs extends EventEmitter {
     const e = this.entry(id)
     const { doc } = e
     const was = new Map(doc.versions.map((v) => [v, v.annotations]))
+    // 在上级那里又提交过的，留在那里
+    const lent = [...e.lent].filter(([a]) => doc.versions.some((x) => pending(x).some((y) => y.id === a)))
     putBack(doc, versionId)
     doc.versions = inTime(doc.versions)
     settle(doc.versions)
+    for (const [a, to] of lent) {
+      const v = doc.versions.find((x) => x.id === to)
+      const from = v && doc.versions.find((x) => x.annotations.some((y) => y.id === a))
+      if (from) this.bring(e, from, v, from.annotations.filter((y) => y.id === a))
+      if (v) e.lent.delete(a)
+    }
     // 删除时回到待提交的批注，又算作已提交了
     for (const [v, annotations] of was) if (v.annotations !== annotations) this.remember(e, v)
     if (doc.versions.some((v) => v.id === versionId)) this.select(id, this.steps(e, versionId).at(-1)!.id)
@@ -1136,6 +1359,9 @@ export class Docs extends EventEmitter {
   /** stay 时在原地接着改，不另起一个版本。原稿和已经改过的那几次不在原地改。 */
   async submit(id: string, versionId: string, overall: string, stay = false) {
     const e = this.entry(id)
+    // 照文件夹里现在的改；批注已经跟过去、窗口还没有换的也是
+    if (e.behind === versionId) this.catchUp(id)
+    if (e.renewed?.from === versionId && e.renewed.to === e.doc.current) versionId = e.doc.current
     const base = this.version(e, versionId)
     const batch = base.annotations.filter((a) => !a.submitted)
     // 没有批注时，整体要求针对全文
@@ -1210,13 +1436,6 @@ export class Docs extends EventEmitter {
     if (isDeepStrictEqual(last.sources, to.sources)) return this.select(id, last.id)
     // 还没有提交的批注都跟过去，不管是看着哪一次时写的；最近一次的排在前面
     const from = own.slice(0, own.indexOf(last) + 1).reverse().filter((v) => v === last || v === to || pending(v).length)
-    const groups: Group[] = []
-    for (const g of from.flatMap(openGroups)) {
-      // 空着的组每一次里都有一份，合成一个
-      const twin = groups.find((x) => x.id === g.id)
-      if (twin) twin.notes = [...new Set([...twin.notes, ...g.notes])]
-      else groups.push({ ...g, ...(groups.some((x) => x.letter === g.letter) && { letter: nextLetter(groups) }) })
-    }
     const v = this.blank(doc, {
       parentId: last.id,
       stays: true,
@@ -1229,7 +1448,7 @@ export class Docs extends EventEmitter {
       knownErrors: [...to.knownErrors],
       changes: before ? this.edited(before, after, Infinity) : [],
       annotations: from.flatMap(pending).map(({ parentRects, changeIds, ...a }) => a),
-      groups
+      groups: pooled(from.flatMap(openGroups))
     })
     v.changes = signed(v)
     if (v.pdf && v.changes.length) v.builds[key(v)] = built(v)
@@ -1287,6 +1506,7 @@ export class Docs extends EventEmitter {
       const base = this.version(e, v.parentId!)
       await e.base.catch(() => {})
       await this.reads(e, base, e.base, signal)
+      await this.worded(e, base, signal)
       if (signal.aborted) throw new Stopped()
       // 论文没有用到的不交给 Codex，但跟着上级留在新版本里
       const texts = await this.onto(e, base)
@@ -2021,9 +2241,10 @@ export class Docs extends EventEmitter {
     }
     /** 这个版本里别处提到过它。 */
     const named = (file: string) => Object.entries(texts).some(([p, text]) => p !== file && text.includes(basename(file).replace(/\.\w+$/, '')))
+    // 从 PDF 里取出来的正文，不是文件夹里的文件
+    if (extracted(v)) return []
     for (const [file, text] of Object.entries(texts)) {
-      if (file === PLAIN && !doc.main) continue
-      const was = await readFile(join(doc.root, file)).catch(absent)
+      const was = await this.there(doc, file)
       if (was?.equals(encode(text))) continue
       // 没有用到的，由用户自己管；删掉了而这个版本可能用到的，和收进来以后又被 Galley 换掉的，才放回去
       if (!part(doc, v, file) && !(was ? ours(file, was) : !laid(doc, v) && named(file))) continue
@@ -2037,15 +2258,35 @@ export class Docs extends EventEmitter {
     return out
   }
 
-  async writeBack(id: string, versionId: string): Promise<void> {
+  /** 文件夹里的一个文件，没有时为空。 */
+  private there(doc: Doc, file: string): Promise<Buffer | null> {
+    return readFile(join(doc.root, file)).catch(absent).catch(() => Promise.reject(unread(file)))
+  }
+
+  /** 用这个版本更新 files 时，在别处改的几版：left 是文件夹里有、它却没有的，会被盖掉；back 是文件夹里已经没有、它还带着的，会写回去。 */
+  outside(id: string, versionId: string, files: string[]): { left: Version[]; back: Version[] } {
+    const { versions, synced } = this.entry(id).doc
+    const [there, here] = [synced, versionId].map((x) => lineage(versions, x))
+    const before = (v: Version, file: string) => versions.find((x) => x.id === v.parentId)?.sources[file]
+    const only = (a: Set<string>, b: Set<string>) => versions.filter((v) => v.origin === 'import' && v.parentId && a.has(v.id) && !b.has(v.id) && files.some((f) => v.sources[f] !== before(v, f)))
+    return { left: only(there, here), back: only(here, there) }
+  }
+
+  /** seen 是答应更新时文件夹里的那一版；之后又改过的，先不写，返回 false。 */
+  writeBack(id: string, versionId: string, seen?: string): Promise<boolean> {
     const e = this.entry(id)
+    return this.alone(e, () => this.overwrite(e, versionId, seen))
+  }
+
+  private async overwrite(e: Entry, versionId: string, seen?: string): Promise<boolean> {
     const { doc, store } = e
-    const { current } = doc
+    const { id } = doc
+    await this.sweepUp(doc, store).catch(() => {})
     for (let left = 5; ; left--) {
       const files = await this.pendingWrites(id, versionId)
       // 要盖掉的内容都存好了，才动用户的文件
-      await this.pullFolder(e, '', files.map((x) => x.file))
-      doc.current = current
+      await this.take(e, '', files.map((x) => x.file), false)
+      if (seen && doc.synced !== seen) return this.commit(e), false
       for (const { was } of files) if (was) await store.put(decode(was))
       await this.keep(e)
       try {
@@ -2059,7 +2300,9 @@ export class Docs extends EventEmitter {
       break
     }
     doc.synced = doc.wrote = versionId
+    e.behind = undefined
     this.commit(e)
+    return true
   }
 
   /** 把一个版本另存为 to，和主文件在同一个目录。原来的文件都不动，给出写了哪几个；to 已经有了时，是用户答应过换掉的。选的就是主文件，等于更新源文件。 */
@@ -2074,10 +2317,10 @@ export class Docs extends EventEmitter {
     const texts = await store.texts(v)
     const changed = (await this.pendingWrites(id, versionId)).map((x) => x.file)
     const files = await copied(texts, main, changed, to, (file) => part(doc, v, file), async (file, text) => {
-      const there = await readFile(at(file)).catch(absent)
+      const there = await this.there(doc, file)
       return !there || there.equals(encode(text))
     })
-    const list: Rewrite[] = await Promise.all(Object.entries(files).map(async ([file, text]) => ({ file: at(file), data: encode(text), was: await readFile(at(file)).catch(absent) })))
+    const list: Rewrite[] = await Promise.all(Object.entries(files).map(async ([file, text]) => ({ file: at(file), data: encode(text), was: await this.there(doc, file) })))
     // 只有编好的文献、没有 .bib 的，新的主文件也要有一份
     const [bbl, own] = [main, to].map((f) => at(f.replace(/\.\w+$/, '.bbl')))
     const refs = Object.keys(texts).some((f) => /\.bib$/i.test(f)) ? null : await readFile(bbl).catch(absent)
@@ -2092,7 +2335,9 @@ export class Docs extends EventEmitter {
 const unsaved = (name: string, err: any) =>
   err instanceof Newer
     ? new Newer(name)
-    : new Error(err.code === 'ENOSPC' ? tr(`Couldn’t save “${name}”: the disk is full`, `无法保存“${name}”：磁盘已满`, `無法儲存「${name}」：磁碟已滿`) : tr(`Couldn’t save “${name}”`, `无法保存“${name}”`, `無法儲存「${name}」`))
+    : err.code === 'ENOSPC'
+      ? full(name)
+      : new Error(tr(`Couldn’t save “${name}”`, `无法保存“${name}”`, `無法儲存「${name}」`))
 
 /** 只比较文字和分段，其余的空白不算。 */
 const paragraphs = (s: string) => s.split(/\n\s*\n/).map(squash).filter(Boolean).join('\n\n')
@@ -2115,8 +2360,25 @@ function byParagraph(was: string, now: string): { offset: number; original: stri
 /** 还没有提交的批注。 */
 const pending = (v: Version) => v.annotations.filter((a) => !a.submitted)
 
+/** 几个版本里的组放到一起：还空着的每一版里都有一份，合成一个；字母重了的换一个。 */
+function pooled(list: Group[]): Group[] {
+  const out: Group[] = []
+  for (const g of list) {
+    const twin = out.find((x) => x.id === g.id)
+    if (twin) twin.notes = [...new Set([...twin.notes, ...g.notes])]
+    else out.push({ ...g, ...(out.some((x) => x.letter === g.letter) && { letter: nextLetter(out) }) })
+  }
+  return out
+}
+
+/** 正看着的原来就是文件夹里的，现在文件夹里是另一版。 */
+const lagging = ({ doc, behind }: Entry) => behind === doc.current && doc.synced !== doc.current
+
 /** 正在修改、编译或再抽。 */
 const working = (v: Version) => v.status === 'writing' || v.status === 'compiling' || v.building || v.changes.some((c) => c.rolling > 0)
+
+/** 还没有选主文件时做的，里面只有从 PDF 里取出来的正文。 */
+export const extracted = (v: Version) => Object.keys(v.sources).join() === PLAIN
 
 /** 连同最近删除的。 */
 const all = (doc: Doc): Version[] => [...doc.versions, ...(doc.trash ?? []).flatMap((t) => t.versions)]

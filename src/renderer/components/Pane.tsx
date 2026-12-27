@@ -11,14 +11,15 @@ import { GAP, flowOf, starts } from '../flow'
 import { gradually, turn } from '../later'
 import { union } from '../aim'
 import { Before, SLOW, awake, leaving, onResize, settle, still, unsettle } from '../motion'
-import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, outline, pdfAt, rectsToRegions, regionsToRects, textOf } from '../pdf'
-import { PLAIN, holding, placed, placedAt } from '../locate'
+import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, Unreadable, openPdf, outline, pdfAt, rectsToRegions, regionsToRects, textOf } from '../pdf'
+import { PLAIN, holding, placed, placedAt, touching } from '../locate'
 import { spelled } from '../../shared/passages'
 import { type Bent, back, down as sink, moved, up as rise } from '../../shared/warp'
 import { type Block, type Mark, addedIn, borrow, cramped, labelsOf, markAt, marked, none, typeset } from '../marks'
 import { pressedAt, useProofs } from '../proof'
 import { LineKey, lineStyle } from './LineKey'
 import { cutOf, fall, fell } from '../sound'
+import { resettle } from '../resettle'
 import { followed, stickAt } from '../sticky'
 import { type Side, attempt, basis, comparable, comparisonOf, drafting, editing, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, reopened, revealChange, set, slidingOf, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
 import { textIn, tidy } from '../told'
@@ -35,12 +36,18 @@ import { type Laid, aimed, arrive, bind, drive, ease, gone, halt, headOf, lone, 
 const TOP = 74
 const SIDE = 28
 
+const unreadable = (err: unknown) => {
+  const { doc } = get()
+  if (!(err instanceof Unreadable) || !doc) throw err
+  throw new Error(err.locked ? tr(`“${doc.name}” is password-protected`, `“${doc.name}”受密码保护`, `「${doc.name}」受密碼保護`) : tr(`Couldn’t show “${doc.name}”`, `无法显示“${doc.name}”`, `無法顯示「${doc.name}」`))
+}
+
 function usePdf(docId: string, sha: string | null): PdfFile | null {
   const [file, setFile] = useState<PdfFile | null>(null)
   useEffect(() => {
     let live = true
     // 打不开时也不再等
-    if (sha) void attempt(openPdf(docId, sha)).then((f) => live && (f ? setFile(f) : set({ shown: docId })))
+    if (sha) void attempt(openPdf(docId, sha).catch(unreadable)).then((f) => live && (f ? setFile(f) : set({ shown: docId })))
     return () => void (live = false)
   }, [docId, sha])
   // 打开过的当场就有，换过去时不空一帧
@@ -788,7 +795,9 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     }
     return null
   }
-  const noted = useMemo(() => (told || pressed.size ? notes.map((x) => ({ ...x, regions: (x.a.kind === 'text' && through(x.regions)) || (told ? (x.a.kind === 'text' ? told.view(x.regions) : told.shift(x.regions)) : x.regions) })) : notes), [told, notes, pressed, outer, growth, sizes])
+  /** 旧稿上写的批注，落在原处重排过的一段里时，那几个字现在的位置。 */
+  const [resettled, setResettled] = useState(new Map<string, Region[]>())
+  const noted = useMemo(() => (told || pressed.size || resettled.size ? notes.map((x) => ({ ...x, regions: resettled.get(x.a.id) ?? ((x.a.kind === 'text' && through(x.regions)) || (told ? (x.a.kind === 'text' ? told.view(x.regions) : told.shift(x.regions)) : x.regions)) })) : notes), [told, notes, pressed, outer, growth, sizes, resettled])
 
   const numbers = useMemo(() => numbersOf(doc, v), [doc, v])
   const names = useMemo(() => groupsOf(doc, v), [doc, v])
@@ -810,6 +819,18 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   const [, setDrawn] = useState(0)
   const bump = useCallback(() => setDrawn((n) => n + 1), [])
   const scroller = useRef<HTMLDivElement>(null)
+  // 重排以后没有那几个字了的，就算在整处修改上
+  const loose = after ? notes.filter(({ a, regions: rs }) => a.kind === 'text' && !a.parentRects && rs.length) : []
+  useLayoutEffect(() => {
+    const out = new Map<string, Region[]>()
+    const own = new Map([...regions].filter(([id]) => marks.get(id)?.blocks.length))
+    if (index) for (const { a, regions: rs } of loose) {
+      const { ids, inside } = touching(regionsToRects(rs), own)
+      const patches = inside ? ids.flatMap((id) => [...scroller.current!.querySelectorAll<HTMLElement>(`.mark[data-change="${id}"] .patch`)]) : []
+      if (patches.length) out.set(a.id, resettle(a.quote, rs, index, patches) ?? ids.flatMap((id) => seated.get(id) ?? []))
+    }
+    setResettled((was) => (JSON.stringify([...was]) === JSON.stringify([...out]) ? was : out))
+  }, [JSON.stringify(loose.map(({ a, regions }) => [a.id, regions])), regions, marks, told, near, index])
   const [box, setBox] = useState({ w: 0, h: 0 })
   useLayoutEffect(() => {
     const el = scroller.current!
@@ -1309,7 +1330,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   const openedAt = opened && drawnAt(opened.id)
   const peeked = fresh || open?.change === peek ? undefined : changes.find((c) => c.id === peek && !swapped(regions.get(c.id)) && c.candidates[c.chosen]?.trim() && (pictured(c) || cramped(setOf(marks.get(c.id)))))
   const peekAt = peeked && drawnAt(peeked.id)
-  const drafted = useMemo(() => (draft ? ((draft.kind === 'text' && through(rectsToRegions(draft.rects))) || (draft.kind === 'text' ? seat : shift)(rectsToRegions(draft.rects))) : []), [draft?.rects, draft?.kind, seat, pressed, growth])
+  const drafted = useMemo(() => (draft ? (resettled.get(draft.id ?? '') ?? ((draft.kind === 'text' && through(rectsToRegions(draft.rects))) || (draft.kind === 'text' ? seat : shift)(rectsToRegions(draft.rects)))) : []), [draft?.id, draft?.rects, draft?.kind, seat, pressed, growth, resettled])
   const formulas = useCallback((n: number) => printed(file!, n, scale, tone), [file, scale, tone])
   const busy = v.status === 'writing' || v.status === 'compiling'
 

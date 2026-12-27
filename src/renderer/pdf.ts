@@ -729,6 +729,13 @@ const opened = new Map<string, PdfFile>()
 /** 已经打开的，不用等。 */
 export const pdfAt = (docId: string, sha: string | null) => opened.get(`${docId}/${sha}`) ?? null
 
+/** PDF 读不懂；locked 是要密码的。 */
+export class Unreadable extends Error {
+  constructor(readonly locked: boolean) {
+    super()
+  }
+}
+
 /** 每页的宽高也一起读出来。 */
 async function load(docId: string, sha: string): Promise<Pick<PdfFile, 'doc' | 'sizes'>> {
   const data = await window.api.readObject(docId, sha)
@@ -740,7 +747,9 @@ async function load(docId: string, sha: string): Promise<Pick<PdfFile, 'doc' | '
     wasmUrl: 'wasm/',
     // 附带字体原名
     fontExtraProperties: true
-  } as any).promise
+  } as any).promise.catch((err) => {
+    throw new Unreadable(err.name === 'PasswordException')
+  })
   const sizes = await Promise.all(
     Array.from({ length: doc.numPages }, async (_, i): Promise<[number, number]> => {
       const { width, height } = (await doc.getPage(i + 1)).getViewport({ scale: 1 })
