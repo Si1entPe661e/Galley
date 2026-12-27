@@ -9,6 +9,7 @@ import { type Tone, colour, useTone } from '../dark'
 import { figureAt, figureOf, pictured, spread, useGrowth } from '../figure'
 import { GAP, flowOf, starts } from '../flow'
 import { gradually, turn } from '../later'
+import { union } from '../aim'
 import { Before, SLOW, awake, leaving, onResize, settle, still, unsettle } from '../motion'
 import { type PdfFile, type Region, type TextIndex, TextLayerBuilder, openPdf, outline, pdfAt, rectsToRegions, regionsToRects, textOf } from '../pdf'
 import { PLAIN, holding, placed, placedAt } from '../locate'
@@ -17,12 +18,13 @@ import { type Bent, back, down as sink, moved, up as rise } from '../../shared/w
 import { type Block, type Mark, addedIn, borrow, cramped, labelsOf, markAt, marked, typeset } from '../marks'
 import { LineKey, lineStyle } from './LineKey'
 import { followed, stickAt } from '../sticky'
-import { type Side, attempt, basis, comparable, comparisonOf, drafting, editing, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, revealChange, set, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
+import { type Side, attempt, basis, comparable, comparisonOf, drafting, editing, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, revealChange, set, slidingOf, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
 import { textIn, tidy } from '../told'
 import { passagesFor } from '../translation'
 import { ChangePanel } from './ChangePanel'
 import { Composer, moveNote } from './Composer'
 import { Peek, Swap } from './Shot'
+import { sweep } from './Selected'
 import { Stickies } from './Sticky'
 import { type Form, ToldText, bentKey, rewritten, useTelling } from './Told'
 import { Who, facesFor } from './Who'
@@ -579,10 +581,10 @@ function caretAt({ clientX: x, clientY: y }: MouseEvent, reach: number, like?: N
 const same = <T,>(x: T) => x
 const VISIBLE: Region['lines'] = []
 
-/** side 是放在哪一侧，view 是看修改前还是修改后；form 是译文放在哪里，native 是译成什么。 */
-export function Pane({ side, split, view = side, form = null, native }: { side: Side; split: boolean; view?: Side; form?: Form | null; native?: string }) {
-  const { doc, comparison, whole, tool, ink, zoom, draft, note: selected, open, hover, reveal, linked, preview: asked } = useApp(
-    useShallow((s) => ({ doc: s.doc!, comparison: comparisonOf(s), whole: !!s.compare?.whole, tool: s.tool, ink: s.settings?.ink ?? 'yellow', zoom: s.zoom, draft: s.draft, note: s.draft ? s.draft.id : s.note, open: s.open, hover: s.hover, reveal: s.reveal, linked: s.linked, preview: s.preview }))
+/** side 是放在哪一侧，view 是看修改前还是修改后；form 是译文放在哪里，into 是译成什么。 */
+export function Pane({ side, split, view = side, form = null, into }: { side: Side; split: boolean; view?: Side; form?: Form | null; into?: string | null }) {
+  const { doc, comparison, whole, tool: brush, sliding, ink, zoom, draft, note: selected, open, hover, reveal, linked, preview: asked } = useApp(
+    useShallow((s) => ({ doc: s.doc!, comparison: comparisonOf(s), whole: !!s.compare?.whole, tool: s.tool, sliding: slidingOf(s), ink: s.settings?.ink ?? 'yellow', zoom: s.zoom, draft: s.draft, note: s.draft ? s.draft.id : s.note, open: s.open, hover: s.hover, reveal: s.reveal, linked: s.linked, preview: s.preview }))
   )
   const current = versionOf(doc)!
   const compare = comparable(doc, current)
@@ -715,7 +717,7 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
   /** 改长了的文字按原来的大小排，后面的往下移；都算好了才让，页面只动一次。 */
   const longer = after && form !== 'only' && located && changes.every((c) => !regions.get(c.id)?.length || marks.has(c.id)) ? changes.flatMap((c) => (outer.has(c.id) || covered(c) ? [] : (marks.get(c.id)?.opened ?? []))) : []
   const rooms = useMemo(() => (longer.length ? [...growth, ...longer.map((o) => o.room)] : growth), [growth, longer.map(({ room: { region, need, turn } }) => `${region.page} ${region.lines[0].y0} ${need} ${turn?.x}`).join()])
-  const told = useTelling(file, form, native, rewrites, located, solid, near, rooms)
+  const told = useTelling(file, form, into ?? undefined, rewrites, located, solid, near, rooms)
   /** 这一处的文字怎样排。 */
   const setOf = (m?: Mark) => (m?.opened && told?.bent && longer.includes(m.opened) ? m.opened.blocks : (m?.blocks ?? []))
   /** 换上的图，第 k 块下面让出了多少地方。 */
@@ -939,6 +941,9 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
   }
 
   const canAnnotate = v.status === 'ready' && !comparing
+  // 滑动翻译时，框选照样框，别的都只是选中文字
+  const tool = sliding && brush !== 'area' ? 'select' : brush
+  const canFrame = tool === 'area' && (canAnnotate || sliding)
   const start = useRef<{ page: number; x: number; y: number } | null>(null)
   const [lasso, setLasso] = useState<Rect | null>(null)
   const press = useRef({ x: 0, y: 0 })
@@ -959,7 +964,9 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
     // 从译文选起的只选译文，从原文选起的只选原文
     if (told) scroller.current!.dataset.from = (e.target as HTMLElement).closest('.told') ? 'told' : 'page'
     else delete scroller.current!.dataset.from
-    if (tool === 'area' && canAnnotate) {
+    if (canFrame) {
+      // 框的是另一块，先前选着的不算
+      if (sliding) getSelection()?.removeAllRanges()
       start.current = locate(e)
       if (start.current) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
       e.preventDefault()
@@ -1024,6 +1031,12 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
       const r = lasso
       setLasso(null)
       if (r && file && r.w * file.sizes[r.page - 1][0] > 8 && r.h * file.sizes[r.page - 1][1] > 6) {
+        if (sliding) {
+          const { x, y } = press.current
+          const at = union([{ left: x, right: x, top: y, bottom: y }, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }])
+          void file.index.then((index) => sweep(index.textIn(r), at))
+          return
+        }
         void file.index.then((index) => set({ draft: { id: null, side, kind: 'area', ...penNow(), pen: 'highlight', quote: index.textIn(r), rects: [r], comment: '' }, open: null, note: null }))
         return
       }
@@ -1216,7 +1229,7 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
   return (
     <div
       ref={scroller}
-      className={`pane ${(tool === 'area' || tool === 'note') && canAnnotate ? 'area' : ''} ${busy ? 'busy' : ''} ${late ? 'late' : ''}`}
+      className={`pane ${canFrame || (tool === 'note' && canAnnotate) ? 'area' : ''} ${busy ? 'busy' : ''} ${late ? 'late' : ''}`}
       data-side={side}
       data-ink={ink}
       data-scale={scale}
@@ -1266,7 +1279,7 @@ export function Pane({ side, split, view = side, form = null, native }: { side: 
                           </div>
                         )
                       })}
-                    {told && native && <div ref={awake} className="tolds" style={tints}><ToldText told={told} page={n} scale={scale} size={size} language={native} paint={formulas} /></div>}
+                    {told && into && <div ref={awake} className="tolds" style={tints}><ToldText told={told} page={n} scale={scale} size={size} language={into} paint={formulas} /></div>}
                     <svg className="notes" viewBox={`0 0 ${size[0]} ${size[1]}`}>
                       {noted.map(({ a, regions: rs }) => a.kind !== 'note' && (
                         <Highlight key={a.id} regions={rs} page={n} size={size} on={a.id === selected && !grouping} out={leftOut(a)} soft={a.submitted || changes.length > 0} area={a.kind === 'area'} {...(draft?.id === a.id ? draft : { pen: a.pen, ink: a.ink })} />

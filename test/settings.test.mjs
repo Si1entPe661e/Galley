@@ -2,25 +2,20 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, ready, reopen, slow } from './driver.mjs'
+import { choose as menu, launch, ready, reopen, slow } from './driver.mjs'
 
 const names = (page) => page.locator('.tree .name').allInnerTexts()
 const rows = (page, n) => page.waitForFunction((n) => document.querySelectorAll('.tree li').length === n, n)
 const settings = (ui) => JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8'))
 const tab = (page, name) => page.getByRole('tab', { name, exact: true }).click()
 
-/** 拦下系统菜单和对话框：记下菜单内容，点 pick 指定的一项；对话框按 answer 回答。 */
+/** 拦下对话框，按 answer 回答。 */
 const stub = (ui) =>
-  ui.app.evaluate(({ Menu, dialog }) => {
+  ui.app.evaluate(({ dialog }) => {
     globalThis.asked = []
     globalThis.answer = 1
     dialog.showMessageBox = async (_w, o) => (globalThis.asked.push(o.message), { response: globalThis.answer })
     dialog.showOpenDialog = async () => (globalThis.folder ? { canceled: false, filePaths: [globalThis.folder] } : { canceled: true, filePaths: [] })
-    Menu.prototype.popup = function ({ callback }) {
-      globalThis.shown = this.items.filter((i) => i.label).map((i) => [i.label, i.accelerator, i.enabled])
-      this.items.find((i) => i.label === globalThis.pick)?.click()
-      callback()
-    }
   })
 const tell = (ui, values) => ui.app.evaluate((_e, values) => void Object.assign(globalThis, values), values)
 const heard = (ui, key) => ui.app.evaluate((_e, key) => globalThis[key], key)
@@ -45,18 +40,16 @@ test('删除版本先确认，能从最近删除恢复；菜单里写着快捷�
     await ready(page, 2)
     const v2 = page.locator('.tree li', { hasText: '版本 2' })
 
-    await v2.click({ button: 'right' })
-    await until(() => heard(ui, 'shown'))
-    assert.deepEqual(await heard(ui, 'shown'), [
-      ['重命名', 'Alt+Cmd+Return', true],
-      ['导出 PDF…', 'Shift+Cmd+E', true],
-      ['更新源文件…', 'Cmd+S', true],
-      ['删除', 'Alt+Cmd+Backspace', true]
+    const all = await menu(page, () => v2.click({ button: 'right' }))
+    assert.deepEqual(all.map((i) => [i.label, i.keys, i.off]), [
+      ['重命名', '⌥⌘↩', false],
+      ['导出 PDF…', '⇧⌘E', false],
+      ['更新源文件…', '⌘S', false],
+      ['删除', '⌥⌘⌫', false]
     ])
 
     // 取消时什么也不变
-    await tell(ui, { pick: '删除' })
-    await v2.click({ button: 'right' })
+    await menu(page, () => v2.click({ button: 'right' }), '删除')
     await until(async () => (await heard(ui, 'asked')).length === 1)
     assert.deepEqual(await heard(ui, 'asked'), ['删除「版本 2」？'])
     await page.waitForTimeout(200)
@@ -367,6 +360,72 @@ test('停在写着字的按钮上，说的是它做什么，不重复它的名�
     const of = (text) => said.find((x) => x[0] === text)?.[1]
     assert.equal(of('Submit & Advance'), 'Codex makes the edits in a new version')
     assert.equal(of('Group'), 'Give several comments one instruction')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('提示词：自带的整份都看得到，能改、能恢复；下一次发给 Codex 的就是改过的', { timeout: 90000 * slow }, async () => {
+  const ui = await launch()
+  const { page } = ui
+  const field = page.locator('.prompts textarea')
+  const footer = page.locator('.prompts footer button')
+  const show = async (name) => {
+    await page.locator('.prompts').getByRole('radio', { name, exact: true }).click()
+    await page.waitForFunction((name) => document.querySelector('.prompts textarea').getAttribute('aria-label') === name, name)
+  }
+  const lines = (f) => readFileSync(join(ui.base, 'data', f), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  const close = async () => {
+    await page.keyboard.press('Escape')
+    await page.locator('.settings').waitFor({ state: 'detached' })
+  }
+  try {
+    await press(ui, 'Cmd+,')
+    await tab(page, '提示词')
+    assert.deepEqual(await page.locator('.prompts').getByRole('radio').allInnerTexts(), ['修改', '再抽', '长论文', '合并', '翻译', 'Chat'])
+    const whole = await field.inputValue()
+    assert.match(whole, /^You revise manuscripts[^]*\nReplies\n[^]*do not write replies\.$/)
+    assert.equal(await footer.count(), 0)
+
+    // 连着改两份，都存得下
+    await field.fill('只改语法')
+    await show('再抽')
+    assert.match(await field.inputValue(), /^Write \{count\} new/)
+    await field.fill('Write  new ones')
+    await field.evaluate((el) => el.setSelectionRange(6, 6))
+    await footer.filter({ hasText: '{count}' }).click()
+    assert.equal(await field.inputValue(), 'Write {count} new ones')
+    await show('修改')
+    assert.equal(await field.inputValue(), '只改语法')
+    await close()
+    await until(() => settings(ui).revisePrompt === '只改语法' && settings(ui).rerollPrompt === 'Write {count} new ones')
+
+    await ui.note('Airports are important', 'for cities.', '简洁')
+    await press(ui, 'Cmd+Return')
+    await ready(page, 2)
+    assert.match(lines('rules.jsonl').at(-1), /^只改语法\n\nAnswer with a single JSON object[^]*"original" is copied/)
+    await page.evaluate(async () => {
+      const [root] = (await window.api.getSettings()).recents
+      const doc = await window.api.openDoc(root + '/main.pdf')
+      const v = doc.versions.at(-1)
+      await window.api.reroll(doc.id, v.id, v.changes[0].id, 2, '')
+    })
+    assert.match(lines('asked.jsonl').at(-1)[0].text, /\n\nWrite 2 new ones$/)
+
+    await press(ui, 'Cmd+,')
+    await tab(page, '提示词')
+    await footer.filter({ hasText: '恢复默认' }).click()
+    assert.equal(await field.inputValue(), whole)
+    assert.equal(await footer.count(), 0)
+    // 清空也是恢复
+    await show('再抽')
+    await field.fill('')
+    await show('修改')
+    await show('再抽')
+    assert.match(await field.inputValue(), /^Write \{count\} new replacement/)
+    await close()
+    await until(() => !('revisePrompt' in settings(ui)) && !('rerollPrompt' in settings(ui)))
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()

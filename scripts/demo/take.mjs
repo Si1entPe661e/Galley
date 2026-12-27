@@ -207,7 +207,6 @@ export async function take(dir, scheme, paper) {
   /** 第一页上每行字的上下边。 */
   const lines = () => page.locator('.pane .page').first().locator('.textLayer span').evaluateAll((all) => all.filter((s) => s.textContent.trim()).map((s) => [s.getBoundingClientRect().top, s.getBoundingClientRect().bottom]))
   const was = await lines()
-  await app.evaluate(({ Menu }) => (Menu.prototype.popup = function ({ callback } = {}) { this.items.filter((x) => x.type !== 'separator')[1].click(); callback?.() }))
   const opened = {}
   for (const [native, label] of Object.entries(TONGUES)) {
     await press('.account')
@@ -215,7 +214,10 @@ export async function take(dir, scheme, paper) {
     await page.getByLabel('Native language').selectOption({ label })
     await page.keyboard.press('Escape')
     await page.locator('.settings').waitFor({ state: 'detached' })
-    if (native === 'zh') await press('.toolbar .translate')
+    if (native === 'zh') {
+      await press('.toolbar .translate')
+      await press('.menu > [role=menuitemradio] >> nth=1')
+    }
     await page.waitForFunction((l) => { const all = [...document.querySelectorAll('.page:first-child .told:not(.bench)')]; return all.length > 6 && all.every((e) => e.lang.startsWith(l) && !e.matches('.waiting')) }, native)
     await page.waitForTimeout(700)
     await page.screenshot({ path: join(dir, `${native}.png`) })

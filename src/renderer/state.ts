@@ -4,6 +4,8 @@ import { beside, numbered, series, shown, tr } from '../shared/i18n'
 import { lineage } from '../shared/merge'
 import { entire, stepsOf } from '../shared/steps'
 import { type Row, called, keyOf, rounds, rowsOf } from '../shared/tree'
+import type { Box } from './aim'
+import { ownTongue, targetOf } from '../shared/language'
 import { relaid } from '../shared/looks'
 import { groupName, inOrder, openGroups } from '../shared/notes'
 import { type Annotation, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Compared, type Deletion, type Doc, type Folder, type Group, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Reading, type Rect, type Settings, type Update, type Version } from '../shared/types'
@@ -20,12 +22,28 @@ export type Side = 'old' | 'new'
 export type Tool = 'select' | Pen | 'area' | 'note'
 
 /** 设置里的各页。 */
-export type SettingsPage = 'general' | 'appearance' | 'codex' | 'paper' | 'deleted' | 'storage' | 'logs'
+export type SettingsPage = 'general' | 'appearance' | 'codex' | 'prompts' | 'paper' | 'deleted' | 'storage' | 'logs'
 
 /** 底部弹出的提示，可以带一个按钮。 */
 export interface Toast {
   text: string
   action?: { label: string; run: () => void }
+}
+
+/** 划出来要译的一段，和它在窗口里的位置。 */
+export interface Swept {
+  text: string
+  /** 连同前后的文字。 */
+  around: string
+  /** 是哪种语言，看不出来时为空字。 */
+  tongue: string
+  whole: Box
+  /** 按钮和译文靠着哪里：左右是最后一行的。 */
+  at: Box
+  /** 滑动翻译划的，直接译。 */
+  slid?: boolean
+  /** 用框选框的。 */
+  framed?: boolean
 }
 
 export interface Draft {
@@ -67,7 +85,7 @@ export interface Compare {
   whole?: string
 }
 
-interface State {
+export interface State {
   folder: Folder | null
   /** 点了还没到的那一处：文件、文件夹的路径，或版本列表里的一行。界面先动起来，内容在后台读。 */
   going: { kind: 'pdf' | 'folder' | 'version'; to: string } | null
@@ -94,9 +112,17 @@ interface State {
   preview: boolean
   /** 译文放在哪里；没有打开翻译时为空。 */
   reading: Reading | null
-  /** 不是用母语写的那一篇；没有选母语时为空。 */
-  foreign: string | null
+  /** 打开翻译时看的是用自己的语言写的论文。 */
+  outward: boolean
+  /** doc 这一篇是用哪种语言写的，看不出来时 language 为空字；还没有看时为 null。 */
+  tongue: { doc: string; language: string } | null
   tool: Tool
+  /** 滑动翻译：用哪个工具划过去都是译出来看，不标。 */
+  sliding: boolean
+  /** 刚框出来要译的文字。 */
+  swept: Swept | null
+  /** 按住 ⌘，正在显示各个按钮的快捷键。 */
+  hinting: boolean
   zoom: number | 'fit'
   /** 对照时两侧一起滚动。 */
   linked: boolean
@@ -146,8 +172,12 @@ export const useApp = create<State>(() => ({
   mode: 'old',
   preview: false,
   reading: null,
-  foreign: null,
+  outward: false,
+  tongue: null,
   tool: 'highlight',
+  sliding: false,
+  swept: null,
+  hinting: false,
   zoom: 'fit',
   linked: true,
   sidebar: true,
@@ -223,6 +253,9 @@ export const attempt = async <T>(p: Promise<T>): Promise<T | undefined> => {
     toast(e instanceof Error ? e.message.replace(/^Error invoking.*?: /, '') : String(e))
   }
 }
+
+/** 正在滑动翻译。比较时没有工具条，也就没有它。 */
+export const slidingOf = (s: State) => s.sliding && !comparisonOf(s)
 
 const isPen = (t: Tool): t is Pen => t !== 'select' && t !== 'area' && t !== 'note'
 const remember = (patch: Partial<Settings>) => void attempt(window.api.setSettings(patch)).then((settings) => settings && set({ settings }))
@@ -304,9 +337,36 @@ export function modeOf({ doc, mode }: Pick<State, 'doc' | 'mode'>): Mode {
   return !comparable(doc, v) ? 'new' : viewable(v) ? mode : 'old'
 }
 
-/** 译文现在放在哪里。两边已经是两个版本时没有地方放在旁边，放到每段下面。 */
-export function readingOf(s: Pick<State, 'doc' | 'mode' | 'reading' | 'foreign' | 'settings'>): Reading | null {
-  if (!s.reading || !s.doc || s.foreign !== s.doc.id || !s.settings?.native) return null
+/** 这篇是用哪种语言写的，看不出来时为空字；还没有看时为 null。 */
+export const writtenIn = (s: Pick<State, 'doc' | 'tongue'>): string | null => (s.doc && s.tongue?.doc === s.doc.id ? s.tongue.language : null)
+
+/** 这篇译成哪种语言；得先问的、还没有看是用什么写的，为 null。 */
+export function intoOf(s: Pick<State, 'doc' | 'tongue' | 'settings'>): string | null {
+  const from = writtenIn(s)
+  return from === null || !s.settings ? null : targetOf(from, s.settings)
+}
+
+/** 记下 from 写的译成哪种，以后的论文也照这样。 */
+export function aim(from: string, into: string) {
+  const settings = get().settings!
+  const targets = { ...settings.targets, [from]: into }
+  set({ settings: { ...settings, targets } })
+  remember({ targets })
+}
+
+/** 问 from 写的译成哪种；没有选时为空。 */
+export async function askInto(from: string): Promise<string | null> {
+  const picked = await window.api.readingMenu(null, null, from)
+  if (!picked || typeof picked === 'string') return null
+  aim(from, picked.into)
+  return picked.into
+}
+
+const outward = (s: Pick<State, 'doc' | 'tongue' | 'settings'>) => writtenIn(s) === ownTongue(s.settings!)
+
+/** 译文现在放在哪里。两边已经是两个版本时没有地方放在旁边，放到每段下面。读外文时打开的翻译，换到用自己的语言写的论文不跟着译，反过来也是。 */
+export function readingOf(s: Pick<State, 'doc' | 'mode' | 'reading' | 'outward' | 'tongue' | 'settings'>): Reading | null {
+  if (!s.reading || !intoOf(s) || outward(s) !== s.outward) return null
   return s.reading === 'beside' && modeOf(s) === 'split' ? 'below' : s.reading
 }
 
@@ -320,10 +380,16 @@ export const contentOf = (side: Side): Side => {
 export function read(form: Reading | null) {
   const s = get()
   // 对照两版时退成了别的一种，再选原来那种也算换
-  if (!s.settings?.native || (form === s.reading && form === readingOf(s))) return
+  if (!s.settings || (form === s.reading && form === readingOf(s))) return
   void drafting.commit()
-  set({ reading: form, open: null, draft: null, ...(form === 'beside' && modeOf(s) === 'split' && { mode: 'new' as Mode }) })
+  set({ reading: form, outward: outward(s), open: null, draft: null, ...(form === 'beside' && modeOf(s) === 'split' && { mode: 'new' as Mode }) })
   if (form && form !== s.settings.reading) remember({ reading: form })
+}
+
+/** 换成译成 into；没有在看译文的，打开上次用的那种。 */
+export function readInto(into: string) {
+  aim(get().tongue!.language, into)
+  if (!readingOf(get())) read(get().settings!.reading ?? 'below')
 }
 
 /** 在原文和上次用的译文之间来回。 */

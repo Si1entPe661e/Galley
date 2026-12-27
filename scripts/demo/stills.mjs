@@ -57,8 +57,9 @@ export async function shoot(dir, paper) {
   await page.keyboard.press('Escape')
   // 译文放在旁边
   const translate = async (item) => {
-    await ui.app.evaluate(({ Menu }, i) => (Menu.prototype.popup = function ({ callback } = {}) { this.items.filter((x) => x.type !== 'separator')[i].click(); callback?.() }), item)
     await page.locator('.toolbar .translate').click()
+    await page.locator('.menu > [role=menuitemradio]').nth(item).click()
+    await page.locator('.menus').waitFor({ state: 'detached' })
   }
   await page.locator('[aria-label="Hide Inspector"]').click()
   await translate(3)

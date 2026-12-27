@@ -10,9 +10,9 @@ import type { Annotation, Change, Doc, Progress, Version } from '../../shared/ty
 import { LAYOUT, attempt, changed, closeChat, comparable, comparisonOf, covered, get, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, scopesOf, set, startGroup, stayable, stepsIn, submit, tipOf, toggleGrouped, tintOf, useApp, versionOf, wholeName } from '../state'
 import { type Title, useTitles } from '../captions'
 import { Icon } from '../icon'
+import { Before, awake, grow, leaving, still } from '../motion'
 import { legible } from '../marks'
 import { SPECIAL, tidied } from '../spelling'
-import { awake, leaving, still } from '../motion'
 import { PLAIN, defines, partsOf } from '../../shared/looks'
 import { Grip } from './Grip'
 import { GroupBody, Grouping, Groups } from './Groups'
@@ -37,6 +37,8 @@ export function Inspector() {
   const clashes = v.status === 'conflict' ? v.changes.filter((c) => c.conflict).length : 0
   // 针对全文的，改好一处就列出一处
   const growing = partway(v) && !v.request.length
+  const dock = useRef<HTMLDivElement>(null)
+  const card = useCallback((e: HTMLDivElement | null) => ((dock.current = e), leaving(e)), [])
   const comments = `${tr('Comments', '批注', '註解')}${pending.length ? ` ${pending.length}` : ''}`
   const view = comparing || clashes || growing ? 'changes' : !compare ? 'notes' : v.status !== 'ready' ? 'request' : tab
   return (
@@ -57,7 +59,7 @@ export function Inspector() {
         )}
         <span className="space" />
         {!comparing && <Past />}
-        <IconButton icon="sidebar.right" label={tr('Hide Inspector', '隐藏检查器', '隱藏檢閱器')} onClick={() => set({ inspector: false })} />
+        <IconButton command="inspector" icon="sidebar.right" label={tr('Hide Inspector', '隐藏检查器', '隱藏檢閱器')} onClick={() => set({ inspector: false })} />
       </div>
       {comparing && <Legend />}
       {view === 'changes' && v.status === 'ready' && !comparing && <Scope />}
@@ -93,15 +95,21 @@ export function Inspector() {
           </div>
         </div>
       )}
-      {view === 'notes' && grouping && <Grouping group={grouping} pending={pending} />}
-      {view === 'notes' && !grouping && (
-        <div ref={leaving} className="dock unroll">
-          <Groups doc={doc} v={v} groups={openGroups(v)} numbers={numbers} />
-          <GrowText mention value={overall} placeholder={tr('Overall instructions', '整体要求', '整體要求')} onChange={(s) => set({ overall: s })} />
-          <div className="actions">
-            <button className="pill sort" aria-label={tr('Group', '分组', '群組')} title={tr('Give several comments one instruction', '给几条批注写一条共同的要求', '為幾則註解寫一條共同的要求')} onClick={() => startGroup()}><Icon name="rectangle.stack" size={0.84} /><span>{tr('Group', '分组', '群組')}</span></button>
-            <Submit disabled={!pending.length && !overall.trim() && !writing} />
-          </div>
+      {view === 'notes' && (
+        <div ref={card} className="dock unroll">
+          <Before on={`${!!grouping}`} measure={() => dock.current!.offsetHeight} play={(h) => grow(dock.current!, h)} />
+          {grouping ? (
+            <Grouping group={grouping} pending={pending} />
+          ) : (
+            <div className="face">
+              <Groups doc={doc} v={v} groups={openGroups(v)} numbers={numbers} />
+              <GrowText mention value={overall} placeholder={tr('Overall instructions', '整体要求', '整體要求')} onChange={(s) => set({ overall: s })} />
+              <div className="actions">
+                <button className="pill sort" aria-label={tr('Group', '分组', '群組')} title={tr('Give several comments one instruction', '给几条批注写一条共同的要求', '為幾則註解寫一條共同的要求')} onClick={() => startGroup()}><Icon name="rectangle.stack" size={0.84} /><span>{tr('Group', '分组', '群組')}</span></button>
+                <Submit disabled={!pending.length && !overall.trim() && !writing} />
+              </div>
+            </div>
+          )}
         </div>
       )}
       <Grip edge="left" label={tr('Inspector width', '检查器宽度', '檢閱器寬度')} size={() => get().settings?.layout?.inspector ?? LAYOUT.inspector} range={() => [252, Math.min(640, innerWidth * 0.4)]} onSize={(inspector) => ({ inspector })} />
@@ -117,7 +125,7 @@ function Submit({ disabled }: { disabled: boolean }) {
   const hint = (stay: boolean) => (stay ? tr('Codex edits this version in place', 'Codex 直接改这个版本', 'Codex 直接改這個版本') : tr('Codex makes the edits in a new version', 'Codex 改好以后另存为新版本', 'Codex 改好以後另存成新版本'))
   return (
     <>
-      <button className="primary" disabled={disabled} title={hint(stay)} onClick={() => void submit(stay)}>{tr<ReactNode>(<>Submit<span className="rest"> & {stay ? 'Stay' : 'Advance'}</span></>, say(stay), say(stay))}</button>
+      <button className="primary" data-command="submit" disabled={disabled} title={hint(stay)} onClick={() => void submit(stay)}>{tr<ReactNode>(<>Submit<span className="rest"> & {stay ? 'Stay' : 'Advance'}</span></>, say(stay), say(stay))}</button>
       {stays && <button className="pill" disabled={disabled} aria-label={say(!stay)} title={hint(!stay)} onClick={() => void submit(!stay)}>{stay ? tr('Advance', '推进', '推進') : tr('Stay', '留在本版', '留在本版')}</button>}
     </>
   )

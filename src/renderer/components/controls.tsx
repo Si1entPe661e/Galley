@@ -1,6 +1,8 @@
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { locale, tr } from '../../shared/i18n'
+import type { CommandName } from '../../shared/shortcuts'
 import { Icon, type SymbolName } from '../icon'
+import { anchor, ask } from './Menu'
 import { useMention } from './Mention'
 
 /** 名字没有显示全时，停在上面看得到全名；显示全了就不再重复。 */
@@ -19,10 +21,13 @@ export function IconButton(p: {
   active?: boolean
   size?: number
   className?: string
+  /** 按住 ⌘ 时，旁边显示这个命令的快捷键。 */
+  command?: CommandName
 }) {
   return (
     <button
       className={`icon-button ${p.className ?? ''}`}
+      data-command={p.command}
       aria-label={p.label}
       title={p.label}
       aria-pressed={p.active}
@@ -36,7 +41,7 @@ export function IconButton(p: {
 
 export function Segmented<T extends string>(p: {
   value: T
-  options: { value: T; label: ReactNode; disabled?: boolean; name?: string; hint?: string }[]
+  options: { value: T; label: ReactNode; disabled?: boolean; name?: string; hint?: string; command?: CommandName }[]
   onChange: (v: T) => void
   label: string
 }) {
@@ -67,6 +72,7 @@ export function Segmented<T extends string>(p: {
       {p.options.map((o) => (
         <button
           key={o.value}
+          data-command={o.command}
           role="radio"
           aria-checked={o.value === p.value}
           aria-label={o.name}
@@ -86,7 +92,7 @@ export function Stepper(p: { value: number; onChange: (n: number) => void; min?:
   const { min = 1, max = 8 } = p
   return (
     <div className="stepper" role="group" aria-label={tr('Number of options', '方案数', '方案數')} title={tr('Number of options', '方案数', '方案數')}>
-      <Icon name="dice" size={0.78} />
+      <Icon name="dice" size={0.72} />
       <button aria-label={tr('Fewer', '减少', '減少')} disabled={p.value <= min} onMouseDown={(e) => e.preventDefault()} onClick={() => p.onChange(p.value - 1)}>
         <Icon name="minus" size={0.62} />
       </button>
@@ -105,12 +111,43 @@ export const Row = ({ label, title, children }: { label: string; title?: string;
   </div>
 )
 
-export const Select = (p: { label?: string; value: string; onChange: (v: string) => void; children: ReactNode }) => (
-  <label className="select">
-    <select aria-label={p.label} value={p.value} onChange={(e) => p.onChange(e.target.value)}>{p.children}</select>
-    <Icon name="chevron.up.chevron.down" size={0.58} />
-  </label>
+export const Switch = (p: { label: string; on: boolean; onChange: (on: boolean) => void }) => (
+  <button className="switch" role="switch" aria-checked={p.on} aria-label={p.label} onClick={() => p.onChange(!p.on)}><i /></button>
 )
+
+/** 选一项。展开的那一层也画在窗口里，和菜单一样，鼠标走开就收起。 */
+export function Select(p: { label?: string; value: string; onChange: (v: string) => void; children: ReactNode }) {
+  const el = useRef<HTMLSelectElement>(null)
+  const open = async (keyed: boolean) => {
+    el.current!.focus()
+    anchor(el.current!.parentElement, keyed)
+    const all = [...el.current!.options]
+    const [i] = (await ask(all.map((o) => ({ label: o.label, on: o.selected, off: o.disabled })))) ?? []
+    if (i !== undefined && all[i].value !== p.value) p.onChange(all[i].value)
+  }
+  return (
+    <label className="select">
+      <select
+        ref={el}
+        aria-label={p.label}
+        value={p.value}
+        onChange={(e) => p.onChange(e.target.value)}
+        onMouseDown={(e) => {
+          e.preventDefault()
+          if (!e.button) void open(false)
+        }}
+        onKeyDown={(e) => {
+          if (![' ', 'Enter', 'ArrowUp', 'ArrowDown'].includes(e.key)) return
+          e.preventDefault()
+          void open(true)
+        }}
+      >
+        {p.children}
+      </select>
+      <Icon name="chevron.up.chevron.down" size={0.58} />
+    </label>
+  )
+}
 
 /** 一行文字。离开、按回车或关掉面板时才算改好；清空了就还是原来的。 */
 export function TextField({ value, label, onChange }: { value: string; label: string; onChange: (s: string) => void }) {

@@ -1,14 +1,23 @@
+import { createHash } from 'node:crypto'
 import { appendFile, mkdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { NATIVES } from '../shared/i18n'
+import { languageOf } from '../shared/language'
 import { partial } from '../shared/partial'
 import { SLOT } from '../shared/passages'
+import { promptOf } from '../shared/prompts'
 import type { Passaged, Translated } from '../shared/types'
 import type { Codex } from './codex'
-import { TRANSLATE, TRANSLATE_SCHEMA, TRANSLATE_TEXT, TRANSLATE_TEXT_SCHEMA, translatePrompt, translateTextPrompt } from './prompt'
+import { TRANSLATE_SCHEMA, TRANSLATE_TEXT_SCHEMA, translatePrompt, translateTextPrompt } from './prompt'
 
 const slots = (s: string) => [...new Set(s.match(SLOT))].sort().join()
 const named = (language: string) => NATIVES[language]?.[1] ?? language
+/** 填好两种语言的提示词。原文是哪种，前一段看不出来就看后一段；中文不分简体与繁体。 */
+const fill = (translatePrompt: string, target: string, ...texts: string[]) => {
+  const language = texts.reduce<string | null>((l, t) => l ?? languageOf(t.replace(SLOT, ' ')), null)
+  const source = language === 'zh' ? 'Chinese' : language ? named(language) : 'the language it is written in'
+  return promptOf({ translatePrompt }, 'translatePrompt', { 'source language': source, 'target language': named(target) })
+}
 
 interface Job {
   sentences: string[]
@@ -16,19 +25,28 @@ interface Job {
   terms: string[][]
 }
 
-/** 译文按句存在应用数据里，换一个版本时没有改动的句子不用再译。 */
+interface Choice {
+  model: string | null
+  effort: string | null
+  /** 用户改过的提示词；没有时用自带的。 */
+  prompt?: string
+}
+
+/** 译文按句存在应用数据里，换一个版本时没有改动的句子不用再译；提示词不同的分开存，改回来还能用。 */
 export class Translator {
   private known = new Map<string, Promise<Map<string, string>>>()
   private texts = new Map<string, string>()
 
-  constructor(private codex: Codex, private dir: string, private choose: () => { model: string | null; effort: string | null }, private send: (t: Translated) => void) {}
+  constructor(private codex: Codex, private dir: string, private choose: () => Choice, private send: (t: Translated) => void) {}
 
-  private file = (language: string) => join(this.dir, `${language}.jsonl`)
+  private file = (language: string, prompt: string) => join(this.dir, `${language}${prompt && `-${createHash('sha256').update(prompt).digest('hex').slice(0, 12)}`}.jsonl`)
+  private prompt = () => this.choose().prompt?.trim() ?? ''
 
-  private load(language: string): Promise<Map<string, string>> {
-    let p = this.known.get(language)
+  private load(language: string, prompt: string): Promise<Map<string, string>> {
+    const file = this.file(language, prompt)
+    let p = this.known.get(file)
     if (!p) {
-      p = readFile(this.file(language), 'utf8').catch(() => '').then((text) => {
+      p = readFile(file, 'utf8').catch(() => '').then((text) => {
         const map = new Map<string, string>()
         for (const line of text.split('\n'))
           try {
@@ -37,7 +55,7 @@ export class Translator {
           } catch {}
         return map
       })
-      this.known.set(language, p)
+      this.known.set(file, p)
     }
     return p
   }
@@ -50,7 +68,8 @@ export class Translator {
   }
 
   async translate(language: string, passages: Passaged[]): Promise<void> {
-    const known = await this.load(language)
+    const prompt = this.prompt()
+    const known = await this.load(language, prompt)
     const ready = new Map<string, string>()
     const jobs: Job[] = []
     for (const p of passages) {
@@ -58,18 +77,18 @@ export class Translator {
       const ask = p.ask.filter((i) => !known.has(p.sentences[i]))
       if (ask.length) jobs.push({ ...p, ask })
     }
-    if (ready.size) this.send({ language, pairs: [...ready] })
-    if (jobs.length) await this.batch(language, jobs, known)
+    if (ready.size) this.send({ language, prompt, pairs: [...ready] })
+    if (jobs.length) await this.batch(language, prompt, jobs, known)
   }
 
   /** first 是上一次译了、公式却对不上的；给出时是第二次。 */
-  private async batch(language: string, jobs: Job[], known: Map<string, string>, first?: Map<string, string>): Promise<void> {
+  private async batch(language: string, prompt: string, jobs: Job[], known: Map<string, string>, first?: Map<string, string>): Promise<void> {
     const wanted = jobs.flatMap((j) => j.ask.map((i) => j.sentences[i]))
     const done = new Set<number>()
     const wrong = new Map<string, string>()
     const give = (pairs: [string, string][]) => {
       for (const [source, text] of pairs) known.set(source, text)
-      if (pairs.length) this.send({ language, pairs })
+      if (pairs.length) this.send({ language, prompt, pairs })
     }
     const take = async (list: unknown, whole: boolean) => {
       if (!Array.isArray(list)) return
@@ -92,29 +111,30 @@ export class Translator {
       give(pairs)
       if (!kept.length) return
       // 记不下来也照样看，下次再译
-      await mkdir(this.dir, { recursive: true }).then(() => appendFile(this.file(language), kept.map((p) => `${JSON.stringify(p)}\n`).join(''))).catch(() => {})
+      await mkdir(this.dir, { recursive: true }).then(() => appendFile(this.file(language, prompt), kept.map((p) => `${JSON.stringify(p)}\n`).join(''))).catch(() => {})
     }
     // 刚启动时还不知道有哪些模型，等连上再选
     await this.codex.start()
     const { model, effort } = this.choose()
-    const thread = await this.codex.thread(model, TRANSLATE(named(language)))
+    const thread = await this.codex.thread(model, fill(prompt, language, wanted.join(' '), jobs.flatMap((j) => j.sentences).join(' ')))
     const reply = await this.codex.ask<{ sentences: unknown }>(thread, { text: translatePrompt(named(language), jobs), images: [] }, TRANSLATE_SCHEMA, effort, undefined, ({ text }) => void take(partial(text)?.sentences, false))
     await take(reply.sentences, true)
     if (first) give(wanted.flatMap((s, i): [string, string][] => (!done.has(i) && first.has(s) ? [[s, first.get(s)!]] : [])))
     if (done.size === wanted.length || first) return
     let at = 0
     const rest = jobs.map((j) => ({ ...j, ask: j.ask.filter(() => !done.has(at++)) })).filter((j) => j.ask.length)
-    await this.batch(language, rest, known, wrong)
+    await this.batch(language, prompt, rest, known, wrong)
   }
 
   async text(language: string, text: string, around: string): Promise<string> {
-    const key = [language, text, around].join('\n')
-    const hit = this.texts.get(key) ?? (await this.load(language)).get(text)
+    const prompt = this.prompt()
+    const key = [prompt, language, text, around].join('\n')
+    const hit = this.texts.get(key) ?? (await this.load(language, prompt)).get(text)
     if (hit) return hit
     // 刚启动时还不知道有哪些模型，等连上再选
     await this.codex.start()
     const { model, effort } = this.choose()
-    const thread = await this.codex.thread(model, TRANSLATE_TEXT(named(language)))
+    const thread = await this.codex.thread(model, fill(prompt, language, text, around))
     const reply = await this.codex.ask<{ text: string }>(thread, { text: translateTextPrompt(named(language), text, around), images: [] }, TRANSLATE_TEXT_SCHEMA, effort)
     this.texts.set(key, reply.text.trim())
     return reply.text.trim()

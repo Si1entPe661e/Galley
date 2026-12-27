@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen, slow } from './driver.mjs'
+import { choose, launch, reopen, slow } from './driver.mjs'
 
 const open = (page) => page.locator('.chat.open').waitFor()
 const box = (page) => page.locator('.chat').evaluate((e) => Math.round(e.getBoundingClientRect().bottom))
@@ -13,15 +13,6 @@ const say = async (page, text) => {
   await page.waitForFunction((n) => document.querySelectorAll('.said').length > n, n)
 }
 const idle = (page) => page.waitForFunction(() => document.querySelector('.chat .send').getAttribute('aria-label') === '发送' && !document.querySelector('.typing'))
-/** 替换原生菜单：直接点第 n 项。 */
-const pick = (ui, n) =>
-  ui.app.evaluate(({ Menu }, n) => {
-    Menu.prototype.popup = function ({ callback }) {
-      globalThis.menu = this.items.map((i) => i.label)
-      this.items[n].click()
-      callback?.()
-    }
-  }, n)
 
 test('Chat：下拉、流式回复、收起、历史与新对话', { timeout: 60000 * slow }, async () => {
   let ui = await launch({ env: { FAKE_TICK: '30' } })
@@ -87,10 +78,9 @@ test('Chat：下拉、流式回复、收起、历史与新对话', { timeout: 60
     // 新对话，再从历史回到上一段
     await page.locator('.chat [aria-label="新对话"]').click()
     await page.waitForFunction(() => !document.querySelector('.said'))
-    await pick(ui, 0)
-    await page.locator('.chat [aria-label="历史对话"]').click()
+    const past = await choose(page, () => page.locator('.chat [aria-label="历史对话"]').click(), '帮我看看这篇')
     await page.waitForFunction(() => document.querySelectorAll('.said').length === 2)
-    assert.deepEqual(await ui.app.evaluate(() => globalThis.menu), ['帮我看看这篇'])
+    assert.deepEqual(past.map((i) => i.label), ['帮我看看这篇'])
     assert.equal(await page.locator('.said').first().innerText(), '帮我看看这篇')
     assert.deepEqual(ui.errors, [])
   } finally {
@@ -168,15 +158,18 @@ test('Chat：信任询问、审批、改文件后收为新版本，左侧双击�
   }
 })
 
-test('Galley 提示词：在设置中填写，随对话发给 Codex，中途修改与清空都生效', { timeout: 60000 * slow }, async () => {
+test('Chat 的提示词：在设置中填写，随对话发给 Codex，中途修改与清空都生效', { timeout: 60000 * slow }, async () => {
   let ui = await launch()
   let { page } = ui
   const read = (f) => JSON.parse(readFileSync(join(ui.base, 'data', f), 'utf8'))
   const told = () => read('threads.json').at(-1)[1].told
   const prompt = async (text) => {
     await page.locator('.account').click()
-    if (text !== undefined) await page.locator('.prompt textarea').fill(text)
-    const value = await page.locator('.prompt textarea').inputValue()
+    await page.getByRole('tab', { name: '提示词', exact: true }).click()
+    await page.locator('.prompts').getByRole('radio', { name: 'Chat', exact: true }).click()
+    const field = page.locator('.prompts textarea[aria-label="Chat"]')
+    if (text !== undefined) await field.fill(text)
+    const value = await field.inputValue()
     await page.keyboard.press('Escape')
     await page.locator('.sheet').waitFor({ state: 'detached' })
     return value

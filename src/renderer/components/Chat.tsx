@@ -28,7 +28,7 @@ export function ChatWindow() {
     stick.current = true
     panel.current?.querySelector<HTMLElement>('.conflicts textarea, footer textarea')?.focus({ preventScroll: true })
     const outside = (e: PointerEvent) => {
-      if (!(e.target as Element).closest?.('.chat, .chat-button, .clock, .toast, .lookup, .looked')) closeChat()
+      if (!(e.target as Element).closest?.('.chat, .chat-button, .clock, .toast, .lookup, .looked, .menus')) closeChat()
     }
     document.addEventListener('pointerdown', outside, true)
     return () => document.removeEventListener('pointerdown', outside, true)
@@ -80,7 +80,7 @@ export function ChatWindow() {
       <Before on={`${shown}`} measure={() => panel.current!.offsetHeight} play={(h) => grow(panel.current!, h)} />
       <header>
         <h2>{name}</h2>
-        <IconButton icon="square.and.pencil" label={tr('New Chat', '新对话', '新增對話')} onClick={() => void attempt(window.api.chatNew())} disabled={!items.length} />
+        <IconButton command="chatNew" icon="square.and.pencil" label={tr('New Chat', '新对话', '新增對話')} onClick={() => void attempt(window.api.chatNew())} disabled={!items.length} />
         <IconButton icon="clock.arrow.circlepath" label={tr('Past Chats', '历史对话', '過去的對話')} onClick={() => void attempt(window.api.chatMenu())} />
         <IconButton icon="chevron.up" label={tr('Close', '收起', '收起')} onClick={closeChat} />
       </header>

@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { isThrifty } from '../shared/models'
 import { tr } from '../shared/i18n'
 import type { CodexState, Progress } from '../shared/types'
 import { ready, which } from './env'
@@ -281,6 +282,7 @@ export class Codex extends EventEmitter {
         models: data.map((m: Json) => ({
           id: m.id,
           name: m.displayName,
+          thrifty: isThrifty(m.id, m.description),
           efforts: m.supportedReasoningEfforts.map((e: Json) => e.reasoningEffort),
           defaultEffort: m.defaultReasoningEffort,
           isDefault: m.isDefault

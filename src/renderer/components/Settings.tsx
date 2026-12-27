@@ -1,16 +1,18 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { tr } from '../../shared/i18n'
+import { translatorOf } from '../../shared/models'
 import { PALETTES, PAPERS, paletteOf, paperOf } from '../../shared/palettes'
 import type { CodexState, Doc, Engine, Settings as Prefs, Update } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
 import { type SettingsPage, attempt, save, set, useApp } from '../state'
 import { Deleted } from './Deleted'
 import { Logs } from './Logs'
+import { Prompts } from './Prompts'
 import { Sheet } from './Sheet'
 import { Connect, Languages, Name, Native } from './Start'
 import { Storage } from './Storage'
-import { Row, Segmented, Select, Spinner } from './controls'
+import { Row, Segmented, Select, Spinner, Switch } from './controls'
 
 const EFFORT: Record<string, [en: string, cn: string, hant: string]> = {
   none: ['None', '无', '無'], minimal: ['Minimal', '最低', '最低'], low: ['Low', '低', '低'], medium: ['Medium', '中', '中'], high: ['High', '高', '高'], xhigh: ['Extra high', '很高', '很高'], max: ['Max', '最高', '最高'], ultra: ['Ultra', '超高', '超高'], persistent: ['Persistent', '持续', '持續']
@@ -28,6 +30,7 @@ export function Settings() {
     ['general', 'gearshape', tr('General', '通用', '一般'), <General settings={settings} update={update} />],
     ['appearance', 'paintpalette', tr('Appearance', '外观', '外觀'), <Appearance settings={settings} />],
     ['codex', 'terminal', 'Codex', <Account settings={settings} codex={codex} />],
+    ['prompts', 'text.bubble', tr('Prompts', '提示词', '提示詞'), <Prompts settings={settings} />],
     ...(doc && mains.length ? [['paper', 'doc.text', tr('Paper', '论文', '論文'), <Paper doc={doc} mains={mains} />] as [SettingsPage, SymbolName, string, ReactNode]] : []),
     ['deleted', 'trash', tr('Recently Deleted', '最近删除', '最近刪除'), <Deleted doc={doc} />],
     ['storage', 'internaldrive', tr('Storage', '存储', '儲存空間'), <Storage settings={settings} />],
@@ -58,7 +61,7 @@ function General({ settings, update }: { settings: Prefs; update: Update | null 
       <Native settings={settings} />
       <Name settings={settings} />
       <Row label={tr('Advance to a new version on submit', '提交时推进版本', '提交時推進版本')}>
-        <button className="switch" role="switch" aria-checked={!settings.stay} aria-label={tr('Advance to a new version on submit', '提交时推进版本', '提交時推進版本')} onClick={() => void save({ stay: settings.stay ? undefined : true })}><i /></button>
+        <Switch label={tr('Advance to a new version on submit', '提交时推进版本', '提交時推進版本')} on={!settings.stay} onChange={(on) => save({ stay: on ? undefined : true })} />
       </Row>
       {update && (
         <Row label={`Galley ${update.current}`}>
@@ -98,6 +101,14 @@ function Appearance({ settings }: { settings: Prefs }) {
         ]}
         onChange={(t) => save({ theme: t === 'auto' ? undefined : t })}
       />
+      <div className="card">
+        <Row label={tr('Hide tools automatically', '自动隐藏工具', '自動隱藏工具')}>
+          <Switch label={tr('Hide tools automatically', '自动隐藏工具', '自動隱藏工具')} on={!!settings.hideTools} onChange={(on) => save({ hideTools: on || undefined })} />
+        </Row>
+        <Row label={tr('Show colors only when needed', '颜色用到时才显示', '顏色用到時才顯示')}>
+          <Switch label={tr('Show colors only when needed', '颜色用到时才显示', '顏色用到時才顯示')} on={!!settings.inksAside} onChange={(on) => save({ inksAside: on || undefined })} />
+        </Row>
+      </div>
       <h3 id="themes">{tr('Theme', '主题', '主題')}</h3>
       <div className="palettes themes" role="radiogroup" aria-labelledby="themes">
         {PALETTES.map((p) => {
@@ -135,8 +146,8 @@ function Appearance({ settings }: { settings: Prefs }) {
 }
 
 function Account({ settings, codex }: { settings: Prefs; codex: CodexState }) {
-  const [prompt, setPrompt] = useState(settings.prompt ?? '')
   const model = codex.models.find((m) => (settings.model ? m.id === settings.model : m.isDefault))
+  const translator = translatorOf(codex.models, settings)
   const signedIn = codex.status === 'ready'
   return (
     <>
@@ -170,19 +181,14 @@ function Account({ settings, codex }: { settings: Prefs; codex: CodexState }) {
               </Select>
             </Row>
           )}
+          <Row label={tr('Translation model', '翻译模型', '翻譯模型')}>
+            <Select label={tr('Translation model', '翻译模型', '翻譯模型')} value={translator ?? ''} onChange={(m) => save({ translator: m === translatorOf(codex.models, { model: settings.model }) ? undefined : m })}>
+              {!translator && <option value="">{tr('Default', '默认', '預設')}</option>}
+              {codex.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </Select>
+          </Row>
         </div>
       )}
-      <label className="card prompt">
-        <span>{tr('Galley prompt', 'Galley 提示词', 'Galley 提示詞')}</span>
-        <textarea
-          value={prompt}
-          spellCheck={false}
-          onChange={(e) => {
-            setPrompt(e.target.value)
-            save({ prompt: e.target.value })
-          }}
-        />
-      </label>
     </>
   )
 }

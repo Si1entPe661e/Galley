@@ -64,10 +64,10 @@ export const Languages = ({ settings }: { settings: Settings }) => (
   </Select>
 )
 
-/** 母语：论文是别的语言写的，就可以看译文。 */
+/** 母语：论文是别的语言写的，就译成它。 */
 export const Native = ({ settings }: { settings: Settings }) => (
   <Row label={tr('Native language', '母语', '母語')}>
-    <Select label={tr('Native language', '母语', '母語')} value={settings.native ?? ''} onChange={(l) => void save({ native: l || undefined })}>
+    <Select label={tr('Native language', '母语', '母語')} value={settings.native ?? ''} onChange={(l) => void save({ native: l || undefined, targets: undefined })}>
       <option value="">{tr('Not set', '未设置', '未設定')}</option>
       {Object.entries(NATIVES).map(([l, [name]]) => <option key={l} value={l} lang={l}>{name}</option>)}
     </Select>

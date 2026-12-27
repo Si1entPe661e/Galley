@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { familiar, languageOf, unfamiliar } from '../src/shared/language'
+import { familiar, languageOf, legible, targetOf, tongueOf } from '../src/shared/language'
 import { type Glyphs, passagesOf, sentencesIn, spelled } from '../src/shared/passages'
 import { covers, revise, spoken } from '../src/shared/revise'
 import { back, bend, down, halves, moved, shifted, up } from '../src/shared/warp'
@@ -245,7 +245,19 @@ test('认得出是什么语言写的；看不出来就不当是母语', () => {
   assert.equal(languageOf('我们研究机场噪声如何影响附近住宅的价格，并利用一条新跑道启用前后的交易数据来估计这一影响，发现价格下降了。'), 'zh')
   assert.equal(languageOf('0.05 12'), null)
   assert.deepEqual([familiar(english, 'en'), familiar(english, 'zh-Hant'), familiar('', 'en')], [true, false, false])
-  assert.deepEqual([unfamiliar('noise', 'zh'), unfamiliar('噪声', 'zh'), unfamiliar('42', 'zh'), unfamiliar('bruit', 'en')], [true, false, false, true])
+  assert.deepEqual(['noise', '噪声', '42', 'x'].map(legible), [true, true, false, false])
   // 公式多的论文
   assert.equal(languageOf(`${'We bound the loss of the model and the sum is finite for all steps. '}${'x i y j θ α β f g n k T '.repeat(12)}`.repeat(8)), 'en')
+})
+
+test('译成哪种：特意选过的在先，再是母语、界面语言、英文；和原文一样的跳过，都一样时得先问', () => {
+  const zh = { native: 'zh', language: 'en' } as const
+  assert.deepEqual(['en', 'de', '', 'zh'].map((from) => targetOf(from, zh)), ['zh', 'zh', 'zh', 'en'])
+  assert.deepEqual([targetOf('zh', { ...zh, targets: { zh: 'ja' } }), targetOf('en', { ...zh, targets: { zh: 'ja' } })], ['ja', 'zh'])
+  // 没有选母语时，按界面语言
+  assert.deepEqual([targetOf('en', { language: 'zh-Hant' }), targetOf('zh', { language: 'zh-Hant' }), targetOf('de', {}), targetOf('en', {})], ['zh-Hant', 'en', 'en', null])
+  assert.equal(targetOf('en', { native: 'en', language: 'zh' }), 'zh')
+  // 选中的几个字看不出是哪种语言时，照它前后的；文字对不上的除外
+  assert.deepEqual([tongueOf('noise', 'en', zh), tongueOf('噪声', 'zh', zh), tongueOf('噪声', 'en', zh), tongueOf('noise', 'zh', zh)], ['en', 'zh', 'zh', 'en'])
+  assert.deepEqual([tongueOf('騒音', 'ja', zh), tongueOf('bruit', 'fr', { native: 'en' }), tongueOf('noise', '', zh)], ['ja', 'fr', ''])
 })

@@ -6,7 +6,7 @@ import { GitHub, Icon } from '../icon'
 import { leaving } from '../motion'
 import { attempt, set, useApp } from '../state'
 import { Sheet } from './Sheet'
-import { Spinner } from './controls'
+import { Spinner, Switch } from './controls'
 
 const titleOf = (scope: Skill['scope']) => ({ project: tr('This project', '当前项目', '目前的專案'), user: tr('Personal', '个人', '個人'), plugin: tr('From plugins', '来自插件', '來自外掛模組'), system: tr('Built into Codex', 'Codex 自带', 'Codex 內建') })[scope]
 
@@ -71,7 +71,7 @@ export function Skills() {
                       <b>{s.name}</b>
                       <span>{s.description}</span>
                     </button>
-                    <button className="switch" role="switch" aria-checked={s.enabled} aria-label={s.name} onClick={() => void toggle(s)}><i /></button>
+                    <Switch label={s.name} on={s.enabled} onChange={() => void toggle(s)} />
                     {open === s.path && (
                       <div ref={leaving} className="actions unroll">
                         <button className="pill" onClick={() => void attempt(window.api.openFile(s.path))}>{tr('Open', '打开', '打開')}</button>

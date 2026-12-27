@@ -62,7 +62,7 @@ export function Grouping({ group, pending }: { group: GroupDraft; pending: Annot
   const colors = INKS.map((ink) => ({ key: ink, label: inkName(ink), look: <i />, notes: pending.filter((a) => (a.ink ?? 'yellow') === ink) }))
   const marks = ([...PENS, 'area', 'note'] as Tool[]).map((t) => ({ key: t, label: all[t].label, look: <Icon name={ICON[t]} size={0.72} />, notes: pending.filter((a) => toolOf(a) === t) }))
   return (
-    <div ref={leaving} className="dock unroll" onFocus={(e) => (e.target as HTMLElement).matches('input, textarea') && (field.current = e.target as HTMLElement)}>
+    <div className="face" onFocus={(e) => (e.target as HTMLElement).matches('input, textarea') && (field.current = e.target as HTMLElement)}>
       {pending.length > 0 && (
         <div className="kinds" role="group" aria-label={tr('Select by color or mark', '按颜色或标法选择', '依顏色或標示方式選擇')} onMouseDown={(e) => e.preventDefault()}>
           {[colors, marks].map((list, i) => (

@@ -143,8 +143,15 @@ const translated = (text, language) =>
       })
     : `${language}: ${text}`
 
-function answer(text, plan) {
+/** 会话 → 用户改过的翻译提示词的第一行；译文前面带上它，看得出照着哪一份译的。 */
+const wishes = new Map()
+
+function answer(text, plan, wish) {
   const into = /^Translate (?:the selected text )?into (.+)\./.exec(text)
+  if (into && wish) {
+    const { text: one, sentences } = answer(text)
+    return one ? { text: `【${wish}】${one}` } : { sentences: sentences.map((s) => ({ ...s, text: `【${wish}】${s.text}` })) }
+  }
   if (into && text.includes('<selected>')) return { text: translated(/<selected>\n([\s\S]*)\n<\/selected>/.exec(text)[1], into[1]) }
   if (into) return { sentences: [...text.matchAll(/^(\d+): (.*?)(?: \((?:⟦\d+⟧ = .*)\))?$/gm)].map(([, n, s]) => ({ number: Number(n), text: translated(s, into[1]) })) }
   if (text.includes('<original>')) {
@@ -247,7 +254,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   else if (method === 'account/read') ok({ account: { type: 'chatgpt', email: 'reader@example.com', planType: 'plus' }, requiresOpenaiAuth: true })
   else if (method === 'account/rateLimits/read') ok({ rateLimits: { primary: { usedPercent: 27, windowDurationMins: 300 }, secondary: { usedPercent: 61, windowDurationMins: 10080 } } })
   else if (method === 'model/list')
-    ok({ data: [{ id: 'gpt-x', displayName: 'GPT-X', isDefault: true, defaultReasoningEffort: 'medium', supportedReasoningEfforts: ['low', 'medium', 'high'].map((reasoningEffort) => ({ reasoningEffort })) }] })
+    ok({ data: [{ id: 'gpt-x', displayName: 'GPT-X', isDefault: true, defaultReasoningEffort: 'medium', supportedReasoningEfforts: ['low', 'medium', 'high'].map((reasoningEffort) => ({ reasoningEffort })) }, ...(process.env.FAKE_THRIFTY ? [{ id: 'gpt-x-luna', displayName: 'GPT-X-Luna', description: 'Fast and affordable model.', isDefault: false, defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] }] : [])] })
   else if (method === 'skills/list') ok({ data: [{ cwd: params.cwds[0], skills: skills(), errors: [] }] })
   else if (method === 'skills/config/write') (params.enabled ? off.delete(params.path) : off.add(params.path), ok({ effectiveEnabled: params.enabled }))
   else if (method === 'thread/start' && params.sandbox !== 'read-only') {
@@ -264,7 +271,14 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     const turn = `u${++n}`
     ok({ turn: { id: turn } })
     void chat(params.threadId, turn, params.input, params.clientUserMessageId)
-  } else if (method === 'thread/start') ok({ thread: { id: `t${++n}` } })
+  } else if (method === 'thread/start') {
+    if (process.env.ZHUPI_DATA) appendFileSync(join(process.env.ZHUPI_DATA, 'models.txt'), `${params.model}\n`)
+    const id = `t${++n}`
+    const [first] = params.developerInstructions.split('\n')
+    if (!first.startsWith('You translate')) wishes.set(id, first)
+    if (process.env.ZHUPI_DATA) appendFileSync(join(process.env.ZHUPI_DATA, 'rules.jsonl'), JSON.stringify(params.developerInstructions) + '\n')
+    ok({ thread: { id } })
+  }
   else if (method === 'turn/interrupt') (stopped.add(params.threadId), ok({}))
   else if (method === 'turn/start') {
     const { threadId, input } = params
@@ -280,7 +294,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     note('item/reasoning/summaryTextDelta', { itemId: 'r', summaryIndex: 0, delta: '**Weighing the opening' })
     note('item/reasoning/summaryTextDelta', { itemId: 'r', summaryIndex: 0, delta: ' sentence**' })
     await wait(half)
-    const reply = process.env.FAKE_FAIL ? '' : JSON.stringify(answer(input[0].text, params.outputSchema?.required.includes('decisions')))
+    const reply = process.env.FAKE_FAIL ? '' : JSON.stringify(answer(input[0].text, params.outputSchema?.required.includes('decisions'), wishes.get(threadId)))
     if (reply) note('item/started', { item: { type: 'agentMessage', id: 'm', text: '' } })
     // 各处都写完了，但整个答复还没有结束
     const hold = process.env.FAKE_HOLD ? reply.indexOf('"replies":[') + 11 : 0

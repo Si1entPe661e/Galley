@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { launch, reopen, slow } from './driver.mjs'
+import { choose, launch, reopen, slow } from './driver.mjs'
 
 const row = (page, name) => page.locator(`.files button[aria-label="${name}"]`)
 const title = (page, name) => page.waitForFunction((n) => document.querySelector('.folder span').textContent === n, name)
@@ -48,20 +48,14 @@ test('逐级浏览，PDF 蓝色其余灰色，批注跟随 PDF', { timeout: 6000
     assert.equal(await ui.app.evaluate(() => globalThis.opened), join(ui.root, 'sections/intro.tex'))
 
     // 右键：文件可以用默认应用打开或在访达中显示，文件夹只有后者
-    await ui.app.evaluate(({ Menu, shell }) => {
+    await ui.app.evaluate(({ shell }) => {
       globalThis.opened = null
       shell.showItemInFolder = (p) => (globalThis.shown = p)
-      Menu.prototype.popup = function ({ callback }) {
-        globalThis.menu = this.items.map((i) => i.label)
-        this.items.find((i) => i.label === globalThis.want)?.click()
-        callback?.()
-      }
     })
     const menu = async (name, want) => {
-      await ui.app.evaluate((_, w) => (globalThis.want = w), want)
-      await row(page, name).click({ button: 'right' })
+      const all = await choose(page, () => row(page, name).click({ button: 'right' }), want)
       await page.waitForTimeout(150)
-      return ui.app.evaluate(() => ({ menu: globalThis.menu, opened: globalThis.opened, shown: globalThis.shown }))
+      return { menu: all.map((i) => i.label), ...(await ui.app.evaluate(() => ({ opened: globalThis.opened, shown: globalThis.shown }))) }
     }
     const both = ['用默认应用打开', '在访达中显示']
     assert.deepEqual(await menu('intro.tex', both[0]), { menu: both, opened: join(ui.root, 'sections/intro.tex'), shown: undefined })

@@ -95,9 +95,9 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
         <Who ids={authorsOf(change)} />
         <p>{comment || (place ? <TitleText {...place} /> : version.overall)}</p>
         <nav>
-          <IconButton icon="chevron.left" label={tr('Previous', '上一处', '上一處')} size={0.7} onClick={() => stepChange(-1)} />
+          <IconButton command="changeBack" icon="chevron.left" label={tr('Previous', '上一处', '上一處')} size={0.7} onClick={() => stepChange(-1)} />
           <span>{at + 1}/{version.changes.length}</span>
-          <IconButton icon="chevron.right" label={tr('Next', '下一处', '下一處')} size={0.7} onClick={() => stepChange(1)} />
+          <IconButton command="changeNext" icon="chevron.right" label={tr('Next', '下一处', '下一處')} size={0.7} onClick={() => stepChange(1)} />
           <IconButton icon="xmark" label={tr('Close', '关闭', '關閉')} size={0.66} onClick={() => set({ open: null })} />
         </nav>
       </header>
@@ -134,7 +134,7 @@ export function ChangePanel({ file, doc, version, change, wide, maxHeight }: { f
           onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && roll()}
         />
         <Stepper value={count} onChange={setCount} max={6} />
-        <button className={`pill ${note.trim() ? 'main' : ''}`} disabled={!!change.rolling} title={tr('Ask Codex for more options', '让 Codex 再写几个方案', '讓 Codex 再寫幾個方案')} onClick={roll}>
+        <button className={`pill ${note.trim() ? 'main' : ''}`} data-command="reroll" disabled={!!change.rolling} title={tr('Ask Codex for more options', '让 Codex 再写几个方案', '讓 Codex 再寫幾個方案')} onClick={roll}>
           {change.rolling ? <Spinner /> : null}{tr('Reroll', '再抽', '再抽')}
         </button>
       </footer>}

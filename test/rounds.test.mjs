@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { launch, ready, reopen, row, slow } from './driver.mjs'
+import { answer, launch, choose as menu, ready, reopen, row, slow } from './driver.mjs'
 
 const file = (ui) => join(ui.root, '.galley', readdirSync(join(ui.root, '.galley')).find((f) => /^main-.*\.json$/.test(f)))
 const doc = (ui) => JSON.parse(readFileSync(file(ui), 'utf8'))
@@ -26,18 +26,8 @@ const press = (ui, keys) =>
   }, keys)
 /** 右键菜单里选一项；返回菜单里有什么。 */
 const choose = async (ui, on, pick) => {
-  await ui.app.evaluate(({ Menu, dialog }, pick) => {
-    globalThis.shown = null
-    dialog.showMessageBox = async () => ({ response: 0 })
-    Menu.prototype.popup = function ({ callback }) {
-      globalThis.shown = this.items.filter((i) => i.label).map((i) => i.label)
-      this.items.find((i) => i.label === pick)?.click()
-      callback()
-    }
-  }, pick)
-  await on.click({ button: 'right' })
-  await until(() => ui.app.evaluate(() => globalThis.shown), '菜单')
-  return ui.app.evaluate(() => globalThis.shown)
+  await answer(ui.app, 0)
+  return (await menu(ui.page, () => on.click({ button: 'right' }), pick)).map((i) => i.label)
 }
 let n = 1
 const edit = async (ui, from, to, comment, side = 'old') => {

@@ -1,12 +1,12 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import { tr } from '../shared/i18n'
-import { familiar } from '../shared/language'
+import { familiar, languageOf } from '../shared/language'
 import { type Area, type Passage, SLOT, type Sentence, passagesOf, spelled, wordy, written } from '../shared/passages'
 import { covers } from '../shared/revise'
 import type { Passaged } from '../shared/types'
 import { turn } from './later'
 import { type Drawn, type PdfFile, type TextIndex, drawnOn, portion, textOf } from './pdf'
-import { set, toast } from './state'
+import { type State, basis, get, set, toast, useApp, versionOf } from './state'
 
 // 译文按句记着：同一句话在哪一版、哪一侧都是同一个译文。只要眼前几页的，滚到了再要后面的。
 
@@ -36,18 +36,31 @@ const pageOf = (language: string) => {
   return m
 }
 
-export const listen = () =>
-  window.api.onTranslated(({ language, pairs }) => {
-    const m = pageOf(language)
-    for (const [source, text] of pairs) m.set(source, text)
-    bump()
-  })
+const promptNow = () => get().settings?.translatePrompt?.trim() ?? ''
+
+export function listen() {
+  const off = [
+    window.api.onTranslated(({ language, prompt, pairs }) => {
+      // 照以前的提示词译的，这时才到
+      if (prompt !== promptNow()) return
+      const m = pageOf(language)
+      for (const [source, text] of pairs) m.set(source, text)
+      bump()
+    }),
+    useApp.subscribe((s, was) => s.settings?.translatePrompt !== was.settings?.translatePrompt && forget())
+  ]
+  return () => off.forEach((f) => f())
+}
 
 /** 一句的译文；还没有时为空。只有公式和数字的照原样。 */
 export const told = (language: string, s: Sentence) => (wordy(s) ? known.get(language)?.get(s.text) : s.text)
 
-/** 存下的都清掉了，眼前的重新译。 */
+/** 忘掉过几次。 */
+let era = 0
+
+/** 存下的都清掉了，或者改了提示词，眼前的重新译。 */
 export function forget() {
+  era++
   known.clear()
   bump()
 }
@@ -66,7 +79,7 @@ export function retry() {
 }
 
 const native = new WeakMap<Passage, { language: string; is: boolean }>()
-/** 已经是用母语写的一段，例如中文论文里的英文摘要。 */
+/** 已经是用这种语言写的一段，例如中文论文里的英文摘要。 */
 const own = (p: Passage, language: string) => {
   let hit = native.get(p)
   if (hit?.language !== language) native.set(p, (hit = { language, is: familiar(p.sentences.map((s) => s.text.replace(SLOT, ' ')).join(' '), language) }))
@@ -110,11 +123,12 @@ function next(): boolean {
     }
     if (!jobs.length) continue
     running++
+    const n = era
     void window.api
       .translate(language, jobs)
       .then(
         // 没有译出来的照原样，不反复去要
-        () => mine.forEach((s) => told(language, s) === undefined && pageOf(language).set(s.text, s.text)),
+        () => n === era && mine.forEach((s) => told(language, s) === undefined && pageOf(language).set(s.text, s.text)),
         (err: Error) => {
           // 已经不看译文了，不用说
           if (failed || !wanted.size) return
@@ -187,14 +201,18 @@ export async function around(file: PdfFile, at: Area[]): Promise<string> {
   return all.filter((p) => p.sentences.some((s) => covers(s, at))).slice(0, 2).map((p) => p.sentences.map(spelled).join(' ')).join('\n').slice(0, 2000)
 }
 
-/** 看这篇是不是用母语写的；不是才有翻译。 */
-export function useForeign(docId: string | undefined, sha: string | null | undefined, native: string | undefined) {
-  useEffect(() => {
-    if (!docId || !sha || !native) return set({ foreign: null })
-    let live = true
-    void textOf(docId, sha).then((index) => {
-      if (live && index) set({ foreign: familiar(index.plain.slice(0, 40000), native) ? null : docId })
-    })
-    return () => void (live = false)
-  }, [docId, sha, native])
+/** 眼前这一篇用来译的 PDF。 */
+export const pdfOf = ({ doc }: Pick<State, 'doc'>) => {
+  const v = versionOf(doc)
+  return doc && v ? basis(doc, v).pdf : null
+}
+
+/** 看眼前这一篇是用哪种语言写的；没有可看的、这时已经换了一篇的，为 false。 */
+export async function identify(): Promise<boolean> {
+  const [{ doc }, sha] = [get(), pdfOf(get())]
+  if (!doc || !sha) return false
+  const index = await textOf(doc.id, sha)
+  if (get().doc?.id !== doc.id || pdfOf(get()) !== sha) return false
+  set({ tongue: { doc: doc.id, language: languageOf(index?.plain.slice(0, 40000) ?? '') ?? '' } })
+  return true
 }

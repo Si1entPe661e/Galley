@@ -95,7 +95,7 @@ ul { list-style: none; }
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: 1px; }
 textarea:focus-visible, input:focus-visible { outline: none; }
 /* 有自己底色的输入框才画焦点；整块面板就是输入框的，有光标就够了 */
-:is(.change-panel footer input, .question input, .answer textarea, .prompt textarea, .field input):focus-visible, .find:focus-within { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: 0; }
+:is(.change-panel footer input, .question input, .answer textarea, .field input):focus-visible, .find:focus-within { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: 0; }
 .icon { display: inline-block; flex: none; background: currentColor; }
 .space { flex: 1; }
 
@@ -114,16 +114,21 @@ textarea:focus-visible, input:focus-visible { outline: none; }
 main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-size; }
 .tools { position: absolute; z-index: 1; top: 66px; right: 14px; width: 40px; border-radius: 20px; padding: 4px; display: grid; gap: 4px; -webkit-app-region: no-drag; }
 .tools > div { display: grid; justify-items: center; }
+.tools > :not(:first-child) { padding-top: 4px; border-top: 0.5px solid var(--line); }
 .tools button { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; transition: background 0.18s; }
 .tools button:hover { background: var(--fill); }
 .tools button[aria-checked='true'] { background: var(--press); }
-.tools .undo { padding-top: 4px; border-top: 0.5px solid var(--line); }
+.tools button[aria-pressed='true'] { background: var(--blue); color: var(--on); }
 .tools .undo button:disabled { background: none; }
-.tools .inks { padding: 5px 0 3px; border-top: 0.5px solid var(--line); }
+.tools .inks { padding: 5px 0 3px; }
 .tools .inks button { height: 24px; background: none; }
 .tools .inks i { width: 15px; height: 15px; border-radius: 50%; background: rgb(var(--ink-c)); transition: box-shadow 0.18s; }
 .tools .inks button:hover i { box-shadow: 0 0 0 3px var(--fill-2); }
 .tools .inks button[aria-checked='true'] i { box-shadow: 0 0 0 2px var(--solid), 0 0 0 3.5px rgb(var(--ink-c)); }
+/* 平时收着，鼠标到旁边才出现 */
+.tools { transition: opacity 0.2s; }
+.tools.away { opacity: 0; pointer-events: none; }
+.tools.aside { z-index: 2; right: 62px; animation: arrive var(--quick) var(--spring); --from: 8px; }
 .sidebar, .inspector { z-index: 3; position: absolute; top: 8px; bottom: 8px; border-radius: 20px; display: flex; flex-direction: column; overflow: hidden; }
 .sidebar { left: 8px; width: var(--side-l); --off: calc(-100% - 8px) 0; }
 .inspector { right: 8px; width: var(--side-r); --off: calc(100% + 8px) 0; }
@@ -541,6 +546,8 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .lookup:hover { background: color-mix(in oklab, var(--float), var(--ink) 7%); }
 .lookup:active { transform: scale(0.94); }
 .lookup:disabled { opacity: 1; }
+/* 滑动翻译框出来的一块 */
+.swept { position: fixed; z-index: 1; border-radius: 3px; pointer-events: none; background: color-mix(in srgb, var(--blue) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 60%, transparent); }
 .crop { position: absolute; display: grid; place-items: center; pointer-events: none; }
 .crop.flush { justify-items: start; }
 .crop:not(:empty) { background: var(--paper); }
@@ -565,12 +572,13 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 @keyframes unfold { from { opacity: 0; height: 0; padding-block: 0; margin-block: 0; } }
 /* 离开：比出现快，原地淡去 */
 .leaving, .leaving * { pointer-events: none !important; }
-.leaving:is(.toast, .lookup, .looked, .tour, .peek, .history, .group, .link, .tree li, .mention, .blank, .panes), .popover.leaving > *, .scrim.leaving > .sheet { animation: leave 0.16s ease-out forwards; }
+.leaving:is(.toast, .lookup, .looked, .swept, .hints, .aside, .tour, .peek, .history, .group, .link, .tree li, .mention, .blank, .panes), .popover.leaving > *, .menus.leaving > .menu, .scrim.leaving > .sheet { animation: leave 0.16s ease-out forwards; }
 .toolbar .group.leaving { position: absolute; }
 .scrim.leaving::before { animation: leave 0.2s ease-out forwards; }
 :is(.dock.picked, .unroll, .rows li, .groups li, .request).leaving { overflow: clip; animation: leave-fold 0.3s var(--spring) forwards; }
 /* 后来才加进来的一行、一块：展开着出现，其余的随着让位 */
 :where(.unroll, .rows li, .groups li) { overflow: clip; overflow-clip-margin: 6px; }
+.unroll { min-height: 0; flex-shrink: 0; }
 .unroll, .rows li, .groups li { transition: height var(--medium) var(--spring), margin var(--medium) var(--spring), padding var(--medium) var(--spring), opacity 0.24s; }
 @starting-style { [data-live] .unroll, :is(.rows, .groups)[data-live] > li { height: 0; margin-block: 0; padding-block: 0; opacity: 0; } }
 :is(.options, .talk)[data-live] > *, .options[data-live] :is(.grid, .list) > * { transition: opacity 0.24s, translate var(--medium) var(--spring), box-shadow 0.18s, background 0.18s; }
@@ -586,7 +594,12 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 /* 选中的是整条批注，还没有光标 */
 .composer.whole.saved textarea { caret-color: transparent; }
 .composer .kinds { margin: 9px 0 0 -7px; }
-.composer footer { display: flex; align-items: center; gap: 4px; margin: 9px 0 0 -5px; }
+/* 三行同高、同样疏密：骰子和加减对着上面的标法，保存对着最后一个颜色 */
+.composer footer { display: flex; align-items: center; gap: 4px; margin: 6px -1px 0 -7px; }
+.composer footer :is(.send, .icon-button) { width: 26px; height: 26px; }
+.composer .stepper { display: grid; grid-template-columns: repeat(4, 26px); place-items: center; height: 26px; padding: 0; background: none; }
+.composer .stepper button { width: 26px; height: 26px; }
+.composer .stepper output { font-weight: 500; }
 .send { transition: transform var(--quick) var(--spring), background 0.18s, color 0.18s; width: 30px; height: 30px; border-radius: 50%; background: var(--blue); color: var(--on); display: grid; place-items: center; box-shadow: inset 0 1px 0.5px rgb(255 255 255 / 0.45); }
 .send:active { transform: scale(0.93); }
 
@@ -663,6 +676,9 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .rows .ask { padding: 10px 12px; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
 .shimmer { animation: breathe 1.8s ease-in-out infinite; }
 .dock { margin: 0 8px 8px; padding: 12px; border-radius: var(--inner); background: var(--card); box-shadow: inset 0 0 0 0.5px var(--line); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+/* 整体要求与分组换着用同一张卡片：下面的输入框和按钮不动，多出来的往上展开 */
+.dock:has(> .face) { align-content: end; grid-auto-rows: max-content; }
+.face { display: contents; }
 .dock .actions { display: flex; gap: 8px; container-type: inline-size; }
 @container (max-width: 264px) { .dock .unit { display: none; } }
 @container (max-width: 240px) { .dock .rest { display: none; } }
@@ -675,7 +691,7 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 @container (max-width: 290px) { .sort:lang(en):has(~ .primary + .pill) { width: 36px; justify-content: center; } .sort:lang(en):has(~ .primary + .pill) > .icon { display: inline-block; } .sort:lang(en):has(~ .primary + .pill) > span:last-child { display: none; } }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .tag { max-width: 100%; height: 18px; border-radius: 9px; padding: 0 8px; font-size: var(--tiny); line-height: 18px; color: var(--label-2); background: var(--fill); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.joins { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 0 -5px; }
+.joins { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 0 -7px; }
 .joins .pill { display: block; max-width: 100%; height: 26px; border-radius: 13px; padding: 0 12px; font-size: var(--note); overflow: hidden; text-overflow: ellipsis; transition: background 0.18s, color 0.18s; }
 .joins .pill[aria-pressed='true'] { color: var(--blue-text); background: color-mix(in srgb, var(--blue) 14%, transparent); }
 .joins .icon-button { width: 26px; height: 26px; }
@@ -887,7 +903,7 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .columns h3 { padding: 0 14px 5px; font-size: var(--note); font-weight: 600; color: var(--label-2); }
 .shortcuts .card { padding: 0 14px; }
 .shortcuts .card > div { height: 30px; display: flex; align-items: center; justify-content: space-between; gap: 12px; white-space: nowrap; }
-@media (max-height: 680px) { .shortcuts .card > div { height: 24px; } }
+@media (max-height: 680px) { .shortcuts .card > div { height: 23px; } }
 .shortcuts .card > div + div { border-top: 0.5px solid var(--line); }
 .shortcuts dd { display: flex; gap: 12px; color: var(--label-2); }
 .shortcuts kbd { display: flex; gap: 1px; font: inherit; }
@@ -930,8 +946,27 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .mention [aria-selected='true'] :is(b, span) { font-weight: 600; }
 .mention [aria-selected='true'] :is(.icon, span) { color: inherit; }
 .mention [aria-selected='true'] .icon { background: var(--on); }
+/* 弹出的菜单 */
+.menus { position: fixed; inset: 0; z-index: 40; -webkit-app-region: no-drag; }
+.menu { position: absolute; max-width: 360px; overflow: auto; border-radius: 16px; padding: 5px; background: var(--float); outline: 0; animation: appear 0.12s; }
+.menu > :not([role='separator']) { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border-radius: 11px; white-space: nowrap; }
+.menu.ticks > :not([role='separator']) { padding-left: 7px; gap: 6px; }
+.menu > [role='separator'] { height: 0.5px; margin: 5px 10px; background: var(--line); }
+.menu .tick-slot { flex: none; width: 12px; display: grid; place-items: center; }
+.menu .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.menu .sub { min-width: 0; max-width: 60%; color: var(--label-2); overflow: hidden; text-overflow: ellipsis; }
+.menu .keys { margin-top: -2px; padding-left: 14px; color: var(--label-2); letter-spacing: 0.04em; }
+.menu [aria-haspopup] > .icon { color: var(--label-2); margin-right: -2px; }
+.menu [aria-disabled='true'] { color: var(--label-3); }
+.menu [aria-disabled='true'] > * { color: inherit; }
+.menu :is([data-on], [aria-expanded='true']) { background: var(--blue); color: var(--on); }
+.menu :is([data-on], [aria-expanded='true']) > * { color: inherit; }
+/* 按住 ⌘ 时的快捷键 */
+.hints { position: fixed; inset: 0; z-index: 45; pointer-events: none; }
+.hints kbd { position: absolute; translate: -50% -50%; padding: 0 5px; border-radius: 6px; font: 600 var(--tiny)/18px var(--sans); letter-spacing: 0.03em; white-space: nowrap; color: light-dark(#fff, #000); background: light-dark(rgb(58 58 60 / 0.94), rgb(235 235 240 / 0.94)); animation: appear 0.14s; }
+.hints kbd:is([data-side='left'], [data-side='end']) { translate: -100% -50%; }
 .card { border-radius: var(--inner); background: var(--card); padding: 0 14px; }
-.sheet.settings { width: min(720px, 100% - 40px); height: min(580px, 84%); overflow: hidden; grid-template: 'tabs head' auto 'tabs page' minmax(0, 1fr) / 164px minmax(0, 1fr); gap: 10px 14px; }
+.sheet.settings { width: min(720px, 100% - 40px); height: min(620px, 84%); overflow: hidden; grid-template: 'tabs head' auto 'tabs page' minmax(0, 1fr) / 164px minmax(0, 1fr); gap: 10px 14px; }
 .settings > header { grid-area: head; }
 .settings [role='tablist'] { grid-area: tabs; display: grid; gap: 2px; align-content: start; }
 .settings [role='tab'] { height: 34px; border-radius: var(--inner); padding: 0 10px; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
@@ -971,9 +1006,11 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .field > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .field > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .field input { width: 200px; min-width: 0; height: 28px; padding: 0 8px; border-radius: 8px; background: var(--fill); user-select: text; }
-.prompt { display: block; padding: 11px 8px 8px; }
-.prompt > span { padding-left: 6px; }
-.prompt textarea { display: block; width: 100%; margin-top: 8px; min-height: 76px; max-height: 220px; padding: 7px 10px; border-radius: 8px; background: var(--fill); field-sizing: content; resize: none; overflow: auto; line-height: 1.55; user-select: text; }
+.settings [role='tabpanel'].prompts { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+.prompts .segmented { justify-self: start; }
+.prompts .card { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.prompts textarea { flex: 1; min-height: 0; padding: 12px 14px 4px; resize: none; overflow: auto; line-height: 1.55; user-select: text; outline: none; }
+.prompts footer { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; }
 .value { color: var(--label-2); }
 .value.fixed { min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
 .meter { width: 120px; height: 6px; border-radius: 3px; background: var(--fill-2); overflow: hidden; }

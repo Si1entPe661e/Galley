@@ -21,9 +21,9 @@ export function Sidebar() {
   return (
     <aside ref={awake} className={`sidebar glass ${on ? '' : 'away'}`} inert={!on}>
       <div className="bar">
-        <IconButton icon="sidebar.left" label={tr('Hide Sidebar', '隐藏边栏', '隱藏側邊欄')} onClick={() => set({ sidebar: false })} />
+        <IconButton command="sidebar" icon="sidebar.left" label={tr('Hide Sidebar', '隐藏边栏', '隱藏側邊欄')} onClick={() => set({ sidebar: false })} />
       </div>
-      <button className="folder" onClick={() => void useFolder(window.api.folderMenu())}>
+      <button className="folder" data-command="open" aria-haspopup="menu" onClick={() => void useFolder(window.api.folderMenu())}>
         <Icon name="folder" size={0.86} />
         <span>{folder.name}</span>
         <Icon name="chevron.up.chevron.down" size={0.6} />
@@ -45,7 +45,7 @@ export function Sidebar() {
         </>
       )}
       <div className="foot">
-        <button className="account" onClick={() => set({ sheet: 'settings', page: 'codex' })}>
+        <button className="account" data-command="settings" onClick={() => set({ sheet: 'settings', page: 'codex' })}>
           <span className="avatar">{codex?.email?.[0]?.toUpperCase() ?? <Icon name="gearshape" size={0.8} />}</span>
           <span>Codex</span>
           {codex?.status === 'ready' && codex.usage[0] ? <Ring percent={100 - codex.usage[0].percent} /> : null}

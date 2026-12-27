@@ -309,9 +309,21 @@ export type ChatUpdate = { chat: Chat } | { root: string; items: ChatItem[] }
 export interface ModelInfo {
   id: string
   name: string
+  /** 又快又便宜的，翻译用它。 */
+  thrifty: boolean
   efforts: string[]
   defaultEffort: string
   isDefault: boolean
+}
+
+/** 弹出菜单里的一项，没有 label 的是分隔线。on 是有没有打勾，不分选没选的没有。 */
+export interface MenuItem {
+  label: string
+  sub?: string
+  keys?: string
+  on?: boolean
+  off?: boolean
+  items?: MenuItem[]
 }
 
 export interface CodexState {
@@ -337,10 +349,24 @@ export interface Settings {
   name?: string
   /** 界面语言，未设置时为英文。 */
   language?: Language
-  /** 母语，见 NATIVES；未设置时没有任何与翻译有关的东西。 */
+  /** 母语，见 NATIVES；未设置时译成界面语言。 */
   native?: string
+  /** 论文的语言 → 特意选过要译成哪种。改了母语就重新来。 */
+  targets?: Record<string, string>
   /** 上次用的是哪一种译文。 */
   reading?: Reading
+  /** 翻译用的模型，未设置时用便宜的那个。 */
+  translator?: string
+  /** 改过的提示词，整份换掉自带的，见 shared/prompts.ts。 */
+  revisePrompt?: string
+  rerollPrompt?: string
+  planPrompt?: string
+  mergePrompt?: string
+  translatePrompt?: string
+  /** 右侧的工具平时收着，鼠标到旁边才出现。 */
+  hideTools?: boolean
+  /** 颜色不在工具下面，用到时另外出现在旁边。 */
+  inksAside?: boolean
   /** 外观，未设置时跟随系统。 */
   theme?: 'light' | 'dark'
   /** 配色。 */
@@ -395,6 +421,8 @@ export interface Passaged {
 /** 译好的句子：原句与译文。 */
 export interface Translated {
   language: string
+  /** 照着哪份提示词译的。 */
+  prompt: string
   pairs: [source: string, text: string][]
 }
 
@@ -542,8 +570,11 @@ export interface Api {
   setSettings(patch: Partial<Settings>): Promise<Settings>
   /** 改变版本存放的地方：放在各个项目里，或选一个文件夹。 */
   setStore(where: 'project' | 'choose'): Promise<Settings>
-  /** 译文菜单：now 是现在的样子，选了原文时为 off。 */
-  readingMenu(now: Reading | null): Promise<Reading | 'off' | null>
+  /** 主进程要弹出一个菜单；点了哪一项由 pickMenu 告诉它，没有选时为空。 */
+  onMenu(fn: (items: MenuItem[]) => void): () => void
+  pickMenu(path: number[] | null): Promise<void>
+  /** 译文菜单：now 是现在的样子，选了原文时为 off。into 是现在译成哪种，为空时只问译成哪种；from 是原文的语言，不列在里面。 */
+  readingMenu(now: Reading | null, into: string | null, from: string): Promise<Reading | 'off' | { into: string } | null>
   /** 翻译几段里的几句，译好的陆续由 onTranslated 送来，全部译完才返回。 */
   translate(language: string, passages: Passaged[]): Promise<void>
   /** 翻译选中的文字；around 是它所在的句子。 */

@@ -40,6 +40,7 @@ export const commands = () =>
     strike: { label: tr('Strikethrough', '删除线', '刪除線'), keys: 'Shift+Cmd+X' },
     area: { label: tr('Area', '框选', '框選'), keys: 'Shift+Cmd+R' },
     note: { label: tr('Sticky Note', '便签', '便條'), keys: 'Shift+Cmd+N' },
+    slide: { label: tr('Drag to Translate', '滑动翻译', '滑動翻譯'), keys: 'Shift+Cmd+L' },
     undo: { label: tr('Undo', '撤销', '還原'), keys: 'Cmd+Z' },
     redo: { label: tr('Redo', '重做', '重做'), keys: 'Shift+Cmd+Z' },
     submit: { label: tr('Submit', '提交', '提交'), keys: 'Cmd+Return' },
@@ -65,23 +66,23 @@ export interface ShortcutGroup {
   rows: { label: string; keys: string[][] }[]
 }
 
-/** 快捷键列表，分成三栏。不在菜单里的按键只在当时的场合有效。没有选母语时，不列翻译。 */
-export function shortcuts(native = false): ShortcutGroup[][] {
+/** 快捷键列表，分成三栏。不在菜单里的按键只在当时的场合有效。 */
+export function shortcuts(): ShortcutGroup[][] {
   const all = commands()
   const row = (name: CommandName, ...more: string[][]) => ({ label: all[name].label.replace('…', ''), keys: [glyphs(all[name].keys!), ...more] })
   const key = (label: string, ...keys: string[][]) => ({ label, keys })
   const click = tr('Click', '点按', '按一下')
   return [
     [
-      { title: tr('View', '显示', '顯示方式'), rows: [row('old'), row('new'), row('split'), row('preview'), ...(native ? [row('translate')] : []), row('zoomIn'), row('zoomOut'), row('zoomFit'), row('sidebar'), row('inspector')] },
+      { title: tr('View', '显示', '顯示方式'), rows: [row('old'), row('new'), row('split'), row('preview'), row('translate'), row('zoomIn'), row('zoomOut'), row('zoomFit'), row('sidebar'), row('inspector')] },
       { title: tr('Versions', '版本', '版本'), rows: [row('versionBack'), row('versionNext'), row('rename'), row('delete'), key(tr('Select Several', '多选', '多選'), ['⌘', click], ['⇧', click])] }
     ],
     [
       {
         title: tr('Comments', '批注', '註解'),
-        rows: [row('select'), row('highlight'), row('underline'), row('strike'), row('area'), row('note'), key(tr('Save', '保存', '儲存'), ['↩']), key(tr('New Line', '换行', '換行'), ['⇧', '↩']), key(tr('Skill or File', '引用 Skill 或文件', '引用 Skill 或檔案'), ['@']), key(tr('Delete', '删除', '刪除'), ['⌫']), row('undo'), row('redo'), row('submit')]
+        rows: [row('select'), row('highlight'), row('underline'), row('strike'), row('area'), row('note'), row('slide'), key(tr('Save', '保存', '儲存'), ['↩']), key(tr('New Line', '换行', '換行'), ['⇧', '↩']), key(tr('Skill or File', '引用 Skill 或文件', '引用 Skill 或檔案'), ['@']), key(tr('Delete', '删除', '刪除'), ['⌫']), row('undo'), row('redo'), row('submit')]
       },
-      { title: 'Galley', rows: [row('settings'), row('shortcuts')] }
+      { title: 'Chat', rows: [{ ...row('chat'), label: tr('Show or Hide', '展开或收起', '展開或收起') }, row('chatNew')] }
     ],
     [
       {
@@ -89,7 +90,7 @@ export function shortcuts(native = false): ShortcutGroup[][] {
         rows: [row('changeBack', ['←']), row('changeNext', ['→']), key(tr('Pick an Option', '选择方案', '選擇方案'), ['1–9']), key(tr('Keep Original', '保留原文', '保留原文'), ['0']), row('reroll'), key(tr('Close', '关闭', '關閉'), ['esc'])]
       },
       { title: tr('File', '文件', '檔案'), rows: [row('open'), row('source'), row('export'), row('reveal')] },
-      { title: 'Chat', rows: [{ ...row('chat'), label: tr('Show or Hide', '展开或收起', '展開或收起') }, row('chatNew')] }
+      { title: 'Galley', rows: [row('settings'), row('shortcuts'), key(tr('Show on Buttons', '显示在按钮旁', '顯示在按鈕旁'), [tr('Hold', '按住', '按住'), '⌘'])] }
     ]
   ]
 }

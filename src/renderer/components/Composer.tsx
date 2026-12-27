@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { tr } from '../../shared/i18n'
-import { unfamiliar } from '../../shared/language'
+import { legible, targetOf, tongueOf } from '../../shared/language'
 import { groupName, openGroups } from '../../shared/notes'
 import { quoted, textRects } from '../../shared/sticky'
 import { words } from '../../shared/text'
@@ -8,7 +8,7 @@ import type { Annotation, Doc, NewAnnotation, Rect, Version } from '../../shared
 import { Icon } from '../icon'
 import { holding, locateChange, touching } from '../locate'
 import { type PdfFile, type Region, cropPng, openPdf, rectsToRegions, regionsToRects } from '../pdf'
-import { type Draft, type Side, attempt, basis, changed, comparable, comparisonOf, contentOf, drafting, get, laidOut, removeNote, revealNote, set, startGroup, useApp, versionOf } from '../state'
+import { type Draft, type Side, askInto, attempt, basis, changed, comparable, comparisonOf, contentOf, drafting, get, laidOut, removeNote, revealNote, set, startGroup, useApp, versionOf, writtenIn } from '../state'
 import { followed, sight, stickAt } from '../sticky'
 import { RTL, tagOf } from '../told'
 import { around } from '../translation'
@@ -152,7 +152,10 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
   // 刚打开、还没动过字时，选中的是整条批注：删除键删掉它，撤销也不是撤销打字
   const [whole, setWhole] = useState(true)
   // 所选文字的译文，点了才译
-  const native = useApp((s) => (s.foreign === s.doc?.id && s.settings?.native) || null)
+  const paper = useApp(writtenIn) ?? ''
+  const settings = useApp((s) => s.settings!)
+  const tongue = tongueOf(draft.quote, paper, settings)
+  const into = targetOf(tongue, settings)
   const [meaning, setMeaning] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
   const quote = useRef(draft.quote)
@@ -161,8 +164,10 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
   const translate = async () => {
     if (meaning) return setMeaning(null)
     const of = draft.quote
+    const to = into ?? (await askInto(tongue))
+    if (!to || quote.current !== of) return
     setAsking(true)
-    const text = await attempt(around(file, rectsToRegions(draft.rects)).then((near) => window.api.translateText(native!, of, near)))
+    const text = await attempt(around(file, rectsToRegions(draft.rects)).then((near) => window.api.translateText(to, of, near)))
     if (quote.current !== of) return
     setAsking(false)
     if (text) setMeaning(text)
@@ -182,7 +187,7 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
         else set({ draft: null })
       }}
     >
-      {meaning && <p className="meaning" role="status" lang={tagOf(native!)} dir={RTL.test(native!) ? 'rtl' : undefined}>{meaning}</p>}
+      {meaning && into && <p className="meaning" role="status" lang={tagOf(into)} dir={RTL.test(into) ? 'rtl' : undefined}>{meaning}</p>}
       <GrowText
         autoFocus
         mention
@@ -208,14 +213,14 @@ export function Composer({ draft, file }: { draft: Draft; file: PdfFile }) {
       <footer>
         <Stepper value={draws} onChange={(n) => set({ draws: n, draft: { ...draft } })} />
         <span className="space" />
-        {native && draft.kind === 'text' && unfamiliar(draft.quote, native) && (
+        {draft.kind === 'text' && legible(draft.quote) && (
           <button className="icon-button translate" aria-label={tr('Translate', '翻译', '翻譯')} title={tr('Translate', '翻译', '翻譯')} aria-pressed={!!meaning} disabled={asking} onMouseDown={(e) => e.preventDefault()} onClick={() => void translate()}>
-            {asking ? <Spinner size={13} /> : <Icon name="translate" size={0.72} />}
+            {asking ? <Spinner size={13} /> : <Icon name="translate" size={0.66} />}
           </button>
         )}
-        {draft.id && <IconButton icon="trash" label={tr('Delete', '删除', '刪除')} size={0.78} onClick={() => removeNote(draft.id!)} />}
+        {draft.id && <IconButton icon="trash" label={tr('Delete', '删除', '刪除')} size={0.72} onClick={() => removeNote(draft.id!)} />}
         <button className="send" aria-label={tr('Save', '保存', '儲存')} onClick={save}>
-          <Icon name="arrow.up" size={0.8} />
+          <Icon name="arrow.up" size={0.7} />
         </button>
       </footer>
     </section>

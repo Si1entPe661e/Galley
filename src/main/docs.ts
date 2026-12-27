@@ -10,12 +10,13 @@ import { textRects } from '../shared/sticky'
 import { folded, keyOf, lineOf, rounds } from '../shared/tree'
 import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
 import { partial } from '../shared/partial'
+import { promptOf } from '../shared/prompts'
 import { applyEdits, locate, restoreEscapes } from '../shared/text'
 import { type Macros, macrosOf } from '../shared/macros'
 import { Captions } from './captions'
 import { type Codex, Stopped, type Stream, message } from './codex'
 import { ODD, type Rewrite, Stale, absent, decode, encode, fit, readTex, rewrite, strays } from './disk'
-import { EDIT_SCHEMA, type EditReply, type Hint, INSTRUCTIONS, MERGE_INSTRUCTIONS, MERGE_SCHEMA, type MergeReply, PLAN_INSTRUCTIONS, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
+import { EDIT_SCHEMA, type EditReply, type Hint, MERGE_SCHEMA, type MergeReply, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
 import { entire, settle, stepsOf } from '../shared/steps'
 import { asked, blank, join as merge, lacks, putBack, saw, unsure } from './join'
 import { log } from './log'
@@ -1308,7 +1309,7 @@ export class Docs extends EventEmitter {
 
       /** 让 Codex 改 part 里的文件，没法套用的请它改正；fix 用于编译出错以后。写好一处就先拿出来。 */
       const edit = async (k: number, part: Record<string, string>, prompt: string, watch: (s: Stream) => void, imgs?: string[]) => {
-        const thread = await this.codex.thread(model, INSTRUCTIONS)
+        const thread = await this.codex.thread(model, promptOf(this.settings(), 'revisePrompt'))
         const ask = (text: string, images?: string[], see = watch) => this.codex.ask<EditReply>(thread, { text, images }, EDIT_SCHEMA, power, signal, see)
         let ready = 0
         let last = 0
@@ -1372,7 +1373,7 @@ export class Docs extends EventEmitter {
         await proofread(crew[0])
       } else {
         // 一次写不完：先通读全文定下统一的写法，再分成几份同时改
-        const thread = await this.codex.thread(model, PLAN_INSTRUCTIONS)
+        const thread = await this.codex.thread(model, promptOf(this.settings(), 'planPrompt'))
         const plan = await this.codex.ask<{ decisions: string; files: string[] }>(
           thread, { text: planPrompt(given, v.overall, refs.text), images: refs.images }, PLAN_SCHEMA, power, signal,
           (s) => this.report(v, { step: 'thinking', thought: s.thought.replace(/\*\*/g, '').trim() })
@@ -1696,7 +1697,7 @@ export class Docs extends EventEmitter {
       const versions = [base.id, ...v.merged!].map((id) => ({ id, name: shown(doc.versions.find((x) => x.id === id)?.name ?? '') }))
       const { model, effort } = this.settings()
       this.report(v, { step: 'sending' })
-      const thread = await this.codex.thread(model, MERGE_INSTRUCTIONS)
+      const thread = await this.codex.thread(model, promptOf(this.settings(), 'mergePrompt'))
       const ask = async (text: string) =>
         arrange(await this.codex.ask<MergeReply>(thread, { text }, MERGE_SCHEMA, this.effort(model, effort), signal, this.watch(v, settled)), given, list, versions.map((x) => x.id), picked)
       const hints = list.map((c): Hint => ({ file: c.file, line: 1 }))
@@ -1904,10 +1905,10 @@ export class Docs extends EventEmitter {
       if (v.overall) comments.push(v.overall)
       const refs = await references(this.codex, e.doc.root, [...comments, note], {})
       const { model, effort } = this.settings()
-      const thread = await this.codex.thread(model, INSTRUCTIONS)
+      const thread = await this.codex.thread(model, promptOf(this.settings(), 'revisePrompt'))
       const r = await this.codex.ask<{ candidates: string[] }>(
         thread,
-        { text: rollPrompt(source, c, comments.filter(Boolean), count, note.trim(), refs.text), images: refs.images },
+        { text: rollPrompt(source, c, comments.filter(Boolean), promptOf(this.settings(), 'rerollPrompt', { count }), note.trim(), refs.text), images: refs.images },
         ROLL_SCHEMA,
         this.effort(model, effort)
       )

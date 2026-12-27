@@ -14,8 +14,10 @@ type Reply = (text: string, partial: (t: { text: string }) => void) => unknown
 function make(reply: Reply, at = dir) {
   const asked: string[] = []
   const sent: Translated[] = []
-  const codex = { start: async () => {}, thread: async () => 't', ask: async (_: string, { text }: { text: string }, _s: unknown, _e: unknown, _x: unknown, on: (t: { text: string }) => void) => (asked.push(text), reply(text, on)) } as unknown as Codex
-  return { asked, sent, translator: new Translator(codex, at, () => ({ model: null, effort: null }), (t) => sent.push(t)) }
+  const rules: string[] = []
+  const wish: { prompt?: string } = {}
+  const codex = { start: async () => {}, thread: async (_: unknown, rule: string) => (rules.push(rule), 't'), ask: async (_: string, { text }: { text: string }, _s: unknown, _e: unknown, _x: unknown, on: (t: { text: string }) => void) => (asked.push(text), reply(text, on)) } as unknown as Codex
+  return { asked, sent, rules, wish, translator: new Translator(codex, at, () => ({ model: null, effort: null, ...wish }), (t) => sent.push(t)) }
 }
 /** 逐句译成“译：…”。 */
 const every = (text: string) => ({ sentences: [...text.matchAll(/^(\d+): (.*?)(?: \(⟦.*)?$/gm)].map(([, n, s]) => ({ number: Number(n), text: `译：${s}` })) })
@@ -100,6 +102,28 @@ test('选中的几个字连同前后的文字一起问；同一处不问第二�
   assert.equal(await a.translator.text('zh', 'bank', 'the river bank'), '岸')
   assert.equal(a.asked.length, 1)
   assert.match(a.asked[0], /<around>\nthe river bank\n<\/around>[\s\S]*<selected>\nbank\n<\/selected>/)
+})
+
+test('提示词：填好从什么语言译成什么语言；改了就重新译，改回来用原来的', async () => {
+  const a = make((text) => (text.includes('<selected>') ? { text: '岸' } : every(text)), join(dir, 'e'))
+  const english = 'We study how the opening of a new runway changes the price of the homes that are close to it.'
+  const see = () => a.translator.translate('zh', [passage(['1 Data', english], [0])])
+  await see()
+  assert.match(a.rules[0], /^You translate academic papers from English into Simplified Chinese\./)
+  a.wish.prompt = '  把{source language}译成{Target_Language}\n'
+  await see()
+  assert.match(a.rules[1], /^把English译成Simplified Chinese\n\nPassages\n[^]*⟦1⟧/)
+  assert.deepEqual(a.sent.map((t) => t.prompt), ['', '把{source language}译成{Target_Language}'])
+  await a.translator.text('en', '河岸', '')
+  assert.match(a.rules[2], /^把the language it is written in译成English\n/)
+  await a.translator.text('en', '河岸', '我们研究新跑道的启用如何影响附近住宅的价格，结果显示距离越近，价格下降得越多，而且这种影响在启用之后持续了好几年。')
+  assert.match(a.rules[3], /^把Chinese译成English\n/)
+  await see()
+  a.wish.prompt = ' '
+  await see()
+  assert.equal(a.asked.length, 4)
+  await a.translator.text('en', '河岸', '')
+  assert.equal(a.asked.length, 5)
 })
 
 // 需要已登录的 Codex：ZHUPI_LIVE=1

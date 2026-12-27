@@ -1,23 +1,18 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { test } from 'node:test'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import { kept, launch, ready, reopen, saved, slow } from './driver.mjs'
+import { choose, kept, launch, ready, reopen, saved, slow } from './driver.mjs'
 
 const HAN = /[\u4e00-\u9fff]/
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-const button = (page) => page.locator('.toolbar').getByRole('button', { name: '翻译', exact: true })
-/** 从按钮的菜单里选一种。 */
-async function pick({ app, page }, label) {
-  await app.evaluate(({ Menu }, label) => {
-    Menu.prototype.popup = function ({ callback } = {}) {
-      globalThis.menu = this.items.filter((i) => i.type !== 'separator').map((i) => [i.label, i.checked])
-      this.items.find((i) => i.label === label)?.click()
-      callback?.()
-    }
-  }, label)
-  await button(page).click()
+const button = (page) => page.locator('.toolbar .translate')
+/** 从按钮的菜单里选一项，也可以是译成哪种语言。 */
+async function pick({ page }, label) {
+  const all = await choose(page, () => button(page).click(), label)
+  const pair = (i) => [i.label, i.on]
+  return Object.assign(all.map(pair), { tongues: all.flatMap((i) => i.items ?? []).map(pair) })
 }
 const [NONE, BELOW, ONLY, BESIDE] = ['原文', '译文在每段下方', '只看译文', '原文与译文左右对照']
 /** 菜单栏里的一项；没有时为 false。 */
@@ -62,32 +57,124 @@ const drift = (page, text) => page.evaluate((text) => {
   return Math.min(...all.map((r) => Math.abs((r.top + r.bottom - span.top - span.bottom) / 2)))
 }, text)
 
-test('没有选母语：没有按钮、菜单和快捷键，选中文字也和从前一样', { timeout: 60000 * slow }, async () => {
+/** 眼前的译文译成了哪种语言；替身把语言名写在前面。 */
+const into = (page, name) => page.waitForFunction((name) => {
+  const all = [...document.querySelectorAll('.told:not(.bench)')]
+  return all.length > 3 && all.every((e) => !e.matches('.waiting')) && all.some((e) => e.textContent.startsWith(`${name}: `))
+}, name)
+const settings = (ui) => JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8'))
+
+test('图标一直都在：没有选母语、论文就是用母语写的也一样；不点就什么也不译', { timeout: 60000 * slow }, async () => {
   const ui = await launch()
   const { page } = ui
   try {
     await page.locator('.textLayer span').first().waitFor()
     await wait(600)
-    assert.equal(await button(page).count(), 0)
-    assert.equal(await command(ui, '翻译'), false)
+    const menu = async () => [...(await pick(ui, null))]
+    // 没有选母语时，译成界面语言
+    assert.deepEqual(await menu(), [[NONE, true], [BELOW, false], [ONLY, false], [BESIDE, false], ['译成 简体中文', false]])
     await ui.select('Airports are important', 'for cities.')
-    assert.equal(await page.locator('.composer .translate').count(), 0)
+    assert.equal(await page.locator('.composer .translate').count(), 1)
     await page.keyboard.press('Escape')
     await page.locator('.tools button').first().click()
     await ui.select('The main challenge', 'randomly assigned', '', false)
-    await wait(200)
-    assert.equal(await page.locator('.lookup, .told, .tolds').count(), 0)
+    await page.locator('.lookup').waitFor()
+    assert.equal(await page.locator('.told, .tolds').count(), 0)
     assert.equal(await page.locator('.textLayer span[data-y]').count(), 0)
-    // 在设置里选了，当时就有
-    await command(ui, '设置…')
-    await page.locator('.settings .field', { hasText: '母语' }).locator('select').selectOption('en')
-    await wait(300)
-    // 论文就是母语写的，也不用
-    assert.equal(await button(page).count(), 0)
-    await page.locator('.settings .field', { hasText: '母语' }).locator('select').selectOption('zh')
-    await button(page).waitFor()
-    assert.equal(JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8')).native, 'zh')
+    // 论文就是用母语写的
+    const speak = async (l) => {
+      await command(ui, '设置…')
+      await page.locator('.settings .field', { hasText: '母语' }).locator('select').selectOption(l)
+      await page.keyboard.press('Escape')
+      await page.locator('.settings').waitFor({ state: 'detached' })
+    }
+    await speak('en')
+    assert.deepEqual((await menu()).at(-1), ['译成 简体中文', false])
+    await speak('ja')
+    assert.deepEqual((await menu()).at(-1), ['译成 日本語', false])
+    assert.equal(settings(ui).native, 'ja')
     assert.deepEqual(asked(ui), [])
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('反向翻译：中文论文译成英文，也能换成别的语言；打开外文论文时不跟着译', { timeout: 90000 * slow }, async () => {
+  const ui = await launch({ fixture: 'zh', native: 'zh', prepare: (root) => cpSync('test/fixtures/paper/main.pdf', join(root, 'other.pdf')) })
+  const { page } = ui
+  const open = async (name) => {
+    await page.locator(`.files button[aria-label="${name}"]`).click()
+    await page.waitForFunction((name) => document.title === name && document.querySelectorAll('.panes').length === 1 && document.querySelector('.panes .textLayer span'), name)
+  }
+  try {
+    if (await page.title() !== 'lunwen.pdf') await open('lunwen.pdf')
+    const before = await pick(ui, null)
+    assert.deepEqual(before.at(-1), ['译成 English', false])
+    // 原文的语言不在里面
+    const { tongues } = before
+    assert.deepEqual(tongues[0], ['English', true])
+    assert.ok(!tongues.some(([l]) => HAN.test(l) && l.includes('中文')))
+    await pick(ui, BELOW)
+    await into(page, 'English')
+    assert.ok(asked(ui).every((t) => t.startsWith('Translate into English.')))
+    await pick(ui, '日本語')
+    await into(page, 'Japanese')
+    assert.deepEqual(settings(ui).targets, { zh: 'ja' })
+
+    // 换到英文的论文：没有叫它译，就看原文
+    await open('other.pdf')
+    await wait(600)
+    const n = asked(ui).length
+    assert.equal(await button(page).getAttribute('aria-pressed'), 'false')
+    assert.equal(await page.locator('.told:not(.bench)').count(), 0)
+    assert.ok(!asked(ui).some((t) => t.includes('Simplified Chinese')))
+    await open('lunwen.pdf')
+    await into(page, 'Japanese')
+    assert.equal(asked(ui).length, n)
+
+    // 原文开着时换语言，直接看到译文
+    await pick(ui, NONE)
+    await page.waitForFunction(() => !document.querySelector('.told:not(.bench)'))
+    await pick(ui, 'English')
+    await into(page, 'English')
+    // 选中的几个字也反过来译
+    await pick(ui, NONE)
+    await page.waitForFunction(() => !document.querySelector('.told:not(.bench)'))
+    await ui.select('噪声暴露')
+    await page.locator('.composer .translate').click()
+    assert.match(await page.locator('.composer .meaning').innerText(), /^English: /)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('母语、界面和论文都是英文：先问译成哪种，以后照着', { timeout: 60000 * slow }, async () => {
+  const ui = await launch({ language: 'en', native: 'en' })
+  const { page } = ui
+  try {
+    await page.locator('.textLayer span').first().waitFor()
+    // 没有选时什么也不变
+    const menu = await pick(ui, null)
+    assert.deepEqual([menu[0], menu.length, menu.some(([l]) => l === 'English')], [['简体中文', false], 20, false])
+    assert.equal(await page.locator('.told:not(.bench)').count(), 0)
+    await pick(ui, 'Deutsch')
+    await into(page, 'German')
+    assert.deepEqual(settings(ui).targets, { en: 'de' })
+    assert.deepEqual((await pick(ui, null)).at(-1), ['Translate Into Deutsch', false])
+    await command(ui, 'Translate')
+    await page.waitForFunction(() => !document.querySelector('.told:not(.bench)'))
+    await command(ui, 'Translate')
+    await into(page, 'German')
+    // 改了母语，重新来：以前选的不算，译文先收起
+    await command(ui, 'Settings…')
+    await page.locator('.settings .field', { hasText: 'Native language' }).locator('select').selectOption('fr')
+    await page.waitForFunction(() => !document.querySelector('.told:not(.bench)'))
+    assert.equal(settings(ui).targets, undefined)
+    await page.keyboard.press('Escape')
+    await command(ui, 'Translate')
+    await into(page, 'French')
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()
@@ -101,8 +188,7 @@ test('译文在每段下方：页面从段落之间分开，批注与原文对�
     await button(page).waitFor()
     const before = await places(page, 'The main challenge')
     await ui.note('The main challenge', 'randomly assigned', '更有力')
-    await pick(ui, BELOW)
-    assert.deepEqual(await ui.app.evaluate(() => globalThis.menu), [[NONE, true], [BELOW, false], [ONLY, false], [BESIDE, false]])
+    assert.deepEqual([...(await pick(ui, BELOW))], [[NONE, true], [BELOW, false], [ONLY, false], [BESIDE, false], ['译成 简体中文', false]])
     await settled(page)
     await wait(300)
     const now = await places(page, 'The main challenge')
@@ -224,6 +310,61 @@ test('改过的版本：只看译文时译的是新的文字，点开能选方�
     await page.waitForFunction(() => new Set([...document.querySelectorAll('.pane')].map((p) => p.dataset.sha)).size === 1 && document.querySelector('.told.instead'))
     await pick(ui, NONE)
     await page.waitForFunction(() => document.querySelectorAll('.pane').length === 1 && !document.querySelector('.told:not(.bench)'))
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('自己写的翻译提示词：写完才照着重新译，改回来不用再译；写到一半退出也留着', { timeout: 90000 * slow }, async () => {
+  let ui = await launch({ native: 'zh' })
+  let { page } = ui
+  const field = () => page.locator('.prompts textarea')
+  const open = async () => {
+    await page.locator('.account').click()
+    await page.getByRole('tab', { name: '提示词', exact: true }).click()
+    await page.locator('.prompts').getByRole('radio', { name: '翻译', exact: true }).click()
+    await page.waitForFunction(() => document.querySelector('.prompts textarea').getAttribute('aria-label') === '翻译')
+  }
+  const close = async () => {
+    await page.keyboard.press('Escape')
+    await page.locator('.settings').waitFor({ state: 'detached' })
+  }
+  /** 眼前的译文都带着、或都不带这份提示词。 */
+  const under = (wish) => page.waitForFunction((wish) => {
+    const all = [...document.querySelectorAll('.told:not(.bench)')].filter((e) => e.textContent.trim())
+    return all.length > 3 && all.every((e) => !e.matches('.waiting') && (wish ? e.textContent.startsWith(`【${wish}】`) : !e.textContent.includes('【')))
+  }, wish)
+  try {
+    await button(page).waitFor()
+    await pick(ui, BELOW)
+    await settled(page)
+    await under('')
+    const before = asked(ui).length
+    await open()
+    assert.match(await field().inputValue(), /^You translate academic papers from \{source language\} into \{target language\}\./)
+    await field().fill('{source language}→{target language}，用住房')
+    await wait(400)
+    assert.deepEqual([settings(ui).translatePrompt, asked(ui).length], [undefined, before], '还在写，不去译')
+    await close()
+    await under('English→Simplified Chinese，用住房')
+    assert.equal(settings(ui).translatePrompt, '{source language}→{target language}，用住房')
+    await wait(400)
+    const after = asked(ui).length
+    assert.ok(after > before)
+    await open()
+    await page.getByRole('button', { name: '恢复默认' }).click()
+    assert.match(await field().inputValue(), /^You translate/)
+    await close()
+    await under('')
+    assert.equal(settings(ui).translatePrompt, undefined)
+    assert.equal(asked(ui).length, after, '原来的译文还在')
+    await open()
+    await field().fill('写到一半')
+    await ui.close()
+    ui = await reopen(ui)
+    page = ui.page
+    assert.equal(settings(ui).translatePrompt, '写到一半')
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { INSTRUCTIONS, editPrompt } from '../src/main/prompt'
+import { editPrompt } from '../src/main/prompt'
+import { PROMPTS } from '../src/shared/prompts'
 import { HERE, type Line, around, follow, linesOf, quoted, stick, textRects } from '../src/shared/sticky'
 import type { Annotation } from '../src/shared/types'
 
@@ -66,6 +67,6 @@ test('交给 Codex 时写明是便签、在哪儿、附近是什么；所选文�
   assert.match(out, /mark: yellow sticky note\nposition: next to the line after ⟦note⟧\nnearby text: First line of text here\nSecond line goes on\n⟦note⟧\nThird line/)
   assert.match(out, /region: attached image 1, with the place of the note circled in red\nposition: between the lines, at ⟦note⟧/)
   assert.match(out, /selected text: Fourth line\n/)
-  assert.ok(INSTRUCTIONS.includes(HERE))
+  assert.ok(PROMPTS.revisePrompt.text.includes(HERE))
   assert.deepEqual(textRects(note), [note.rects[1]])
 })

@@ -9,6 +9,7 @@
 - [Versions](#versions)
 - [Who did what](#who-did-what)
 - [Chat](#chat)
+- [Prompts](#prompts)
 - [Where things are stored](#where-things-are-stored)
 - [Development](#development)
 
@@ -40,7 +41,8 @@ To see the screen again, choose Help → Get Started. The sample paper starts ov
 | Submit all comments | <kbd>⌘↩</kbd> |
 | Before / After / Side by Side | <kbd>⌘1</kbd> / <kbd>⌘2</kbd> / <kbd>⌘3</kbd> |
 | Preview, typeset and without marks | <kbd>⌘4</kbd> |
-| Original / translation | <kbd>⌘5</kbd>, with a native language set |
+| Original / translation | <kbd>⌘5</kbd> |
+| Drag to translate, on or off | <kbd>⇧⌘L</kbd> |
 | Previous / next change | <kbd>⌘[</kbd> / <kbd>⌘]</kbd>, or <kbd>←</kbd> <kbd>→</kbd> while a change is open |
 | Pick an option | <kbd>1</kbd> to <kbd>9</kbd>, or <kbd>0</kbd> for the original |
 | Get more options | <kbd>⌘R</kbd> |
@@ -51,6 +53,7 @@ To see the screen again, choose Help → Get Started. The sample paper starts ov
 | Chat / new chat | <kbd>⌘J</kbd> / <kbd>⌘N</kbd> |
 | Zoom / fit width | <kbd>⌘=</kbd> <kbd>⌘-</kbd> / <kbd>⌘0</kbd> |
 | See every shortcut | <kbd>⌘/</kbd> |
+| See the shortcuts next to their buttons | Hold <kbd>⌘</kbd> |
 
 Open the folder that holds your paper, not the PDF by itself, so Galley can find the TeX. In the file list, a click opens a PDF or a folder, and a double-click opens any other file in its default app. Right-click a file to open it in its default app, PDFs included, or to show it in Finder. Double-click "Project root" to come back to where you started.
 
@@ -59,6 +62,8 @@ Drag the edge of any panel to resize it, and double-click the edge to reset it. 
 Settings → Appearance has a few themes, such as Tokyo Night and Solarized. Each comes in light and dark. In the dark, PDF pages take on the theme's colors as well.
 
 If white pages are hard on your eyes, pick a paper color under PDF Pages on the same screen: cream, yellow, green, blue or gray. It works with any theme and only affects how pages look in Galley, not the PDFs you export.
+
+The tools at the right edge of the page can stay out of the way. With "Hide tools automatically" on, also under Appearance, they appear when you point near the edge. With "Show colors only when needed" on, the colors leave the bar and open next to it when you pick a tool or point at one.
 
 ## Comments
 
@@ -119,7 +124,7 @@ In Side by Side both pages scroll and zoom together, and the text you're reading
 
 The translation is there to help you read and revise. The paper itself, its versions and the PDFs you export stay in the original language.
 
-Choose your native language under Get Started or in Settings → General. Whenever a paper is in another language, a Translate button appears at the top, with three ways to read it:
+Choose your native language under Get Started or in Settings → General. The Translate button at the top has three ways to read a paper:
 
 | Choose | What you see |
 | --- | --- |
@@ -129,13 +134,19 @@ Choose your native language under Get Started or in Settings → General. Whenev
 
 <kbd>⌘5</kbd> goes back to the original, and from there to the one you used last. Captions are translated. Equations, tables, figures, author names and the list of references stay as they are.
 
+Papers are translated into your native language, and papers already written in it into English. To change that, choose a language under Translate Into in the same menu. Galley remembers it for other papers in that language, until you change your native language.
+
 Before, After and Side by Side work the way they do without a translation, and edits are marked on the translation as well. Side by Side already has two pages, so there the translation goes below each paragraph. If you choose Original and Translation, you see After with its translation next to it.
 
 You can comment on either text. Select something in the translation, and the comment goes on the sentences it translates.
 
 To translate only a few words, select them and click the translate button in the comment box. With the Select Text tool there's no comment box, so the button appears next to the selection. That works in Chat too.
 
-Codex does the translating, so it counts toward your usage. It translates the pages you're looking at and the ones around them, and keeps the result on your Mac. Each sentence is translated once, even if it appears again in the next version.
+To look up one passage after another, switch on Drag to Translate, below the tools at the right edge, or press <kbd>⇧⌘L</kbd>. Now everything you drag across is translated right away, whichever tool is selected, and with the Area tool so is the text in the box you draw. Nothing is added to your comments. Move the pointer away and the translation closes.
+
+Codex does the translating, so it counts toward your usage. It uses a cheaper model than the one that edits your paper, if your account has one, and you can choose another under Settings → Codex. It translates the pages you're looking at and the ones around them, and keeps the result on your Mac. Each sentence is translated once, even if it appears again in the next version.
+
+If you want certain terms translated a certain way, or a different tone, change the translation prompt under Settings → Prompts. The pages in front of you are translated again. The earlier translations are kept, so going back to the old prompt costs nothing.
 
 ## Versions
 
@@ -191,7 +202,24 @@ Chat is a Codex session running in your project folder. It can run commands and 
 
 Permissions come from `~/.codex/config.toml`. If you haven't set any, Codex can write inside the project folder and has to ask before it goes outside.
 
-The "Galley prompt" in Settings is sent along with every chat as developer instructions, starting with your next message. Leave it empty to send nothing.
+What you write under Chat in Settings → Prompts is sent along with every chat as developer instructions, starting with your next message. Leave it empty to send nothing.
+
+## Prompts
+
+Settings → Prompts has the prompts Galley sends to Codex, in full:
+
+| Prompt | Used for |
+| --- | --- |
+| Revise | Comments and requests for the whole paper |
+| Reroll | More options for one change, sent together with Revise |
+| Long Papers | Settling terms and wording first when a request covers a long paper |
+| Merge | Merging versions |
+| Translate | Translating pages and selected text |
+| Chat | Your own instructions for Chat, empty to begin with |
+
+Edit the text and it's used from the next request on. Galley fills in what's in braces: `{source language}` and `{target language}` for translations, `{count}` for the number of options. The buttons below the text insert them. Your paper, the comments and the files you mention are attached to every request, so the prompt doesn't have to include them.
+
+Part of each prompt describes the format Galley needs the answer in. If you replace the whole text and leave that part out, Galley adds it at the end. Restore Default, or clearing the text, brings back the original.
 
 ## Where things are stored
 
@@ -205,7 +233,7 @@ If your folder is in iCloud Drive or Dropbox and you work on the paper on two Ma
 
 To keep versions somewhere else, such as an external disk, choose a folder in Settings → Storage. Each project gets its own subfolder there. The paper you have open moves right away, and the others move the next time you open them. If you rename or move a paper's folder, Galley finds its versions there again by the PDF, as long as that hasn't changed in between. If the disk isn't connected, the paper won't open until it is. A `.galley` that other people work in too stays in the project, once they have 0.7.0 or later.
 
-Translations are in `~/Library/Application Support/Galley/translations`, one file per language.
+Translations are in `~/Library/Application Support/Galley/translations`, one file per language and translation prompt.
 
 Settings → Storage also shows how much space each project takes, and the translations. Clearing the build cache is safe, but the next compile takes longer. Clear the translations and Galley translates again the next time you read.
 

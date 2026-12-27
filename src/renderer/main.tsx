@@ -7,9 +7,11 @@ import { locale, setLanguage, tr } from '../shared/i18n'
 import { variablesOf } from '../shared/palettes'
 import type { CommandName } from '../shared/shortcuts'
 import { ChatWindow } from './components/Chat'
+import { Hints } from './components/Hints'
 import { HistoryWindow } from './components/History'
 import { stepNotes } from './components/Composer'
 import { Inspector } from './components/Inspector'
+import { Menus, listenMenu } from './components/Menu'
 import { Pane } from './components/Pane'
 import { Settings } from './components/Settings'
 import { Shortcuts } from './components/Shortcuts'
@@ -20,15 +22,15 @@ import { Stage } from './components/Stage'
 import { Start } from './components/Start'
 import { Tools } from './components/Tools'
 import { Tour } from './components/Tour'
-import { Toolbar, zoomBy } from './components/Toolbar'
+import { Toolbar, switchReading, zoomBy } from './components/Toolbar'
 import { IconButton, Segmented } from './components/controls'
 import { VersionName } from './components/LineKey'
 import { drive, leave, link, panes, zoomTo } from './components/panes'
 import { leaving } from './motion'
 import { openPdf } from './pdf'
-import { listen, retry, useForeign } from './translation'
+import { identify, listen, pdfOf, retry } from './translation'
 import { Selected } from './components/Selected'
-import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, drafting, get, modeOf, nameOf, newChat, openChat, readingOf, receiveChat, receiveDoc, refresh, removeNote, renameNow, saveGroups, saveWords, set, setTool, settled, show, showCompare, stepChange, stepVersion, submit, toast, togglePreview, toggleReading, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
+import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, drafting, get, intoOf, modeOf, nameOf, newChat, openChat, readingOf, receiveChat, receiveDoc, refresh, removeNote, renameNow, saveGroups, saveWords, set, setTool, settled, show, showCompare, stepChange, stepVersion, submit, toast, togglePreview, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
 
 /** 光标在哪个输入框里。 */
 const field = () => document.activeElement?.closest<HTMLElement>('input, textarea, select') ?? null
@@ -83,7 +85,7 @@ function run(name: CommandName | 'chat-open') {
     case 'preview':
       return leave(togglePreview)
     case 'translate':
-      return get().foreign ? leave(toggleReading) : undefined
+      return void switchReading()
     case 'theme':
       return void cycleTheme()
     case 'zoomIn':
@@ -109,6 +111,8 @@ function run(name: CommandName | 'chat-open') {
     case 'area':
     case 'note':
       return setTool(name)
+    case 'slide':
+      return doc && v && !comparisonOf(get()) ? set({ sliding: !get().sliding }) : undefined
     case 'undo':
     case 'redo':
       return step(name)
@@ -189,7 +193,7 @@ class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
 
 function App() {
   const s = useApp(
-    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, going: x.going?.kind === 'pdf' ? x.going.to : null, shown: x.shown, zoom: x.zoom, comparing: !!comparisonOf(x), step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, native: x.settings?.native, reading: readingOf(x), settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
+    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, going: x.going?.kind === 'pdf' ? x.going.to : null, shown: x.shown, zoom: x.zoom, comparing: !!comparisonOf(x), step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, into: intoOf(x), reading: readingOf(x), settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
   )
   setLanguage(s.language)
   useLayoutEffect(() => void (s.settled && dress(s.palette, s.paper)), [s.settled, s.palette, s.paper])
@@ -197,7 +201,7 @@ function App() {
   // 窗口菜单和调度中心里显示正在看的文件
   useEffect(() => void (document.title = s.doc?.pdfPath.split('/').at(-1) ?? s.folder?.name ?? 'Galley'), [s.doc?.pdfPath, s.folder?.name])
   useEffect(() => {
-    const off = [window.api.onDoc(receiveDoc), window.api.onProgress((progress) => set({ progress })), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update })), window.api.onDeleted(deleted), window.api.onNotice((text) => toast(text)), listen(), window.api.onFinish(() => void finish())]
+    const off = [window.api.onDoc(receiveDoc), window.api.onProgress((progress) => set({ progress })), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update })), window.api.onDeleted(deleted), window.api.onNotice((text) => toast(text)), listen(), listenMenu(), window.api.onFinish(() => void finish())]
     void (async () => {
       const [codex, settings, update, progress] = await Promise.all([window.api.getCodex(), window.api.getSettings(), window.api.getUpdate(), window.api.getProgress()])
       set({ codex, settings, update, progress })
@@ -236,7 +240,7 @@ function App() {
   const telling = s.reading === 'beside' ? 'only' : s.reading
   const signedIn = useApp((x) => x.codex?.status === 'ready')
   useEffect(retry, [s.reading, signedIn])
-  useForeign(s.doc?.id, s.doc && v && basis(s.doc, v).pdf, s.native)
+  useEffect(() => void identify(), [s.doc?.id, pdfOf(s)])
   // 要换成另一篇：原来的页面当时就淡出，新的在后台读；读得久时先放一张空白的纸
   const away = !!s.going && s.going !== (s.doc && `${s.doc.root}/${s.doc.pdfPath}`)
   const bare = away || (!!s.doc && !!v && s.shown !== s.doc.id && !!basis(s.doc, v).pdf)
@@ -248,8 +252,8 @@ function App() {
           {s.doc && v ? (
             <div ref={leaving} className={`panes ${split ? 'split' : mode} ${away ? 'away' : ''}`} key={s.doc.id}>
               {split && <i className="seam" />}
-              {(split || mode === 'old') && <Pane key="old" side="old" split={split} view={twin && mode === 'new' ? 'new' : 'old'} form={twin ? null : telling} native={s.native} />}
-              {(split || mode === 'new') && <Pane key="new" side="new" split={split} view={twin && mode === 'old' ? 'old' : 'new'} form={telling} native={s.native} />}
+              {(split || mode === 'old') && <Pane key="old" side="old" split={split} view={twin && mode === 'new' ? 'new' : 'old'} form={twin ? null : telling} into={s.into} />}
+              {(split || mode === 'new') && <Pane key="new" side="new" split={split} view={twin && mode === 'old' ? 'old' : 'new'} form={telling} into={s.into} />}
               {split && <Link />}
               {mode === 'split' && <Focus />}
             </div>
@@ -263,11 +267,13 @@ function App() {
           {s.doc && v && !s.comparing && <Tools />}
           {!away && <HistoryWindow />}
           <Tour />
-          {s.doc && s.native && <Selected />}
+          {s.doc && <Selected />}
         </main>
         <Sidebar />
         {s.doc && <Inspector />}
         <Stage />
+        <Menus />
+        <Hints />
         {s.sheet === 'settings' && <Settings />}
         {s.sheet === 'skills' && <Skills />}
         {s.sheet === 'shortcuts' && <Shortcuts />}

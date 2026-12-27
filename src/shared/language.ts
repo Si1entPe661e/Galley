@@ -1,3 +1,5 @@
+import type { Settings } from './types'
+
 // 论文是用哪种语言写的：先看文字，拉丁字母的再看常用词。
 
 const count = (text: string, re: RegExp) => text.match(re)?.length ?? 0
@@ -45,19 +47,30 @@ const SCRIPT: Record<string, RegExp> = {
   ar: /\p{Script=Arabic}/gu, fa: /\p{Script=Arabic}/gu, hi: /\p{Script=Devanagari}/gu, th: /\p{Script=Thai}/gu
 }
 
-/** 选中的几个字要不要译；太短、看不出语言的也算要。 */
-export function unfamiliar(text: string, native: string): boolean {
-  const letters = count(text, /\p{L}/gu)
-  if (letters < 2) return false
-  const own = SCRIPT[native.split('-')[0]]
-  return own ? count(text, own) / letters < 0.4 : !familiar(text, native)
+const base = (language: string) => language.split('-')[0]
+
+/** 是不是这种语言用的文字；用拉丁字母的几种分不出来。 */
+const sameScript = (text: string, language: string) =>
+  count(text, SCRIPT[base(language)] ?? /\p{Script=Latin}/gu) / Math.max(1, count(text, /\p{L}/gu)) >= 0.4
+
+/** 已经是用这种语言写的，不用译成它。 */
+export const familiar = (text: string, language: string) => languageOf(text) === base(language)
+
+/** 有字可译；只有数字和单个字母的不算。 */
+export const legible = (text: string) => count(text, /\p{L}/gu) > 1
+
+type Tongues = Pick<Settings, 'language' | 'native' | 'targets'>
+const usual = (s: Tongues) => [s.native, s.language, 'en'].filter((l) => l !== undefined)
+
+/** 读的人自己的语言。 */
+export const ownTongue = (s: Tongues) => base(usual(s)[0])
+
+/** 选中的几个字是哪种语言。太短看不出来时，文字对得上就算 from，也就是它前后的那种。 */
+export function tongueOf(text: string, from: string, s: Tongues): string {
+  const own = languageOf(text)
+  if (own || !from || sameScript(text, from)) return own ?? from
+  return base(usual(s).find((l) => sameScript(text, l)) ?? '')
 }
 
-/** 写的是不是母语用的那种文字；用拉丁字母的几种分不出来。 */
-export const sameScript = (text: string, native: string) => {
-  const own = SCRIPT[native.split('-')[0]] ?? /\p{Script=Latin}/gu
-  return count(text, own) / Math.max(1, count(text, /\p{L}/gu)) >= 0.4
-}
-
-/** 这篇是用母语写的，不用翻译。 */
-export const familiar = (text: string, native: string) => languageOf(text) === native.split('-')[0]
+/** 这种语言的原文译成哪种：选过的、母语、界面语言、英文里，第一种和原文不同的。都一样时为空，得先问。 */
+export const targetOf = (from: string, s: Tongues): string | null => [s.targets?.[from], ...usual(s)].find((l) => l && base(l) !== from) ?? null

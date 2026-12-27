@@ -2,7 +2,18 @@
 
 ## Unreleased
 
+- The Translate button is always there, also when a paper is in your native language or you haven't chosen one. Papers in your own language are translated into English
 - Translate and Preview have new icons, drawn in lines of the same weight
+- Choose another language under Translate Into in the button's menu. Galley remembers it for the next paper in the same language
+- The translate button next to selected words, and the one in the comment box, work in both directions too
+- Drag to translate. Switch it on below the tools at the edge of the page, or press <kbd>⇧⌘L</kbd>, and whatever you drag across or draw a box around is translated on the spot, with no comment left behind
+- Translation uses a faster, cheaper Codex model when your account has one, and no longer the one that edits your paper. Settings → Codex lets you pick another
+- Settings → Prompts shows the prompts Galley sends to Codex in full: for revising, rerolling, long papers, merging and translating. Change any of them, or go back to the default. Blanks such as `{source language}` are filled in when the prompt is used. What was called Galley prompt is there too, under Chat
+- Menus close by themselves when the pointer moves away, and stay open while it's on its way to them. The same goes for the lists in Settings and for the translation of selected words
+- The rows of the comment box are the same height and line up, so the bottom one no longer looks oversized
+- Hold <kbd>⌘</kbd> to see the shortcut of every button on the screen next to it. Add <kbd>⇧</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd> to see only the ones that use it
+- Settings → Appearance can keep the tools hidden until the pointer comes near the edge of the page, and show the colors beside them only when you pick a tool or point at one
+- Click Group and the card opens upward to make room for the name, while the text box and the buttons stay where they are. Before, the whole panel jumped up and dropped back, and it did the same on Cancel
 - When a change needs more room than the old text had, such as a longer sentence, a new equation or an extra table row, the text below moves down and the change appears at its normal size. Before, it was shrunk to fit
 - Edits that only change the formatting, such as a word set in bold, show in After. Before, the page looked the same
 - Commands you define yourself, such as `\newcommand{\risk}`, are typeset like the rest of the formula in After, in the options and in the list of changes. Before, their source code showed through

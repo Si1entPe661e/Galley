@@ -79,6 +79,30 @@ export const disk = (ui, how) =>
     globalThis.ill = how
   }, how)
 
+/** 弹出的第 n 层菜单里有什么。 */
+const listed = (page, n) =>
+  page.locator('.menus:not(.leaving) > .menu').nth(n).locator('> [role^=menuitem]').evaluateAll((all) =>
+    all.map((e) => ({ label: e.querySelector('.label').textContent, keys: e.querySelector('.keys')?.textContent, on: e.ariaChecked === 'true', off: e.ariaDisabled === 'true', more: e.hasAttribute('aria-haspopup') }))
+  )
+/** open 弹出菜单以后选其中叫 label 的一项，子菜单里的也行；没有给时看过就收起。返回菜单里有什么，子菜单里的在 items。 */
+export async function choose(page, open, label = null) {
+  await open()
+  const box = page.locator('.menus:not(.leaving)')
+  await box.waitFor()
+  const item = (n, name) => box.locator('> .menu').nth(n).locator('> [role^=menuitem]').filter({ has: page.getByText(name, { exact: true }) })
+  const all = await listed(page, 0)
+  for (const it of all) {
+    if (!it.more || all.some((x) => x.label === label)) continue
+    await item(0, it.label).hover()
+    await box.locator('> .menu').nth(1).waitFor()
+    it.items = await listed(page, 1)
+  }
+  if (label === null) await page.keyboard.press('Escape')
+  else await item(all.some((x) => x.label === label) ? 0 : 1, label).click()
+  await box.waitFor({ state: 'detached' })
+  return all
+}
+
 export async function launch({ fixture = 'paper', language = 'zh', native, env = {}, real = false, scheme = 'light', prepare, fresh = false, motion = false } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'zhupi-ui-'))
   process.once('exit', () => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))

@@ -1,13 +1,15 @@
 import { BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { existsSync } from 'node:fs'
 import { access, constants, cp, mkdir, writeFile } from 'node:fs/promises'
-import { basename, join, relative, resolve } from 'node:path'
-import { locale, many, setLanguage, shown, tr } from '../shared/i18n'
+import { homedir } from 'node:os'
+import { basename, dirname, join, relative, resolve } from 'node:path'
+import { NATIVES, locale, many, setLanguage, shown, tr } from '../shared/i18n'
 import { backdropOf } from '../shared/palettes'
-import { type CommandName, commands } from '../shared/shortcuts'
+import { translatorOf } from '../shared/models'
+import { type CommandName, commands, glyphs } from '../shared/shortcuts'
 import { entire, stepsOf } from '../shared/steps'
 import { joinable, keyOf, rounds } from '../shared/tree'
-import type { Change, Chat, Doc, FileKind, Folder, Passaged, Reading, Settings, Setup } from '../shared/types'
+import type { Change, Chat, Doc, FileKind, Folder, MenuItem, Passaged, Reading, Settings, Setup } from '../shared/types'
 import { Chats } from './chat'
 import { Codex, message } from './codex'
 import { readSafely, replace } from './disk'
@@ -136,16 +138,42 @@ async function pickFolder(): Promise<Folder | null> {
 
 /** 菜单里点的，出了错在窗口里说。 */
 const told = (work: Promise<unknown>) =>
-  void work.catch((err) => {
+  work.catch((err) => {
     log('app', 'menu', undefined, { error: message(err) })
     send('notice', message(err))
   })
 
-function popup<T>(build: (done: (v: T | null) => void) => Electron.MenuItemConstructorOptions[]): Promise<T | null> {
+/** 弹出菜单里的一项，写法和系统菜单的一样。click 给出还没做完的事时，等它做完。 */
+interface Item extends Pick<Electron.MenuItemConstructorOptions, 'label' | 'sublabel' | 'accelerator' | 'enabled' | 'checked'> {
+  type?: 'separator' | 'checkbox'
+  submenu?: Item[]
+  click?: () => unknown
+}
+const plain = (it: Item): MenuItem => ({
+  label: it.label ?? '',
+  sub: it.sublabel,
+  keys: it.accelerator && glyphs(String(it.accelerator)).join(''),
+  on: it.type === 'checkbox' ? !!it.checked : undefined,
+  off: it.enabled === false || undefined,
+  items: it.submenu?.map(plain)
+})
+/** 正开着的菜单点了哪一项。 */
+let picked = async (_path: number[] | null) => {}
+
+/** 菜单画在窗口里，见 components/Menu.tsx。 */
+function popup<T>(build: (done: (v: T | null) => void) => Item[]): Promise<T | null> {
+  void picked(null)
   return new Promise((resolve) => {
-    let picked = false
-    const done = (v: T | null) => ((picked = true), resolve(v))
-    Menu.buildFromTemplate(build(done)).popup({ window: win!, callback: () => setTimeout(() => !picked && resolve(null), 50) })
+    const items = build(resolve)
+    picked = async (path) => {
+      picked = async () => {}
+      try {
+        await path?.reduce<Item | undefined>((it, i) => (it ? it.submenu : items)?.[i], undefined)?.click?.()
+      } finally {
+        resolve(null)
+      }
+    }
+    send('menu', items.map(plain))
   })
 }
 
@@ -267,7 +295,7 @@ async function installUpdate() {
 }
 
 /** 只是读取，次数又多，出错才记。 */
-const QUIET = /^(get|read|list|translate|captions$|macros$|checkSetup$|sourceRects$|markSeen$|browse$)/
+const QUIET = /^(pickMenu$|get|read|list|translate|captions$|macros$|checkSetup$|sourceRects$|markSeen$|browse$)/
 
 const handlers: Record<string, (...a: any[]) => unknown> = {
   openFolderDialog: pickFolder,
@@ -290,7 +318,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     popup<Folder>((done) => [
       { label: tr('Open Folder…', '打开文件夹…', '打開檔案夾…'), accelerator: 'Cmd+O', click: () => told(pickFolder().then(done)) },
       { type: 'separator' },
-      ...settings.recents.filter((r) => existsSync(r)).map((r) => ({ label: basename(r), sublabel: r, click: () => told(openFolder(r).then(done)) }))
+      ...settings.recents.filter((r) => existsSync(r)).map((r) => ({ label: basename(r), sublabel: dirname(r).replace(homedir(), '~'), click: () => told(openFolder(r).then(done)) }))
     ]),
   openDoc,
   readObject: (id: string, sha: string) => docs.object(id, sha),
@@ -415,17 +443,24 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   installUpdate,
   finished: (saved: boolean) => finished(saved),
   setStore,
-  readingMenu: (now: Reading | null) =>
-    popup<Reading | 'off'>((done) => {
+  pickMenu: (path: number[] | null) => picked(path),
+  readingMenu: (now: Reading | null, into: string | null, from: string) =>
+    popup<Reading | 'off' | { into: string }>((done) => {
+      const tongues = Object.entries(NATIVES)
+        .filter(([l]) => l.split('-')[0] !== from)
+        .map(([l, [label]]): Item => ({ label, type: 'checkbox', checked: l === into, click: () => done({ into: l }) }))
+      if (!into) return tongues
       // 快捷键在原文和上次用的那种之间来回
       const next = now ? 'off' : settings.reading ?? 'below'
-      const row = (id: Reading | 'off', label: string): Electron.MenuItemConstructorOptions => ({ label, type: 'checkbox', checked: id === (now ?? 'off'), ...(id === next && { accelerator: item('translate').accelerator, registerAccelerator: false }), click: () => done(id) })
+      const row = (id: Reading | 'off', label: string): Item => ({ label, type: 'checkbox', checked: id === (now ?? 'off'), ...(id === next && { accelerator: item('translate').accelerator }), click: () => done(id) })
       return [
         row('off', tr('Original', '原文', '原文')),
         { type: 'separator' },
         row('below', tr('Translation Below', '译文在每段下方', '譯文在每段下方')),
         row('only', tr('Translation Only', '只看译文', '只看譯文')),
-        row('beside', tr('Original and Translation', '原文与译文左右对照', '原文與譯文左右對照'))
+        row('beside', tr('Original and Translation', '原文与译文左右对照', '原文與譯文左右對照')),
+        { type: 'separator' },
+        { label: `${tr('Translate Into', '译成', '翻譯成')} ${NATIVES[into]?.[0] ?? into}`, submenu: tongues }
       ]
     }),
   translate: (language: string, passages: Passaged[]) => translator.translate(language, passages),
@@ -443,7 +478,7 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     if ('theme' in patch) paint()
     if ('palette' in patch) win?.setBackgroundColor(backdrop())
     if ('language' in patch) setLanguage(next.language)
-    if ('language' in patch || 'native' in patch) buildMenu()
+    if ('language' in patch) buildMenu()
     return next
   }
 }
@@ -555,7 +590,7 @@ function buildMenu() {
           command('new'),
           command('split'),
           command('preview'),
-          ...(settings.native ? [command('translate')] : []),
+          command('translate'),
           { type: 'separator' },
           command('zoomIn'),
           command('zoomOut'),
@@ -577,6 +612,7 @@ function buildMenu() {
           command('strike'),
           command('area'),
           command('note'),
+          command('slide'),
           { type: 'separator' },
           command('submit'),
           { type: 'separator' },
@@ -608,7 +644,10 @@ void app.whenReady().then(async () => {
   paint()
   nativeTheme.on('updated', () => win?.setBackgroundColor(backdrop()))
   docs = new Docs(codex, app.getPath('userData'), () => settings, trash)
-  translator = new Translator(codex, translations(), () => ({ model: settings.model, effort: docs.effort(settings.model, 'low') }), (t) => send('translated', t))
+  translator = new Translator(codex, translations(), () => {
+    const model = translatorOf(codex.state.models, settings)
+    return { model, effort: docs.effort(model, 'low'), prompt: settings.translatePrompt }
+  }, (t) => send('translated', t))
   docs.on('doc', (d) => send('doc', d))
   docs.on('progress', (list) => send('progress', list))
   docs.on('notice', (text) => send('notice', text))
