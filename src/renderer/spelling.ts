@@ -27,7 +27,7 @@ export const SPECIAL: Record<string, string> = {
 
 const ACCENTS: Record<string, string> = { "'": '\u0301', '`': '\u0300', '"': '\u0308', '^': '\u0302', '~': '\u0303', '=': '\u0304', '.': '\u0307', u: '\u0306', v: '\u030c', H: '\u030b', c: '\u0327', k: '\u0328', r: '\u030a', b: '\u0331', d: '\u0323' }
 /** 带音标的字母。 */
-export const SIGN = /\\(['`"^~=.])\s*(?:\{\s*\\?([a-zA-Z])\s*\}|\\?([a-zA-Z]))/g
+export const SIGN = /\\(['`"^~=.])\s*(?:\{\s*\\?([a-zA-Z])\s*\}|\\?([a-zA-Z])(?:(?<=\\[a-zA-Z])\s+)?)/g
 export const LETTER = /\\([uvHckrbd])(?:\s*\{\s*\\?([a-zA-Z])\s*\}| +([a-zA-Z]))/g
 
 /** 只改 form 以外的字。 */

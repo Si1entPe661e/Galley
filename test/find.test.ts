@@ -893,9 +893,10 @@ test('只划掉删去的词：词自己的连字符断在行末，前后两截�
 test('删去和留着原文是两回事，标记不混用', async () => {
   const at = [{ page: 1, lines: [{ x0: 0.1, x1: 0.5, y0: 0.1, y1: 0.12 }] }]
   const c: any = { id: 'c', file: 'main.tex', original: 'This sentence can go.', candidates: ['', 'This can go.'], chosen: 0 }
-  assert.deepEqual((await marked(c, {} as any, at)).cuts, at)
-  assert.ok(markAt(c, at))
-  assert.equal(markAt({ ...c, chosen: -1 }, at), undefined)
+  const file: any = {}
+  assert.deepEqual((await marked(c, file, at)).cuts, at)
+  assert.ok(markAt(c, file, at))
+  assert.equal(markAt({ ...c, chosen: -1 }, file, at), undefined)
 })
 
 /** 印好的一页，每行 [文字, x, 基线, 字体, 字号]；一行可以由几截拼成。 */

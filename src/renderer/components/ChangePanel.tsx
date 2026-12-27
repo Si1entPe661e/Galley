@@ -60,7 +60,7 @@ export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { 
   useEffect(() => {
     if (early) void attempt(window.api.preview(doc.id, version.id, change.id, change.chosen))
   }, [early, change.id])
-  // 编号跟着页面：旧稿上看的，新写的字也用旧稿的编号，旧稿上没有的才用自己那一版的
+  // 编号跟着页面：旧稿上看的，新写的字也用旧稿的编号；用到了旧稿上没有的，整句用自己那一版的
   const pdfOf = (id?: string | null) => { const v = id ? versionOf(doc, id) : undefined; return v && basis(doc, v).pdf }
   const old = pdfOf(version.parentId)
   const of = (i: number) => [variant(doc, version, change, i)?.pdf, version.pdf, ...(sources?.candidates[i] ?? []).map(pdfOf)]
@@ -120,7 +120,7 @@ export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { 
               onMouseLeave={() => setPeek(null)}
             >
               <b>{from ? title(from.candidates[i]) : (names?.candidates[i] ?? (whole ? tr('After', '修改后', '修改後') : i + 1))}<Check /></b>
-              {!dropped({ ...change, chosen: i }) && !cut ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><PrintedText docId={doc.id} pdfs={fresh ? [...of(i), old] : [old, ...of(i)]} parts={p.filter((x) => x.kind !== 'del')} raw={raw} block={drawn} /></Look> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
+              {!dropped({ ...change, chosen: i }) && !cut ? <Look doc={doc} version={version} change={change} i={i} on={drawn}><PrintedText docId={doc.id} pdfs={fresh ? [...of(i), old] : [old, ...of(i)]} one parts={p.filter((x) => x.kind !== 'del')} raw={raw} block={drawn} /></Look> : <div className="tex removed">{tr('Removed', '删除', '刪除')}</div>}
             </button>
           ))}
           {Array.from({ length: change.rolling }, (_, i) => (

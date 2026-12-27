@@ -69,7 +69,7 @@ The rules below are what older releases can live with.
 
 **`sources` is for text.** It maps paths to objects in UTF-8. A byte that isn't UTF-8 is kept as one character, U+EE00 plus the byte, and `disk.ts` turns it back when the file is written. If most of a file is in another encoding, such as Latin-1 or GBK, that goes for every byte above 0x7F. Text Galley adds to such a file has its accents written the TeX way, `{\'e}` for é. Figures would need a field of their own.
 
-**Some places don't last.** `proofs`, `building`, `rolling`, `undo` and `redo` start over when a paper is opened, and `Rect`, `Conflict` and `Trashed` are built again when things change. Don't keep anything there that has to survive. A field that a version and an entry in its `builds` both have, such as `inputs`, has to describe the PDF: 0.6.4 and earlier copy one over the other when someone picks another option. 0.7.0 to 0.7.4 copy only the fields they know, so the object `numbers` points to says which PDF it belongs to.
+**Some places don't last.** `proofs`, `building`, `rolling`, `undo` and `redo` start over when a paper is opened, and `Rect`, `Conflict` and `Trashed` are built again when things change. Don't keep anything there that has to survive. A field that a version and an entry in its `builds` both have, such as `inputs`, has to describe the PDF: 0.6.4 and earlier copy one over the other when someone picks another option. 0.7.0 to 0.7.4 copy only the fields they know, so the object `numbers` points to says which PDF it belongs to. If that PDF was already in the folder, the numbers come from typesetting the TeX again and may be newer than what it prints. Such an object has `rebuilt`, and the page has the last word.
 
 ## Versions edited in place
 

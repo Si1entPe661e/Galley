@@ -7,7 +7,7 @@ const shell: any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPr
 const shellWindow: any = { api: {} }
 Object.assign(globalThis, { Worker: class {}, document: shell, window: new Proxy(shellWindow, { get: (t, k) => t[k] ?? shell }) })
 const { TextIndex } = await import('../src/renderer/pdf')
-const { Printed, labelsOf, learn, lend } = await import('../src/renderer/references')
+const { Printed, borrowed, labelsOf, learn, lend } = await import('../src/renderer/references')
 
 /** 印好的一页，每行一段文字。 */
 const index = (...rows: string[]) => {
@@ -81,6 +81,84 @@ test('没有编号时从页面上读：句末的也读得到，不多带括号�
   assert.equal(p.get('\\citep{wu}'), undefined)
 })
 
+test('引用照页面上印的样子写：同一个作者的几条、带着页码一类的，标点都不变；没有印过的也照这样写', () => {
+  const page = index(
+    'Two edits of the same kind were made to the network (Meng et al., 2022; 2023) in the spring.',
+    'Such gates were first used to choose the heads (Hu et al., 2024a;b) of every layer in the model.',
+    'Some authors disagree with this view (e.g., García, 2019; Park et al., 2017) for good reasons.'
+  )
+  const source = String.raw`\begin{document}
+Two edits of the same kind were made to the network \citep{rome,memit} in the spring.
+
+Such gates were first used to choose the heads \citep{moe,switch} of every layer in the model.
+
+Some authors disagree with this view \citep[e.g.,][]{garcia,park} for good reasons.
+\end{document}`
+  const p = new Printed(page, aux(String.raw`\bibcite{rome}{{1}{2022}{{Meng et~al.}}{{}}}
+\bibcite{memit}{{2}{2023}{{Meng et~al.}}{{}}}
+\bibcite{moe}{{3}{2024{a}}{{Hu et~al.}}{{}}}
+\bibcite{switch}{{4}{2024{b}}{{Hu et~al.}}{{}}}
+\bibcite{garcia}{{5}{2019}{{Garc{\'\i }a}}{{}}}
+\bibcite{park}{{6}{2017}{{Park et~al.}}{{}}}
+\bibcite{old}{{7}{2015}{{Li and Garc{\'\i }a}}{{}}}
+\bibcite{new}{{8}{2021}{{Li and Garc{\'\i }a}}{{}}}`), { 'main.tex': source })
+  assert.equal(p.get('\\citep{rome,memit}'), '(Meng et al., 2022; 2023)')
+  assert.equal(p.get('\\citep{moe,switch}'), '(Hu et al., 2024a;b)')
+  assert.equal(p.get('\\citep[e.g.,][]{garcia,park}'), '(e.g., García, 2019; Park et al., 2017)')
+  assert.equal(p.get('\\citep{old,new}'), '(Li and García, 2015; 2021)')
+  assert.equal(p.get('\\citep{switch,moe}'), '(Hu et al., 2024b;a)')
+  assert.equal(p.get('\\citep[p.~7]{old}'), '(Li and García, 2015, p. 7)')
+})
+
+test('.aux 里记的不是印出来的字（apacite、chicago、自己写的公式编号），或者根本没有记（biblatex）：照页面上的写，露不出命令', () => {
+  const page = index(
+    'The rivers of the north freeze early in the season (Smith, Jones, & Wu, 2024b) and thaw late.',
+    'The survey by the agency covers every station (World Health Organization 2020) in the country.',
+    'Several groups looked at how the ice moves Smith, Jones, and Wu 2024b; Li and Zhang 2021, but none measured it.',
+    'The variant in (1′) is weaker than the first bound but easier to prove.',
+    'Everything rests on the identity in (∗) and on nothing else at all.'
+  )
+  const source = String.raw`\begin{document}
+The rivers of the north freeze early in the season \citep{smith} and thaw late.
+
+The survey by the agency covers every station \cite{who} in the country.
+
+Several groups looked at how the ice moves \cite{smithb,li}, but none measured it.
+
+The variant in \eqref{eq:prime} is weaker than the first bound but easier to prove.
+
+Everything rests on the identity in \eqref{eq:star} and on nothing else at all.
+\end{document}`
+  const p = new Printed(page, aux(String.raw`\bibcite{smith}{{7}{{\APACyear {2024}}{\APACexlab {{\BCnt {2}}}}}{{Smith\ \BOthers {.}}}{{Smith, Jones,{}\ \BBA  {} Wu}}}
+\bibcite{who}{\citeauthoryear {{World Health Organization}}{{World Health Organization}}{2020}}
+\newlabel{eq:star}{{{$\ast $}}{1}{}{AMS.1}{}}
+\newlabel{eq:prime}{{{\ref {eq:plain}$'$}}{1}{}{AMS.3}{}}`), { 'main.tex': source })
+  assert.equal(p.get('\\citep{smith}'), '(Smith, Jones, & Wu, 2024b)')
+  assert.equal(p.get('\\cite{who}'), '(World Health Organization 2020)')
+  assert.equal(p.get('\\cite{smithb,li}'), 'Smith, Jones, and Wu 2024b; Li and Zhang 2021')
+  assert.equal(p.get('\\eqref{eq:prime}'), '(1′)')
+  assert.equal(p.get('\\eqref{eq:star}'), '(∗)')
+  assert.equal(p.get('\\citet{smith}'), undefined)
+  assert.equal(p.get('\\ref{eq:prime}'), undefined)
+})
+
+test('PDF 比源码旧：另排一遍得来的编号和页面上印的对不上，就只看页面；对得上的照用', async () => {
+  ;(globalThis as any).scheduler ??= { postTask: async (f: () => void) => f() }
+  const source = String.raw`\begin{document}
+We combine the bound in \eqref{eq:a} with the rate to find the volume.
+
+The rate itself follows from \eqref{eq:b} after a short calculation.
+\end{document}`
+  const text = Promise.resolve(index('We combine the bound in (2) with the rate to find the volume.', 'The rate itself follows from (3) after a short calculation.'))
+  const [right, later] = [2, 3].map((n) => aux(String.raw`\newlabel{eq:a}{{${n}}{1}{}{}{}}\newlabel{eq:b}{{${n + 1}}{1}{}{}{}}\newlabel{eq:c}{{${n + 2}}{1}{}{}{}}`.replaceAll('}\\newlabel', '}\n\\newlabel')))
+  shellWindow.api.numbers = async (_: string, sha: string) => ({ texts: { 'main.tex': source }, numbers: { ...(sha === 'same' ? right : later), rebuilt: true } })
+  for (const [sha, c] of [['same', '(4)'], ['older', undefined]] as const) {
+    const file = { docId: 'd', sha, index: text } as any
+    await learn(file)
+    assert.deepEqual(['a', 'b', 'c'].map((k) => labelsOf(file).get(`\\eqref{eq:${k}}`)), ['(2)', '(3)', c])
+  }
+})
+
 test('段首的引用不带上前面的标题', () => {
   const page = index('5 Empirical Results', 'Sec. 5.1 compares our model with the other generators on the same data.', 'Scaling is studied in Sec. 5.2 with far more data than before.')
   const source = String.raw`\begin{document}
@@ -121,5 +199,6 @@ test('新加的引用照新版的编号，旧稿上已有的不变', async () =>
   assert.deepEqual(seen, ['old', 'new'])
   assert.equal(labelsOf(old).get('\\ref{fig:a}'), '5a')
   assert.equal(labelsOf(old).get('\\ref{fig:c}'), '6')
+  assert.deepEqual([borrowed(['\\ref{fig:a}'], old), borrowed(['\\ref{fig:a}', '\\ref{fig:c}'], old)], [false, true])
   assert.equal(labelsOf(fresh).get('\\ref{fig:a}'), '7a')
 })

@@ -187,6 +187,8 @@ export interface Numbers {
   refs: Record<string, { n: string; kind?: string; page?: string }>
   /** by 是作者的简称。 */
   cites: Record<string, { n: string; by?: string; year?: string }>
+  /** PDF 是本来就有的，编号却是照源码另排一遍得来的，不一定对得上。 */
+  rebuilt?: true
 }
 
 /** 还没有全部改完时，先排出来的一份。 */

@@ -120,7 +120,7 @@ async function strayed(f: Figure, changes: Change[]): Promise<boolean> {
   return xs.filter((w, i) => met[i] < 0 && !split.has(i) && !own.has(w) && /\p{L}{3}|\p{Script=Han}/u.test(w)).length > 2
 }
 
-async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, regions: Region[], learnt: () => void): Promise<Verdict> {
+async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, learnt: () => void): Promise<Verdict> {
   // 只划掉几个字的，划的就是原来印着的
   if (mark.cuts.length && !mark.blocks.length) {
     // 只看源码说是删了几句话的，和新版对一遍
@@ -144,10 +144,14 @@ async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, 
     }
     return 'keep'
   }
-  /** 引用都认得，新版上这几行印的就是这些字。编号两边可以不同，照新版上的来比。 */
+  // 新加的引用，编号先从新版上读来
+  const lent = !!figure && (await borrow(c, old, figure.fresh).catch(() => false))
+  if (lent) learnt()
+  const said = sayings(c, old)
+  /** 新版上这几行印的就是这些字。只用到旧稿上有的，编号两边可以不同，照新版上的来比；新旧编号混在一句里，就要和新版印的一样。 */
   const matches = async (at: Region[]) => {
     await learn(figure!.fresh)
-    return !sayings(c, old).includes(null) && agrees(sayings(c, figure!.fresh), await lettersOf(figure!.fresh, at))
+    return !said.includes(null) && agrees(lent ? said : sayings(c, figure!.fresh), await lettersOf(figure!.fresh, at))
   }
   if (!figure?.text) {
     if (!figure || !mark.blocks.length) return 'keep'
@@ -172,9 +176,6 @@ async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, 
   const { font, ratio, face, look } = mark.blocks[0]
   // 居中的标题，前面的编号要跟着字的长短一起挪；不止一行的，原处排不成居中
   if (!/\btm\b/.test(look) && pair.old.some((p) => p.centered) && (moved(pair, figure.old, figure.fresh) || (heading(c.original) && (await piecesIn(figure.fresh, own)) > 1))) return 'crop'
-  // 新加的引用，编号先从新版上读来
-  if (await borrow(c, old, figure.fresh, regions).catch(() => false)) learnt()
-  const said = sayings(c, old)
   // 没有文献库时，新版上的引用只印成问号；原处排的还留着旧稿上的编号
   if (!said.includes(null) && !text.includes('?') && figure.text.words.some((w) => w.text.includes('?') && w.at.some((r) => covers(own, r)))) return 'keep'
   if (!(await matches(own))) return 'crop'
@@ -216,7 +217,7 @@ export function useProofs(doc: Doc, v: Version, changes: Change[], marks: Map<st
       rest,
       (x) => Math.abs((regions.get(x.c.id)?.[0]?.page ?? page) - page),
       () => live,
-      async (x) => void verdicts.set(x.id, await judge(doc, x.at, x.c, x.mark, file, regions.get(x.c.id) ?? [], learnt).catch((): Verdict => 'keep')),
+      async (x) => void verdicts.set(x.id, await judge(doc, x.at, x.c, x.mark, file, learnt).catch((): Verdict => 'keep')),
       () => idle || bump((n) => n + 1),
       idle
     )

@@ -6,7 +6,7 @@ import { pictured } from './figure'
 import { written } from './formula'
 import { PLAIN } from './locate'
 import { type PdfFile, type Region, type Run, type Spot, type TextIndex, between, inked, ready, snug, typeOf, widen } from './pdf'
-import { REFERENCE, labelsOf, learn, lend } from './references'
+import { REFERENCE, borrowed, labelsOf, learn, lend } from './references'
 import { cutOf } from './sound'
 import { tidied } from './spelling'
 import type { Room } from './told'
@@ -75,14 +75,17 @@ const made = new WeakMap<Region[], Map<string, Mark>>()
 /** 留着原文和换成空白不是一回事。 */
 const looks = (c: Change) => JSON.stringify([c.original, c.chosen < 0 ? null : c.candidates[c.chosen]])
 
-/** 已经排过的标记。 */
-export const markAt = (c: Change, regions: Region[]) => made.get(regions)?.get(looks(c))
+/** 已经排过的标记；那时还不知道的编号后来读到了，就要重新排。 */
+export function markAt(c: Change, file: PdfFile, regions: Region[]): Mark | undefined {
+  const mark = made.get(regions)?.get(looks(c))
+  return mark?.missing?.some((r) => labelsOf(file).has(r)) ? undefined : mark
+}
 
 /** over 是页面上印的不是它的原文，不能在原处标，都要重排。 */
 export async function marked(c: Change & { over?: boolean }, file: PdfFile, regions: Region[]): Promise<Mark> {
   const own = made.get(regions) ?? new Map<string, Mark>()
   made.set(regions, own)
-  const hit = own.get(looks(c)) ?? (await markOf(c, file, regions))
+  const hit = markAt(c, file, regions) ?? (await markOf(c, file, regions))
   own.set(looks(c), hit)
   return hit
 }
@@ -255,14 +258,12 @@ const notesOf = (s: string) => uncommented(s).match(FOOTNOTE)?.length ?? 0
 /** 字改了，不只是样子；多了或少了一条脚注也算。 */
 export const reworded = (c: Change) => diff(c.original, c.candidates[c.chosen] ?? '').some((p) => p.kind !== 'same' && visible(p.text)) || notesOf(c.original) !== notesOf(c.candidates[c.chosen] ?? '')
 
-/** 新加的引用原来的 PDF 上没有，照新排好的那份读；读到了，这一处要重新排。 */
-export async function borrow(c: Change, file: PdfFile, fresh: PdfFile, regions: Region[]): Promise<boolean> {
+/** 新加的引用原来的 PDF 上没有，照新排好的那份读。读到了没有。 */
+export async function borrow(c: Change, file: PdfFile, fresh: PdfFile): Promise<boolean> {
   if (c.file === PLAIN) return false
-  await lend(legible(c.candidates[c.chosen] ?? '').match(REFERENCE) ?? [], fresh, file)
-  // 也可能是别处的修改先读到的
-  const late = !!made.get(regions)?.get(looks(c))?.missing?.some((r) => labelsOf(file).has(r))
-  if (late) made.get(regions)?.delete(looks(c))
-  return late
+  const refs = legible(c.candidates[c.chosen] ?? '').match(REFERENCE) ?? []
+  await lend(refs, fresh, file)
+  return borrowed(refs, file)
 }
 
 let bench: HTMLElement | null = null

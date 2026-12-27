@@ -271,7 +271,7 @@ test('日期和作者放得下，旧的照样划掉；图注变长，不把旁�
   }
 })
 
-test('前面多了一节，后面的编号都变：旧稿上看时，句子、原文和方案都用旧稿的编号；删除线没有写批注，标题写改成了什么', { timeout: 150000 * slow }, async () => {
+test('前面多了一节，后面的编号都变：旧稿上看时，句子、原文和方案都用旧稿的编号，提到新的一节的那句全用新版的；删除线没有写批注，标题写改成了什么', { timeout: 150000 * slow }, async () => {
   const ui = await launch({ language: 'zh' })
   const { page } = ui
   try {
@@ -281,10 +281,11 @@ test('前面多了一节，后面的编号都变：旧稿上看时，句子、�
     await page.locator('.composer').waitFor()
     await page.locator('.page').first().click({ position: { x: 5, y: 5 } })
     await page.locator('.composer').waitFor({ state: 'detached' })
-    const [heading, sentence] = ['\\section{Empirical design}\\label{sec:method}', 'Section~\\ref{sec:results} reports the results.']
+    const [heading, sentence, both] = ['\\section{Empirical design}\\label{sec:method}', 'Section~\\ref{sec:results} reports the results.', 'Figure~\\ref{fig:event} plots the event-study coefficients.']
     writeFileSync(join(ui.base, 'data/next.json'), JSON.stringify({ edits: [
       { annotations: [1], file: 'sections/intro.tex', original: sentence, candidates: ['Section~\\ref{sec:results} presents the results.', 'The results are in Section~\\ref{sec:results}.'] },
-      { annotations: [], file: 'sections/method.tex', original: heading, candidates: [`\\section{Background}\nThe runway opened in the spring.\n\n${heading}`] }
+      { annotations: [], file: 'sections/method.tex', original: heading, candidates: [`\\section{Background}\\label{sec:background}\nThe runway opened in the spring.\n\n${heading}`] },
+      { annotations: [], file: 'sections/method.tex', original: both, candidates: ['Sections~\\ref{sec:background} and~\\ref{sec:method} explain Figure~\\ref{fig:event}.'] }
     ], replies: [] }))
     await page.locator('.dock .primary').click()
     let v
@@ -294,7 +295,8 @@ test('前面多了一节，后面的编号都变：旧稿上看时，句子、�
       await new Promise((r) => setTimeout(r, 200))
     }
     assert.equal(v?.buildError, undefined)
-    assert.ok(v.numbers && saved(ui).versions[0].numbers, '两份 PDF 的编号都存着')
+    const stored = [saved(ui).versions[0], v].map((x) => JSON.parse(readFileSync(join(ui.root, '.galley/objects', x.numbers), 'utf8')))
+    assert.deepEqual(stored.map((x) => [x.rebuilt, x.refs['sec:method'].n]), [[true, '2'], [undefined, '3']], '两份 PDF 的编号都存着，原稿的是另排一遍得来的')
     await view(page, 1)
     const { id } = v.changes.find((c) => c.original.trim() === sentence)
     await until(page, id, (x) => /presents/.test(x.set) && !x.swapped, '原处排的')
@@ -302,11 +304,19 @@ test('前面多了一节，后面的编号都变：旧稿上看时，句子、�
     await new Promise((r) => setTimeout(r, 2500))
     const now = await seen(page, id)
     assert.deepEqual([now.swapped, /presents/.test(now.set), /Section 4/.test(now.set)], [0, true, false], JSON.stringify(now))
-    await page.locator('.rows .row').filter({ hasText: 'presents' }).click()
     const panel = page.locator('.change-panel')
-    await panel.waitFor()
-    await page.waitForFunction(() => !/…/.test(document.querySelector('.change-panel .options').innerText))
-    assert.deepEqual((await panel.locator('.option .tex').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim()), ['Section 3 reports the results.', 'Section 3 presents the results.', 'The results are in Section 3.'])
+    const options = async (text) => {
+      await page.locator('.rows .row').filter({ hasText: text }).click()
+      await panel.waitFor()
+      await page.waitForFunction(() => !/…/.test(document.querySelector('.change-panel .options').innerText))
+      return (await panel.locator('.option .tex').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim())
+    }
+    // 旧稿上的 2 是设计那一节，不能和新的第 2 节写在一句里
+    const mixed = v.changes.find((c) => c.original.trim() === both)
+    await until(page, mixed.id, (x) => x.swapped && !x.set, '换成新版上的一段')
+    assert.deepEqual(await options('explain'), ['Figure 1 plots the event-study coefficients.', 'Sections 2 and 3 explain Figure 1.'])
+    await page.keyboard.press('Escape')
+    assert.deepEqual(await options('presents'), ['Section 3 reports the results.', 'Section 3 presents the results.', 'The results are in Section 3.'])
     assert.match(await panel.locator('header p').innerText(), /presents the results/)
     assert.deepEqual(ui.errors, [])
   } finally {

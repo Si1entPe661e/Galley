@@ -945,7 +945,7 @@ export class Docs extends EventEmitter {
 
   /** 存下 PDF 上的编号，记着是哪一份 PDF 的：旧版换了 PDF，不会跟着换它。 */
   private async numbered({ store }: Entry, pdf: string | null, r: BuildResult): Promise<string | undefined> {
-    return pdf && r.pdf && r.numbers ? store.put(JSON.stringify({ pdf, ...r.numbers })) : undefined
+    return pdf && r.pdf && r.numbers ? store.put(JSON.stringify({ pdf, rebuilt: pdf !== sha256(r.pdf) || undefined, ...r.numbers })) : undefined
   }
 
   /** 选用的方案排出来以后要说的。记下的 knownErrors 不一定全，以前记的也没有命令名，拿它比以前再看一次上级。 */

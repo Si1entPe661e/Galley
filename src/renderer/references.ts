@@ -4,12 +4,13 @@ import { joinAccents, lcs, plainTex, uncommented, words } from '../shared/text'
 import type { Numbers } from '../shared/types'
 import { render } from './components/TexText'
 import { written } from './formula'
+import { turn } from './later'
 import { type PdfFile, type TextIndex, openPdf, pdfAt } from './pdf'
 import { get } from './state'
 
 // 交叉引用与引文在一份 PDF 上印成什么。
-// 编号在编译时留下的 .aux 里，这一份排的是几就是几；前面的“Fig.”、引文的括号和逗号，看页面上同一个命令是怎样印的。
-// 没有 .aux 的（在别处排的、以前的版本），照着源码前后的字，从页面上读。
+// 照着源码前后的字，从页面上读；编译时留下的 .aux 里记着编号，读到的要和它一致。
+// 读不到的（前后没有字，或者这一份上没有印过），拿 .aux 里的编号，照同一个命令在别处的样子写。
 
 export const REFERENCE = /\\(?!href|hyperref|refstepcounter)[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/g
 
@@ -46,19 +47,22 @@ interface Style {
   mid?: string
   last?: string
   dash?: string
+  /** 同一个作者的几条，年份之间是什么；short 是同一年的只写后面的字母。 */
+  again?: string
+  short?: boolean
   /** 按编号重新排过，还是照源码的次序。 */
   sorts?: boolean
 }
 
-/** 编号里印出来的字；有的上标写成公式。 */
-const said = (tex: string) =>
-  render(tex.replace(/\$\^?\{?([^${}]*)\}?\$/g, '$1'))
-    .map((x) => (typeof x === 'string' ? x : (x?.props.children ?? '')))
-    .join('')
-    .replace(/\s+(?=[.,])/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+/** 编号、作者里印出来的字，有的上标写成公式；有认不出来的命令或公式时为空。 */
+function said(tex: string): string | null {
+  const nodes = render(tex.replace(/\$\^?\{?([^${}\\]*)\}?\$/g, (_, x) => x.replaceAll("'", '′')))
+  if (nodes.some((x) => typeof x === 'object' && x && (/\b(?:command|cite)\b/.test(x.props.className) || typeof x.props.children !== 'string'))) return null
+  return nodes.map((x) => (typeof x === 'string' ? x : (x?.props.children ?? ''))).join('').replace(/\s+(?=[.,])/g, '').replace(/\s+/g, ' ').trim()
+}
 
+/** 有的字体没有这几个字，是拼出来的，读到的只有字母。 */
+const BASE: Record<string, string> = { ı: 'i', ȷ: 'j', ł: 'l', Ł: 'L' }
 /** 比对用的样子：空白只留一个，音标和引号不论，横线都一样；at 是每个字在原文里的位置。 */
 function folded(text: string): { s: string; at: number[] } {
   let s = ''
@@ -71,7 +75,7 @@ function folded(text: string): { s: string; at: number[] } {
       i += cut[0].length - 1
       continue
     }
-    const plain = /\s/.test(c) ? (s.endsWith(' ') ? '' : ' ') : /["'`“”‘’´¨ˆ˜ˇ˘˙˝¸]/.test(c) ? '' : /[-‐‑‒–—−]/.test(c) ? '-' : c.normalize('NFKD').replace(/\p{M}/gu, '')
+    const plain = /\s/.test(c) ? (s.endsWith(' ') ? '' : ' ') : /["'`“”‘’´¨ˆ˜ˇ˘˙˝¸]/.test(c) ? '' : /[-‐‑‒–—−]/.test(c) ? '-' : BASE[c] ?? c.normalize('NFKD').replace(/\p{M}/gu, '')
     for (const x of plain) s += x, at.push(i)
   }
   return { s, at }
@@ -82,17 +86,51 @@ const number = (n: string) => `(?<![\\p{L}\\d.])${literal(n)}(?!\\d)`
 
 const WORD = String.raw`[\p{L}§]{1,20}\.? ?`
 const NAMED = String.raw`(?:[\p{L}§]{1,20} )?${WORD}`
-const NUMBER = String.raw`(?:[A-Z]{1,2}[.-])?\d+(?:[.-]\d+)*(?:\([a-z]\)|[a-z](?!\p{L}))?|[A-Z](?:\.\d+)*(?!\p{L})|[IVXL]+(?!\p{L})`
+const NUMBER = String.raw`(?:[A-Z]{1,2}[.-])?\d+(?:[.-]\d+)*(?:\([a-z]\)|[a-z](?!\p{L}))?|(?:[A-Z]|[IVXL]+)(?:[.-](?:\d+|[A-Z]))*(?!\p{L})`
 const JOIN = ' ?(?:, ?and|,|and|&|to|-) ?'
 const AUTHOR = String.raw`(?:\p{Lu}[^\s()\[\]]*|\p{Ll}{1,3}\.?|&)`
+const AUTHORS = `${AUTHOR}(?: ${AUTHOR}){0,12}`
+const YEAR = String.raw`\d{4}[a-z]?(?!\p{L})`
+/** 几条连着印的：[1], [2]，A (2020) and B (2021)，A 2020; B 2021a, b */
+const CITED = [String.raw`\[[^\[\]]{1,160}\]`, String.raw`${AUTHORS} ?[\[(][^()\[\]]{1,80}[\])]`, String.raw`${AUTHORS},? ?${YEAR}(?:[,;] ?(?:${YEAR}|[a-z](?!\p{L})))*`].map((one) => `${one}(?:[,;]? ?${one})*`)
 /** 印的是标题，或者“3 on page 5”，不只是编号。 */
-const wordy = ({ name }: Ref) => /^(?:name|full|title|v)ref/i.test(name)
-/** 不知道编号时，一个引用大致的样子。 */
-const loose = (r: Ref) => {
+const wordy = ({ name }: Ref) => /^(?:(?:lc)?name|label|full|title|v)c?ref/i.test(name)
+/** 不知道编号时，一个引用大致的样子。n 是编号的样子。 */
+const loose = (r: Ref, n = NUMBER) => {
   if (wordy(r)) return '.{1,200}?'
-  if (r.cites) return String.raw`(?:\[[^\[\]]{1,160}\]|\((?:[^()]|\([^()]*\)){1,300}\)|${AUTHOR}(?: ${AUTHOR}){0,12} ?[\[(][^()\[\]]{1,80}[\])]|\d+(?: ?[,-] ?\d+)*)`
-  const one = String.raw`\(?(?:${NUMBER})\)?`
+  if (/^cite\w*author/i.test(r.name)) return AUTHORS
+  if (r.cites) return String.raw`(?:\((?:[^()]|\([^()]*\)){1,300}\)|${CITED.join('|')}|\d+(?: ?[,;-] ?\d+)*)`
+  const one = String.raw`\(?(?:${n})\)?`
   return /^(?:eq|page|sub)?ref\*?$/.test(r.name) ? one : `(?:${NAMED})?${one}(?:${JOIN}(?:${NAMED})?${one})*`
+}
+
+/** 印的这几个字说的就是这几条，没有别的字。不知道编号时看样子；clean 是前后的字都对得上，编号是什么写法都行。 */
+function tells(text: string, r: Ref, values: Value[] | null, clean: boolean): boolean {
+  let left = folded(text).s
+  if (!values) return new RegExp(`^${clean ? loose(r, String.raw`[^\s()]{1,12}`) : loose(r)}$`, 'u').test(left)
+  const take = (what: string) => {
+    const m = what ? new RegExp(what, 'u').exec(left) : null
+    if (m) left = `${left.slice(0, m.index)}#${left.slice(m.index + m[0].length)}`
+    return !!m
+  }
+  for (const note of r.notes) take(literal(said(note) ?? ''))
+  // 连着的几条只写两头
+  const run = (r.cites ? /\d\]? ?- ?\[?\d/ : /\d\)? ?(?:to|-)\D{0,8}\d/).test(left)
+  const named = new Set<string>()
+  const told = ({ n, by, year }: Value) => {
+    if (!r.cites) return take(number(n))
+    const [, y, letter] = /^(.*?)([a-z]?)$/.exec(year)!
+    // 作者都写出来的，开头那个总是一样；同一个作者的只再写年份，同一年的只再写字母
+    const [who, when] = [
+      take(literal(by)) || take(literal(/^[\p{L}\p{M}-]*/u.exec(by)![0])) || named.has(by),
+      take(y && `${literal(y)}[a-z]?(?!\\p{L})`) || (!!letter && named.has(by) && take(`[,;] ?[a-z](?!\\p{L})`))
+    ]
+    if (who && by) named.add(by)
+    return /author/i.test(r.name) ? who : /year/i.test(r.name) ? when : (who && when) || take(number(n))
+  }
+  if (!values.every((v) => told(v) || run) || /\d/.test(left)) return false
+  if ([...left].reduce((d, c) => (d < 0 ? d : d + (/[\[(]/.test(c) ? 1 : /[\])]/.test(c) ? -1 : 0)), 0)) return false
+  return left.split('#').every((x) => (r.cites ? new RegExp(`^(?:[\\s\\[\\](),;&.-]|${AUTHOR}(?![\\p{L}]))*$`, 'u').test(x) : /^[\s(),&.-]*(?:[\p{L}§]+[\s(),&.-]*){0,3}$/u.test(x)))
 }
 
 /** 源码里的一处引用。 */
@@ -100,6 +138,12 @@ interface Spot {
   ref: string
   file: string
   at: number
+}
+/** 从页面上读到的。sure 是分得清从哪里开始、到哪里为止。 */
+interface Seen {
+  text: string
+  sure: boolean
+  spot: Spot
 }
 const remembered = <K, V>(fn: (key: K) => V) => {
   const all = new Map<K, V>()
@@ -114,7 +158,7 @@ export class Printed extends Map<string, string> {
   private codes: Record<string, string>
   own = remembered((ref: string) => this.look(ref))
 
-  constructor(private index: TextIndex | null, private numbers: Numbers | null, sources: Record<string, string>, readonly lent = new Map<string, string>()) {
+  constructor(private index: TextIndex | null, private numbers: Numbers | null, private sources: Record<string, string>, readonly lent = new Map<string, string>()) {
     super()
     this.codes = Object.fromEntries(Object.entries(sources).map(([p, s]) => [p, uncommented(s.slice(Math.max(0, s.indexOf('\\begin{document}'))))]))
   }
@@ -131,37 +175,61 @@ export class Printed extends Map<string, string> {
     const r = parsed(ref)
     if (!r?.keys.length) return
     const values = this.printed(r)
-    if (!values) return this.read(ref, r)?.text
-    const [{ n }] = values
-    if (/^(?:sub)?ref\*?$/.test(r.name)) return n
-    if (r.name === 'eqref') return `(${n})`
-    if (r.name === 'pageref') return this.numbers!.refs[r.keys[0]].page
-    const seen = r.notes.length ? undefined : this.read(ref, r)
-    return seen?.sure ? seen.text : (this.compose(r, values) ?? seen?.text)
+    if (values && /^(?:sub)?ref\*?$/.test(r.name)) return values[0].n
+    if (values && r.name === 'eqref') return `(${values[0].n})`
+    if (values && r.name === 'pageref') return this.numbers!.refs[r.keys[0]].page
+    const seen = this.read(ref, r, values)
+    return seen?.sure ? seen.text : ((values && this.compose(r, values)) ?? seen?.text)
   }
 
+  /** 编号是照源码另排一遍得来的，源码却可能在 PDF 之后又改过：页面上清清楚楚印着别的编号的，就不是这一份的，不能用。 */
+  async checked(): Promise<Printed> {
+    const bare = new Printed(this.index, null, this.sources, this.lent)
+    // 同样的话在别处也有，说的正是印着的那一条：读错了地方，不算
+    const near = remembered((s: Spot) => {
+      const { before, after } = this.around(s)
+      return `${words(plainTex(before)).at(-1)?.t} ${words(plainTex(after))[0]?.t}`
+    })
+    const says = ({ ref }: Spot, text: string) => {
+      const r = parsed(ref)
+      const values = r && this.printed(r)
+      return !!values && tells(text, r, values, false)
+    }
+    for (const ref of new Set(this.all().map((s) => s.ref))) {
+      const r = parsed(ref)
+      const seen = r && this.printed(r) && this.read(ref, r, null)
+      if (seen?.sure && !this.all().some((s) => (s.ref === ref || near(s) === near(seen.spot)) && says(s, seen.text))) return bare
+      await turn(true)
+    }
+    return this
+  }
+
+  /** 这几条的编号；有一条不知道，或者记的不是印出来的字，就都算不知道。 */
   private printed(r: Ref): Value[] | null {
     if (wordy(r)) return null
     const { name, keys, cites } = r
-    const all = cites ? this.numbers?.cites : this.numbers?.refs
-    const list = keys.map((k) => (name.startsWith('subref') && all?.[`sub@${k}`]) || all?.[k])
-    return list.every((x) => !!x) ? list.map((x) => ({ n: said(x.n), by: said(('by' in x && x.by) || ''), year: said(('year' in x && x.year) || ''), kind: ('kind' in x && x.kind) || undefined })) : null
+    const out: Value[] = []
+    for (const k of keys) {
+      const x: { n: string; by?: string; year?: string; kind?: string } | undefined = cites ? this.numbers?.cites[k] : ((name.startsWith('subref') && this.numbers?.refs[`sub@${k}`]) || this.numbers?.refs[k])
+      const [n, by, year] = [x?.n, x?.by ?? '', x?.year ?? ''].map((s) => (s === undefined ? null : said(s)))
+      if (n === null || by === null || year === null || (cites && ((/author/i.test(name) && !by) || (/year/i.test(name) && !year)))) return null
+      out.push({ n, by, year, kind: x!.kind })
+    }
+    return out
   }
 
   private all() {
     return (this.spots ??= Object.entries(this.codes).flatMap(([file, s]) => [...s.matchAll(REFERENCE)].map((m) => ({ ref: m[0], file, at: m.index }))))
   }
 
-  /** 从页面上读；知道编号的，读到的要和它一致。sure 是分得清从哪里开始、到哪里为止。 */
-  private read(ref: string, r: Ref): { text: string; sure: boolean } | undefined {
+  /** 从页面上读；知道编号的，读到的要和它一致。 */
+  private read(ref: string, r: Ref, values: Value[] | null): Seen | undefined {
     const same = this.all().filter((s) => s.ref === ref)
     // 论文自己的命令，展开了才是它
     const list = same.length ? same : this.all().filter((s) => r.keys.every((k) => s.ref.includes(k)) && written(s.ref).includes(ref))
-    const values = this.printed(r)
-    const shaped = new RegExp(`^${loose(r)}$`, 'u')
-    let spare: { text: string; sure: boolean } | undefined
+    let spare: Seen | undefined
     for (const s of list.slice(0, 8)) {
-      const got = this.at(s, ref, r, !!values, (text) => (values ? !!this.style(text, r, values) : shaped.test(folded(text).s)))
+      const got = this.at(s, ref, r, values)
       if (got?.sure) return got
       spare ??= got ?? undefined
     }
@@ -186,7 +254,7 @@ export class Printed extends Map<string, string> {
   )
 
   /** 比对源码与页面上的同一段，读出夹在前后两个词之间的。 */
-  private at(spot: Spot, ref: string, r: Ref, known: boolean, fits: (text: string) => boolean): { text: string; sure: boolean } | null {
+  private at(spot: Spot, ref: string, r: Ref, values: Value[] | null): Seen | null {
     const { index } = this
     if (!index) return null
     const place = this.around(spot)
@@ -198,7 +266,8 @@ export class Printed extends Map<string, string> {
     const needle = own.map((w) => w.t)
     const hit = own.length > 2 ? index.span(needle, index.guess(needle)) : null
     if (!hit) return null
-    const pair = new Map(lcs(needle, index.words.slice(hit.start, hit.end)).flatMap((j, i) => (j < 0 ? [] : [[own[i], j + hit.start]])))
+    // 末尾的几个词隔着很长的引文时，没有算进来
+    const pair = new Map(lcs(needle, index.words.slice(hit.start, hit.end + 30)).flatMap((j, i) => (j < 0 ? [] : [[own[i], j + hit.start]])))
     const [from, to] = [before.length, before.length + ref.length]
     const [left, right] = [[...pair.keys()].filter((w) => w.e <= from).reverse(), [...pair.keys()].filter((w) => w.s >= to)]
     // 先多带几个词，免得常见的词对到别处去了
@@ -210,7 +279,7 @@ export class Printed extends Map<string, string> {
       const { text } = index.pages[(p ?? q).page]
       const there = whole ? text.slice(p.c, q.c) : p ? text.slice(p.c, p.c + 400) : text.slice(Math.max(0, q.c - 300), q.c)
       const [head, tail] = [p ? tex.slice(a.e, from) : '', whole || !p ? tex.slice(to, b.s) : tex.slice(to)]
-      const [open, shut] = [this.pattern(head), this.pattern(whole || !p ? tail : tail.slice(0, 1 + tail.search(/[\p{L}\p{N}\\$]|$/u)))]
+      const [open, shut] = [this.pattern(head), this.pattern(whole || !p ? tail : /^[^\p{L}\p{N}\\$]*[\p{L}\p{N}]?/u.exec(tail)![0])]
       if (there.length > 900 || open === null || shut === null) continue
       // 段首的引用前面没有字，名称只认一个词，不带上标题的
       const alone = whole && !/[\\$]/.test(`${head}${tail}`.replace(/\\[,;:! ]/g, ''))
@@ -218,7 +287,7 @@ export class Printed extends Map<string, string> {
       const m = new RegExp(`${p ? '^ ?' : '(?<![\\p{L}\\p{N}])'}${open}(?<it>${alone ? '.+?' : p ? this.shape(r) : this.shape(r).replace(NAMED, WORD)}) ?${shut}${whole || !p ? ' ?$' : ''}`, 'du').exec(fold.s)
       const [x, y] = m?.indices!.groups!.it ?? [0, 0]
       const found = y > x && joinAccents(there.slice(fold.at[x], fold.at[y - 1] + 1).replace(/\s+/g, ' ').trim())
-      if (found && /[\p{L}\p{N}]/u.test(found) && found.length < 400 && fits(found)) return { text: found, sure: whole || (known && !!p) }
+      if (found && /[^\s()[\],.;:]/.test(found) && found.length < 400 && tells(found, r, values, alone)) return { text: found, sure: whole || (!!values && !!p), spot }
     }
     return null
   }
@@ -252,7 +321,7 @@ export class Printed extends Map<string, string> {
     return r.cites ? `(?:[\\[(] ?)?${one}(?:(?:[ ,;&()\\[\\]-]|and )*${one})*(?: ?[\\])])?` : `(?:${NAMED})?\\(?${one}\\)?(?:${JOIN}(?:${NAMED})?\\(?${one}\\)?)*`
   }
 
-  /** 印出来的这几个字是照什么格式排的；和编号对不上时为空。 */
+  /** 印出来的这几个字是照什么格式排的；看不出来时为空。 */
   private style(text: string, r: Ref, values: Value[]): Style | null {
     const found: { from: number; to: number; item: string[] }[] = []
     const fold = folded(text)
@@ -263,15 +332,25 @@ export class Printed extends Map<string, string> {
       const m = what && start >= 0 ? re.exec(fold.s) : null
       return m && m.index - start <= near ? { from: fold.at[m.index], to: fold.at[m.index + m[0].length - 1] + 1 } : null
     }
+    let again: Pick<Style, 'again' | 'short'> = {}
     for (const v of values) {
       const by = r.cites && v.by ? seek(literal(v.by), 0) : null
+      // 同一个作者的只再写年份
+      const own = by && found.find((f) => f.from === by.from)
+      if (own) {
+        const m = /^\s*([,;])\s*(?:(\d+)[a-z]?|[a-z])(?![\p{L}\d])/u.exec(text.slice(own.to))
+        if (!m) return null
+        const before = /(\d+)[a-z]?$/.exec(text.slice(0, own.to))?.[1]
+        again = { again: m[1], short: !m[2] || (m[2] === before ? false : again.short) }
+        own.to += m[0].length
+        continue
+      }
       const year = r.cites && v.year ? seek(`${literal(v.year.replace(/[a-z]$/, ''))}(?:[a-z](?![a-z]))?`, by?.to ?? 0, by ? 12 : Infinity) : null
-      const n = year ? null : seek(number(v.n), by?.to ?? 0, by ? 12 : Infinity)
-      const end = year ?? n
+      const end = year ?? seek(number(v.n), by?.to ?? 0, by ? 12 : Infinity)
       const at = by ?? end
       if (!at) {
-        // 同一个作者的只再写年份，连着的几条只写两头
-        if (r.cites ? /\d\s*[-–]\s*\d/.test(text) || !!v.year : /\d\s*(?:to|[-–])\s*\D{0,6}\d/.test(text)) continue
+        // 连着的几条只写两头
+        if (r.cites ? /\d\s*[-–]\s*\d/.test(text) : /\d\s*(?:to|[-–])\s*\D{0,6}\d/.test(text)) continue
         return null
       }
       if (found.some((f) => f.from <= at.from && at.from < f.to)) continue
@@ -297,7 +376,7 @@ export class Printed extends Map<string, string> {
     const dash = seps.find((x) => /^\s*(?:to|[-–])\s*$/.test(x))
     const joins = seps.filter((x) => x !== dash)
     const mid = joins.find((x, i) => i < joins.length - 1 || !/\p{L}|&/u.test(x))
-    return { open, item: found[0].item, close, mid, last: joins.at(-1), dash, many: values.length > 1, sorts: !kept || (sorted(values).every((v, i) => v === values[i]) ? undefined : false) }
+    return { open, item: found[0].item, close, mid, last: joins.at(-1), dash, ...again, many: values.length > 1, sorts: !kept || (sorted(values).every((v, i) => v === values[i]) ? undefined : false) }
   }
 
   /** 论文里同一个命令是怎样印的，看前几处。kind 是图、表还是公式，many 是有没有写着好几个。 */
@@ -311,7 +390,7 @@ export class Printed extends Map<string, string> {
       if (!r || r.name !== name || r.notes.length || r.keys.length > 1 !== !!many) continue
       const values = this.printed(r)
       if (!values || (!r.cites && values.some((v) => v.kind !== kind))) continue
-      const seen = this.read(ref, r)
+      const seen = this.read(ref, r, values)
       const next = seen ? this.style(seen.text, r, values) : null
       if (next && !seen!.sure) spare ??= next
       else if (next) style = { ...next, ...Object.fromEntries(Object.entries(style ?? {}).filter(([, x]) => x !== undefined)) }
@@ -323,6 +402,21 @@ export class Printed extends Map<string, string> {
     return { one: this.sample(`${name} ${kind} `), several: this.sample(`${name} ${kind} many`) }
   }
 
+  /** 同一个作者的几条连着时，年份之间怎样写。 */
+  private again = remembered((_: ''): Pick<Style, 'again' | 'short'> => {
+    let tries = 8
+    let out: Pick<Style, 'again' | 'short'> = {}
+    for (const { ref } of this.all()) {
+      const r = parsed(ref)
+      const values = r?.cites && r.keys.length > 1 ? this.printed(r) : null
+      if (!values?.some((v, i) => v.by && v.by === values[i + 1]?.by) || !tries--) continue
+      const { again, short } = this.style(this.read(ref, r!, values)?.text ?? '', r!, values) ?? {}
+      if (again) out = { again, short }
+      if (short !== undefined) break
+    }
+    return out
+  })
+
   /** 页面上没有印过的，照同一个命令的样子写。 */
   private compose(r: Ref, values: Value[]): string | undefined {
     if (!r.cites) {
@@ -333,11 +427,11 @@ export class Printed extends Map<string, string> {
       const { one, several } = this.styles(name)
       const base = one ?? several
       if (!base) continue
-      const style = { ...base, ...(name === r.name ? {} : adapted(base, r.name)) }
-      // 没有记下作者或年份的，只有编号
-      if (values.some((v) => (style.item.includes('S') && !v.by) || (style.item.includes('Y') && !v.year))) Object.assign(style, { open: '[', item: ['N'], close: ']' })
+      // natbib 的 \cite 带着页码一类时，括号套着全部
+      const style = { ...base, ...(name !== r.name ? adapted(base, r.name) : r.notes.length && name === 'cite' ? adapted(base, 'citep') : {}) }
+      if (style.item.includes('S') && values.some((v) => !v.by)) continue
       const mid = several?.mid ?? (style.item.includes('Y') ? '; ' : ', ')
-      return filled({ ...style, mid, last: several?.last ?? mid, dash: several?.dash, sorts: several?.sorts }, values, r.notes)
+      return filled({ ...style, mid, last: several?.last ?? mid, dash: several?.dash, sorts: several?.sorts, ...this.again('') }, values, r.notes)
     }
   }
 
@@ -345,7 +439,12 @@ export class Printed extends Map<string, string> {
   private named(name: string, kind: string | undefined, values: Value[]): string {
     const many = values.length > 1
     const { one, several } = this.styles(name, kind)
-    const style = (many ? several : one) ?? one ?? several ?? { open: kind ? `${kind[0].toUpperCase()}${kind.slice(1)} ` : '', item: kind === 'equation' ? ['(', 'N', ')'] : ['N'], close: '', many: false }
+    // 别的都是小写的，它也小写
+    const small = () => this.all().some(({ ref }) => {
+      const r = parsed(ref)
+      return r?.name === name && /^\p{Ll}/u.test(this.sample(`${name} ${this.printed(r)?.[0].kind} `)?.open ?? '')
+    })
+    const style = (many ? several : one) ?? one ?? several ?? { open: kind ? `${small() ? kind[0] : kind[0].toUpperCase()}${kind.slice(1)} ` : '', item: kind === 'equation' ? ['(', 'N', ')'] : ['N'], close: '', many: false }
     const open = style.many === many ? style.open : many ? style.open.replace(/(\p{Ll})(\.?\s*)$/u, (_, c, end) => (c === 'y' ? 'ies' : `${c}s`) + end).replace(/ixs(?=\s*$)/, 'ices') : style.open.replace(/s(\.?\s*)$/, '$1')
     return filled({ ...style, open, mid: several?.mid ?? ', ', last: several?.last ?? ' and ', dash: several ? several.dash : ' to ', sorts: several?.sorts ?? true }, values)
   }
@@ -365,8 +464,8 @@ function adapted({ open, item }: Style, name: string): Partial<Style> {
 }
 
 /** 照样子填上编号。 */
-function filled({ open, item, close, mid, last, dash, sorts }: Style, values: Value[], notes: string[] = []): string {
-  const write = (v: Value) => item.map((x) => (x === 'N' ? v.n : x === 'S' ? v.by : x === 'Y' ? v.year : x)).join('')
+function filled({ open, item, close, mid, last, dash, sorts, again = ',', short = true }: Style, values: Value[], notes: string[] = []): string {
+  const write = (v: Value) => item.includes('Y') && !v.year ? v.by : item.map((x) => (x === 'N' ? v.n : x === 'S' ? v.by : x === 'Y' ? v.year : x)).join('')
   const list = sorts ? sorted(values) : values
   const [stem, end] = [(v: Value) => v.n.replace(/\d+$/, ''), (v: Value) => Number(/\d+$/.exec(v.n)?.[0])]
   const follows = (i: number) => stem(list[i]) === stem(list[i - 1]) && end(list[i]) === end(list[i - 1]) + 1
@@ -376,13 +475,14 @@ function filled({ open, item, close, mid, last, dash, sorts }: Style, values: Va
     let e = i
     while (dash && !item.includes('S') && e + 1 < list.length && follows(e + 1)) e++
     if (e < i + 2) e = i
-    // 同一个作者的只再写年份
-    if (i && item[0] === 'S' && item.length > 1 && list[i].by === list[i - 1].by) body = body.replace(/[\])]?$/, `, ${item.includes('Y') ? list[i].year : list[i].n}$&`)
+    // 同一个作者的只再写年份，同一年的只再写字母
+    const [was, now] = [list[i - 1], list[i]].map((v) => /^(.*?)([a-z]?)$/.exec((item.includes('Y') ? v?.year : v?.n) ?? '')!)
+    if (i && item[0] === 'S' && item.length > 1 && list[i].by === list[i - 1].by) body = body.replace(/[\])]?$/, `${again}${short && was[2] && now[2] && was[1] === now[1] ? now[2] : ` ${now[0]}`}$&`)
     else body += (i ? (e < list.length - 1 ? mid : last) : '') + write(list[i]) + (e > i ? dash + write(list[e]) : '')
     i = e
   }
   const out = open + body + close
-  const [pre, post] = (notes.length > 1 ? notes : ['', notes[0] ?? '']).map(said)
+  const [pre, post] = (notes.length > 1 ? notes : ['', notes[0] ?? '']).map((x) => said(x) ?? x)
   const noted = !post ? out : /[\])]$/.test(out) ? `${out.slice(0, -1)}, ${post}${out.slice(-1)}` : `${out}, ${post}`
   return !pre ? noted : /[\[(]/.test(noted) ? noted.replace(/[\[(]/, `$&${pre} `) : `${pre} ${noted}`
 }
@@ -393,15 +493,15 @@ const waiting = new (class extends Map<string, string> {
   override get = () => '…'
 })()
 
-const known = new WeakMap<PdfFile, { labels: Map<string, string>; lent: Map<string, string>; done?: Promise<void>; sure?: boolean }>()
-const entry = (file: PdfFile) => known.get(file) ?? known.set(file, { labels: waiting, lent: new Map() }).get(file)!
+const known = new WeakMap<PdfFile, { labels?: Printed; lent: Map<string, string>; done?: Promise<void>; sure?: boolean }>()
+const entry = (file: PdfFile) => known.get(file) ?? known.set(file, { lent: new Map() }).get(file)!
 /** 这份 PDF 的编号存下来了。原稿的要等后台编译完。 */
 const kept = (sha: string) => !!get().doc?.versions.some((v) => [v, ...Object.values(v.builds)].some((x) => x.pdf === sha && x.numbers))
 
 /** 交叉引用与引文在这份 PDF 上印成了什么。先等 learn 读好。 */
-export const labelsOf = (file: PdfFile): Map<string, string> => entry(file).labels
+export const labelsOf = (file: PdfFile): Map<string, string> => entry(file).labels ?? waiting
 /** 读过了。 */
-export const learned = (file: PdfFile) => labelsOf(file) !== waiting
+export const learned = (file: PdfFile) => !!entry(file).labels
 /** 只从页面上读过，后来编号存下来了，要再读一次。 */
 export const stale = (file: PdfFile) => !entry(file).sure && kept(file.sha)
 
@@ -409,7 +509,10 @@ export function learn(file: PdfFile): Promise<void> {
   const own = entry(file)
   if (own.done && !stale(file)) return own.done
   own.sure = kept(file.sha)
-  return (own.done = Promise.all([file.index.catch(() => null), window.api.numbers(file.docId, file.sha).catch(() => null)]).then(([index, r]) => void (own.labels = new Printed(index, r?.numbers ?? null, r?.texts ?? {}, own.lent))))
+  return (own.done = Promise.all([file.index.catch(() => null), window.api.numbers(file.docId, file.sha).catch(() => null)]).then(async ([index, r]) => {
+    const labels = new Printed(index, r?.numbers ?? null, r?.texts ?? {}, own.lent)
+    own.labels = r?.numbers?.rebuilt ? await labels.checked() : labels
+  }))
 }
 
 /** 新加的引用这份 PDF 上没有，照新排好的那份印；已经有的不变，和这份 PDF 上别处的编号一致。 */
@@ -422,12 +525,19 @@ export async function lend(refs: string[], from: PdfFile, to: PdfFile): Promise<
   for (const r of left) if (labelsOf(from).has(r)) lent.set(r, labelsOf(from).get(r)!)
 }
 
-/** 一段话里的引用印成什么：在这几份 PDF 里依次找，前一份没有的才看后一份。 */
-export function usePrinted(docId: string, pdfs: (string | null | undefined)[], text: string): Map<string, string> {
+/** 有几处是从别的 PDF 上读来的。 */
+export const borrowed = (refs: string[], file: PdfFile) => refs.some((r) => entry(file).lent.has(r) && entry(file).labels?.own(r) === undefined)
+
+/** 一段话里的引用印成什么：在这几份 PDF 里依次找，前一份没有的才看后一份。one 时只照其中一份，新旧编号不混在一句话里；哪一份都不全时才混着看。 */
+export function usePrinted(docId: string, pdfs: (string | null | undefined)[], text: string, one = false): Map<string, string> {
   const list = [...new Set(pdfs)].filter((x): x is string => !!x)
   const refs = [...new Set(text.match(REFERENCE))]
-  const key = [docId, ...list.map((x) => `${x}${kept(x)}`), ...refs].join(' ')
-  const take = (out: Map<string, string>, file: PdfFile) => refs.forEach((r) => !out.has(r) && labelsOf(file).has(r) && out.set(r, labelsOf(file).get(r)!))
+  const key = [docId, one, ...list.map((x) => `${x}${kept(x)}`), ...refs].join(' ')
+  const take = (out: Map<string, string>, file: PdfFile) => {
+    const own = refs.map((r) => entry(file).labels?.own(r))
+    const all = one && own.every((x) => x !== undefined)
+    refs.forEach((r, i) => own[i] !== undefined && (all || !out.has(r)) && out.set(r, own[i]))
+  }
   // 读过的当场就有
   const now = useMemo(() => {
     const out = new Map<string, string>()

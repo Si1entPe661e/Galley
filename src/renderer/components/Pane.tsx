@@ -440,7 +440,7 @@ function useMarks(changes: (Change & { over?: boolean })[], file: PdfFile | null
   const last = useRef(new Map<string, Mark>())
   useEffect(() => {
     if (!file) return
-    const rest = changes.filter((c) => regions.get(c.id)?.length && !markAt(c, regions.get(c.id)!))
+    const rest = changes.filter((c) => regions.get(c.id)?.length && !markAt(c, file, regions.get(c.id)!))
     if (!rest.length) return
     let live = true
     const now = here()
@@ -457,7 +457,7 @@ function useMarks(changes: (Change & { over?: boolean })[], file: PdfFile | null
   const out = new Map<string, Mark>()
   for (const c of changes) {
     const at = regions.get(c.id)
-    const mark = (at?.length ? markAt(c, at) : null) ?? last.current.get(c.id)
+    const mark = (file && at?.length ? markAt(c, file, at) : null) ?? last.current.get(c.id)
     if (mark) out.set(c.id, mark)
   }
   return (last.current = out)
@@ -668,8 +668,6 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     }
     return out
   }, [after, doc, v, changes, proofs])
-  const places = useRef(regions)
-  places.current = regions
   const [patches] = useRegions(doc, shown, layers, file, 'old', true, here)
   /** 盖在别的修改上面、已经重排好的各处；几处改在同一块上时，只排最后一处。 */
   const covers = after && stacked ? stacked.filter((x) => x.over && marks.get(x.at.id)?.blocks.length) : []
@@ -689,7 +687,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       if (other) await (clean ? flowOf(other, file) : flowOf(file, other)).catch(() => {})
       if (other && form) await passagesFor(other).catch(() => {})
       if (other && after) {
-        const news = await Promise.all(changes.map((c) => borrow(c, file, other, places.current.get(c.id) ?? []).catch(() => false)))
+        const news = await Promise.all(changes.map((c) => borrow(c, file, other).catch(() => false)))
         if (live && news.some(Boolean)) setLearnt((n) => n + 1)
       }
       for (const c of changes) {
