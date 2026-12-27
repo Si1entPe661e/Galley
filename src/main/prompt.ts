@@ -1,5 +1,5 @@
 import { squash } from '../shared/merge'
-import { groupAsks, groupName } from '../shared/notes'
+import { drawsIn, groupAsks, groupName } from '../shared/notes'
 import { HERE, around } from '../shared/sticky'
 import type { Annotation, Change, Group, Passaged } from '../shared/types'
 
@@ -163,7 +163,7 @@ export function editPrompt(
         for (const c of earlier)
           if (a.changeIds?.includes(c.id) && c.chosen >= 0)
             lines.push(`passage before: ${c.original}`, `passage now: ${c.candidates[c.chosen].trim() ? c.candidates[c.chosen] : '(deleted)'}`)
-        lines.push(`versions: ${a.draws}`, `comment: ${a.comment || (groupAsks(groups, [a.id]).length ? 'follow the group request' : wish(a)) || (overall ? 'follow the overall request' : 'improve this passage')}`, '</annotation>')
+        lines.push(`versions: ${drawsIn(groups, a)}`, `comment: ${a.comment || (groupAsks(groups, [a.id]).length ? 'follow the group request' : wish(a)) || (overall ? 'follow the overall request' : 'improve this passage')}`, '</annotation>')
         return lines.join('\n')
       })
       .join('\n\n')

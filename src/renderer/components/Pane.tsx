@@ -30,7 +30,7 @@ import { sweep } from './Selected'
 import { Stickies } from './Sticky'
 import { type Form, ToldText, bentKey, rewritten, useTelling } from './Told'
 import { Who, facesFor } from './Who'
-import { type Laid, aimed, arrive, bind, drive, ease, gone, halt, headOf, lone, panes, place, riding, scrolled, stay, topOf, turnOver, zoomTo } from './panes'
+import { type Laid, aimed, arrive, bind, drive, ease, gone, halt, headOf, lone, panes, place, riding, scrolled, stay, sync, topOf, turnOver, zoomTo } from './panes'
 
 const TOP = 74
 const SIDE = 28
@@ -857,9 +857,12 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     if (!file || !box.w) return
     const el = scroller.current!
     const { height, toU, toPx } = layout
-    panes.handles[side] = { el, file, height, toU, toPx, regions, look, at: (id) => at.current(id), has: (id) => !!(regions.get(id) ?? listed.current.find((x) => x.a.id === id)?.regions)?.length }
-    // 缩放时手指或视线所在的内容不动
     const old = before.current
+    // 换了 PDF，仍停在正在读的一行，从换之前停的地方算
+    const [from, { id, u } = {}] = [seen.current, mark.current ?? undefined]
+    const turned = old && old.file !== file ? () => turnOver(side, old, { top: from.to, left: from.left }, [u, topOf(side, id)]) : undefined
+    panes.handles[side] = { el, file, height, toU, toPx, regions, look, stopped, turn: alone ? undefined : turned, at: (id) => at.current(id), has: (id) => !!(regions.get(id) ?? listed.current.find((x) => x.a.id === id)?.regions)?.length }
+    // 缩放时手指或视线所在的内容不动
     if (old?.file === file && old.toU !== toU) {
       const zoomed = old.scale !== scale
       if (zoomed) {
@@ -873,17 +876,15 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       const { top, left, to } = seen.current
       const from = focus ? top : to
       place(side, from > 0 || focus ? toPx(old.toU(from + y)) - y : 0, ((left + x - old.width / 2) * scale) / old.scale + width / 2 - x)
-      stopped()
     }
     before.current = { file, scale, width, height, toU, toPx }
-    // 自己滚的一侧换了 PDF，仍停在正在读的一行；另一侧刚出现时也是，那一侧再照着它
-    const turned = old && old.file !== file && (() => turnOver(side, old, { top: seen.current.to, left: seen.current.left }, [mark.current?.u, topOf(side, mark.current?.id)]))
-    const first = !alone && lone()
-    if (turned && first) turned()
+    // 另一侧刚出现时，这一侧先停好，那一侧再照着它
+    if (!alone && lone()) turned?.()
     if (split) bind()
-    if (turned && alone) turned()
-    // 接着窗口又变了宽窄时，从刚停下的地方算
-    if (turned) stopped()
+    if (turned && alone) {
+      turned()
+      sync()
+    }
     return () => void delete panes.handles[side]
   }, [side, split, regions, layout, file, scale, width, box])
   useLayoutEffect(() => {
@@ -951,7 +952,6 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     if ((first || waited.current) && !still()) settle(scroller.current!.querySelector('.pages')!, first ? { opacity: 0, translate: '0px 16px' } : { opacity: 0 }, 420)
     if (first) set({ shown: doc.id })
     arrive(side, done.current === (reveal?.n ?? 0) ? doc.id : undefined)
-    stopped()
   })
   useLayoutEffect(() => {
     if (file && box.w) look()

@@ -40,3 +40,12 @@ test('针对全文的要求：不附批注，所有文件都给，草稿按先�
   assert.doesNotMatch(prompt, /<annotation|every annotation/)
   assert.deepEqual(drafted({ edits: [{ annotations: [], file: 'f', original: 'o', candidates: ['One'] }, { annotations: [], file: 'f', original: 'p', candidates: ['Tw'] }] }, []), { '#1': 'One', '#2': 'Tw' })
 })
+
+test('只是划掉的，只要一种删法；自己或组写了要求的，照选的数', () => {
+  const cut = { id: 'a', kind: 'text', pen: 'strike', quote: 'old words', comment: '', draws: 3, rects: [], pageSize: [600, 800], createdAt: 1 } as unknown as Annotation
+  const asks = (a: Annotation, comment?: string) => editPrompt({ 'main.tex': 'x' }, [a], [null], '更简短', [], [], '', comment === undefined ? [] : [{ id: 'g', name: '', letter: 'A', comment, notes: ['a'] }]).match(/versions: \d+\ncomment: .*/)![0]
+  assert.equal(asks(cut), 'versions: 1\ncomment: delete “old words”')
+  assert.equal(asks(cut, ''), 'versions: 1\ncomment: delete “old words”')
+  assert.equal(asks(cut, '语气一致'), 'versions: 3\ncomment: follow the group request')
+  assert.equal(asks({ ...cut, comment: '换个说法' }), 'versions: 3\ncomment: 换个说法')
+})

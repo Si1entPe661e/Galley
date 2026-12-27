@@ -47,5 +47,8 @@ export const nextLetter = (groups: Group[]): string => {
 /** 几条批注所在各组的共同批注。 */
 export const groupAsks = (groups: Group[] | undefined, ids: string[]): string[] => (groups ?? []).filter((g) => g.notes.some((id) => ids.includes(id))).map((g) => g.comment).filter(Boolean)
 
+/** 这一条要几个方案；只是划掉、自己和组都没有写要求的，只有一种删法。 */
+export const drawsIn = (groups: Group[] | undefined, a: Annotation): number => (a.pen === 'strike' && !a.comment && !groupAsks(groups, [a.id]).length ? 1 : a.draws)
+
 /** 这些批注各自的和共同的要求。 */
 export const askedOf = (v: Version, ids: string[]): string[] => [...v.request.filter((a) => ids.includes(a.id)).map((a) => a.comment), ...groupAsks(v.asked, ids)]

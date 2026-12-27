@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { beside, many, series, shown, tr } from '../../shared/i18n'
-import { askedOf, inOrder, openGroups } from '../../shared/notes'
+import { askedOf, drawsIn, inOrder, openGroups } from '../../shared/notes'
 import { quoted } from '../../shared/sticky'
 import { authorsOf } from '../../shared/people'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
@@ -65,7 +65,7 @@ export function Inspector() {
         {view === 'changes' && <Changes key={`${v.id} ${mix}`} doc={doc} v={v} />}
         {growing && drafts && <ul className="rows">{latest(drafts, v).map(([k, t]) => [k, doc.main ? excerpt(t) : t]).map(([k, t]) => t && <li key={k} className="draft"><q>{doc.main ? render(t) : t}</q></li>)}</ul>}
         {view === 'notes' && <Notes key={v.id} doc={doc} v={v} list={v.annotations} />}
-        {view === 'request' && <ul className="rows">{v.overall && <li className="ask">{v.overall}</li>}{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} groups={names.get(a.id)} waiting={busy && drafts?.[a.id] === undefined} draft={drafts?.[a.id]} raw={!doc.main} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{(v.merged || !v.request.length) && drafts && Object.entries(drafts).map(([k, t]) => t.trim() && <li key={k} className="draft"><Draft text={t} raw={!doc.main} /></li>)}</ul>}
+        {view === 'request' && <ul className="rows">{v.overall && <li className="ask">{v.overall}</li>}{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} draws={drawsIn(v.asked, a)} groups={names.get(a.id)} waiting={busy && drafts?.[a.id] === undefined} draft={drafts?.[a.id]} raw={!doc.main} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{(v.merged || !v.request.length) && drafts && Object.entries(drafts).map(([k, t]) => t.trim() && <li key={k} className="draft"><Draft text={t} raw={!doc.main} /></li>)}</ul>}
       </div>
       {busy && (
         <div ref={leaving} className="dock run unroll">
@@ -203,6 +203,7 @@ function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
           key={a.id}
           a={a}
           n={i + 1}
+          draws={drawsIn(v.groups, a)}
           groups={names.get(a.id)}
           selected={!grouping && selected === a.id}
           picked={grouping && !a.submitted ? grouping.notes.includes(a.id) : undefined}
@@ -214,7 +215,7 @@ function Notes({ doc, v, list }: { doc: Doc; v: Version; list: Annotation[] }) {
   )
 }
 
-function NoteRow({ a, n, groups, selected, picked, waiting, draft, raw, onOpen, onRemove }: { a: Annotation; n: number; groups?: string[]; selected?: boolean; picked?: boolean; waiting?: boolean; draft?: string; raw?: boolean; onOpen?: () => void; onRemove?: () => void }) {
+function NoteRow({ a, n, draws, groups, selected, picked, waiting, draft, raw, onOpen, onRemove }: { a: Annotation; n: number; draws: number; groups?: string[]; selected?: boolean; picked?: boolean; waiting?: boolean; draft?: string; raw?: boolean; onOpen?: () => void; onRemove?: () => void }) {
   const row = useRef<HTMLLIElement>(null)
   const box = useCallback((e: HTMLLIElement | null) => ((row.current = e), leaving(e)), [])
   useEffect(() => void (selected && row.current!.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' })), [selected])
@@ -230,7 +231,7 @@ function NoteRow({ a, n, groups, selected, picked, waiting, draft, raw, onOpen, 
           {groups && <span className="tags">{groups.map((g, i) => <span key={i} className="tag">{g}</span>)}</span>}
           {draft?.trim() && <Draft text={draft} raw={!!raw} />}
         </span>
-        {picked !== undefined ? <span className="tick"><Icon name="checkmark" size={0.56} /></span> : a.draws > 1 && <span className="count">{a.draws}</span>}
+        {picked !== undefined ? <span className="tick"><Icon name="checkmark" size={0.56} /></span> : draws > 1 && <span className="count">{draws}</span>}
       </button>
       {onRemove && <IconButton className="remove" icon="xmark" label={tr('Delete', '删除', '刪除')} size={0.56} onClick={onRemove} />}
     </li>

@@ -22,6 +22,10 @@ export interface PaneHandle extends Laid {
   at(id: string): Region[] | undefined
   /** 按现在的滚动位置备好附近的页；from 是正从哪里滑过来。 */
   look(from?: number): void
+  /** 记下停在了哪里。 */
+  stopped(): void
+  /** 两侧一起滚时，这一侧刚换了 PDF：仍停在正在读的一行。 */
+  turn?(): void
 }
 
 /** 视图之间共享的、与渲染无关的状态。 */
@@ -56,6 +60,8 @@ const eye = (el: HTMLElement) => el.clientHeight * EYE
 /** 两份 PDF 的对应关系；还没有算好时，先照两侧停着的样子一起走。 */
 let base = new Flow()
 let bound = ''
+/** 已经照着对应关系对齐过的两份。 */
+let level = ''
 /** 现在这两份画出来过：再要挪动时滑过去。 */
 let drawn = false
 /** 用户摆齐的一行，或刚跳到的一处。 */
@@ -81,14 +87,16 @@ const end = ({ el, height }: PaneHandle) => height - el.clientHeight
 /** 视线处的 u。 */
 const seen = ({ el, toU }: PaneHandle) => toU(el.scrollTop + eye(el))
 
-export function place(side: Side, top: number, left: number) {
+/** to 是本来要停在哪里。 */
+export function place(side: Side, top: number, left: number, to = top) {
   const h = panes.handles[side]
   if (!h) return
   const { el } = h
   el.scrollTop = Math.min(top, end(h))
   el.scrollLeft = left
-  panes.placed[side] = { top: el.scrollTop, left: el.scrollLeft, to: top }
+  panes.placed[side] = { top: el.scrollTop, left: el.scrollLeft, to }
   stood[side] = { top: el.scrollTop, u: seen(h) }
+  h.stopped()
   h.look()
 }
 
@@ -104,7 +112,9 @@ export function sync(on = get().linked || there.size === 1) {
   if (!old || !fresh || !on) return
   const views = [old, fresh].map(({ el, toU, toPx }) => ({ tall: el.clientHeight, toU, toPx })) as [View, View]
   const { scrollTop, scrollLeft } = panes.handles[panes.leader]!.el
-  place(across(panes.leader), meet(views, base, pin, which(panes.leader), scrollTop), scrollLeft)
+  const at = (top: number) => meet(views, base, pin, which(panes.leader), top)
+  // 主动一侧到了末尾、停不到本来要停的地方时，另一侧也记着
+  place(across(panes.leader), at(scrollTop), scrollLeft, at(aimed(panes.leader, scrollTop)))
 }
 
 /** 主动一侧看得到 u 这一处时，它在哪个高度。 */
@@ -181,6 +191,7 @@ export function bind() {
   void flowOf(old.file, fresh.file).catch(() => new Flow()).then((f) => {
     if (bound !== id) return
     base = f
+    level = id
     if (pin) pin = new Pin(f, pin.at, pin.low)
     if (!panes.handles.old || !panes.handles.new) return
     aim()
@@ -193,8 +204,9 @@ export function bind() {
 /** 换成了另外两份 PDF。 */
 function swap(id: string, old: PaneHandle, fresh: PaneHandle, late: boolean) {
   const [a, b] = bound.split(' ')
-  /** 没有换的那一侧。 */
-  const kept = a === old.file.sha ? 0 : b === fresh.file.sha ? 1 : -1
+  const same = a === old.file.sha ? 0 : b === fresh.file.sha ? 1 : -1
+  /** 没有换的那一侧。跟着的一侧刚换过、还没有对齐，停的不是正在读的地方，不算。 */
+  const kept = level === bound || SIDES[same] === panes.leader ? same : -1
   const stayed = kept < 0 || Math.abs(seen([old, fresh][kept]) - (prior?.at[kept] ?? NaN)) < 2
   const back = prior?.id === id && !late && stayed ? prior : null
   prior = late ? null : { id: bound, leader: panes.leader, pin, goal, at: SIDES.map((s) => stood[s]?.u) }
@@ -206,8 +218,9 @@ function swap(id: string, old: PaneHandle, fresh: PaneHandle, late: boolean) {
       if (back.at[i] !== undefined) place(s, toPx(back.at[i]!) - eye(el), el.scrollLeft)
     })
   } else {
-    // 只换了一侧的，照着没有换的那一侧
+    // 只换了一侧的，照着没有换的那一侧；两侧都换了的，各自停在正在读的一行，再照着带头的一侧
     if (!late && kept >= 0) panes.leader = SIDES[kept]
+    else if (!late) for (const h of [old, fresh]) h.turn?.()
     // 打开着的或刚跳到的一处还看得到时，仍照着它
     const to = get().open?.change ?? goal?.id
     const low = to ? lowOf(topOf(panes.leader, to)) : undefined
@@ -420,8 +433,7 @@ export function turnOver(side: Side, was: Laid, at: { top: number; left: number 
   const top = stay(side, was, h, at.top, el.clientHeight, mark)
   delete turned[side]
   place(side, top ?? at.top, at.left)
-  sync()
-  if (top === undefined) return later(side, was.file, () => turnOver(side, was, at, mark))
+  if (top === undefined) return later(side, was.file, () => (turnOver(side, was, at, mark), sync()))
   turned[side] = { sha: was.file.sha, from: was.toU(at.top + eye(el)), to: h.toU(top + eye(el)) }
   // 挪了位置的，原来的画面不留着淡出
   if (Math.abs(el.scrollTop - at.top) >= 1) for (const c of el.querySelectorAll('.page-canvas > canvas')) c.getAnimations().forEach((a) => a.finish())

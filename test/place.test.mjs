@@ -1,11 +1,12 @@
 // 做一件事以后，读到哪里、在看哪一边、打开着哪一处都还是原样。
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { launch, ready, row, saved, slow } from './driver.mjs'
+import { choose, launch, ready, row, saved, slow } from './driver.mjs'
 
 const LONG = Array.from({ length: 40 }, (_, i) => `In year ${i + 1} the airport added ${i + 3} routes and the city gained ${i + 5} thousand jobs.`).join(' ')
 const view = (page, n) => page.locator('.toolbar .center [role=radio]').nth(n).click()
 const shown = (page) => page.locator('.toolbar .center [role=radio][aria-checked=true]').innerText()
+const shas = (page) => page.locator('.pane').evaluateAll((l) => l.map((p) => p.dataset.sha))
 const preview = (page) => page.locator('.toolbar [aria-label="预览"]').click()
 const submit = ({ page }) => page.locator('.dock .actions .primary').click()
 /** 看这个版本；收着的一组先展开。 */
@@ -32,10 +33,27 @@ async function height(page, words, side = '') {
   return was
 }
 
+/** 把这几个字滚到视线处；返回在一侧看它们还在不在原处。 */
+async function read(page, words, side = '') {
+  const pane = page.locator(`.pane${side && `[data-side="${side}"]`}`)
+  for (const sheet of await pane.locator('.page').all()) {
+    await sheet.evaluate((e) => e.scrollIntoView())
+    await sheet.locator('.textLayer span').first().waitFor({ state: 'attached' })
+    if ((await sheet.locator('.textLayer').textContent()).includes(words)) break
+  }
+  await pane.hover({ position: { x: 20, y: 300 } })
+  await page.mouse.wheel(0, (await height(page, words, side)) - (await pane.evaluate((e) => e.clientHeight * 0.4)))
+  const at = await height(page, words, side)
+  // 对照时页面小一些，差不到一行就算在原处
+  return async (what, on = side) => {
+    const now = await height(page, words, on)
+    assert.ok(now !== null && Math.abs(now - at) < 20, `${what}：从 ${at} 到了 ${now}`)
+  }
+}
+
 test('提交、换版本、换到另一边：正在读的那一段留在原处，页数不同也一样', { timeout: 120000 * slow }, async () => {
   const ui = await launch()
   const { page } = ui
-  const READ = 'statistically indistinguishable'
   try {
     await ui.note('Airports are important', 'for cities.', `换成 ${LONG}`)
     await submit(ui)
@@ -43,16 +61,7 @@ test('提交、换版本、换到另一边：正在读的那一段留在原处�
     await view(page, 1)
     await page.locator('.pane .page').last().evaluate((e) => e.scrollIntoView())
     await ui.note('We also look at volume', 'We also look at volume', '更有力')
-    // 停在一段的中间，不是正好对着哪一页
-    await page.locator('.pane').hover({ position: { x: 20, y: 300 } })
-    await page.mouse.wheel(0, 37)
-    const at = await height(page, READ)
-    assert.ok(at > 100, `读到的一段在 ${at}`)
-    // 对照时页面小一些，差不到一行就算在原处
-    const still = async (what, side) => {
-      const now = await height(page, READ, side)
-      assert.ok(now !== null && Math.abs(now - at) < 20, `${what}：从 ${at} 到了 ${now}`)
-    }
+    const still = await read(page, 'statistically indistinguishable')
     await submit(ui)
     await page.locator('.dock.run').waitFor()
     await still('提交以后')
@@ -81,6 +90,73 @@ test('提交、换版本、换到另一边：正在读的那一段留在原处�
     await go(page, '版本 3')
     await page.waitForTimeout(1200)
     assert.equal(await page.evaluate(() => document.querySelector('.pane').scrollTop), 0)
+    // 停在末尾的，对照着看过一圈，回来仍是末尾
+    const rest = () => page.evaluate(() => { const { scrollHeight, clientHeight, scrollTop } = document.querySelector('.pane'); return scrollHeight - clientHeight - scrollTop })
+    await view(page, 1)
+    await page.waitForTimeout(1200)
+    await page.evaluate(() => (document.querySelector('.pane').scrollTop = 1e6))
+    for (const n of [2, 0, 2, 1]) {
+      await page.waitForTimeout(900)
+      await view(page, n)
+    }
+    await page.waitForTimeout(1200)
+    assert.ok((await rest()) < 3, `离末尾还有 ${await rest()}`)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('并排的两侧一起换成另一份 PDF，页数不同：正在读的那一段也留在原处', { timeout: 150000 * slow }, async () => {
+  const ui = await launch({ native: 'zh' })
+  const { page } = ui
+  const pages = () => page.locator('.pane .page').count()
+  const both = async (still, what) => {
+    await still(what, 'old')
+    await still(what, 'new')
+  }
+  /** 换过以后，两侧都换了，页数也变了。 */
+  const other = async (go) => {
+    const [n, was] = [await pages(), await shas(page)]
+    await go()
+    await page.waitForFunction((was) => [...document.querySelectorAll('.pane')].every((p, i) => p.dataset.sha !== was[i]), was)
+    assert.notEqual(await pages(), n)
+  }
+  try {
+    await ui.note('Airports are important', 'for cities.', `换成 ${LONG}`)
+    await submit(ui)
+    await ready(page, 2)
+    await ui.note('Households who dislike noise', 'land is cheap.', `换成 ${LONG}`, 1, 'old')
+    // 原文与译文并排
+    await choose(page, () => page.locator('.toolbar .translate').click(), '原文与译文左右对照')
+    await page.locator('.pane').nth(1).waitFor()
+    await view(page, 1)
+    let still = await read(page, 'contour was drawn', 'old')
+    await other(() => preview(page))
+    await still('版本 2 的新 PDF')
+    await other(() => preview(page))
+    await still('关掉预览')
+    await view(page, 0)
+    await other(() => submit(ui))
+    await still('提交以后')
+    await ready(page, 3)
+    await other(() => go(page, '原稿'))
+    await still('原稿')
+    await go(page, '版本 3')
+    await still('版本 3')
+    await choose(page, () => page.locator('.toolbar .translate').click(), '原文')
+    // 对照时在一个版本的历史里来回看
+    await ui.note('We also look at volume', 'We also look at volume', '更有力', 1, 'old')
+    await page.locator('.dock .actions .primary + .pill').click()
+    await page.waitForFunction(() => document.querySelector('.inspector [aria-label="历史"]') && !document.querySelector('.dock.run'))
+    await view(page, 2)
+    still = await read(page, 'contour was drawn', 'old')
+    await both(still, '对照')
+    await page.locator('.inspector [aria-label="历史"]').click()
+    await other(() => page.locator('.history .row').nth(1).click())
+    await both(still, '前一次')
+    await other(() => page.locator('.history .row').nth(0).click())
+    await both(still, '最近一次')
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()
