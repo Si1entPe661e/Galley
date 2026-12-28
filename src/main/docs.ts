@@ -50,8 +50,8 @@ interface Entry {
   behind?: string
   /** 刚从哪一版换到了哪一版，窗口里可能还是原来的。 */
   renewed?: { from: string; to: string }
-  /** 删版本时回到上级去的批注 → 原来在哪一版，放回来时又跟过去。 */
-  lent: Map<string, string>
+  /** 删版本时回到上级 at 去的批注和空着的组 → 原来在哪一版，放回来时又跟过去。 */
+  lent: Map<string, { at: string; to: string }>
   /** 这次打开后，编译时见到论文真的在读的源文件，不是记录里写的。 */
   met: Set<string>
   /** 等着再看一眼文件夹。 */
@@ -657,12 +657,12 @@ export class Docs extends EventEmitter {
   }
 
   /** 自己写的。 */
-  private mine = ({ author }: Annotation) => !author || author === this.settings().me
+  private mine = ({ author }: { author?: string }) => !author || author === this.settings().me
 
-  /** 从正看着的换到文件夹里现在的那一版，自己等着提交的批注跟过去，提交时照现在的文字改。别人的留在原处，他还看着那一版。 */
+  /** 从正看着的换到文件夹里现在的那一版，自己等着提交的批注和空着的组跟过去，提交时照现在的文字改。别人的留在原处，他还看着那一版。 */
   private along(e: Entry) {
     const [from, to] = [e.doc.current, e.doc.synced].map((x) => this.version(e, x))
-    this.bring(e, from, to, pending(from).filter(this.mine))
+    this.bring(e, from, to, pending(from).filter(this.mine), idle(from).filter(this.mine))
     e.renewed = { from: from.id, to: to.id }
     e.doc.current = to.id
   }
@@ -746,13 +746,13 @@ export class Docs extends EventEmitter {
     }
     const add = (more: Partial<Version>) => {
       // 一次次回到窗口时接连收进来的，还没有人在上面做过什么，算一个版本改过几次
-      const on = go !== true && parent.origin === 'import' && parent.parentId && !parent.overall && parent.annotations.every((a) => !a.submitted && this.mine(a)) && !doc.versions.some((x) => x.parentId === parent.id || x.merged?.includes(parent.id))
+      const on = go !== true && parent.origin === 'import' && parent.parentId && !parent.overall && parent.annotations.every((a) => !a.submitted && this.mine(a)) && idle(parent).every(this.mine) && !doc.versions.some((x) => x.parentId === parent.id || x.merged?.includes(parent.id))
       const v = this.blank(doc, { ...(on ? { stays: true, name: parent.name } : { name: this.nextName(doc), starts: doc.wrote === parent.id || undefined }), origin: 'import', parentId: parent.id, overall: asked, ...more })
       v.changes = signed(v)
       doc.versions.push(v)
       settled(v)
       // 列表里只看得到最近一次
-      if (on && doc.current !== parent.id) this.bring(e, parent, v, parent.annotations)
+      if (on && doc.current !== parent.id) this.bring(e, parent, v, parent.annotations, idle(parent))
       if (go === true) doc.current = v.id
     }
     /** 收过、列表里看得到的。 */
@@ -815,14 +815,18 @@ export class Docs extends EventEmitter {
     })
   }
 
-  /** list 这几条批注从 from 挪到 to 上，连同它们的分组和还空着的组。 */
-  private bring(e: Entry, from: Version, to: Version, list: Annotation[]) {
-    if (!list.length) return
+  /** list 这几条批注连同它们的分组，和还空着的 loose 这几组，从 from 挪到 to 上。返回这几组后来的编号。 */
+  private bring(e: Entry, from: Version, to: Version, list: Annotation[], loose: Group[]): string[] {
+    if (!list.length && !loose.length) return []
+    // 那边也有一份、写的却不一样的，两份都留着
+    const apart = (g: Group) => to.groups?.some((x) => x.id === g.id && (x.name !== g.name || x.comment !== g.comment))
+    const [held, spare] = [within(from.groups, list), loose].map((groups) => groups.map((g) => (apart(g) ? { ...g, id: uid() } : g)))
     to.annotations = [...to.annotations, ...list.map(({ parentRects, changeIds, ...a }) => ({ ...a, pdf: a.pdf ?? from.pdf }))]
-    to.groups = pooled([...(to.groups ?? []), ...within(from.groups, list), ...(from.groups ?? []).filter((g) => !g.notes.length)])
+    to.groups = pooled([...(to.groups ?? []), ...held, ...spare])
     from.annotations = from.annotations.filter((a) => !list.includes(a))
-    from.groups = within(from.groups, from.annotations)
+    from.groups = from.groups?.flatMap((g) => (g.notes.length ? within([g], from.annotations) : loose.includes(g) ? [] : [g]))
     for (const v of [from, to]) this.remember(e, v)
+    return spare.map((g) => g.id)
   }
 
   /** 文件夹里的 PDF，没有收过的才给出。files 是排它用的源文件，排完又改过的不算；还没有写完的过一会儿再看。 */
@@ -1285,11 +1289,11 @@ export class Docs extends EventEmitter {
     if (!v.parentId) return
     const gone = [v, ...this.descendants(id, v.id)]
     const ids = new Set(gone.map((x) => x.id))
-    // 收进来以前就写好、跟着它过来的批注，回到原处
+    // 收进来以前就写好、跟着它过来的批注，回到原处；空着的组看不出是什么时候写的，收进来的几版里的都回去
     for (const x of gone) {
       const early = x.annotations.filter((a) => a.createdAt < v.createdAt)
-      for (const a of early) e.lent.set(a.id, x.id)
-      this.bring(e, x, this.version(e, v.parentId), early)
+      const loose = this.bring(e, x, this.version(e, v.parentId), early, early.length || x.origin === 'import' ? idle(x) : [])
+      for (const a of [...early.map((a) => a.id), ...loose]) e.lent.set(a, { at: v.parentId, to: x.id })
     }
     const links = Object.fromEntries(all(doc).filter((x) => !ids.has(x.id) && x.merged?.some((m) => ids.has(m))).map((x) => [x.id, x.merged!]))
     const kept = structuredClone(gone)
@@ -1324,14 +1328,14 @@ export class Docs extends EventEmitter {
     const { doc } = e
     const was = new Map(doc.versions.map((v) => [v, v.annotations]))
     // 在上级那里又提交过的，留在那里
-    const lent = [...e.lent].filter(([a]) => doc.versions.some((x) => pending(x).some((y) => y.id === a)))
+    const lent = [...e.lent].filter(([a, { at }]) => doc.versions.some((x) => pending(x).some((y) => y.id === a) || (x.id === at && idle(x).some((g) => g.id === a))))
     putBack(doc, versionId)
     doc.versions = inTime(doc.versions)
     settle(doc.versions)
-    for (const [a, to] of lent) {
+    for (const [a, { at, to }] of lent) {
       const v = doc.versions.find((x) => x.id === to)
-      const from = v && doc.versions.find((x) => x.annotations.some((y) => y.id === a))
-      if (from) this.bring(e, from, v, from.annotations.filter((y) => y.id === a))
+      const from = v && (doc.versions.find((x) => x.annotations.some((y) => y.id === a)) ?? doc.versions.find((x) => x.id === at))
+      if (from) this.bring(e, from, v, from.annotations.filter((y) => y.id === a), idle(from).filter((g) => g.id === a))
       if (v) e.lent.delete(a)
     }
     // 删除时回到待提交的批注，又算作已提交了
@@ -2437,6 +2441,9 @@ function byParagraph(was: string, now: string): { offset: number; original: stri
 
 /** 还没有提交的批注。 */
 const pending = (v: Version) => v.annotations.filter((a) => !a.submitted)
+
+/** 还空着的组。 */
+const idle = (v: Version) => (v.groups ?? []).filter((g) => !g.notes.length)
 
 /** 几个版本里的组放到一起：还空着的每一版里都有一份，合成一个；字母重了的换一个。 */
 function pooled(list: Group[]): Group[] {

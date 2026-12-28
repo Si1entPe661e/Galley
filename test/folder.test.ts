@@ -202,6 +202,77 @@ test('删掉收进来的一版：跟过去的批注回到原处，不马上又�
   await docs.flush()
 })
 
+/** 每个版本里的组，和它们有几条批注。 */
+const groups = (doc: Doc) => doc.versions.map((v) => (v.groups ?? []).map((g) => `${g.name}: ${g.comment} ${g.notes.length}`))
+
+test('只有一个还空着的组：也跟着换过去、跟着回来；收进来的一版删掉了就回到原处，放回来时又跟过去', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const [first] = doc.versions
+  docs.saveGroup(doc.id, first.id, { id: null, name: 'Tone', comment: 'plain', notes: [] })
+  const all = ['Tone: plain 0']
+  write(p, 'main.tex', MINE)
+  await back(docs, doc)
+  assert.deepEqual([doc.current, groups(doc)], [doc.versions[1].id, [[], all]])
+  write(p, 'main.tex', TEX)
+  await back(docs, doc)
+  assert.deepEqual([doc.current, groups(doc)], [first.id, [all, []]])
+  write(p, 'main.tex', MINE)
+  await back(docs, doc)
+  const theirs = doc.versions[1].id
+  docs.remove(doc.id, theirs)
+  assert.deepEqual(groups(doc), [all])
+  docs.saveGroup(doc.id, first.id, { id: null, name: 'Length', comment: '', notes: [] })
+  docs.restore(doc.id, theirs)
+  assert.deepEqual(groups(doc), [['Length:  0'], all])
+  await docs.flush()
+  assert.deepEqual(groups(await p.mac('ann', 'Ann').open()), [['Length:  0'], all])
+})
+
+test('看着别的版本时又改了一次：空着的组在列表里看得到的那一次上；关着时改的，打开就跟过去', async () => {
+  const p = paper()
+  const one = p.mac('ann', 'Ann')
+  const doc = await one.open()
+  write(p, 'main.tex', MINE)
+  await back(one.docs, doc)
+  one.docs.saveGroup(doc.id, doc.current, { id: null, name: 'Tone', comment: 'plain', notes: [] })
+  one.docs.select(doc.id, doc.versions[0].id)
+  write(p, 'main.tex', MINE.replace('spring', 'autumn'))
+  await back(one.docs, doc)
+  assert.deepEqual([entire(doc.versions).length, groups(doc)], [2, [[], [], ['Tone: plain 0']]])
+  one.docs.select(doc.id, doc.synced)
+  await one.docs.flush()
+  write(p, 'main.tex', TEX)
+  assert.deepEqual(groups(await p.mac('ann', 'Ann').open()), [['Tone: plain 0'], [], []])
+})
+
+test('别人的空着的组留在原处；两边写得不一样的都留着', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const [first] = doc.versions
+  docs.saveGroup(doc.id, first.id, { id: null, name: 'Mine', comment: 'old words', notes: [] })
+  docs.saveGroup(doc.id, first.id, { id: null, name: 'Theirs', comment: 'x', notes: [] })
+  first.groups![1].author = 'ben'
+  write(p, 'main.tex', MINE)
+  await back(docs, doc)
+  assert.deepEqual(groups(doc), [['Theirs: x 0'], ['Mine: old words 0']])
+  // 他写在收进来的这一版上的也不动，再改就另起一个版本
+  const theirs = doc.versions[1]
+  theirs.groups!.push({ ...theirs.groups![0], id: uid(), name: 'Also theirs', author: 'ben', letter: 'B' })
+  write(p, 'main.tex', MINE.replace('spring', 'autumn'))
+  await back(docs, doc)
+  assert.deepEqual([entire(doc.versions).length, groups(doc)], [3, [['Theirs: x 0'], ['Also theirs: old words 0'], ['Mine: old words 0']]])
+
+  first.groups!.push({ ...doc.versions[2].groups![0], comment: 'new words' })
+  write(p, 'main.tex', TEX)
+  await back(docs, doc)
+  assert.deepEqual(groups(doc)[0], ['Theirs: x 0', 'Mine: new words 0', 'Mine: old words 0'])
+  assert.equal(new Set(first.groups!.map((g) => g.id)).size, 3)
+  await docs.flush()
+})
+
 test('在别处接连改，每次都回来看一眼：列表里只多一个版本，每一次都还在；有人在上面做过了才另起一个', async () => {
   const p = paper()
   const { docs, open } = p.mac('ann', 'Ann')
