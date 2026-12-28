@@ -1020,12 +1020,13 @@ export interface Point {
 const inside = ({ x, y }: Point, b: Box, by = 0) => x > b.x0 - by && x < b.x1 + by && y > b.y0 - by && y < b.y1 + by
 const homeOf = (asides: Aside[], at: Point) => asides.find((a) => a.page === at.page && (at.turned ? inside(at, a.within) : a.lines.some((l) => inside(at, l, 0.002))))
 
-/** 从一处选到另一处，中间的哪些要绕开：插在正文里的图表和脚注，页边上竖着印的字。两头所在的那一块留着。 */
+/** 从一处选到另一处，中间的哪些要绕开：插在正文里的图表和脚注，页边上竖着印的字。两头所在的那一块留着，有一头在转过来的表格里，竖着的也留着。 */
 export function strays(asides: Aside[], ends: Point[]): (at: Point) => boolean {
   const kept = new Set(ends.map((e) => homeOf(asides, e)))
+  const upended = ends.some((e) => e.turned && !homeOf(asides, e))
   return (at) => {
     const home = homeOf(asides, at)
-    return home ? !kept.has(home) : !!at.turned
+    return home ? !kept.has(home) : !!at.turned && !upended
   }
 }
 

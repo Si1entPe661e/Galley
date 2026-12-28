@@ -230,6 +230,8 @@ test('图注旁边的正文和公式留着；竖着印的字跟着它的图', ()
   const inside = { page: 1, x: 345 / W, y: 128 / H }
   assert.deepEqual([label, stamp].map(strays(asides, [text, { ...text, y: 241 / H }])), [true, true])
   assert.deepEqual([label, stamp].map(strays(asides, [inside, text])), [false, true])
+  // 选到转过来的表格里为止
+  assert.deepEqual([label, { ...stamp, page: 2 }].map(strays(asides, [text, { page: 2, x: 0.5, y: 0.5, turned: true }])), [true, false])
 })
 
 test('整页宽的图下面是两栏小字的摘要，认不出两栏：图注去掉，摘要留着', () => {

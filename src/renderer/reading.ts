@@ -65,7 +65,7 @@ function atomsOn(page: HTMLElement, items: Item[]): Atom[] {
     if (node instanceof HTMLBRElement) cells.push({ node, from: 0, to: 0 })
     if (!(node instanceof Text) || !node.length) continue
     const span = node.parentElement!
-    // 竖着印的字不在文字索引里
+    // items 里没有竖着印的字，也没有审稿用的行号
     const at = span.dataset.half ? next - 1 : Math.abs((items[next]?.x ?? -1) - parseFloat(span.style.left) / 100) < 5e-4 ? next++ : undefined
     const it = items[at ?? -1]
     start = span.dataset.half ? end : 0
@@ -176,15 +176,16 @@ export function read(range: Range, pane: HTMLElement, file: PdfFile): Piece[] {
     const [from, to] = [p === a.p && k === a.k ? a.at : 0, p === b.p && k === b.k ? b.at : Infinity]
     return x.on ? (from === 2 || to === 0 ? [0, 0] : [x.from, x.to]) : [Math.max(x.from, from), Math.min(x.to, to)]
   }
+  const turned = (x: Atom) => !!x.node.parentElement!.style.getPropertyValue('--rotate')
   const point = (p: number, x: Atom): Point => {
     const page = Number(pages[p].dataset.page)
     const it = itemsOn(p)[x.at ?? -1]
     if (it) return { page, x: it.x + it.w / 2, y: it.y + it.h / 2 }
     const span = x.node.parentElement!
     const [own, sheet] = [span, pages[p]].map((e) => e.getBoundingClientRect())
-    return { page, x: (own.left + own.width / 2 - sheet.left) / sheet.width, y: (own.top + own.height / 2 - sheet.top) / sheet.height, turned: !!span.style.getPropertyValue('--rotate') }
+    return { page, x: (own.left + own.width / 2 - sheet.left) / sheet.width, y: (own.top + own.height / 2 - sheet.top) / sheet.height, turned: turned(x) }
   }
-  const edge = (p: number, x: Atom) => !!known?.edges.has(itemsOn(p)[x.at ?? -1])
+  const edge = (p: number, x: Atom) => !!known && (x.at === undefined ? /^\s*\d+\s*$/.test(said(x)) && !turned(x) : known.edges.has(itemsOn(p)[x.at]))
   const inked = parts.flatMap(({ p, from, to }) =>
     atoms(p).slice(from, to + 1).flatMap((x, i) => {
       const [u, v] = taken(p, from + i)

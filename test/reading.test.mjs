@@ -82,7 +82,7 @@ test('从一页选到下一页：引文是照顺序读的那些字，两页都�
     // 从改过的一句里面选起，到另一处改过的里面为止
     assert.deepEqual(await note('dollars', 'four'), [`dollars of the opening year. ${TAIL} Prices fall by four`, [0, 1]])
     // 改长了的一句盖住了原来的句号
-    assert.deepEqual(await note('dollars', 'years next.'), [`dollars of the opening year. ${TAIL} ${EDITS[1][1]} ${EDITS[2][1]} ${LAST} We turn to the rents r of the first five years next.`, [0, 1, 2]])
+    assert.deepEqual(await note('dollars', 'years next.'), [`dollars of the opening year. ${TAIL} ${EDITS[1][1]} ${EDITS[2][1]} ${LAST} We turn to the rents (r) of the first five years next.`, [0, 1, 2]])
     // 拷贝的也是这些；标出来的也只有这些
     await page.locator('.tools button').first().click()
     const copy = () =>
@@ -98,13 +98,40 @@ test('从一页选到下一页：引文是照顺序读的那些字，两页都�
     await ui.shot('reading-after')
     // 大括号的字形没有对应的文字，连字拆成字母
     await drag(page, 'larger', 'years next.', 'new')
-    assert.equal((await copy()).copied, `${EDITS[2][1].slice(12)} ${LAST} We turn to the rents r of the first five years next.`)
+    assert.equal((await copy()).copied, `${EDITS[2][1].slice(12)} ${LAST} We turn to the rents (r) of the first five years next.`)
 
     // 修改前：都是原来的字
     await page.locator('.tools button').nth(1).click()
     await view(page, 0)
     await page.locator('.pane[data-side="old"] .textLayer span', { hasText: 'Our main' }).waitFor()
     assert.deepEqual(await note('The match uses', 'kept as it is.', 'old'), [`${HEAD} ${EDITS[0][0]} ${TAIL}`, [0]])
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('审稿用的行号不进引文；从正文选到转过来的表格里，表格里的字也算', { timeout: 60000 * slow }, async () => {
+  const ui = await launch({ fixture: 'numbered' })
+  const { page } = ui
+  const note = async (from, to) => {
+    const n = saved(ui).versions[0].annotations.length
+    await drag(page, from, to, await page.locator('.pane').getAttribute('data-side'))
+    await page.locator('.composer').waitFor()
+    await page.keyboard.type('note')
+    await page.keyboard.press('Enter')
+    for (let i = 0; i < 50 * slow && saved(ui).versions[0].annotations.length === n; i++) await new Promise((r) => setTimeout(r, 100))
+    return saved(ui).versions[0].annotations[n]
+  }
+  try {
+    await page.locator('.pane .textLayer span').first().waitFor()
+    const text = await note('The match uses', 'little about')
+    assert.equal(text.quote, 'The match uses the size of the home and the year in which it was built. Homes that were sold only once are left out. The prices are in dollars of the opening year. We drop sales between relatives because their prices say little about')
+    assert.ok(text.rects.every((r) => r.x > 0.14), JSON.stringify(text.rects))
+    const table = await note('The next page', 'Years')
+    assert.match(table.quote, /^The next page lists the homes by the year in which they were built\. Table 1: Homes near the runway\. Group Before After Homes Year/)
+    assert.deepEqual([...new Set(table.rects.map((r) => r.page))], [1, 2])
+    await ui.shot('reading-numbered')
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()
