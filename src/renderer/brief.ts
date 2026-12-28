@@ -59,8 +59,8 @@ export function digest(was: string, now: string): Digest {
   const table = tabled(was)
   // 标题和注比表格还长的，或者连着正文的，也有整张表格
   const both = table ? !now.trim() || tabular(now) : [was, now].every((s) => tablesIn(s).length > 0)
-  const rest = table || both ? [was, now].map((s) => excerpt(outside(s))) : null
-  if (both && (table || rest![0] === rest![1])) {
+  const rest = [was, now].map((s) => excerpt(outside(s)))
+  if (both && (table || rest[0] === rest[1])) {
     const cells = editedCells(written(was, true), written(now, true)).slice(0, 24).map((p) => p.map(excerpt) as [string, string]).filter(([a, b]) => a !== b).slice(0, 12)
     if (cells.length) return { was: '', now: '', cells }
   }
@@ -71,7 +71,9 @@ export function digest(was: string, now: string): Digest {
   }
   // 不在字里的：图、公式的编号
   const others = [was, now].map((s) => [...picturesIn(s), ...tagsIn(s)].join(' · '))
-  const [a, b] = [was, now].map((s, i) => (rest ? rest[i] : excerpt(s)) || others[i])
+  let [a, b] = rest.map((s, i) => s || others[i])
+  // 表里的格子和表外的字都没有变，照整段写
+  if (a === b && !table) [a, b] = [was, now].map((s, i) => excerpt(s) || others[i])
   if (a !== b) return { was: a, now: b }
   return others[0] === others[1] ? { was: a, now: tr('Layout', '排版', '排版') } : { was: others[0], now: others[1] }
 }

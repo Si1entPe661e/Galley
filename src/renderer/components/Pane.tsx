@@ -736,10 +736,10 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   /** 整块都在另一处图表里面的，由外面那处一起画。 */
   const outer = useMemo(() => {
     const out = new Map<string, string>()
-    const list = after ? changes.filter((c) => marks.get(c.id)?.crop && regions.get(c.id)?.length) : []
+    const list = after ? changes.filter((c) => regions.get(c.id)?.length) : []
     for (const c of list) {
-      const holds = (o: Change) => regions.get(c.id)!.every((r) => regions.get(o.id)!.some((q) => q.page === r.page && within(r, q)))
-      const o = list.find((x) => x !== c && holds(x) && area(regions.get(x.id)!) > area(regions.get(c.id)!))
+      const holds = (o: Change) => regions.get(c.id)!.every(({ page, lines }) => lines.every((l) => regions.get(o.id)!.some((q) => q.page === page && within({ page, lines: [l] }, q))))
+      const o = list.find((x) => x !== c && marks.get(x.id)?.crop && holds(x) && area(regions.get(x.id)!) > area(regions.get(c.id)!))
       if (o) out.set(c.id, o.id)
     }
     // 同一段里的几处一起换
@@ -1380,11 +1380,11 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
                     {after &&
                       changes.map((c) => {
                         const m = marks.get(c.id)
-                        if (!m || !(pressed.get(c.id)?.before ?? regions.get(c.id))?.some((r) => r.page === n) || swapped(regions.get(c.id)) || pressed.has(outer.get(c.id) ?? '')) return null
+                        if (!m || !(pressed.get(c.id)?.before ?? regions.get(c.id))?.some((r) => r.page === n) || swapped(regions.get(c.id)) || outer.has(c.id)) return null
                         return (
                           <div key={c.id} className="mark" data-change={c.id} style={{ '--tint': tintOf(c) } as any}>
                             {!beneath(c) && <Typeset blocks={told ? setOf(m).map(block) : m.blocks} page={n} scale={scale} size={size} />}
-                            {m.crop && !outer.has(c.id) && (pressed.get(c.id)?.before ?? regions.get(c.id)!).map((r, k) => r.page === n && <Swap key={k} doc={doc} v={v} c={c} inner={changes.filter((x) => outer.get(x.id) === c.id)} k={k} scale={scale} size={size} place={told ? shift : undefined} tall={taller(c.id, k)} ready={bump} />)}
+                            {m.crop && (pressed.get(c.id)?.before ?? regions.get(c.id)!).map((r, k) => r.page === n && <Swap key={k} doc={doc} v={v} c={c} inner={changes.filter((x) => outer.get(x.id) === c.id)} k={k} scale={scale} size={size} place={told ? shift : undefined} tall={taller(c.id, k)} ready={bump} />)}
                           </div>
                         )
                       })}
@@ -1404,7 +1404,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
                       {laid && changes.map((c) => regions.get(c.id)?.some((r) => r.page === n) && !swapped(regions.get(c.id)) && <Added key={`a${c.id}`} doc={doc} v={v} c={c} file={file} regions={regions.get(c.id)!} page={n} size={size} place={shift} />)}
                       {after &&
                         changes.map((c) => {
-                          const m = swapped(regions.get(c.id)) || pressed.has(outer.get(c.id) ?? '') ? undefined : marks.get(c.id)
+                          const m = swapped(regions.get(c.id)) || outer.has(c.id) ? undefined : marks.get(c.id)
                           const on = (list: Region[]) => list.filter((r) => r.page === n).flatMap((r) => r.lines)
                           return (
                             <g key={`m${c.id}`} data-mark={c.id} style={{ '--tint': tintOf(c) } as any}>
@@ -1422,7 +1422,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
                         })}
                       {after &&
                         changes.map((c) =>
-                          marks.get(c.id)?.blocks.length && !swapped(regions.get(c.id)) && !pressed.has(outer.get(c.id) ?? '')
+                          marks.get(c.id)?.blocks.length && !swapped(regions.get(c.id)) && !outer.has(c.id)
                             ? seated
                                 .get(c.id)
                                 ?.filter((r) => r.page === n)

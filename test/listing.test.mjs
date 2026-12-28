@@ -50,20 +50,26 @@ const seen = (page) =>
     }))
   })
 
+/** 按写好的几处修改提一次要求，等新版本排好。 */
+const ask = async (ui, edits) => {
+  writeFileSync(join(ui.base, 'data/next.json'), JSON.stringify({ edits: edits.map(([original, candidates]) => ({ annotations: [], file: 'main.tex', original, candidates })), replies: [] }))
+  await ui.page.locator('.dock textarea').fill('改一改')
+  await ui.page.locator('.dock .primary').click()
+  let v
+  for (let i = 0; i < 300 * slow; i++) {
+    v = (() => { try { return saved(ui).versions[1] } catch {} })()
+    if (v?.status === 'ready' && !v.building) break
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  return v
+}
+
 test('页面大半是三栏表时，各表换各自的一张图，不重叠，也不带进旁边的表；只少了注的划掉注', { timeout: 150000 * slow }, async () => {
   const ui = await launch({ fixture: 'listing' })
   const { page } = ui
   try {
     await page.locator('.pane .textLayer span').first().waitFor()
-    writeFileSync(join(ui.base, 'data/next.json'), JSON.stringify({ edits: Object.values(EDITS).map(([original, candidates]) => ({ annotations: [], file: 'main.tex', original, candidates })), replies: [] }))
-    await page.locator('.dock textarea').fill('改一改')
-    await page.locator('.dock .primary').click()
-    let v
-    for (let i = 0; i < 300 * slow; i++) {
-      v = (() => { try { return saved(ui).versions[1] } catch {} })()
-      if (v?.status === 'ready' && !v.building) break
-      await new Promise((r) => setTimeout(r, 200))
-    }
+    const v = await ask(ui, Object.values(EDITS))
     assert.equal(v?.buildError, undefined)
     const id = Object.fromEntries(Object.entries(EDITS).map(([k, [original]]) => [k, v.changes.find((c) => c.original.trim() === original).id]))
     await view(page, 1)
@@ -102,6 +108,42 @@ test('页面大半是三栏表时，各表换各自的一张图，不重叠，�
     assert.equal(await panel.locator('canvas').count(), 0)
     assert.match(await panel.innerText(), /Yields are quoted at the time of the trade\. Par values are in thousands of dollars\./)
     assert.doesNotMatch(await panel.innerText(), /linespread|minipage|compact|Coupon/)
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
+test('同一张表改了设置又改了标题：换一张图，标题不再另画一遍；加标签不动版面，旁边的句子照常在原处改', { timeout: 150000 * slow }, async () => {
+  const ui = await launch({ fixture: 'listing' })
+  const { page } = ui
+  try {
+    await page.locator('.pane .textLayer span').first().waitFor()
+    const v = await ask(ui, [
+      ['\\result[\\compact]{counties}', ['\\result[\\footnotesize]{counties}']],
+      ['Counties by the year of the first site', ['Counties by opening year']],
+      ['\\section{Trades}', ['\\section{Trades}\n\\label{sec:trades}']],
+      ['A few very large trades', ['Several very large trades']]
+    ])
+    assert.equal(v?.buildError, undefined)
+    const [table, title, , words] = v.changes.map((c) => c.id)
+    await view(page, 1)
+    let now
+    for (let i = 0; i < 80 * slow; i++) {
+      now = await seen(page)
+      if (now[table]?.shows.some(Boolean) && now[words]?.framed) break
+      await new Promise((r) => setTimeout(r, 150))
+    }
+    await ui.shot('listing-both')
+    assert.equal(now[table].crops.length, 1)
+    assert.match(now[table].shows[0], /^Table 2 Counties by opening year County group /)
+    const marks = (id) => page.locator(`.pane[data-side="new"] [data-change="${id}"].mark, .pane[data-side="new"] [data-mark="${id}"]`)
+    assert.equal((await marks(title).allTextContents()).join('').trim(), '')
+    assert.equal(await marks(title).locator('.crop, line, .cut').count(), 0)
+    // 没有退回去看整份新的 PDF：旧句子还在，新的几个字写在旁边
+    assert.match(await page.locator('.pane[data-side="new"] .textLayer').first().textContent(), /A few very large trades/)
+    assert.match((await marks(words).allTextContents()).join(' '), /Several/)
+    assert.doesNotMatch(await page.locator('.rows').innerText(), /\\[a-z]|Layout command|排版命令/)
     assert.deepEqual(ui.errors, [])
   } finally {
     await ui.close()
