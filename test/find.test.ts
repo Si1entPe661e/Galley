@@ -134,6 +134,12 @@ test('行末画的横线不印字，不带上下一行', () => {
   for (const line of ['\\cline{1-18}', '\\cmidrule(lr){1-18}', '\\hline\\hline']) assert.deepEqual(found(it, `16384 & 272 & 17 & 31 & $215$ & $255$ \\\\\n${line}`).map((l) => l[2]), [108], line)
 })
 
+test('表格的定义两头只管排版的命令不印字，不带上旁边的行', () => {
+  const it = index([['Table 3: Counts by month', 60, 100], ['Name Count', 60, 130], ['West 31', 60, 145], ['Note: Counts are daily means over a year.', 60, 170], ['Table 4: Shares by month', 60, 200]])
+  assert.deepEqual(found(it, '\\par\\medskip\\parbox{\\linewidth}{\\footnotesize Note: Counts are daily means over a year.}\\medskip\\end{table}'), [[60, 265, 162]])
+  assert.deepEqual(found(it, '\\begin{table}[t]\\centering\\small\\caption{Counts by month}\\vspace{2pt}\\resizebox{\\linewidth}{!}{', true), [[60, 180, 92]])
+})
+
 test('短标题在正文里找，不认页眉里的同样几个字', () => {
   const it = index([
     ['Conformal Prediction as Bayesian Quadrature', 200, 40],

@@ -505,12 +505,13 @@ function sourceOf(doc: Doc, v: Version, c: Change, side: Side, patched: boolean)
 /** 整块的范围由源码的行得出，常带上前一段的末行或后一段的首行：整行都是别人的，不算在内。 */
 async function alone(doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean, regions: Region[]): Promise<Region[]> {
   if (c.file === PLAIN || !regions.length) return regions
-  const { target, start, text, file: path } = sourceOf(doc, v, c, side, patched)
+  const { target, start, text, length, file: path } = sourceOf(doc, v, c, side, patched)
   const whole = await window.api.readSource(doc.id, target, path)
-  if (whole.slice(start, start + text.length) !== text) return regions
+  // 命令换成了定义的，源码里还是命令
+  if (length === text.length && whole.slice(start, start + length) !== text) return regions
   const said = (s: string) => words(plainTex(uncommented(s))).map((w) => w.t)
   // 从整行开始读，不把命令切成两半
-  const [before, own, after] = [said(whole.slice(Math.max(0, whole.lastIndexOf('\n', Math.max(0, start - 800))), start)), said(text), said(whole.slice(start + text.length, start + text.length + 800))]
+  const [before, own, after] = [said(whole.slice(Math.max(0, whole.lastIndexOf('\n', Math.max(0, start - 800))), start)), said(text), said(whole.slice(start + length, start + length + 800))]
   const out = [...regions]
   const top = await rowsIn(file, out[0])
   const over = strays(top.map((r) => r.words), before, own)
