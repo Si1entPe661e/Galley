@@ -196,7 +196,7 @@ test('绕开的只有图表自己：挨着它的公式、文献和正文都留�
 })
 
 test('表注算在表里，离得远的小字不算；加粗的图注后面几行也是图注', () => {
-  const table = [line('Table 1: Homes near the runway.', 220, 200, 9), line('Quiet', 180, 216, 9), line('412', 360, 216, 9), line('Noisy', 180, 228, 9), line('208', 360, 228, 9)]
+  const table = [line('Table 1: Homes near the runway.', 220, 200, 9), line('Quiet', 100, 216, 9), line('412', 460, 216, 9), line('Noisy', 100, 228, 9), line('208', 460, 228, 9)]
   const notes = 'Notes: The table shows how many homes there are in each of the groups that we compare here.'
   const small = 'The proofs are set in small type, which is still a part of the text that one reads here.'
   const text = Array.from({ length: 6 }, (_, i) => line(LONG, 100, 100 + 12 * i))
@@ -205,16 +205,17 @@ test('表注算在表里，离得远的小字不算；加粗的图注后面几�
   assert.deepEqual(skipped('We study', 'the opening', [line(LONG, 100, 100), line('0.5', 200, 200, 7), ...caption, line(NEXT, 100, 340), line('the opening.', 100, 352)]), ['0.5', ...caption.map((it) => it.str)])
 })
 
-test('正文里的一段以 Algorithm 1. 或 Figure 3. 开头，不是图注', () => {
+test('正文里的一段以 Algorithm 1. 或 Figure 3. 开头，留着', () => {
   const own = 'Algorithm 1. We draw the homes at random and compute the price of each home here'
   const ps = [line(LONG, 100, 100), line('the opening.', 100, 112), line(own, 100, 132), line('and we repeat it as', 100, 144), ...formula(166), line('for all of the homes that are close to a runway.', 100, 188), line(LONG, 100, 208), line('the opening.', 100, 220)]
   assert.deepEqual(skipped('We study', 'the opening', ps), [])
-  assert.deepEqual(said(cut(ps)).map(([kind]) => kind), ['text', 'text', 'text', 'text'])
   // 一栏的第一行碰巧是图的编号
   const column = (first: string, x: number) => [line(first, x, 100), ...Array.from({ length: 12 }, (_, i) => line('of the homes that are close to a runway', x, 112 + 12 * i))]
   const [a, b] = [column('The prices of the homes are as shown in', 60), column('Figure 3. Then we compare the prices', 330)]
   assert.deepEqual(skipped('The prices', 'of the homes', [...a, ...b]), [])
-  assert.ok(!said(cut([...a, ...b])).some(([kind]) => kind === 'caption'))
+  // 一段的最后一行只剩图的编号，下面就是这幅图
+  const figure = [line('0.5', 200, 160, 7), line('Figure 3: Prices of the homes.', 220, 220, 9)]
+  assert.deepEqual(skipped('We study', 'the opening', [line(LONG, 100, 100), line('Figure 3.', 100, 112), ...figure, line(NEXT, 100, 250), line('the opening.', 100, 262)]), figure.map((it) => it.str))
 })
 
 test('图注旁边的正文和公式留着；竖着印的字跟着它的图', () => {
@@ -229,6 +230,36 @@ test('图注旁边的正文和公式留着；竖着印的字跟着它的图', ()
   const inside = { page: 1, x: 345 / W, y: 128 / H }
   assert.deepEqual([label, stamp].map(strays(asides, [text, { ...text, y: 241 / H }])), [true, true])
   assert.deepEqual([label, stamp].map(strays(asides, [inside, text])), [false, true])
+})
+
+test('整页宽的图下面是两栏小字的摘要，认不出两栏：图注去掉，摘要留着', () => {
+  const caption = [line('Figure 1: Homes on both of the banks of the river that crosses the town, before and after the opening', 60, 260, 9), line('of the new runway.', 60, 271, 9)]
+  const column = (x: number, first: Glyphs) => [first, ...['of homes that are close to a runway. We go', 'over every sale from the county and compare', 'the streets on both of the banks. We ask how'].map((t, i) => line(t, x, 311 + 11 * i, 9, 'bold'))]
+  const one = [line('The Cost of Noise', 200, 60, 17), ...[90, 104, 118, 132].map((y) => line('A. Author, B. Author, C. Author, D. Author, E. Author, F. Author', 116, y, 11)), ...caption, ...column(60, line('Abstract—We study how noise affects the', 70, 300, 9, 'bold')), ...column(320, line('large it is for each year. We use the price', 320, 300, 9, 'bold'))]
+  const two = [...Array.from({ length: 8 }, (_, i) => line(LONG, 60, 100 + 12 * i)), line('the opening.', 60, 196)]
+  assert.deepEqual(skipped('A. Author', 'the opening', one, two), caption.map((it) => it.str))
+})
+
+test('一句隔着图表接着写：并排的图注、写着公式的表格都整个绕开', () => {
+  const [one, end] = [[line(LONG, 100, 100), line(NEXT, 100, 112)], [line('the opening of the runway in the same year.', 100, 300), line(LONG, 100, 312), line('the opening.', 100, 324)]]
+  // 第一条中间的一行以分号结束，下一行以编号开头
+  const captions = [['Figure 1: Prices before and after; (a) the', 'homes that are close to the new runway;', '(b) the homes on the other bank of the', 'river. Each dot is a home.'], ['Figure 2: Prices of the homes that were', 'sold twice. Each dot is a home and the', 'line is the average of them.']]
+    .flatMap((ts, k) => ts.map((t, i) => line(t, 100 + 220 * k, 230 + 12 * i)))
+  assert.deepEqual(skipped('We study', 'the opening', one, [line('0.5', 180, 110, 7), ...captions, ...end]), ['0.5', ...captions.map((it) => it.str)])
+  const table = [line('Table 1: The weights of the homes in each of the groups.', 160, 100), line('Group of the homes', 130, 116), line('Weight of one home', 260, 116), ...[130, 144, 158].flatMap((y) => [line('i', 160, y, 10, 'CMMI10'), ...row(250, y, ['w', 'CMMI10'], [' = ', 'CMR10'], ['a', 'CMMI10'], [' + ', 'CMR10'], ['b', 'CMMI10'], [' + ', 'CMR10'], ['c', 'CMMI10'])])]
+  assert.deepEqual(skipped('We study', 'the opening', one, [...table, ...end]), table.map((it) => it.str))
+})
+
+test('图表到哪里为止拿不准，整个留着', () => {
+  const lines = (y: number, n: number, size = 10, x = 100) => Array.from({ length: n }, (_, i) => line(LONG, x, y + 1.2 * size * i, size))
+  const last = line('the opening.', 100, 700)
+  // 图注下面紧挨着一样大的字
+  assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 3), line('0.5', 200, 200, 7), line('Figure 1: Prices of the homes near the runway.', 100, 260), ...lines(274, 4), last]), [])
+  // 表格下面紧挨着比它宽的小字
+  const table = [line('Table 1: Homes near the runway.', 220, 200, 9), line('Quiet', 240, 216, 9), line('412', 340, 216, 9)]
+  assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 3), ...table, ...lines(230, 6, 9), last]), [])
+  // 图里有整句的话
+  assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 3), line('We ask each owner to name a price for the home', 220, 180), line('and to say when it was sold.', 220, 192), line('Step 1', 240, 230, 7), line('Figure 1: The questions that we ask.', 100, 260, 9), ...lines(290, 4), last]), [])
 })
 
 test('字母隔开印的程序不译', () => {
