@@ -943,6 +943,8 @@ function asidesOf(lines: Line[][], sizes: [number, number][], captions: Block[],
   const written = (l: Line) => text(l) || (loose.has(l) && !heads.has(l))
   /** 顶着一栏的左边写的正文。 */
   const running = (l: Line) => text(l) && !l.skip && inset(l) < 0.5 * l.size
+  /** 像正文那样靠边或者居中。 */
+  const set = (l: Line) => inset(l) < 3.6 * l.size || Math.abs(inset(l) - span(l)[1] + l.x1) < l.size
 
   legends.forEach((own, n) => {
     const [{ page, column }, tail, wide, { left, right }] = [own[0], own.at(-1)!, hull(own), captions[n]]
@@ -961,12 +963,15 @@ function asidesOf(lines: Line[][], sizes: [number, number][], captions: Block[],
       if (!all.some((l) => far(l) || (along(l) && spare(l, next) < 0.35 * body)) && (topOf(all[0]) - top > 4 * body || !all.every((l) => heads.has(l) || written(l)))) return push(all, 0, along(own[0]) ? topOf(next) : sizes[page][1])
     }
 
+    /** 正文只有几行时，一栏的边在哪里也量不准。 */
+    const known = here.filter(running).length > 4
     // 正文排在图的旁边时，图只有图注那么宽
     const beside = here.some((l) => written(l) && !lap(l, wide) && footOf(l) > wide.y0 && topOf(l) < wide.y1)
     const side = (way: 1 | -1, other?: { stop?: Line; drawn: boolean }) => {
       const took: Line[] = []
       const end = () => took.at(-1) ?? (way > 0 ? tail : own[0])
-      const gap = (l: Line) => (way > 0 ? spare(end(), l) : spare(l, end()))
+      const apart = (p: Line, l: Line) => (way > 0 ? spare(p, l) : spare(l, p))
+      const gap = (l: Line) => apart(end(), l)
       const goes = (l: Line) => {
         // 图在上面的，下面隔开的不是它的
         if (!written(l)) return !heads.has(l) && (l.column || !column) && !(other?.drawn && !heads.has(other.stop!) && gap(l) > clear)
@@ -978,11 +983,16 @@ function asidesOf(lines: Line[][], sizes: [number, number][], captions: Block[],
       const room = stop ? gap(stop) : way > 0 ? 0 : topOf(end()) - top + body
       /** 图在这一边：有它的字，或者空着一大块。 */
       const drawn = took.length > 0 || room > 5 * body
-      const sure = !stop || heads.has(stop) || (beside && (stop.x0 < wide.x0 - stop.size || stop.x1 > wide.x1 + stop.size)) || (drawn
+      /** 可能是正文的标题、条目或者很短的一段：字不比正文小多少，写着词。 */
+      const maybe = (l: Line) => l.size >= 0.72 * body && l.gaps < 2 && (known ? l.words >= 1 && set(l) : l.words >= 1 || l.skip)
+      const from = took.findLastIndex((l) => !maybe(l)) + 1
+      // 最外面的几行和图表隔开，再过去又没有放图的地方；或者认不出两栏，它又不在图注的上下：分不清是谁的
+      const loner = took.some((l, i) => maybe(l) && ((!known && !lap(l, wide)) || (i >= from && room < 5 * body && apart(took[i - 1] ?? (way > 0 ? tail : own[0]), l) > clear)))
+      const sure = !loner && (!stop || heads.has(stop) || (beside && (stop.x0 < wide.x0 - stop.size || stop.x1 > wide.x1 + stop.size)) || (drawn
         // 图里也有整句的话，不像正文那样靠边或者居中
-        ? room > clear && (loose.has(stop) ? inset(stop) < 0.5 * stop.size : stop.skip || inset(stop) < 3.6 * stop.size || Math.abs(inset(stop) - span(stop)[1] + stop.x1) < stop.size)
+        ? room > clear && (loose.has(stop) ? inset(stop) < 0.5 * stop.size : stop.skip || set(stop))
         // 紧挨着图注的，字的大小不同才分得开
-        : room > clear || (flow.has(stop) && Math.abs(stop.size - end().size) > 0.06 * end().size))
+        : room > clear || (flow.has(stop) && Math.abs(stop.size - end().size) > 0.06 * end().size)))
       return { took, stop, drawn, sure }
     }
     const up = side(-1)

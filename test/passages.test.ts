@@ -262,6 +262,20 @@ test('图表到哪里为止拿不准，整个留着', () => {
   assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 3), line('We ask each owner to name a price for the home', 220, 180), line('and to say when it was sold.', 220, 192), line('Step 1', 240, 230, 7), line('Figure 1: The questions that we ask.', 100, 260, 9), ...lines(290, 4), last]), [])
 })
 
+test('图表旁边很短的标题和条目不当成图里的字，留着', () => {
+  const lines = (y: number, n: number) => Array.from({ length: n }, (_, i) => line(LONG, 100, y + 12 * i))
+  const plot = (y: number) => [line('0.5', 220, y, 7), line('Figure 1: Prices of the homes near the runway.', 100, y + 60, 9)]
+  const last = line('the opening.', 100, 700)
+  for (const short of [['2.1 Data'], ['• Fast training', '• Small models'], ['Thus we get']]) {
+    const above = short.map((t, i) => line(t, 100, 182 + 12 * i))
+    assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 6), ...above, ...plot(240), ...lines(330, 4), last]), [], short[0])
+  }
+  // 论文最后一页只有几个字，认不出两栏：右边一栏的不算图里的
+  assert.deepEqual(skipped('We study', 'the opening', [line('We study homes.', 100, 100), line('0.5', 180, 160, 7), line('Figure 1: Prices of the homes.', 100, 220, 9), line('• Small models', 330, 150), last]).filter((t) => t.includes('Small')), [])
+  // 图里的字离正文的左边很远，照样绕开
+  assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 6), line('Quiet homes', 220, 190), ...plot(240), ...lines(330, 4), last]), ['Quiet homes', '0.5', 'Figure 1: Prices of the homes near the runway.'])
+})
+
 test('字母隔开印的程序不译', () => {
   const texts = said(cut([line(LONG, 100, 100), line('the opening.', 100, 112), line('d e f t r a i n ( model , data ) :', 100, 140), line(LONG, 100, 170), line('the opening.', 100, 182)]))
   assert.deepEqual(texts.map((t) => t[1].slice(0, 8)), ['We study', 'We study'])
