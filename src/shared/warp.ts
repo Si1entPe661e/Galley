@@ -154,8 +154,8 @@ interface Line {
 export function shifted(b: Bent, l: Line, height: number): Line {
   const x = (l.x0 + l.x1) / 2
   const [a, z] = [l.y0 * height, l.y1 * height]
-  // 一行字整个跟着走，框住几段的则把空位也框进去
-  const [p, q] = z - a < 30 ? [moved(b, x, (a + z) / 2), moved(b, x, (a + z) / 2)] : [moved(b, x, a + 1), moved(b, x, z - 1)]
+  // 一行字整个跟着走，框住几段的则把空位也框进去；框比里面的东西大一圈，紧挨着的两块会叠着几 pt，切在那里的算在框外
+  const [p, q] = z - a < 30 ? [moved(b, x, (a + z) / 2), moved(b, x, (a + z) / 2)] : [moved(b, x, a + 5), moved(b, x, z - 5)]
   return { x0: l.x0, x1: l.x1, y0: (a + p) / b.height, y1: (z + q) / b.height }
 }
 

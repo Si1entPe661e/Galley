@@ -401,6 +401,8 @@ test('让出空位：下面的往下移，两边的坐标能来回换算', () =>
   assert.deepEqual([moved(two, 0.2, 400), moved(two, 0.7, 400), moved(two, 0.2, 700), moved(two, 0.7, 700)], [40, 10, 40, 40])
   const box = shifted(one, { x0: 0.1, x1: 0.9, y0: 110 / 800, y1: 120 / 800 }, 800)
   assert.ok(Math.abs(box.y0 * 880 - 140) < 1e-6 && Math.abs((box.y1 - box.y0) * 880 - 10) < 1e-6)
+  // 上下紧挨着的两块，框叠着一点：上面的不拉长，下面的整个往下移；中间断开的才拉长
+  assert.deepEqual([[40, 103], [98, 160], [40, 160]].map(([y0, y1]) => { const l = shifted(one, { x0: 0.1, x1: 0.9, y0: y0 / 800, y1: y1 / 800 }, 800); return [l.y0, l.y1].map((y) => Math.round(y * 880)) }), [[40, 103], [128, 190], [40, 190]])
   // 从一行中间断开：后面的话跟着往下移；同一行可以断开两处
   const turned = bend(800, [{ id: 0, column: 0, end: 110, next: 112, need: 24, turn: { x: 0.3, y: 99 } }, { id: 1, column: 0, end: 110, next: 112, need: 12, turn: { x: 0.6, y: 99 } }], [[0, 800]])
   assert.equal(turned.height, 836)
