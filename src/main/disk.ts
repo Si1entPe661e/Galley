@@ -229,6 +229,9 @@ export const fit = (text: string): string =>
 /** 一个文件最后写下的时间，没有时为 0。 */
 export const written = (file: string): Promise<number> => stat(file).then((s) => s.mtimeMs, () => 0)
 
+/** 替身都走到底，真正在哪里；还没有的，看它会建在哪里。 */
+export const landing = (at: string): Promise<string> => realpath(at).catch(async () => (dirname(at) === at ? at : join(await landing(dirname(at)), basename(at))))
+
 export const readTex = async (file: string): Promise<string> => decode(await readFile(file))
 
 /** 没有这个文件时为空。别的原因读不了要报错，不能当作没有。 */

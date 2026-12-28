@@ -61,9 +61,9 @@ function places(texts: Record<string, string>, main: string, file: string): Plac
 
 /**
  * texts 是这一版的全部源文件，changed 是和文件夹里不同的，to 是新的主文件，和 main 在同一个目录。
- * used 说一个文件排版时用到没有。给出要写的几个文件；free 说一个名字能不能用来写这些内容，不能的换一个。
+ * used 说一个文件排版时用到没有。给出要写的几个文件；free 说一个名字能不能用来写这些内容，不能的换一个，from 是原来的那个。
  */
-export async function copied(texts: Record<string, string>, main: string, changed: string[], to: string, used: (file: string) => boolean, free: (file: string, text: string) => Promise<boolean>): Promise<Record<string, string>> {
+export async function copied(texts: Record<string, string>, main: string, changed: string[], to: string, used: (file: string) => boolean, free: (file: string, text: string, from: string) => Promise<boolean>): Promise<Record<string, string>> {
   const from = Object.fromEntries(Object.keys(texts).map((f) => [f, places(texts, main, f)]))
   const met = new Set(Object.values(from).flatMap((list) => list.map((p) => p.file)))
   // 引用了要换名字的，自己也得换
@@ -101,7 +101,7 @@ export async function copied(texts: Record<string, string>, main: string, change
   for (;;) {
     const out = Object.fromEntries([...moving].map((f) => [named(f), written(f)]))
     const taken: string[] = []
-    for (const f of moving) if (f !== main && !(await free(named(f), out[named(f)]))) taken.push(f)
+    for (const f of moving) if (f !== main && !(await free(named(f), out[named(f)], f))) taken.push(f)
     if (!taken.length) return out
     for (const f of taken) tries.set(f, (tries.get(f) ?? 1) + 1)
   }

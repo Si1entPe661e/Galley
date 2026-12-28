@@ -127,15 +127,15 @@ export async function severed(root: string, rel: string): Promise<boolean> {
 /**
  * 从主文件出发收集它实际用到的源文件。
  * inputs 是编译时读到的，路径由命令拼成的、放在文件夹之外的都靠它找到；还没编译过时先收下所有可能的。
- * easy 时读不出来的跳过。
+ * easy 时读不出来的跳过；far 时放在文件夹之外的，写着的也算。
  */
-export async function collect(root: string, main: string, inputs?: string[], easy = false): Promise<Record<string, string>> {
+export async function collect(root: string, main: string, inputs?: string[], easy = false, far = false): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
   const read = new Set(inputs)
   const base = dirname(main) === '.' ? '' : dirname(main)
   let unresolved = false
-  const visit = async (rel: string, maybe = easy): Promise<boolean> => {
-    if ((rel.startsWith('..') && !read.has(rel)) || isAbsolute(rel)) return false
+  const visit = async (rel: string, maybe = easy, named = false): Promise<boolean> => {
+    if ((rel.startsWith('..') && !named && !read.has(rel)) || isAbsolute(rel)) return false
     if (rel in out || (await twin(root, Object.keys(out), rel))) return true
     const text = await readSource(root, rel).catch((err) => {
       if (maybe) return null
@@ -154,7 +154,7 @@ export async function collect(root: string, main: string, inputs?: string[], eas
       }
       for (const dir of new Set([base, here]))
         for (const ext of extname(clean) && exts.includes(extname(clean)) ? [''] : exts)
-          if (await visit(posix(normalize(join(dir, clean + ext))), maybe)) return
+          if (await visit(posix(normalize(join(dir, clean + ext))), maybe, far)) return
     }
     for (const m of code.matchAll(/\\(?:input|include|subfile|subfileinclude|includestandalone)\*?\s*(?:\[[^\]]*\])?\{([^{}]+)\}/g))
       await tryAll(m[1], ['.tex', '.ltx', '.tikz', '.bbl', ''], true)

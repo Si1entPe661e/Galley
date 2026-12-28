@@ -1,12 +1,14 @@
 // 论文开着的时候，文件夹里的东西变了：做过的不丢，在别处写的看得到，写到一半的不收。
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
 import { failed, leftovers, rewrite } from '../src/main/disk'
 import type { Docs } from '../src/main/docs'
+import { CACHE } from '../src/main/home'
 import { emptyVersion } from '../src/main/record'
 import { sha256, uid } from '../src/main/store'
+import { collect, compile, severed } from '../src/main/tex'
 import { shown } from '../src/shared/i18n'
 import { entire } from '../src/shared/steps'
 import type { Doc, Version } from '../src/shared/types'
@@ -450,4 +452,140 @@ test('名字已经很长的文件也写得下、换得掉', async () => {
     assert.equal(readFileSync(file, 'utf8'), 'newer')
   }
   assert.equal(readdirSync(p.root).filter((n) => n.endsWith('.tmp')).length, 0)
+})
+
+/** 论文旁边的文件夹 shared，link 是论文里指着它的替身。inputs 是以前编译时读到的；claim 添一个版本，files 是其中和原稿不同的。 */
+async function beside(body: string, inputs?: string[]) {
+  const p = paper({ 'main.tex': TEX.replace('It grows', `${body}\nIt grows`) })
+  const shared = join(p.base, 'shared')
+  mkdirSync(shared)
+  writeFileSync(join(shared, 'x.tex'), 'Kept.\n')
+  symlinkSync(shared, join(p.root, 'link'))
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const e = (docs as any).entry(doc.id)
+  if (inputs) doc.inputs = inputs
+  for (const f of inputs?.slice(1) ?? []) doc.versions[0].sources[f] = await e.store.put('Kept.\n')
+  const claim = async (files: Record<string, string>) => {
+    const v: Version = { ...emptyVersion(), id: uid(), name: 'Version 2', parentId: doc.versions[0].id, createdAt: Date.now(), inputs, sources: { ...doc.versions[0].sources, ...(await e.store.putAll(files)) } }
+    doc.versions.push(v)
+    return v.id
+  }
+  const main = () => readFileSync(join(p.root, 'main.tex'), 'utf8')
+  const there = () => Object.fromEntries(readdirSync(shared).map((f) => [f, readFileSync(join(shared, f), 'utf8')]))
+  return { p, shared, docs, doc, e, claim, main, there }
+}
+
+test('只有记录里写着的文件夹之外的文件：更新源文件、另存都不写，说出是哪一个', { timeout: 60000 }, async () => {
+  const away = (base: string) => `${'../'.repeat(20)}${relative('/', join(base, 'shared/x.tex'))}`
+  for (const [path, body] of [
+    [() => '../shared/x.tex', ''],
+    [() => 'link/x.tex', ''],
+    [away, ''],
+    [(base: string) => join(base, 'shared/x.tex'), ''],
+    // 论文在读，却没有这个文件
+    [() => '../shared/none.tex', '\\input{../shared/none}'],
+    [() => 'link/none.tex', '\\input{link/none}'],
+    // 注释掉了
+    [() => '../shared/x.tex', '% \\input{../shared/x}']
+  ] as [(base: string) => string, string][]) {
+    const { p, docs, doc, claim, main, there } = await beside(body)
+    const bad = path(p.base)
+    // 记录里还写着论文是读它的，那个版本自己的 TeX 也写着
+    doc.inputs = ['main.tex', bad]
+    const id = await claim({ 'main.tex': TEX.replace('It grows', `\\input{${bad}}\nIt grows`), [bad]: 'Overwritten.\n' })
+    doc.versions[1].inputs = ['main.tex', bad]
+    const typeset: string[] = []
+    Object.assign(docs, { typeset: async (_: unknown, texts: Record<string, string>) => (typeset.push(texts['main.tex']), { pdf: null, inputs: ['main.tex'], errors: [] }) })
+    const [was, files] = [main(), readdirSync(p.root).sort()]
+    await assert.rejects(docs.writeBack(doc.id, id), { message: `Couldn’t read “${bad}”` })
+    await assert.rejects(docs.saveAs(doc.id, id, 'main-v2.tex'), { message: `Couldn’t read “${bad}”` })
+    assert.deepEqual([main(), readdirSync(p.root).sort(), there()], [was, files, { 'x.tex': 'Kept.\n' }])
+    // 看论文读不读，照的是文件夹里的，不是那个版本的
+    assert.ok(typeset.every((x) => x === was))
+    assert.ok(!existsSync(join(p.root, p.base)))
+    await docs.flush()
+  }
+  const { docs, doc, claim, there } = await beside('')
+  const id = await claim({ 'main.tex': MINE })
+  doc.main = '../shared/x.tex'
+  await assert.rejects(docs.saveAs(doc.id, id, '../shared/y.tex'), { message: 'Couldn’t read “../shared/x.tex”' })
+  assert.deepEqual(there(), { 'x.tex': 'Kept.\n' })
+})
+
+test('论文真的在读的文件夹之外的文件：照样更新，另存时在它旁边添一份', async () => {
+  for (const [name, body] of [['../shared/x.tex', '\\input{../shared/x}'], ['link/x.tex', '\\input{link/x}'], ['link/x.tex', '\\import{link/}{x}']]) {
+    const { p, docs, doc, claim, main, there } = await beside(body, ['main.tex', name])
+    const id = await claim({ [name]: 'Edited.\n' })
+    Object.assign(docs, { typeset: async () => assert.fail('no need to typeset') })
+    assert.deepEqual(await docs.saveAs(doc.id, id, 'main-v2.tex'), ['main-v2.tex', name.replace('x.tex', 'x-v2.tex')])
+    assert.deepEqual(there(), { 'x.tex': 'Kept.\n', 'x-v2.tex': 'Edited.\n' })
+    assert.equal(readFileSync(join(p.root, 'main-v2.tex'), 'utf8'), main().replace('x}', 'x-v2}'))
+    await docs.writeBack(doc.id, id)
+    assert.equal(there()['x.tex'], 'Edited.\n')
+    await docs.flush()
+  }
+})
+
+test('路径由命令拼成的文件夹之外的文件：照文件夹里的排一遍，见到论文真的在读才写，只排一遍；排的时候刚认出来的不用再排', { timeout: 60000 }, async () => {
+  const { p, docs, doc, claim, there } = await beside('\\newcommand{\\at}{../shared}\\input{\\at/x}', ['main.tex', '../shared/x.tex'])
+  let n = 0
+  const count = (docs: Docs) => {
+    const typeset = (docs as any).typeset.bind(docs)
+    Object.assign(docs, { typeset: (...a: unknown[]) => (n++, typeset(...a)) })
+  }
+  count(docs)
+  const id = await claim({ '../shared/x.tex': 'Edited.\n' })
+  await docs.writeBack(doc.id, id)
+  assert.deepEqual([there(), n], [{ 'x.tex': 'Edited.\n' }, 1])
+  await docs.writeBack(doc.id, doc.versions[0].id)
+  assert.equal(n, 1)
+  await docs.flush()
+  // 退出再打开，见过的不再算
+  const again = p.mac('ann', 'Ann')
+  const now = await again.open()
+  count(again.docs)
+  writeFileSync(join(p.base, 'shared/y.tex'), 'Kept.\n')
+  const e = (again.docs as any).entry(now.id)
+  now.versions[1].sources['../shared/y.tex'] = await e.store.put('Overwritten.\n')
+  now.versions[1].inputs = ['main.tex', '../shared/x.tex', '../shared/y.tex']
+  await assert.rejects(again.docs.writeBack(now.id, id), { message: 'Couldn’t read “../shared/y.tex”' })
+  assert.deepEqual([there(), n], [{ 'x.tex': 'Kept.\n', 'y.tex': 'Kept.\n' }, 2])
+  delete now.versions[1].sources['../shared/y.tex']
+  // Codex 改成读另一个，编译时认出来，接着又改了它
+  await (again.docs as any).learn(e, { pdf: Buffer.from(''), inputs: ['main.tex', '../shared/y.tex'] })
+  now.versions[1].sources['../shared/y.tex'] = await e.store.put('Edited too.\n')
+  await again.docs.writeBack(now.id, id)
+  assert.deepEqual([there(), n], [{ 'x.tex': 'Edited.\n', 'y.tex': 'Edited too.\n' }, 2])
+  await again.docs.flush()
+})
+
+test('记录坏了，写着完整路径或爬到外面去：打开、排版都不会卡住，也不写到、删到缓存外面', { timeout: 60000 }, async () => {
+  const p = paper()
+  const stray = join(p.base, 'x.tex')
+  assert.equal(await severed(p.root, stray), true)
+  // 外面用户自己的一个替身
+  const link = join(p.base, 'other')
+  symlinkSync(p.root, link)
+  const far = `${'../'.repeat(20)}${relative('/', join(realpathSync(p.base), 'other/new/x.tex'))}`
+  const r = await compile(`stray-${process.pid}`, p.root, 'main.tex', 'pdflatex', { ...(await collect(p.root, 'main.tex')), [stray]: 'x', [far]: 'x' })
+  assert.ok(r.pdf)
+  for (const main of [stray, far]) assert.match((await compile(`stray-${process.pid}`, p.root, main, 'pdflatex', { [main]: 'x' })).errors[0], /x\.tex/)
+  assert.deepEqual([existsSync(stray), lstatSync(link).isSymbolicLink(), existsSync(join(p.root, 'new'))], [false, true, false])
+
+  const one = p.mac('ann', 'Ann')
+  const doc = await one.open()
+  await one.docs.flush()
+  const kept = join(CACHE, '../kept', uid())
+  mkdirSync(kept, { recursive: true })
+  const saved = p.saved()
+  saved.id = relative(join(CACHE, 'proofs'), dirname(kept))
+  saved.versions[0].sources[stray] = saved.versions[0].sources['main.tex']
+  writeFileSync(p.file(), JSON.stringify(saved))
+  const two = p.mac('ann', 'Ann')
+  const now = await two.open()
+  assert.ok(existsSync(kept))
+  assert.match(now.id, /^\w+$/)
+  assert.deepEqual([now.versions[0].id, two.notices], [doc.versions[0].id, [`Couldn’t read “${stray}”`]])
+  await two.docs.flush()
 })

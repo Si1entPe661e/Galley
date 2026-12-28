@@ -1,7 +1,7 @@
 import { EventEmitter, once } from 'node:events'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { beside, interrupted, locale, many, series, shown, tr, unnamed } from '../shared/i18n'
 import { tableSpans } from '../shared/tables'
@@ -18,7 +18,7 @@ import { type Macros, macrosOf } from '../shared/macros'
 import { Captions } from './captions'
 import { type Codex, Stopped, type Stream, message } from './codex'
 import { copied } from './copy'
-import { ODD, type Rewrite, Stale, absent, decode, encode, failed, fit, foreign, full, leftovers, readTex, remove, rewrite, strays, written } from './disk'
+import { ODD, type Rewrite, Stale, absent, decode, encode, failed, fit, foreign, full, landing, leftovers, readTex, remove, rewrite, strays, written } from './disk'
 import { EDIT_SCHEMA, type EditReply, type Hint, MERGE_SCHEMA, type MergeReply, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, earlierPrompt, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
 import { entire, settle, stepsOf } from '../shared/steps'
 import { asked, blank, join as merge, lacks, putBack, saw, unsure } from './join'
@@ -52,6 +52,8 @@ interface Entry {
   renewed?: { from: string; to: string }
   /** 删版本时回到上级去的批注 → 原来在哪一版，放回来时又跟过去。 */
   lent: Map<string, string>
+  /** 这次打开后，编译时见到论文真的在读的源文件，不是记录里写的。 */
+  met: Set<string>
   /** 等着再看一眼文件夹。 */
   later?: NodeJS.Timeout
   /** 正在边写边排的版本。 */
@@ -482,7 +484,9 @@ export class Docs extends EventEmitter {
 
   private async ready(store: Store, doc: Doc, root: string): Promise<Entry> {
     doc.root = root
-    const e: Entry = { doc, store, aborts: new Map(), builds: new Map(), undoing: new Map(), retried: new Set(), previews: new Map(), base: Promise.resolve(), presses: new Map(), proofs: new Map(), history: new Map(), lent: new Map() }
+    // 缓存里的文件夹用它起名，记录坏了时不能爬到外面去
+    if (!/^[\w-]+$/.test(doc.id)) doc.id = uid() + uid()
+    const e: Entry = { doc, store, aborts: new Map(), builds: new Map(), undoing: new Map(), retried: new Set(), previews: new Map(), base: Promise.resolve(), presses: new Map(), proofs: new Map(), history: new Map(), lent: new Map(), met: new Set() }
     for (const v of doc.versions) {
       await this.rescue(e, v)
       halted(v)
@@ -968,7 +972,7 @@ export class Docs extends EventEmitter {
   }
 
   /** 记下论文由哪些文件组成。哪个版本里都没有的，是一直在用而刚刚认出来的，按文件夹里现在的内容补上；有的版本里有，就是后来才添的。 */
-  private async learn({ doc, store }: Entry, r: BuildResult): Promise<void> {
+  private async learn({ doc, store, met }: Entry, r: BuildResult): Promise<void> {
     if (!r.pdf && !doc.inputs) return
     const more = r.inputs.filter((p) => !doc.inputs?.includes(p))
     // XeLaTeX 停在半途也有 PDF，后面还用到哪些不知道
@@ -977,6 +981,8 @@ export class Docs extends EventEmitter {
       if (all(doc).some((v) => p in v.sources)) continue
       const text = await readTex(join(doc.root, p)).catch(() => null)
       if (text === null) continue
+      // 记录里提到过的不算见到，要照文件夹里的排出来才算
+      if (!all(doc).some((v) => v.changes.some((c) => c.file === p))) met.add(p)
       const sha = await store.put(text)
       for (const v of all(doc)) if (!(p in v.sources) && Object.keys(v.sources).length) v.sources[p] = sha
     }
@@ -2294,7 +2300,38 @@ export class Docs extends EventEmitter {
       }
       out.push({ file, text, was })
     }
+    await this.reach(e, out.map((x) => x.file))
     return out
+  }
+
+  /** 记录里写着的这几个文件能不能写，不能的说出来。文件夹里的都能；替身走到底是在外面的，要本来就在，文件夹里的 TeX 也真的在读，只是记录里这么写的不算。 */
+  private async reach(e: Entry, files: string[]): Promise<void> {
+    const { doc } = e
+    const at = (file: string) => landing(join(doc.root, file))
+    const home = (await landing(doc.root)) + sep
+    let far: { file: string; real: string }[] = []
+    for (const file of files) {
+      const real = await at(file)
+      const out = !real.startsWith(home)
+      if ((await severed(doc.root, file)) || (out && !existsSync(real))) throw unread(file)
+      if (out) far.push({ file, real })
+    }
+    /** 都在 names 里了没有。 */
+    const covered = async (names: Iterable<string>) => {
+      const read = new Set(await Promise.all([...names].map(at)))
+      far = far.filter((x) => !read.has(x.real))
+      return !far.length
+    }
+    if (!far.length || (await covered(e.met))) return
+    const named = doc.main ? await collect(doc.root, doc.main, [], true, true) : {}
+    if (await covered(Object.keys(named))) return
+    // 路径由命令拼成的，要照文件夹里现在的排一遍才知道
+    if (doc.main && doc.main in named) {
+      const { inputs } = await this.typeset(e, await collect(doc.root, doc.main, doc.inputs, true))
+      for (const file of inputs) e.met.add(file)
+      if (await covered(inputs)) return
+    }
+    throw unread(far[0].file)
   }
 
   /** 文件夹里的一个文件，没有时为空。 */
@@ -2352,10 +2389,12 @@ export class Docs extends EventEmitter {
     const same = async (names: string[]) => names.includes(to) || (await twin(doc.root, names, to))
     if (await same([main])) return this.writeBack(id, versionId).then(() => [main])
     if (await same(doc.versions.flatMap((x) => Object.keys(x.sources)))) throw new Error(tr(`“${to}” is part of this paper`, `“${to}”是这篇论文的文件`, `「${to}」是這篇論文的檔案`))
+    await this.reach(e, [main])
     const at = (file: string) => join(doc.root, file)
     const texts = await store.texts(v)
     const changed = (await this.pendingWrites(id, versionId)).map((x) => x.file)
-    const files = await copied(texts, main, changed, to, (file) => part(doc, v, file), async (file, text) => {
+    const files = await copied(texts, main, changed, to, (file) => part(doc, v, file), async (file, text, from) => {
+      await this.reach(e, [from])
       const there = await this.there(doc, file)
       return !there || there.equals(encode(text))
     })
