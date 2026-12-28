@@ -38,7 +38,7 @@ test('提交：批注和新版本里的那一份都算提交过，是谁写的�
   const p = paper()
   const ann = p.mac('ann', 'Ann')
   const doc = await ann.open()
-  const a = await ann.docs.addAnnotation(doc.id, doc.versions[0].id, note('why'))
+  const a = await ann.docs.addAnnotation(doc.id, doc.versions[0].id, { ...note('why'), sourcePoint: [80, 450] })
   ann.docs.saveGroup(doc.id, doc.versions[0].id, { id: null, name: 'intro', notes: [a], comment: 'both' })
   await ann.docs.flush()
 
@@ -49,6 +49,7 @@ test('提交：批注和新版本里的那一份都算提交过，是谁写的�
   assert.deepEqual([first.annotations[0].submitted, second.request[0].submitted], [true, true])
   assert.deepEqual([second.request[0].author, second.asked![0].author, second.author], ['ann', 'ann', 'bob'])
   assert.notEqual(second.request[0], first.annotations[0])
+  assert.deepEqual(second.request[0].sourcePoint, [80, 450])
   for (let i = 0; i < 100 && again.versions[1]?.status === 'writing'; i++) await new Promise((r) => setTimeout(r, 20))
   await bob.docs.flush()
   assert.deepEqual(Object.keys(p.saved().people!), ['ann', 'bob'])

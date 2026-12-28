@@ -12,6 +12,7 @@ import { type Hint, type PdfFile, type Region, type Spot, type TextIndex, beside
 import { type Side, basis, versionOf } from './state'
 import { cutOf, gone, refute } from './sound'
 import { tableRegions } from './tables'
+import { projected, rotatedLabel } from './turned'
 
 export { PLAIN }
 
@@ -250,7 +251,7 @@ export const DISPLAY = new RegExp(`^\\s*(?:${APART.source})`)
 
 const GRAPHICS = /\\includegraphics\*?\s*(?:\[[^\]]*\]\s*)?\{[^{}]*\}/g
 /** 整段说的就是图，不是夹着图的正文。 */
-const FRAMED = /^\s*(?:%[^\n]*\n\s*)*\\(?:begin\s*\{(?:[a-zA-Z]*figure|sub|minipage|center)|includegraphics|centering|[hv]space|resizebox|scalebox|adjustbox|setlength)/
+const FRAMED = /^\s*(?:%[^\n]*\n\s*)*\\(?:begin\s*\{(?:[a-zA-Z]*figure|sub|minipage|center|landscape)|includegraphics|centering|[hv]space|resizebox|scalebox|adjustbox|rotatebox|setlength)/
 
 /** 留在页面里的部分。图按原来的大小记的，会伸到页面外面，有别的就不要它。 */
 function onPage(rects: Rect[]): Rect[] {
@@ -367,16 +368,8 @@ async function locateOne(doc: Doc, v: Version, c: Change, file: PdfFile, side: S
   let near: number | undefined = notes.flatMap((a) => a.rects)[0]?.page
   const size = file.sizes[0]
   const full = c.file === PLAIN ? '' : await window.api.readSource(doc.id, target, path).catch(() => '')
-  const source = async (from: number, to: number) => {
-    if (c.file === PLAIN) return []
-    const rects = await window.api.sourceRects(doc.id, target, path, start + from, start + to, size, file.sha).catch(() => [] as Rect[])
-    // 得到页码才知道纸张大小；一处修改也可能跨两种纸张。
-    return rects.map((r) => {
-      const [w, h] = file.sizes[r.page - 1] ?? size
-      if (w === size[0] && h === size[1]) return r
-      return { page: r.page, x: r.x * size[0] / w, y: r.y * size[1] / h, w: r.w * size[0] / w, h: r.h * size[1] / h }
-    })
-  }
+  const raw = (from: number, to: number) => window.api.sourceRects(doc.id, target, path, start + from, start + to, size, file.sha).catch(() => [] as Rect[])
+  const source = async (from: number, to: number) => (c.file === PLAIN ? [] : (await raw(from, to)).map((r) => projected(index.pages[r.page - 1], size, file.sizes[r.page - 1] ?? size, r)))
   const real = (from: number, to: number): [number, number] => (opened ? [0, length] : [from, to])
   /** 两头的空白不算；另起一行的公式排完才记一处，里面的几行没有自己的位置，要看整条。 */
   const block = (a: number, b: number): [number, number] => {
@@ -419,10 +412,15 @@ async function locateOne(doc: Doc, v: Version, c: Change, file: PdfFile, side: S
     const code = text.replace(/(?<!\\)%[^\n]*/g, (m) => ' '.repeat(m.length))
     const drawn = [...code.matchAll(GRAPHICS)]
     for (const m of drawn.slice(0, 12)) {
-      const rects = await source(...real(m.index, m.index + m[0].length))
-      for (const n of new Set(rects.map((r) => r.page))) {
+      const hints = await raw(...real(m.index, m.index + m[0].length))
+      for (const n of new Set(hints.map((r) => r.page))) {
+        if (!index.pages[n - 1]) continue
+        // 图里可能没有字，读到绘图指令才知道转了多少。
+        const sheet = await picturesOf(file, n)
+        const page = { sheet, items: index.pages[n - 1].items }
+        const rects = hints.filter((r) => r.page === n).map((r) => projected(page, size, sheet.size, r))
         const [pw, ph] = file.sizes[n - 1] ?? file.sizes[0]
-        const near = (await picturesOf(file, n)).flatMap((p) => rects.filter((r) => r.page === n && Math.abs(p.x - r.x) * pw < 3).map((r) => ({ p, r })))
+        const near = sheet.pictures.flatMap((p) => rects.filter((r) => Math.abs(p.x - r.x) * pw < 3).map((r) => ({ p, r })))
         const exact = near.filter(({ p, r }) => Math.abs(p.y + p.h - r.y - r.h) * ph < 3)
         // 和旁边的字居中对齐的，上下挪过
         const off = ({ p, r }: { p: Rect; r: Rect }) => Math.abs(p.y + p.h / 2 - r.y - r.h / 2)
@@ -445,6 +443,8 @@ async function locateOne(doc: Doc, v: Version, c: Change, file: PdfFile, side: S
     }
   }
   const hint = await ask(0, text.length)
+  const label = rotatedLabel(index, text, hint)
+  if (label) return label
   const at = hint.at!
   if (!near && !at.length) near = index.guess(words(plainTex(written(text))).map((w) => w.t))
   const tokens = tokensOf(c.file, text)

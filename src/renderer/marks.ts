@@ -12,6 +12,7 @@ import { cutOf } from './sound'
 import { REFERENCE, tidied } from './spelling'
 import type { Room } from './told'
 import { passagesFor } from './translation'
+import { sideways } from './turned'
 
 // “修改后”沿用旧稿的版面，只在原处标出改动：
 //   删除        原字保留，划掉
@@ -101,6 +102,7 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
   const text = c.candidates[c.chosen]
   if (fragment(c)) return { ...none, crop: true }
   if (!c.over && (!text.trim() || cutOf(c))) return { ...none, cuts: regions }
+  if (sideways(regions)) return { ...none, crop: true }
   const raw = c.file === PLAIN
   const parts = diff(c.original, text, pictured(c))
   const set = async (parts: DiffPart[], regions: Region[], type: { face: string; look: string }): Promise<Mark> => {

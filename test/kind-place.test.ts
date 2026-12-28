@@ -40,8 +40,9 @@ test('图后添表，两页各找各的，表体上面的题注也在内', async
     findTex: (s: string) => s.includes('Daily totals') ? [at(2, 0.1)] : null
   }
   const pdf = {
-    getViewport: () => ({ width: 300, height: 300, transform: [1, 0, 0, 1, 0, 0] }),
-    getOperatorList: () => ({ fnArray: [pdfjsLib.OPS.transform, pdfjsLib.OPS.paintImageXObject], argsArray: [[150, 0, 0, 60, 30, 30], []] }),
+    getViewport: () => ({ width: 300, height: 300, transform: [1, 0, 0, -1, 0, 300] }),
+    view: [0, 0, 300, 300],
+    getOperatorList: () => ({ fnArray: [pdfjsLib.OPS.transform, pdfjsLib.OPS.paintImageXObject], argsArray: [[150, 0, 0, 60, 30, 210], []] }),
     render: ({ canvas }: any) => {
       const data = new Uint8Array(300 * 300 * 4).fill(255)
       for (const y of [60, 120]) data.fill(0, 4 * (300 * y + 30), 4 * (300 * y + 210))

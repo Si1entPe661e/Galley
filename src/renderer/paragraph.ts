@@ -226,7 +226,7 @@ export async function stylesOf(file: PdfFile, list: number[], within?: Region[])
     const { page } = index.edge(i)
     const names = await fontsOn(file, page + 1)
     const bits = bitsOf(index, i, within)
-    out.push({ name: [...new Set(bits.map((b) => names.get(b.item.font ?? '') ?? ''))].join(' '), size: Math.max(0, ...bits.map((b) => b.item.h)) * file.sizes[page][1], letters: bits.map((b) => b.c).join('').normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '') })
+    out.push({ name: [...new Set(bits.map((b) => names.get(b.item.font ?? '') ?? ''))].join(' '), size: Math.max(0, ...bits.map((b) => b.item.advance?.size ?? b.item.h * file.sizes[page][1])), letters: bits.map((b) => b.c).join('').normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '') })
   }
   return out
 }

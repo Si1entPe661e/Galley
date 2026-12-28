@@ -33,6 +33,7 @@ import { Stickies } from './Sticky'
 import { type Form, ToldText, bentKey, rewritten, useTelling } from './Told'
 import { Who, facesFor } from './Who'
 import { type Laid, aimed, arrive, bind, drive, ease, gone, halt, headOf, lone, panes, place, riding, scrolled, stay, topOf, turnOver, zoomTo } from './panes'
+import { vertical } from '../turned'
 
 const TOP = 74
 const SIDE = 28
@@ -1226,9 +1227,12 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       if (!p) continue
       const [pw, ph] = file.sizes[p.page - 1]
       const r: Rect = { page: p.page, w: c.width / (pw * scale), h: c.height / (ph * scale), x: 0, y: 0 }
-      if (r.h > 0.12 || (r.w > 0.97 && r.h > 0.05)) continue
       r.x = p.x - r.w / 2
       r.y = p.y - r.h / 2
+      if (r.h > 0.12 || (r.w > 0.97 && r.h > 0.05)) {
+        if (vertical(index?.pages[p.page - 1]?.items, r)) lines.push(r)
+        continue
+      }
       const last = lines.at(-1)
       const overlap = last && last.page === r.page ? Math.min(last.y + last.h, r.y + r.h) - Math.max(last.y, r.y) : 0
       if (last && overlap > 0.4 * Math.min(last.h, r.h) && r.x < last.x + last.w + 0.06 && r.x + r.w > last.x - 0.06) {

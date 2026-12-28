@@ -1504,7 +1504,7 @@ export class Docs extends EventEmitter {
     const own = made.find((b) => a.pdf && b.pdf === a.pdf && b.synctex) ?? base
     if (!own.pdf || !own.synctex || !at) return null
     try {
-      return await pdfToSource(await this.sync(e, own), at, a.pageSize)
+      return await pdfToSource(await this.sync(e, own), at, a.pageSize, a.sourcePoint)
     } catch {
       return null
     }

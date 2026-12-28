@@ -441,7 +441,7 @@ const place = async (pages: Row[][], source: string, said: (from: number, to: nu
   const c = { id: 'c', file: 'main.tex', offset, original: was, candidates: [now], chosen: 0, annotationIds: [] }
   const v0 = { id: 'v0', parentId: null, pdf: 'a.pdf', request: [], changes: [] }
   const v1 = { id: 'v1', parentId: 'v0', pdf: 'b.pdf', request: [], changes: [c] }
-  const doc = { getPage: async () => ({ getViewport: () => picture ? { width: W, height: H, transform: [1, 0, 0, 1, 0, 0] } : { width: 60, height: 80 }, render: () => ({ promise: Promise.resolve() }), getOperatorList: async () => picture ? { fnArray: [pdfjsLib.OPS.paintFormXObjectBegin], argsArray: [[null, [60, 80, 240, 180]]] } : { fnArray: [], argsArray: [] } }) }
+  const doc = { getPage: async () => ({ view: [0, 0, W, H], getViewport: () => picture ? { width: W, height: H, transform: [1, 0, 0, -1, 0, H] } : { width: 60, height: 80 }, render: () => ({ promise: Promise.resolve() }), getOperatorList: async () => picture ? { fnArray: [pdfjsLib.OPS.paintFormXObjectBegin], argsArray: [[null, [60, H - 180, 240, H - 80]]] } : { fnArray: [], argsArray: [] } }) }
   const file = { index: Promise.resolve(index(...pages)), sizes: pages.map(() => [W, H]), edges: [], sha: 'x', doc }
   const at = await locateChange({ id: 'd', versions: [v0, v1] } as any, v1 as any, c as any, file as any, side, false)
   return at.flatMap((r) => r.lines.map((l) => [r.page, Math.round(l.x0 * W), Math.round(l.y0 * H), ...(wide ? [Math.round(l.x1 * W)] : [])]))

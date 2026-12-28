@@ -10,6 +10,7 @@ import { cutOf, fall, leaking, refute } from './sound'
 import { attempt, basis, get, partway, set, versionOf } from './state'
 import type { Room } from './told'
 import { passagesFor } from './translation'
+import { sideways } from './turned'
 
 // 表格、公式、图和自定义的排版命令无法用文字重排，改为截取重新排好的 PDF。
 
@@ -228,7 +229,7 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
       const [old, fresh] = await Promise.all([openPdf(doc.id, base), openPdf(doc.id, v.pdf!)])
       let [before, after] = [await placed(doc, v, c, old, 'old', false, true), await placed(doc, v, c, fresh, 'new', false, true)]
       if (!before.length || !after.length) return null
-      const pair = pictured(c) && !wordy(c) ? null : await paired(doc, v, c, old, fresh).catch(() => null)
+      const pair = sideways(before) || sideways(after) || (pictured(c) && !wordy(c)) ? null : await paired(doc, v, c, old, fresh).catch(() => null)
       if (pair) {
         const { share, ...both } = await poured(pair, old, fresh)
         const { styled, ...marks } = await marksOf(old, both.before, fresh, both.after, pair)

@@ -3,6 +3,7 @@ import { words } from '../shared/text'
 import type { Rect } from '../shared/types'
 import type { Bent } from '../shared/warp'
 import { INK, type PdfFile, type TextIndex, cropPng, type inkOf } from './pdf'
+import { movedNote, turnedNote } from './turned'
 
 const known = new WeakMap<TextIndex, Map<number, Line[]>>()
 
@@ -11,15 +12,19 @@ function linesOn(index: TextIndex, page: number): Line[] {
   const pages = known.get(index) ?? new Map<number, Line[]>()
   known.set(index, pages)
   let lines = pages.get(page)
-  if (!lines) pages.set(page, (lines = linesOf(index.pages[page - 1]?.items ?? [])))
+  if (!lines) pages.set(page, (lines = linesOf(index.pages[page - 1]?.items.filter((it) => !it.advance) ?? [])))
   return lines
 }
 
-export const stickAt = async (file: PdfFile, { page, x, y }: { page: number; x: number; y: number }): Promise<Stuck> => stick(linesOn(await file.index, page), page, file.sizes[page - 1], x, y)
+export const stickAt = async (file: PdfFile, { page, x, y }: { page: number; x: number; y: number }): Promise<Stuck> => {
+  const index = await file.index
+  const size = file.sizes[page - 1]
+  return turnedNote(index.pages[page - 1]?.items ?? [], page, size, x, y) ?? stick(linesOn(index, page), page, size, x, y)
+}
 
 /** 便签在另一份排版里的位置。 */
 export const followed = (index: TextIndex, a: Stuck): Rect[] =>
-  follow(
+  movedNote(index, a) ?? follow(
     a,
     index.pages.length,
     (text, near) => {

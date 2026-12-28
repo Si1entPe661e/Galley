@@ -5,6 +5,7 @@ import { type Box, both, divided, joined, numbered, owned } from './boxes'
 import { pdfjsLib } from './pdfjs'
 import { type Glyph, type Sign, type Spelt, chain, fit, glyphs, hangs, large, signs, spelt } from './printed'
 import { TextLayerBuilder } from 'pdfjs-dist/web/pdf_viewer.mjs'
+import { type Advance, type Sheet, axis, centre, itemOf, pivot, sideways, sliceOf, viewport } from './turned'
 
 export { TextLayerBuilder }
 
@@ -15,11 +16,13 @@ export interface Item {
   w: number
   h: number
   em: number
+  advance?: Advance
   /** 字体在这份 PDF 里的代号。 */
   font?: string
 }
 
 interface PageText {
+  sheet?: Sheet
   text: string
   /** 每个字符对应的 item 下标与其在 item 中的位置，-1 表示补入的空格。 */
   item: number[]
@@ -28,7 +31,7 @@ interface PageText {
 }
 
 /** 页面上印着的一个字；page 从 0 起，at 是在页面文字里的位置。 */
-type Print = Glyph & { page: number; at: number }
+type Print = Glyph & { page: number; at: number; turned?: boolean }
 
 /** 页（从 0 起）与页面文字中的字符下标。 */
 export interface Spot {
@@ -41,6 +44,7 @@ export interface Region {
   lines: Line[]
 }
 interface Line {
+  turned?: boolean
   x0: number
   y0: number
   x1: number
@@ -106,7 +110,8 @@ function unbroken(pages: PageText[]): PageText[] {
       const c = m.index + m[1].length
       const [a, b] = [p.items[p.item[c]], p.items[p.item[c + 2]]]
       // 下面是脚注，接着的在另一栏、另一页
-      if (Math.min(a.h, b.h) < 0.9 * Math.max(a.h, b.h)) continue
+      const [p1, p2] = [a, b].map((it) => it.advance?.size ?? it.h)
+      if (Math.min(p1, p2) < 0.9 * Math.max(p1, p2)) continue
       const [x, y] = [m[1], m[2]].map((w) => w.toLowerCase())
       const keep = !plain.has(x + y) && (whole.has(`${x}-${y}`) || (x.length > 2 && y.length > 2 && plain.has(x) && plain.has(y)))
       const [from, to] = [keep ? c + 1 : c, c + 2]
@@ -122,7 +127,7 @@ function unbroken(pages: PageText[]): PageText[] {
 const HUNG = 0.04
 
 /** 高低差不到一行：同一行公式里的分子、分母和上下限。 */
-const level = (own: Line, l: Line, most = 0.9) => Math.abs(l.y0 + l.y1 - own.y0 - own.y1) / 2 < most * (own.y1 - own.y0)
+const abreast = (own: Line, l: Line, most = 0.9) => Math.abs(l.y0 + l.y1 - own.y0 - own.y1) / 2 < most * (own.y1 - own.y0)
 const parts = (l: Line) => [l, ...(l.odd ?? [])]
 /** 大运算符的上下限离它那一行的中线最远几个字高。 */
 const LIMIT = 2.2
@@ -184,21 +189,21 @@ export class TextIndex {
     const pages = await Promise.all(
       sizes.map(async ([pw, ph], i): Promise<PageText> => {
         const page = await doc.getPage(i + 1)
-        const [vx, , , vy] = page.view
+        const matrix = viewport(page)
         const { items, styles } = await page.getTextContent()
         const out: PageText = { text: '', item: [], at: [], items: [] }
-        const place = ({ str, transform: [, , c, d, e, f], width, height, fontName }: any): Item => {
-          const size = Math.hypot(c, d) || height
-          return { str, x: (e - vx) / pw, y: (vy - f - size * (hangs(styles?.[fontName]) && !/[ˆ˜\u0302\u0303]/.test(str) ? HUNG : 0.76)) / ph, w: width / pw, h: size / ph, em: width / size, font: fontName }
-        }
-        const upright = (items as any[]).filter((it) => it.str !== undefined && Math.abs(it.transform[1]) <= Math.abs(it.transform[0]) * 0.1).map((it) => ({ own: place(it), eol: it.hasEOL }))
+        const rotated = items.some((it) => 'str' in it && (it.transform[0] < 0 || Math.abs(it.transform[1]) > 0.1 * it.transform[0]))
+        if (rotated || page.rotate) out.sheet = await artwork(page, i + 1).catch(() => undefined)
+        if (!out.sheet && (page.rotate || page.view[0] || page.view[1] || page.userUnit > 1)) out.sheet = { size: [pw, ph], view: matrix, top: page.view[3], turns: [], pictures: [] }
+        const all = (items as any[]).filter((it) => it.str !== undefined).map((it) => ({ own: itemOf(matrix, [pw, ph], it, hangs(styles?.[it.fontName]) && !/[ˆ˜\u0302\u0303]/.test(it.str) ? HUNG : 0.76), eol: it.hasEOL }))
+        const upright = all.map((it) => it.own).filter((it) => !it.advance)
         // 根号也挂在基线下面：基线比被开方的高出大半个字
-        const inked = upright.map((it) => it.own).filter((it) => it.str.trim())
+        const inked = upright.filter((it) => it.str.trim())
         for (const [k, it] of inked.entries()) {
           const low = (inked[k + 1]?.y ?? 0) - it.y
           if (it.str.trim() === '√' && low > 0.4 * it.h && low < 1.2 * it.h) it.y += (0.76 - HUNG) * it.h
         }
-        const margin = numbered(upright.map((it) => it.own))
+        const margin = numbered(upright)
         const push = (c: string, item: number, at: number) => {
           out.text += c
           for (let k = 0; k < c.length; k++) {
@@ -206,12 +211,12 @@ export class TextIndex {
             out.at.push(at)
           }
         }
-        for (const { own, eol } of upright) {
-          if (margin.has(own)) continue
+        for (const { own, eol } of all) {
+          if (margin.has(own) || (own.advance && out.sheet && axis(own, out.sheet.pictures))) continue
           if (own.str) {
             // 上下隔开一整行的不是同一行，没有换行标记也断开。行末断词后紧跟小字脚注的，按小字的行高算
             const last = out.items.at(-1)
-            if (last && /\S$/.test(out.text) && Math.max(own.y - last.y - last.h, last.y - own.y - own.h) > (last.str.endsWith('-') ? own.h : Math.max(last.h, own.h))) push('\n', -1, 0)
+            if (last && /\S$/.test(out.text) && (!!own.advance !== !!last.advance || Math.max(own.y - last.y - last.h, last.y - own.y - own.h) > (last.str.endsWith('-') ? own.h : Math.max(last.h, own.h)))) push('\n', -1, 0)
             for (let k = 0; k < own.str.length; k++) push(own.str[k], out.items.length, k)
             out.items.push(own)
           }
@@ -376,7 +381,7 @@ export class TextIndex {
       const c = this.from[i]
       const it = p.items[p.item[c]]
       if (!it) continue
-      const [x, y] = (this.mid[i] ??= [it.x + it.w * portion(it, p.at[c] + 0.5), it.y + it.h / 2])
+      const [x, y] = (this.mid[i] ??= centre(it, portion(it, p.at[c] + 0.5)))
       if (lines.flatMap(parts).some((l) => x >= l.x0 && x <= l.x1 && y >= l.y0 && y <= l.y1)) out.push(i)
     }
     return out
@@ -388,7 +393,7 @@ export class TextIndex {
     const [edge, step] = end ? [l.x1, 1] : [l.x0, -1]
     const on = (c: number) => {
       const it = items[item[c]]
-      return !!it && /\S/.test(text[c]) && it.y + it.h / 2 > l.y0 && it.y + it.h / 2 < l.y1
+      return !!it && !it.advance && /\S/.test(text[c]) && it.y + it.h / 2 > l.y0 && it.y + it.h / 2 < l.y1
     }
     const sides = (c: number) => {
       const it = items[item[c]]
@@ -442,9 +447,27 @@ export class TextIndex {
     return p.item[d] !== p.item[d - 1] && at === it.str.length - 1 && it.str.endsWith('-') ? it.str.length : at
   }
 
+  /** 第 i 个词是转过的。 */
+  turned(i: number): boolean {
+    const p = this.pages[this.page[i]]
+    return !!p.items[p.item[this.from[i]]]?.advance
+  }
+
+  /** 两个位置之间的字大多是转过的。一段话只朝一个方向排，隔在中间的另一种不是它的。 */
+  private aside(a: Spot, b: Spot): boolean {
+    let n = 0
+    for (let k = a.page; k <= b.page; k++) {
+      const { text, item, items } = this.pages[k]
+      const [from, to] = [k === a.page ? a.c : 0, k === b.page ? b.c : text.length]
+      for (let c = from; c < to; c++) if (item[c] >= 0) n += items[item[c]].advance ? 1 : -1
+    }
+    return n > 0
+  }
+
   /** 两个位置之间每一行的范围。 */
   strip(a: Spot, b: Spot): Region[] {
     const out: Region[] = []
+    const aside = this.aside(a, b)
     for (let n = a.page; n <= b.page; n++) {
       const p = this.pages[n]
       let c = n === a.page ? a.c : 0
@@ -457,10 +480,10 @@ export class TextIndex {
         let d = c + 1
         while (d < stop && p.item[d] === id) d++
         const it = p.items[id]
-        if (it?.str.trim()) {
-          const l = { x0: it.x + it.w * portion(it, p.at[c]), x1: it.x + it.w * portion(it, this.until(p, it, d)), y0: it.y, y1: it.y + it.h }
+        if (it?.str.trim() && !!it.advance === aside) {
+          const l = sliceOf(it, portion(it, p.at[c]), portion(it, this.until(p, it, d)))
           const last = lines.at(-1)
-          if (last && Math.min(last.y1, l.y1) - Math.max(last.y0, l.y0) > 0.35 * Math.min(it.h, last.y1 - last.y0) && l.x0 > last.x0 - 0.01 && l.x0 - last.x1 < 0.12) {
+          if (last && !aside && Math.min(last.y1, l.y1) - Math.max(last.y0, l.y0) > 0.35 * Math.min(it.h, last.y1 - last.y0) && l.x0 > last.x0 - 0.01 && l.x0 - last.x1 < 0.12) {
             last.x1 = Math.max(last.x1, l.x1)
             // 开头是上标的，高矮照后面的字
             if (it.h > last.y1 - last.y0) (last.y0 = l.y0), (last.y1 = l.y1)
@@ -517,12 +540,13 @@ export class TextIndex {
     /** 一行读完了，才知道它在哪一栏、是不是接着上一行。 */
     const done = () => {
       const on = out.slice(from).map((g) => items[item[g.at]])
-      if (on.length) {
+      const turned = !!on[0]?.advance
+      if (on.length && !turned) {
         out[from].far = !!last && Math.abs(on[0].y - last.y) > 2.5 * last.h
         last = on.at(-1)
       }
-      const flow = !two || !on.length ? 0 : Math.max(...on.map((it) => it.x + it.w)) < 0.51 ? 1 : Math.min(...on.map((it) => it.x)) > 0.49 ? 2 : 0
-      for (let k = from; k < out.length; k++) out[k].flow = n * 3 + flow
+      const flow = !two || !on.length || turned ? 0 : Math.max(...on.map((it) => it.x + it.w)) < 0.51 ? 1 : Math.min(...on.map((it) => it.x)) > 0.49 ? 2 : 0
+      for (let k = from; k < out.length; k++) (out[k].flow = n * 3 + flow), (out[k].turned = turned)
       from = out.length
       line++
     }
@@ -562,7 +586,7 @@ export class TextIndex {
       })
     )
     const [top, bottom] = [Math.max(-1, ...own[0].map((r) => r.y)), Math.min(2, ...own[1].map((r) => r.y))]
-    return (it) => it.y > top + 0.004 && it.y < bottom - 0.004
+    return (it) => !!it.advance || (it.y > top + 0.004 && it.y < bottom - 0.004)
   }
 
   /** list 里 side 为 1 的那些字印在哪里。hit 是大约在哪几个词。 */
@@ -665,6 +689,9 @@ export class TextIndex {
 
   /** mine 标出来的字排成一行一行，连着读的几行在一起。 */
   private laid(there: Print[], mine: Uint8Array): Region[] | null {
+    // 一段话只朝一个方向排，另一个方向的不是它的
+    const turned = there.reduce((n, g, k) => n + (mine[k] ? (g.turned ? 1 : -1) : 0), 0) > 0
+    for (const [k, g] of there.entries()) if (g.turned !== turned) mine[k] = 0
     const [first, last] = [mine.indexOf(1), mine.lastIndexOf(1)]
     if (first < 0) return null
     // 夹在中间、谁都不是的：接着读的公式、符号是这段话的；另一栏、另一页之间的，和成句的几行，是图表、脚注
@@ -678,7 +705,8 @@ export class TextIndex {
       while (y > x && there[y - 1].line === n.line) y--
       mine.fill(1, k, x)
       mine.fill(1, y, e)
-      if (x < y && p.flow === n.flow && !there.slice(x, y + 1).some((g) => g.far) && !this.prose(there.slice(x, y))) mine.fill(1, x, y)
+      const amid = there.slice(x, y).filter((g) => g.turned === turned)
+      if (amid.length && p.flow === n.flow && ![...amid, there[y]].some((g) => g.far) && !this.prose(amid)) for (; x < y; x++) if (there[x].turned === turned) mine[x] = 1
       k = e
     }
     const out: Region[] = []
@@ -690,8 +718,9 @@ export class TextIndex {
       for (const l of this.rows(page, there[k].at, there[e].at + 1)) {
         const r = out.at(-1)
         const prev = r?.lines.at(-1)
-        if (!prev || r!.page !== page + 1 || this.across(page, prev, l)) out.push({ page: page + 1, lines: [l] })
-        else if (l.y0 <= prev.y0 && level(prev, l, LIMIT)) {
+        if (!prev || r!.page !== page + 1 || (!turned && this.across(page, prev, l))) out.push({ page: page + 1, lines: [l] })
+        else if (turned) r!.lines.push(l)
+        else if (l.y0 <= prev.y0 && abreast(prev, l, LIMIT)) {
           // 大括号右边的几行，头一行比左边的高
           prev.x0 = Math.min(prev.x0, l.x0)
           prev.x1 = Math.max(prev.x1, l.x1)
@@ -718,6 +747,8 @@ export class TextIndex {
   /** 页面文字里从 begin 到 stop 的字，一行一行的范围；页从 0 起。 */
   private rows(page: number, begin: number, stop: number): Line[] {
     const p = this.pages[page]
+    const ends: [Spot, Spot] = [{ page, c: begin }, { page, c: stop }]
+    if (this.aside(...ends)) return this.strip(...ends).flatMap((r) => r.lines)
     /** end 是行上最后一个字到哪里，后面叠着的分子、分母不算。 */
     const lines: (Line & { odd: Line[]; real: boolean; end: number })[] = []
     const joins = (l: Line | undefined, it: Item, x0: number) => !!l && Math.min(l.y1, it.y + it.h) - Math.max(l.y0, it.y) > 0.35 * Math.min(it.h, l.y1 - l.y0) && x0 > l.x0 - 0.01 && x0 - l.x1 < 0.12
@@ -743,7 +774,7 @@ export class TextIndex {
       if (!joins(lines.at(-1), it, x0)) {
         const k = lines.findLastIndex((l, n) => n > lines.length - 5 && joins(l, it, x0))
         const own = lines[k]
-        if (own && lines.slice(k + 1).every((l) => (l.y1 - l.y0 < 0.85 * (own.y1 - own.y0) || (!l.real && l.x1 - l.x0 < 0.03)) && level(own, l, LIMIT) && l.x1 < x0 + 0.02))
+        if (own && lines.slice(k + 1).every((l) => (l.y1 - l.y0 < 0.85 * (own.y1 - own.y0) || (!l.real && l.x1 - l.x0 < 0.03)) && abreast(own, l, LIMIT) && l.x1 < x0 + 0.02))
           for (const l of lines.splice(k + 1)) own.odd.push(...l.odd)
       }
       const last = lines.at(-1)
@@ -757,7 +788,7 @@ export class TextIndex {
           last.y0 = Math.min(last.y0, it.y)
           last.y1 = Math.max(last.y1, it.y + it.h)
         }
-      } else if (last && level(last, bit) && x0 > last.end - 0.005 && x0 - last.x1 < 0.12) {
+      } else if (last && abreast(last, bit) && x0 > last.end - 0.005 && x0 - last.x1 < 0.12) {
         last.x1 = Math.max(last.x1, x1)
         last.odd.push(bit)
       } else lines.push({ ...bit, odd: [bit], real, end: x1 })
@@ -768,7 +799,7 @@ export class TextIndex {
       const high = small.y1 - small.y0
       const touching = Math.min(small.y1, own.y1) - Math.max(small.y0, own.y0) >= 0.35 * high && small.x0 <= own.x1 + 0.01 && small.x1 >= own.x0 - 0.01
       // 积分号、求和号的字不在页面文字里时，上下限孤零零地在这一行的左边
-      const limit = level(own, small, LIMIT) && small.x1 < own.x0 + 0.01 && small.x1 > own.x0 - 0.06
+      const limit = abreast(own, small, LIMIT) && small.x1 < own.x0 + 0.01 && small.x1 > own.x0 - 0.06
       if (high > 0.85 * (own.y1 - own.y0) || !(touching || limit)) continue
       lines.splice(k - 1, 2, { ...own, x0: Math.min(small.x0, own.x0), x1: Math.max(small.x1, own.x1), odd: [...own.odd, ...small.odd] })
     }
@@ -793,8 +824,7 @@ export class TextIndex {
         if (out && !out.endsWith(' ')) out += ' '
         continue
       }
-      const x = it.x + it.w * ((p.at[c] + 0.5) / it.str.length)
-      const y = it.y + it.h / 2
+      const [x, y] = centre(it, (p.at[c] + 0.5) / it.str.length)
       if (x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h) {
         if (last >= 0 && c > last + 1 && !out.endsWith(' ')) out += ' '
         out += p.text[c]
@@ -1117,8 +1147,13 @@ export function inkOf(file: PdfFile, n: number) {
 }
 
 /** 一页上画着的图：图片，以及嵌进来的 PDF。 */
-export async function picturesOf(file: PdfFile, n: number): Promise<Rect[]> {
-  const page = await file.doc.getPage(n)
+export async function picturesOf(file: PdfFile, n: number): Promise<Sheet> {
+  const p = (await file.index).pages[n - 1]
+  return p?.sheet?.pictures.length ? p.sheet : artwork(await file.doc.getPage(n), n)
+}
+
+async function artwork(page: PDFPageProxy, n: number): Promise<Sheet> {
+  const turns: number[][] = []
   const { OPS, Util } = pdfjsLib as any
   const { fnArray, argsArray } = await page.getOperatorList()
   const { width, height, transform } = page.getViewport({ scale: 1 })
@@ -1135,7 +1170,11 @@ export async function picturesOf(file: PdfFile, n: number): Promise<Rect[]> {
     const args = argsArray[i]
     if (fn === OPS.save) saved.push(m)
     else if (fn === OPS.restore) m = saved.pop() ?? m
-    else if (fn === OPS.transform) m = Util.transform(m, args)
+    else if (fn === OPS.transform) {
+      const turn = !depth && pivot(transform, m, args)
+      if (turn) turns.push(turn)
+      m = Util.transform(m, args)
+    }
     // 带透明度的图，外框记在这里
     else if (fn === OPS.beginGroup) {
       const { matrix, bbox } = args[0]
@@ -1149,7 +1188,7 @@ export async function picturesOf(file: PdfFile, n: number): Promise<Rect[]> {
       m = saved.pop() ?? m
     } else if (!depth && (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject || fn === OPS.paintImageMaskXObject)) put(m, [0, 0, 1, 1])
   })
-  return out
+  return { size: [width, height], top: page.view[3], view: transform, turns, pictures: out }
 }
 
 /** 一行字从 l.x1 到 x1 这一截和上一行之间，墨最少的地方。 */
@@ -1386,6 +1425,7 @@ export async function widen(file: PdfFile, regions: Region[]): Promise<Region[]>
 
 /** 句子从行中间开始或结束时，把边界移到页面上两个字之间真正的空隙，不碰相邻的句子。 */
 export async function snap(file: PdfFile, regions: Region[]): Promise<Region[]> {
+  if (sideways(regions)) return regions
   const index = await file.index
   const move = async (page: number, l: Region['lines'][number], end: boolean): Promise<number> => {
     const { width, height, dark } = await inkOf(file, page)
@@ -1448,6 +1488,7 @@ export function rectsToRegions(rects: Rect[]): Region[] {
 
 /** 把几行文字的外缘连成一条圆角折线（单位：pt）。上下留得少，相邻两行的框不会叠在一起。 */
 export function outline(region: Region, [pw, ph]: [number, number], side = 1.8, pad = 1.2, radius = 4): string {
+  if (region.lines.some((l) => l.turned)) return region.lines.map((l) => polygon(box(l.x0 * pw - side, l.y0 * ph - pad, l.x1 * pw + side, l.y1 * ph + pad), radius)).join('')
   const ls = region.lines.map((l) => {
     // 整个在这一行上面、下面的分子、分母、上下限也框进来
     const all = [l, ...(l.odd ?? []).filter((o) => (o.y0 + o.y1) / 2 < l.y0 || (o.y0 + o.y1) / 2 > l.y1)]

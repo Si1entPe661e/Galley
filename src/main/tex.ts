@@ -690,12 +690,11 @@ export interface SyncSource {
 }
 
 /** PDF 位置 → 源文件行。 */
-export async function pdfToSource(s: SyncSource, rect: Rect, size: [number, number]): Promise<{ file: string; line: number } | null> {
+export async function pdfToSource(s: SyncSource, rect: Rect, size: [number, number], point?: [number, number]): Promise<{ file: string; line: number } | null> {
   const bin = await handy('synctex')
   if (!bin) return null
   const dir = await syncDir(s.sha, s.pdfFile, s.synctexFile)
-  const x = (rect.x + Math.min(rect.w / 2, 0.05)) * size[0]
-  const y = (rect.y + rect.h / 2) * size[1]
+  const [x, y] = point ?? [(rect.x + Math.min(rect.w / 2, 0.05)) * size[0], (rect.y + rect.h / 2) * size[1]]
   const { out } = await run(bin, ['edit', '-o', `${rect.page}:${x.toFixed(1)}:${y.toFixed(1)}:main.pdf`], dir, 15000)
   const input = /^Input:(.+)$/m.exec(out)?.[1]
   const line = Number(/^Line:(\d+)$/m.exec(out)?.[1])

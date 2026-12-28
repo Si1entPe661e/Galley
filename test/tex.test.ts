@@ -51,6 +51,10 @@ test('英文论文：镜像编译、SyncTeX 双向，不在原文件夹留下产
   assert.ok(rects.length > 0, 'forward search')
   const back = await pdfToSource(src, rects[0], [595.276, 841.89])
   assert.equal(back?.file, 'sections/intro.tex')
+  // 横页上的批注框在视口中，反查用的是转回去以后记下的点。
+  const { page, x, y, w, h } = rects[0]
+  const turned = { page, x: 1 - y - h, y: x, w: h, h: w }
+  assert.deepEqual(await pdfToSource(src, turned, [841.89, 595.276], [(x + Math.min(w / 2, 0.05)) * 595.276, (y + h / 2) * 841.89]), back)
   assert.ok(Math.abs(back!.line - line) <= 2, `line ${back!.line} vs ${line}`)
   // 缓存目录改名以前编译的，里面记的是旧路径
   const c = join(dir, 'old.gz')

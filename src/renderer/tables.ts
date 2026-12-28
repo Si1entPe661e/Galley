@@ -25,29 +25,40 @@ function ruledOf(file: PdfFile, page: number): Promise<Ruled> {
   let p = pages.get(page)
   if (!p) {
     p = (async () => {
-      const { width, height, dark } = await inkOf(file, page)
-      const rules: { x0: number; x1: number; y0: number; y1: number }[] = []
-      for (let y = 0; y < height; y++)
-        for (let x = 0, from = -1; x <= width; x++) {
-          const ink = x < width && dark[y * width + x]
-          if (ink && from < 0) from = x
-          if (ink || from < 0) continue
-          if (x - from > LONG * INK) {
-            const same = rules.find((r) => y - r.y1 <= 1 && Math.abs(r.x0 - from) < 3 * INK && Math.abs(r.x1 - x) < 3 * INK)
-            if (same) same.y1 = y
-            else rules.push({ x0: from, x1: x, y0: y, y1: y })
+      const { width: w, height: h, dark } = await inkOf(file, page)
+      const scan = (width: number, height: number, vertical: boolean) => {
+        const rules: { x0: number; x1: number; y0: number; y1: number }[] = []
+        for (let y = 0; y < height; y++)
+          for (let x = 0, from = -1; x <= width; x++) {
+            const ink = x < width && dark[vertical ? x * w + y : y * w + x]
+            if (ink && from < 0) from = x
+            if (ink || from < 0) continue
+            if (x - from > LONG * INK) {
+              const same = rules.find((r) => y - r.y1 <= 1 && Math.abs(r.x0 - from) < 3 * INK && Math.abs(r.x1 - x) < 3 * INK)
+              if (same) same.y1 = y
+              else rules.push({ x0: from, x1: x, y0: y, y1: y })
+            }
+            from = -1
           }
-          from = -1
+        const thin = rules.filter((r) => r.y1 - r.y0 < THICK * INK)
+        const box = (a: (typeof thin)[number], b = a) => ({ x0: Math.min(a.x0, b.x0) / width, x1: Math.max(a.x1, b.x1) / width, y0: a.y0 / height, y1: (b.y1 + 1) / height })
+        const boxes = thin.flatMap((a, i) =>
+          thin
+            .slice(i + 1)
+            .filter((b) => b.y0 - a.y1 > 6 * INK && Math.abs(a.x0 - b.x0) < 2 * INK && Math.abs(a.x1 - b.x1) < 2 * INK)
+            .map((b) => box(a, b))
+        )
+        return { rules: thin.map((r) => box(r)), boxes }
+      }
+      const across = scan(w, h, false)
+      // 竖着的表线只在有侧排字的地方认，免得把普通表格拆成一列一列。
+      const side = (await file.index).pages[page - 1].items.filter((it) => it.advance?.dy && it.str.trim())
+      if (side.length) {
+        for (const b of scan(h, w, true).boxes) {
+          if (side.some((it) => it.x >= b.y0 && it.x + it.w <= b.y1 && it.y >= b.x0 && it.y + it.h <= b.x1)) across.boxes.push({ x0: b.y0, x1: b.y1, y0: b.x0, y1: b.x1 })
         }
-      const thin = rules.filter((r) => r.y1 - r.y0 < THICK * INK)
-      const box = (a: (typeof thin)[number], b = a) => ({ x0: Math.min(a.x0, b.x0) / width, x1: Math.max(a.x1, b.x1) / width, y0: a.y0 / height, y1: (b.y1 + 1) / height })
-      const boxes = thin.flatMap((a, i) =>
-        thin
-          .slice(i + 1)
-          .filter((b) => b.y0 - a.y1 > 6 * INK && Math.abs(a.x0 - b.x0) < 2 * INK && Math.abs(a.x1 - b.x1) < 2 * INK)
-          .map((b) => box(a, b))
-      )
-      return { rules: thin.map((r) => box(r)), boxes }
+      }
+      return across
     })()
     pages.set(page, p)
   }

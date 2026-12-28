@@ -15,15 +15,16 @@ import { around } from '../translation'
 import { Look } from './Tools'
 import { GrowText, IconButton, Spinner, Stepper } from './controls'
 import { panes } from './panes'
+import { sourcePoint } from '../turned'
 
-type Placed = Pick<Annotation, 'rects' | 'parentRects' | 'changeIds' | 'pdf' | 'pageSize'> & Pick<NewAnnotation, 'imageData'>
+type Placed = Pick<Annotation, 'rects' | 'parentRects' | 'changeIds' | 'pdf' | 'pageSize' | 'sourcePoint'> & Pick<NewAnnotation, 'imageData'>
 
 /** 一条批注在页面上的位置，同时换算出它在另一份排版中的位置。 */
 async function placing(doc: Doc, v: Version, draft: Pick<Draft, 'side' | 'kind' | 'quote' | 'spot' | 'rects'>, file: PdfFile): Promise<Placed> {
   const page = draft.rects[0].page
   let { rects } = draft
   let parentRects: Rect[] | undefined
-  let pdf = file.sha
+  let sheet = file
   const { ids, inside } = touching(textRects(draft), panes.handles[draft.side]?.regions ?? new Map())
   if (comparable(doc, v)) {
     // 旧稿与“修改后”用同一版面，预览是新的排版；两边的位置都记下
@@ -47,17 +48,19 @@ async function placing(doc: Doc, v: Version, draft: Pick<Draft, 'side' | 'kind' 
     else {
       parentRects = rects
       rects = found
-      pdf = target?.sha ?? pdf
+      sheet = target ?? file
     }
   }
   // 截不成图，批注也照样留下
   const imageData = await (draft.kind === 'area' ? cropPng(file, draft.rects[0]) : draft.kind === 'note' ? sight(file, draft) : Promise.resolve(undefined)).catch(() => undefined)
+  const at = textRects({ kind: draft.kind, rects })[0] ?? rects[0]
+  const location = { pdf: sheet.sha, pageSize: sheet.sizes[(at?.page ?? page) - 1] ?? file.sizes[page - 1], sourcePoint: await sheet.index.then((index) => sourcePoint(index.pages, at)).catch(() => undefined), imageData }
   // 合起来看一组时，另一侧不是这一版的上级，只记它自己的位置
   if (get().compare?.whole) {
     const own = holding(versionOf(get().saved, v.id)?.changes ?? [], draft.quote)
-    return { rects, changeIds: own.length ? own : undefined, pdf, pageSize: file.sizes[page - 1], imageData }
+    return { rects, changeIds: own.length ? own : undefined, ...location }
   }
-  return { rects, parentRects, changeIds: ids.length ? ids : undefined, pdf, pageSize: file.sizes[page - 1], imageData }
+  return { rects, parentRects, changeIds: ids.length ? ids : undefined, ...location }
 }
 
 const late = new Promise<never>((_, reject) => (drafting.hurry = () => setTimeout(reject, 5000)))

@@ -69,6 +69,7 @@
     "changeIds": "string[] (optional)",
     "pdf": "string | null",
     "pageSize": "[number, number]",
+    "sourcePoint": "[number, number] (optional)",
     "image": "string (optional)",
     "comment": "string",
     "draws": "number",
