@@ -165,7 +165,10 @@ function spelled(index: TextIndex, tex: string, at: Rect[], { before = '', after
   }
   // 上下标、分子分母各自成一截，挨着的并成一块；从左边另起的是下一行
   const touch = (a: Line, b: Line) => b.x0 > a.x0 - 0.02 && b.x0 < a.x1 + 0.05 && b.y0 < a.y1 + 0.005 && b.y1 > a.y0 - 0.005
-  const out = index.strip(past(index.edge(there[start].i), edges[0], -1), past(index.edge(there[end - 1].i, true), edges[1], 1)).map(({ page, lines }) => {
+  // 换了页的，页脚和页眉夹在中间，一页一页地框
+  const ids = there.slice(start, end).map((x) => x.i)
+  const pages = ids.reduce<number[][]>((out, i) => (out.length && index.edge(out.at(-1)![0]).page === index.edge(i).page ? out.at(-1)!.push(i) : out.push([i]), out), [])
+  const out = pages.flatMap((p, n) => index.strip(past(index.edge(p[0]), n ? 0 : edges[0], -1), past(index.edge(p.at(-1)!, true), n < pages.length - 1 ? 0 : edges[1], 1))).map(({ page, lines }) => {
     const rows: Line[] = []
     for (const l of lines.filter((l) => l.x1 > l.x0)) {
       rows.push(l)

@@ -632,6 +632,20 @@ test('被图隔成两半的一段，源码位置漏说了一行也不缺；隔�
   assert.deepEqual(await place(pages, tex, () => at.filter((_, i) => i !== 3), tex, 'x', 'old', 0, true), lines)
 })
 
+test('只有两个词，换页时隔着图：各框各的，图和页码不带进来', async () => {
+  const { pages, tex, at } = split(false)
+  const near = (from: number, to: number) => at.filter(() => from === to)
+  assert.deepEqual(rowsOf(await place(pages, tex, near, 'directly, they')), [[1, 692], [2, 232]])
+  // 只有数字的，逐个字母地对
+  const said = tex.replace('directly, they', 'by $12$ $34$')
+  const print = [[pages[0][0], ['by 12', 60, 700], ['24', 300, 760]], [...pages[1].slice(0, 6), ['34 were often limited by states', 60, 240], ...pages[1].slice(7)]] as Row[][]
+  assert.deepEqual(rowsOf(await place(print, said, near, '$12$ $34$')), [[1, 692], [2, 232]])
+  // 旁边没有几个词可以认的，只剩字母
+  const bare = print.map((rows) => rows.map(([text, x, y]): Row => [text.replace(/ were often.*/, ' more'), x, y]))
+  const only = [[bare[0][1], bare[0][2]], bare[1].slice(0, 7)]
+  assert.deepEqual(rowsOf(await place(only, 'by $12$ $34$ more', () => at.slice(1, 3), '$12$ $34$')), [[1, 692], [2, 232]])
+})
+
 test('换页前的最后一行是公式，也是这段话的；页码不是', async () => {
   const was = 'Under the same assumptions the band covers every effect with the probability\n\\[ P_{2} = 1 - a \\]\nwhere the critical value comes from the bootstrap that was described above in detail.'
   const pages: Row[][] = [
