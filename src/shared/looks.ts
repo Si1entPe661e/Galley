@@ -1,5 +1,5 @@
 import { changesItems, focus, scopeOf } from './context'
-import { INDIRECT, PAGE, cjk } from './tex'
+import { DEFINES, INDIRECT, LABEL, PAGE, cjk } from './tex'
 import { tablesIn } from './tables'
 import { ADDRESS, SETTING, uncommented } from './text'
 import type { Change } from './types'
@@ -30,12 +30,17 @@ export const complex = (s: string) => {
   return GRAPHIC.test(text.replace(ADDRESS, '')) || calls(text) || formulaic(text)
 }
 
-/** 开头是命令的定义，或者全文的版式设置。 */
-export const DEFINES = /^\s*(?:%[^\n]*\n\s*)*\\(?:(?:(?:re)?new|provide)command|(?:New|Renew|Provide|Declare)[A-Z]\w*|(?:re)?newenvironment|def|let|definecolor|ExplSyntaxOn|usepackage|RequirePackage|documentclass|geometry|pagestyle|pagenumbering|fancyhf|fancyhead|fancyfoot|[lcr](?:head|foot)|title(?:format|spacing)|linespread|(?:one|two)column|captionsetup|hypersetup|set(?:length|counter|\w*font|stretch)|[a-zA-Z@]*_[a-zA-Z_]*:[a-zA-Z]*)(?![a-zA-Z])/
+/** 只有标签和注释，排出来什么都不变。 */
+const idle = (s: string) => !uncommented(s).replace(LABEL, '').trim()
+
+/** 原文和选定的方案里会印出来的那些行。 */
+const seen = (c: Change) => [c.original, c.candidates[Math.max(0, c.chosen)] ?? ''].map((s) => s.split('\n').filter((l) => !idle(l)))
+/** 只动了标签和注释，版面不变。 */
+const still = (c: Change) => scopeOf(c)?.kind === 'label' || (([a, b]) => a.join('\n') === b.join('\n'))(seen(c))
 
 /** 选定的方案里增减的那些行。 */
 function touched(c: Change): string[] {
-  const [a, b] = [c.original, c.candidates[Math.max(0, c.chosen)] ?? ''].map((s) => s.split('\n').filter((l) => l.trim()))
+  const [a, b] = seen(c)
   return [...a.filter((l) => !b.includes(l)), ...b.filter((l) => !a.includes(l))]
 }
 
@@ -43,22 +48,24 @@ function touched(c: Change): string[] {
 const sets = (l: string) => /\S/.test(l) && !uncommented(l).replace(SETTING, '').trim()
 
 /** 在别处才印出来的内容、手动分页等，不能拿这一行的 SyncTeX 位置。 */
-const ELSEWHERE = new RegExp(INDIRECT.source + String.raw`\*?(?:\s*\[[^\]]*\])?(?:\s*\{(?:[^{}]|\{[^{}]*\})*\})?`, 'g')
 const elsewhere = (s: string) => {
-  const text = uncommented(s)
-  return text.search(ELSEWHERE) >= 0 && !text.replace(ELSEWHERE, '').replace(/\\(?:footnotesize|small|normalsize)\b|[{}\s]/g, '')
+  const text = uncommented(s).replace(LABEL, '')
+  return text.search(INDIRECT) >= 0 && !text.replace(INDIRECT, '').replace(/\\(?:footnotesize|small|normalsize)\b|[{}\s]/g, '')
 }
 
-/** 改的是命令的定义或整篇的版式，页面上没有对应的位置。 */
+/** 改的是命令的定义、整篇的版式或标签，页面上没有对应的位置。 */
 export function defines(c: Change): boolean {
   if (c.file === PLAIN) return false
   const scope = scopeOf(c)
-  if (scope) return scope.kind === 'layout'
   const lines = touched(c)
+  // 读入文件的那几行，只有前后加的是版面设置时才算
+  if (scope) return scope.kind === 'layout' || scope.kind === 'label' || (scope.kind === 'input' && PAGE.test(lines[0] ?? ''))
   const next = c.candidates[Math.max(c.chosen, 0)] ?? ''
+  if (idle(c.original) && idle(next)) return true
   const author = (s: string) => s.replace(/\\author\s*(?:\[[^\]]*\])?\s*(?=\{)/g, '\\author')
   if (/\\author\b/.test(c.original) && author(c.original) === author(next) && c.original !== next) return true
-  if (DEFINES.test(c.original) || PAGE.test(lines[0] ?? '')) return true
+  // 版面设置后面接着正文的，看改的是哪一行
+  if ((DEFINES.test(c.original) && !PAGE.test(c.original)) || PAGE.test(lines[0] ?? '')) return true
   if (lines.length && lines.every((l) => sets(l) || elsewhere(l) || DEFINES.test(l))) {
     return !/\\begin\s*\{(?!document\})/.test(c.original) && (!complex(c.original) || /\\begin\s*\{document\}/.test(c.original))
   }
@@ -102,7 +109,7 @@ export function pictured(c: Change): boolean {
 /** 旧稿的版面装不下这些改动，要看重新排好的：改了全文的版式，或者大半是整张的表格。 */
 export function relaid(changes: Change[]): boolean {
   const on = changes.filter((c) => c.chosen >= 0 && c.file !== PLAIN)
-  if (on.some((c) => defines(c) || /\.(?:sty|cls)$/i.test(c.file) || !scopeOf(c) && touched(c).some((l) => PAGE.test(l) || /\\begin\{multicols\*?\}/.test(l)))) return true
+  if (on.some((c) => (defines(c) && !still(c)) || /\.(?:sty|cls)$/i.test(c.file) || !scopeOf(c) && touched(c).some((l) => PAGE.test(l) || /\\begin\{multicols\*?\}/.test(l)))) return true
   const tables = on.filter((c) => tablesIn(c.original).length).length
   return tables > 2 && tables * 2 >= changes.length
 }

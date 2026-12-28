@@ -36,7 +36,7 @@ function bodies(s: string) {
     if (m.index < (out.at(-1)?.end ?? 0)) continue
     if (!m[1]) {
       const t = ctable(s, m.index)
-      if (t) add(t.start, t.end, [t.body.start + 1, t.body.end - 1], t.title, t.notes)
+      if (t) add(t.start, t.end, [t.body.start + 1, t.body.end - 1], t.title, t.notes.text)
       continue
     }
     const mark = new RegExp(`\\\\(begin|end)\\s*\\{${m[1].replace('*', '\\*')}\\}`, 'g')
@@ -51,7 +51,7 @@ function bodies(s: string) {
       if (!g) break
       at = g.end
     }
-    add(m.index, close.index + close[0].length, [at, close.index], optionTitle(s.slice(m.index, at)))
+    add(m.index, close.index + close[0].length, [at, close.index], optionTitle(s.slice(m.index, at))?.text ?? '')
   }
   return out
 }

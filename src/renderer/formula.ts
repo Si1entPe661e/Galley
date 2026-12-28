@@ -39,7 +39,7 @@ export function use(every: Macros) {
   inner = pick((body, name) => count(body, 'begin') > 0 || REFERS.test(body) || REFERS.test(`\\${name}`))
   const all = (own = Object.fromEntries(Object.entries(every).filter(([name]) => !Object.hasOwn(shown, name))))
   // 标题、引用一类，正文里照平常的样子显示
-  const known = (name: string) => /^(?:item|affil(?:iation)?|address)$/.test(name) || name in LOOKS || name in SWITCHES || `\\${name}` in SPECIAL || silent(`\\${name}`) || /cite|ref$/.test(name)
+  const known = (name: string) => name === 'item' || name in LOOKS || name in SWITCHES || `\\${name}` in SPECIAL || silent(`\\${name}`) || /cite|ref$/.test(name)
   // 定义里是图标、整块排版的，留着命令本身
   const block = (name: string) => /\\(?:includegraphics|begin)(?![a-zA-Z])/.test(expand(all[name].body, all, [name]))
   inFull = Object.fromEntries(Object.entries(every).filter(([name]) => !known(name)))

@@ -15,7 +15,7 @@ const edit = (original: string, next: string) => ({ id: String(++serial), file: 
 
 test('只改排版的整行和插入的行没有可以框的文字', () => {
   for (const s of [tex`\vfill\null % break
-\pagebreak[4]`, tex`\date{May}`, tex`\shortauthors{A. Smith}`, tex`\bibliographystyle{plain}`, tex`{\small\bibliography{refs}}`, tex`\label{sec:key}`, tex`\settopmatter{one=true}`, tex`\tableofcontents`]) {
+\pagebreak[4]`, tex`\date{May}`, tex`\shortauthors{A. Smith}`, tex`\bibliographystyle{plain}`, tex`{\small\bibliography{refs}}`, tex`\settopmatter{one=true}`, tex`\tableofcontents`]) {
     for (const c of [edit(s, ''), edit(tex`\maketitle`, '\\maketitle\n' + s)]) assert.ok(defines(c) && !pictured(c) && relaid([c]), s)
   }
   assert.ok(defines(edit(tex`\author{Ann}`, tex`\author[id]{Ann}`)))
@@ -244,4 +244,98 @@ test('改嵌套的整段列表，不把外层条目带进来', () => {
   const at = here(tex`\begin{enumerate}\item Regions: ${list}\end{enumerate}`)
   const c = at(list, list.replace('\\item West', ''))
   assert.equal(focus(c).text, list)
+})
+
+test('导言区里印在标题页上的字照常改，定义和设置仍是整篇的版式', () => {
+  const at = here(tex`\documentclass{sample}
+\title[Short one]{Rivers of the north}
+\author{Ann Lee}\affiliation{Department of Physics, West Hall}
+\abstract{We follow four rivers. We find nothing new.}
+\address{12 High Street}\email{ann@hall.org}
+\newtheorem{claim}{Main claim here}
+\newcommand{\motto}{Slow and steady}
+\pdfinfo{/Title (Rivers of the north)}
+\hypersetup{pdftitle={Rivers in short}}
+\begin{document}\maketitle Text.\end{document}`)
+  for (const s of ['of the north', tex`\title[Short one]{Rivers of the north}`, 'Ann', 'Physics', 'nothing new', 'High Street', 'ann@hall.org']) assert.ok(!defines(at(s, 'changed')) && !relaid([at(s, 'changed')]), s)
+  for (const s of ['Main claim', 'Slow and steady', '/Title (Rivers', 'Rivers in short', 'sample']) assert.ok(defines(at(s, 'changed')), s)
+})
+
+test('换页、分栏、撑开的命令后面，括号里的是正文', () => {
+  for (const [s, old] of [
+    [tex`\hfill {\it Rome, 2020}`, 'Rome'], [tex`\hfill [five points]`, 'five'], [tex`\newpage {\bf Proofs}`, 'Proofs'], [tex`\maketitle
+{\small We thank the crowd.}`, 'the crowd'], [tex`\onehalfspacing{We follow four rivers.}`, 'four'],
+    [tex`\twocolumn[\icmltitle{Rivers of the north}\vskip 1in]`, 'Rivers']
+  ]) {
+    const c = here(tex`\begin{document}${s} End.`)(old, 'changed')
+    assert.ok(!defines(c) && !relaid([c]), s)
+    assert.equal(focus(c).text, old)
+  }
+  for (const [s, old] of [[tex`\setlength{\parskip}{4pt}`, '4pt'], [tex`\pagebreak[4]`, '4'], [tex`\markboth{A}{B}`, 'B']]) assert.ok(defines(here(tex`\begin{document}Here ${s} it ends.`)(old, '9')), s)
+})
+
+test('只动标签和注释：没有可框的地方，也不必重新排', () => {
+  const at = here(tex`% first draft
+\begin{document}
+\section{Data}
+\label{sec:data}
+Text. % aside
+\begin{verbatim}
+50% done
+\end{verbatim}
+\end{document}`)
+  for (const c of [at('sec:data', 'sec:sample'), at(tex`\label{sec:data}`, ''), at('% aside', '% note'), at('aside', 'note'), at('first', 'last'), edit(tex`\label{a}`, ''), edit('% one', '% two')]) assert.ok(defines(c) && !pictured(c) && !relaid([c]), c.original)
+  for (const c of [at(tex`\section{Data}`, tex`\section{Data}
+\label{sec:more}`), edit(tex`\maketitle`, tex`\maketitle
+\label{top}`)]) assert.ok(!relaid([c]), c.original)
+  assert.ok(!defines(edit(tex`\section{Data}`, tex`\section{Data}
+\label{more}`)))
+  // 逐字印的百分号后面照样是正文；注释换了行，后面的就印出来了
+  for (const c of [at('done', 'left'), at('aside', 'aside\nMore')]) assert.ok(!defines(c), c.original)
+  // 同时还改了版式的，仍要重新排
+  assert.ok(relaid([edit(tex`\label{a}`, tex`\label{b}
+\newpage`)]))
+})
+
+test('挨着的两条行内公式不是一条独立公式的开头', () => {
+  const s = tex`\begin{document}The $x$$y$ one.
+
+A paragraph of ordinary words. And $z$$w$ too. $$a + b$$ The end.`
+  assert.equal(focus(here(s)('ordinary', 'other')).text, 'ordinary')
+  assert.equal(focus(here(s)('a + b', 'c')).text, '$$a + b$$')
+})
+
+const maker = tex`\newcommand{\tabhills}{\begin{tabular}{ll}Hill & Rain \\ West & 4\end{tabular}}
+\newcommand{\result}[4][]{\begin{center}\captionof{table}{#3}\label{tab:#2}{#1\csname tab#2\endcsname\par}#4\end{center}}
+\begin{document}\result[\small]{hills}{Rain on the hills}{Counts are for one year.}\end{document}`
+test('命令拼出名字来用的表也认得；印出来的参数照常改，当名字和设置用的换整张表', () => {
+  const at = here(maker)
+  for (const s of ['Rain on', 'one year']) assert.equal(focus(at(s, 'changed')).text, s)
+  for (const s of ['hills', tex`\small`]) {
+    const c = { ...at(s, 'changed'), offset: maker.indexOf(s, maker.indexOf(tex`\result[\small]`)) }
+    new SourceContext('main.tex', { 'main.tex': maker }).attach(c)
+    assert.ok(pictured(c) && !defines(c), s)
+    assert.deepEqual(tablesIn(focus(c).text)[0].words, ['hill', 'rain', 'west', '4'])
+  }
+})
+
+test('ctable 和长表选项里的题注、表注是正文，别的选项是设置', () => {
+  const s = tex`\ctable[caption={Rain on the hills},pos=h]{lr}{\tnote[]{Counts are for one year.}}{\FL One & Two \LL}`
+  const at = here(tex`\begin{document}${s}\end{document}`)
+  for (const t of ['on the hills', 'for one year']) assert.equal(focus(at(t, 'changed')).text, t)
+  for (const t of ['pos=h', '{lr}']) assert.equal(focus(at(t, 'changed')).text, s)
+})
+
+test('读入文件的前面加上版面设置，改的是版面，不是读入的内容', () => {
+  const s = tex`\appendix
+\input{more}`
+  const at = here(tex`\begin{document}${s}`, { 'more.tex': 'Long text of the appendix.' })
+  assert.ok(defines(at(s, '\\onecolumn\n' + s)))
+  assert.ok(!defines(at(s, tex`\appendix
+\input{other}`)))
+})
+
+test('类文件里没有启用的空命令仍会印，论文自己的空命令不印', () => {
+  const all = macrosOf({ 'style.cls': tex`\gdef\affiliation#1{}`, 'main.tex': tex`\newcommand{\hide}[1]{}` })
+  assert.deepEqual(Object.keys(all), ['hide'])
 })

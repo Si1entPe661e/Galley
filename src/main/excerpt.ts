@@ -1,6 +1,5 @@
-import { code } from '../shared/tex'
+import { DEFINES, code } from '../shared/tex'
 import { dirname, join, normalize, relative } from 'node:path'
-import { DEFINES } from '../shared/looks'
 import type { Span } from '../shared/types'
 
 // 只排论文里的几处：导言区不变，正文只留下包含它们的段落，其余留空。

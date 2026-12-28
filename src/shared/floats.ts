@@ -19,7 +19,7 @@ function titlesIn(s: string): Caption[] {
   const out: Caption[] = captionsIn(s).map(({ start, end, text, of }) => ({ start, end, title: text, kind: of && kindOf(of) }))
   for (const m of s.matchAll(/\\(?:begin\s*\{([a-zA-Z*]+)\}|ctable)\s*(?=\[)/g)) {
     const options = group(s, m.index + m[0].length, '[]')
-    const title = options && optionTitle(s.slice(m.index, options.end))
+    const title = options && optionTitle(s.slice(m.index, options.end))?.text
     const end = m[1] ? options?.end : ctable(s, m.index)?.end
     if (title && end) out.push({ start: m.index, end, title, kind: m[1] ? kindOf(m[1]) : /(?:^|[,\s])figure\b/.test(options.text) ? 'figure' : 'table' })
   }
@@ -65,7 +65,13 @@ interface Place {
   kind?: string
   /** 命令换成定义以后的样子。 */
   body?: string
+  args?: { start: number; end: number }[]
+  /** 第 n 个参数换成别的字以后的样子。 */
+  with?: (n: number, text: string) => string
 }
+
+/** 名字拼出来的命令，写成平常的样子。 */
+const NAMED = /\\(?:csname\s*([a-zA-Z@]+)\s*\\endcsname|@nameuse\s*\{([a-zA-Z@]+)\})(?=([a-zA-Z]?))/g
 
 /** 一份源码里各个带标题的浮动体和命令，外层在前。 */
 export function placesIn(s: string, macros: Map<string, Macro>): Place[] {
@@ -79,18 +85,18 @@ export function placesIn(s: string, macros: Map<string, Macro>): Place[] {
       if (k >= 0) envs.push({ ...open.splice(k)[0], end: m.index + m[0].length })
     } else if (macros.has(m[0])) {
       const { takes, title, kind, body } = macros.get(m[0])!
-      const fill = (t: string) => t.replace(/#(\d)/g, (_, n) => args[n - 1] ?? '')
-      const args: string[] = []
+      const args: { text: string; start: number; end: number }[] = []
+      const fill = (t: string, texts = args.map((a) => a.text)) => t.replace(/#(\d)/g, (_, n) => texts[n - 1] ?? '').replace(NAMED, (_, a, b, next) => `\\${a ?? b}${next && ' '}`)
       let at = m.index + m[0].length
       for (const kind of takes) {
         const star = kind === 's' && /^\s*\*/.exec(s.slice(at, at + 20))
-        const g = star ? { text: '*', end: at + star[0].length } : kind === 's' ? null : group(s, at, kind === 'o' ? '[]' : '{}')
+        const g = star ? { text: '*', start: at, end: at + star[0].length } : kind === 's' ? null : group(s, at, kind === 'o' ? '[]' : '{}')
         if (!g && kind === 'm') break
-        args.push(g?.text ?? '')
+        args.push(g ?? { text: '', start: at, end: at })
         at = g?.end ?? at
       }
       // 命令的定义里又提到它自己、参数不全的，不是在排表
-      if (args.length === takes.length) out.push({ start: m.index, end: at, body: fill(body), title: fill(title), kind })
+      if (args.length === takes.length) out.push({ start: m.index, end: at, title: fill(title), kind, body: fill(body), args, with: (n, text) => fill(body, args.map((a, i) => (i === n ? text : a.text))) })
     }
   }
   // 从里到外，在哪些环境里面

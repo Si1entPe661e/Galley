@@ -46,11 +46,11 @@ export function closing(s: string, i: number, open = '{', close = '}'): number {
   return -1
 }
 
-/** 一个文件里定义的命令，写进 out。 */
-export function macrosIn(text: string, out: Macros = {}): Macros {
+/** 一个文件里定义的命令，写进 out。类文件里丢掉参数的，是没有启用的选项，照样当作会印。 */
+export function macrosIn(text: string, out: Macros = {}, cls = false): Macros {
   const s = uncommented(text)
   const put = (name: string, m: Macro) => {
-    if ((RUNS.test(m.body.replace(FRAME, '')) && !SHORT.test(m.body)) || m.body.length > 600) delete out[name]
+    if ((RUNS.test(m.body.replace(FRAME, '')) && !SHORT.test(m.body)) || m.body.length > 600 || (cls && m.args && !m.body.includes('#'))) delete out[name]
     else out[name] = m
   }
   for (let i = s.indexOf('\\'); i >= 0; i = s.indexOf('\\', i)) {
@@ -102,7 +102,7 @@ export function macrosIn(text: string, out: Macros = {}): Macros {
 export function macrosOf(texts: Record<string, string>): Macros {
   const out: Macros = {}
   const files = Object.keys(texts).filter((f) => /\.(?:tex|ltx|sty|cls)$/i.test(f))
-  for (const style of [true, false]) for (const f of files) if (/\.(?:sty|cls)$/i.test(f) === style) macrosIn(texts[f], out)
+  for (const style of [true, false]) for (const f of files) if (/\.(?:sty|cls)$/i.test(f) === style) macrosIn(texts[f], out, /\.cls$/i.test(f))
   return out
 }
 
