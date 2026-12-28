@@ -368,7 +368,7 @@ test('替身指着的磁盘没有接上：不当作删掉，也不换成普通�
   }
 })
 
-test('记录里的源文件写着完整路径或爬到外面去：排版时不管它，更新源文件时说清楚，不会卡住，什么也不写', { timeout: 60000 }, async () => {
+test('记录里的源文件写着完整路径：更新源文件时说清楚，排版时不管它，不会卡住；爬到缓存外面去的，排版时也不管', { timeout: 60000 }, async () => {
   const p = paper()
   const { docs, open } = p.mac('ann', 'Ann')
   const doc = await open()

@@ -897,7 +897,8 @@ export class Docs extends EventEmitter {
     const above = doc.versions.find((x) => x.id === v.parentId)
     v.inputs = parts(texts, r, laid(doc, v) ?? (above && laid(doc, above)))
     if (needPdf) {
-      const known = above && r.errors.length ? (await this.typeset(e, await store.texts(above))).errors : r.errors
+      // 上级的内容不全时，分不出哪些是新的
+      const known = above && r.errors.length ? await store.texts(above).then((t) => this.typeset(e, t)).then((x) => x.errors, () => r.errors) : r.errors
       v.building = false
       const made = r.pdf && (await store.put(r.pdf))
       // 编译的时候，文件夹里的已经写完、换上了

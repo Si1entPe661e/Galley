@@ -652,15 +652,10 @@ export const bare = (error: string) => error.replace(/^[^:]+:\d+: /, '').replace
 /** 0.7.4 及以前记下的，没有写是哪个命令。 */
 export const NAMELESS = 'Undefined control sequence.'
 
-/** known 里没有的错误；同一种原来有几处，多出来的才算。 */
+/** known 里没有的错误。同一种多报几次不算：页眉里的每页报一次，多排一页就多一次。 */
 export function unseen(errors: string[], known: string[]): string[] {
-  const rest = known.map(bare)
-  return errors.filter((e) => {
-    const exact = rest.indexOf(bare(e))
-    const i = exact < 0 && bare(e).startsWith(NAMELESS.slice(0, -1)) ? rest.indexOf(NAMELESS) : exact
-    if (i >= 0) rest.splice(i, 1)
-    return i < 0
-  })
+  const had = new Set(known.map(bare))
+  return errors.filter((e) => !had.has(bare(e)) && !(had.has(NAMELESS) && bare(e).startsWith(NAMELESS.slice(0, -1))))
 }
 
 /** SyncTeX 查询用的副本放在哪里。 */

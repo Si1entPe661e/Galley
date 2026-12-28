@@ -87,6 +87,21 @@ test('改出了 TeX 错误、仍有 PDF 的：说一声；上级本来就有的�
   await docs.flush()
 })
 
+test('原来就有的错误多报了几次：不说，也不请 Codex 改', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  let asked = 0
+  // 页眉里的，每页报一次
+  const typeset = async (_: unknown, texts: Record<string, string>) => ({ pdf: Buffer.from('%PDF made %%EOF'), synctex: null, errors: Array.from({ length: texts['main.tex'].includes('slowly') ? 2 : 3 }, (_, i) => `main.tex:${10 + 40 * i}: Undefined control sequence \\head`), inputs: [], left: [], took: 1 })
+  fake(docs, () => (asked++, { edits: [{ file: 'main.tex', original: 'slowly', annotations: [], candidates: ['at a pace that takes a page to describe'] }], replies: [] }), typeset as any)
+  await docs.submit(doc.id, doc.versions[0].id, 'say more')
+  const v = doc.versions[1]
+  await until(() => v.status === 'ready')
+  assert.deepEqual([asked, v.changes.length, !!v.pdf, v.buildError], [1, 1, true, undefined])
+  await docs.flush()
+})
+
 test('接连换两次方案：以后来的为准', async () => {
   const p = paper()
   const { docs, open } = p.mac('ann', 'Ann')
@@ -351,6 +366,17 @@ test('上一版的内容不全时，在别处的改动照样收进来，只是�
   const now = await p.mac('ann', 'Ann').open()
   assert.equal(now.versions.length, 2)
   assert.deepEqual([now.versions[1].sources['main.tex'], now.versions[1].changes], [sha256(TEX.replace('slowly', 'fast')), []])
+  // 有 TeX 错误时要和上一版比，比不了也排得出来
+  writeFileSync(join(p.root, 'main.tex'), TEX.replace('slowly', 'well'))
+  rmSync(join(p.root, 'main.pdf'))
+  rmSync(storeOf(one.docs, doc.id).objectPath(sha256(TEX.replace('slowly', 'fast'))))
+  const { docs, open } = p.mac('ann', 'Ann')
+  fake(docs, () => null, async () => ({ pdf: Buffer.from('%PDF made %%EOF'), synctex: null, errors: ['main.tex:3: Missing $ inserted.'], inputs: [], left: [], took: 1 }))
+  delete (docs as any).baseline
+  const hand = (await open()).versions.at(-1)!
+  await until(() => hand.pdf)
+  assert.deepEqual([hand.sources['main.tex'], hand.building, hand.buildError], [sha256(TEX.replace('slowly', 'well')), false, undefined])
+  await docs.flush()
 })
 
 test('收进来时 PDF 只写了一半：写完以后换成完整的；批注过的不换', async () => {
