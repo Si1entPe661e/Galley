@@ -97,7 +97,7 @@ const symbols = (w: string) => !/\p{L}{3}|\p{Script=Han}/u.test(w) && !/^(?:am|a
 /** 公式里只认得出数字：源码的 n_0 印成 n0。 */
 const same = (word: string, own: string) => word === own || (/^\d+$/.test(own) && symbols(word) && word.endsWith(own))
 /** 自己不印出字来的命令。 */
-const SILENT = /\\(?:begin|end)\s*\{[^{}]*\}(?:\[[^\]]*\])?|\\(?:label|includegraphics|[hv]space\*?)\s*(?:\[[^\]]*\])?\{[^{}]*\}|\\(?:left|right|[bB]igg?[lrm]?|math[a-z]+|text[a-z]*|item|centering|(?:foot)?note(?:size|mark)?|scriptsize|tiny|small|normalsize|[lL]arge|LARGE|huge|Huge|(?:no)?indent|bf|it|em|tt|sc|rm|sf|(?:bf|it|sc|up|md|sl)(?:series|shape)|emph|underline|(?:sub)*(?:section|paragraph)|chapter|caption|title|par|mbox|hbox|q?quad|displaystyle|limits|[,;:! ])\*?(?![a-zA-Z])/g
+const SILENT = /\\(?:begin|end)\s*\{[^{}]*\}(?:\[[^\]]*\])?|\\(?:label|includegraphics|[hv]space\*?)\s*(?:\[[^\]]*\])?\{[^{}]*\}|\\(?:cmidrule|cline|hhline)\s*(?:\[[^\]]*\]|\([^)]*\))*\s*\{[^{}]*\}|\\(?:left|right|[bB]igg?[lrm]?|math[a-z]+|text[a-z]*|item|centering|(?:foot)?note(?:size|mark)?|scriptsize|tiny|small|normalsize|[lL]arge|LARGE|huge|Huge|(?:no)?indent|bf|it|em|tt|sc|rm|sf|(?:bf|it|sc|up|md|sl)(?:series|shape)|emph|underline|(?:sub)*(?:section|paragraph)|chapter|caption|title|par|hline|(?:top|mid|bottom)rule|mbox|hbox|q?quad|displaystyle|limits|[,;:! ])\*?(?![a-zA-Z])/g
 /** 公式、引文、自定义的命令印出来大约有几个字。 */
 const printed = (tex: string) => Math.min(160, unset(tex.replace(/(^|[^\\])%[^\n]*/g, '$1')).replace(/``|''/g, '"').replace(/\\\\\s*\[[^\]]*\]/g, '').replace(SILENT, '').replace(/\\[a-zA-Z]+\*?/g, 'x').replace(/[\s{}$^_~&\\[\]]/g, '').length)
 

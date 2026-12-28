@@ -63,6 +63,15 @@ test('外面套着的命令自己不印字，不带上前面的标题', () => {
   assert.deepEqual(found(it, '\\rev{The authors would like to thank the anonymous reviewers for helpful comments.}').map((l) => l[2]), [112])
 })
 
+test('行末画的横线不印字，不带上下一行', () => {
+  const it = index([
+    ['12288 240 17 31 110 120', 60, 100],
+    ['16384 272 17 31 215 255', 60, 116],
+    ['1024 80 15 25 0.2 0.2', 60, 132]
+  ])
+  for (const line of ['\\cline{1-18}', '\\cmidrule(lr){1-18}', '\\hline\\hline']) assert.deepEqual(found(it, `16384 & 272 & 17 & 31 & $215$ & $255$ \\\\\n${line}`).map((l) => l[2]), [108], line)
+})
+
 test('短标题在正文里找，不认页眉里的同样几个字', () => {
   const it = index([
     ['Conformal Prediction as Bayesian Quadrature', 200, 40],
