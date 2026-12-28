@@ -113,10 +113,11 @@ test('版本很多时，轨道用完让给后面的，线与别的版本不相�
       if (!e.aside) for (let i = e.from + 1; i < e.to; i++) if (drawn(rows[i])) assert.notEqual(lane[i], at, `${e.from}→${e.to} 压在第 ${i} 行上`)
     }
   }
-  const start = performance.now()
+  // 只算自己用掉的时间，机器忙时不受影响
+  const start = process.cpuUsage()
   const list = many(1000)
   graph(list, rowsOf(list, '0', new Set()))
-  assert.ok(performance.now() - start < 3000)
+  assert.ok(process.cpuUsage(start).user < 3e6)
 })
 
 test('上级后来又在原地改过的，不接在它正下方', () => {
