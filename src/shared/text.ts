@@ -46,12 +46,21 @@ export const FOOTNOTE = /\\footnote(?:text)?\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]|\{(?
 export const MATH = /(?<!\\)\$\$[^]*?\$\$|(?<!\\)\$(?:\\.|[^$\\])*\$|\\\((?:[^\\]|\\[^)])*\\\)|\\\[(?:[^\\]|\\[^\]])*\\\]|\\begin\{((?:equation|align|gather|multline|eqnarray|displaymath|math|flalign|alignat)\*?)\}[^]*?\\end\{\1\}/g
 /** 网址，里面的符号照原样印。 */
 export const ADDRESS = /\\(?:url|nolinkurl|path|href)\*?\s*\{[^{}]*\}/g
-const COMMENT = /(\\(?:url|nolinkurl|path|href)\*?\s*\{[^{}]*\}|\\verb\*?([^\w\s*])[^\n]*?\2)|(?<!\\)((?:\\\\)*)%[^\n]*(\n[ \t]*(?:\n\s*)?)?/g
+const COMMENT = /(\\(?:url|nolinkurl|path|href)\*?\s*\{[^{}]*\}|\\(?:verb\*?|lstinline(?:\[[^\]]*\])?|mintinline(?:\[[^\]]*\])?\{[^{}]*\})(?:([^\w\s*{])[^\n]*?\2|\{(?:[^{}\n]|\{[^{}\n]*\})*\}))|(?<!\\)((?:\\\\)*)%[^\n]*(\n[ \t]*(?:\n\s*)?)?/g
 /** 去掉注释：连同行末的换行；后面空着一行的，仍旧另起一段。 */
 export const uncommented = (s: string) => s.replace(COMMENT, (_, kept: string | undefined, __, before = '', after = '') => kept ?? before + (/\n[^]*\n/.test(after) ? '\n\n' : ''))
-/** 这一行从第几个字符起是注释，没有时为 -1。 */
-export function remarkIn(line: string): number {
-  for (const m of line.matchAll(COMMENT)) if (!m[1]) return m.index + m[3].length
+/** 照原样印的环境，如代码：里面的 % 也印出来。 */
+const LITERAL = /\\begin\{((?:[a-zA-Z]*[vV]erbatim|lstlisting|minted|alltt)\*?)\}/g
+const literal = (head: string) => {
+  const last = [...head.matchAll(LITERAL)].at(-1)
+  return !!last && !head.includes(`\\end{${last[1]}}`, last.index)
+}
+/** 第 at 个字符所在的那一行，到它为止。 */
+export const lineTo = (source: string, at: number) => source.slice(source.lastIndexOf('\n', at - 1) + 1, at)
+/** source 到第 at 个字符为止，后面接着写 more：最后一行从第几个字符起是注释，没有时为 -1。 */
+export function remarkIn(source: string, at: number, more = ''): number {
+  const line = (lineTo(source, at) + more).split('\n').at(-1)!
+  for (const m of line.matchAll(COMMENT)) if (!m[1]) return literal(source.slice(0, at) + more) ? -1 : m.index + m[3].length
   return -1
 }
 /** 图的替代文字，不印出来。 */
@@ -340,19 +349,15 @@ export function applyEdits(source: string, edits: Edit[]): string {
   return s
 }
 
-/** 第 at 个字符所在的那一行，到它为止。 */
-export const lineTo = (source: string, at: number) => source.slice(source.lastIndexOf('\n', at - 1) + 1, at)
-
 /** 定位模型返回的原文：先精确匹配，再忽略空白差异；重复出现时不算注释里的，再取离 near 最近的一处。 */
 export function locate(source: string, original: string, near?: number): { offset: number; text: string } | null {
   if (!original.trim()) return null
   const pick = (all: { offset: number; text: string }[]) => {
-    const live = all.filter((h) => remarkIn(lineTo(source, h.offset)) < 0)
-    const hits = live.length ? live : all
-    if (!hits.length) return null
-    if (hits.length === 1) return hits[0]
-    if (near === undefined) return null
-    return hits.reduce((a, b) => (Math.abs(b.offset - near) < Math.abs(a.offset - near) ? b : a))
+    if (near !== undefined) all.sort((a, b) => Math.abs(a.offset - near) - Math.abs(b.offset - near))
+    const live = (h: { offset: number }) => remarkIn(source, h.offset) < 0
+    const i = all.findIndex(live)
+    const alone = i < 0 ? all.length === 1 : !all.slice(i + 1).some(live)
+    return near !== undefined || alone ? (all[Math.max(0, i)] ?? null) : null
   }
   const exact: { offset: number; text: string }[] = []
   for (let i = source.indexOf(original); i >= 0; i = source.indexOf(original, i + 1)) exact.push({ offset: i, text: original })

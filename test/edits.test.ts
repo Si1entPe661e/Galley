@@ -71,6 +71,23 @@ test('注释不会把后面的字也带进去', () => {
   assert.equal(done('One. % ask Ann about it\nTwo.', [['One. % ask Ann', 'First.']]), 'First. % about it\nTwo.')
 })
 
+test('代码里的 % 是印出来的字，不是注释', () => {
+  const code = (text: string, name = 'lstlisting') => `One.\n\\begin{${name}}\n${text}\n\\end{${name}}\nTwo.`
+  for (const name of ['lstlisting', 'verbatim', 'Verbatim*', 'minted']) {
+    assert.equal(done(code('Be 100% sure. Say yes.', name), [['Be 100% sure.', 'Be certain.']]), code('Be certain. Say yes.', name))
+    assert.equal(done(code('Be certain. Say yes.', name), [['Be certain.', 'Be 100% sure.']]), code('Be 100% sure. Say yes.', name))
+    assert.equal(done(code('x=5%\ny=1\nz=2', name), [['y=1', '']]), code('x=5%\nz=2', name))
+  }
+  for (const by of ['\\verb|%d|', '\\lstinline|%d|', '\\lstinline[language=C]{f("%d", {1})}', '\\mintinline{c}{"%d"}']) {
+    assert.equal(done(`Use ${by} here. And there.`, [[`Use ${by} here.`, 'Use a format here.']]), 'Use a format here. And there.')
+    assert.equal(done('Use a format here. And there.', [['Use a format here.', `Use ${by} here.`]]), `Use ${by} here. And there.`)
+  }
+  // 代码前后的照旧是注释
+  assert.equal(done(`${code('a % b')} Three. Four.`, [['Three.', 'Three. % why']]), `${code('a % b')} Three. % why\n Four.`)
+  assert.equal(done(`One. Two.\n${code('a % b')}`, [['One. Two.', 'One. % Two.']]), `One. % Two.\n${code('a % b')}`)
+  assert.equal(done('\\lstinline|a| is 5. % of all\nNext.', [['is 5.', 'is 6.']]), '\\lstinline|a| is 6. % of all\nNext.')
+})
+
 test('要另起一段就另起一段；本来就空着一行的不多加，没说的不加', () => {
   assert.equal(done('One. Two. Three.', [['Two.', '\n\nTwo.']]), 'One. \n\nTwo. Three.')
   assert.equal(done('One.\nTwo.\nThree.', [['Two.', '\n\nSecond.']]), 'One.\n\nSecond.\nThree.')
@@ -122,6 +139,11 @@ test('原文在注释里也有一份：改的是印出来的那份', () => {
   assert.equal(locate('% \\documentclass{a}\n\\documentclass{a}\n', '\\documentclass{a}')!.offset, 20)
   assert.equal(locate('One. One.', 'One.'), null)
   assert.equal(locate('% One.', 'One.')!.offset, 2)
+  assert.equal(locate('% One. One.', 'One.'), null)
+  // 说了大约在哪里的，取印出来的里面最近的
+  const text = 'One.\n% One.\nTwo. One.\nThree. One.'
+  assert.deepEqual([0, 7, 12, 30, 99].map((near) => locate(text, 'One.', near)!.offset), [0, 0, 17, 29, 29])
+  assert.equal(locate('One.\n\\begin{verbatim}\n5 % One.\n\\end{verbatim}', 'One.'), null)
 })
 
 test('全是 ASCII 的一章：看整篇论文用什么编码，写不写得进重音', () => {

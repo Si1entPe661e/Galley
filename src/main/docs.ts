@@ -2551,7 +2551,7 @@ function clean(list: string[], { offset, original }: Pick<Change, 'offset' | 'or
   const [front, back] = [behind(source.slice(0, offset)) + ahead(original), ahead(rest)]
   const shared = /^[^\S\n]*\S/.test(rest)
   /** 写到这里，最后一行从哪里起是注释。 */
-  const remark = (s: string) => remarkIn((line + s).split('\n').at(-1)!)
+  const remark = (s: string) => remarkIn(source, offset, s)
   const was = remark(original.trimEnd())
   const added = (gap: string) => (gap.includes('\n') ? '\n' : '\n\n')
   for (const raw of list) {
@@ -2603,16 +2603,18 @@ function closed(changes: Change[], texts: Record<string, string>, only?: Change)
     }
     const start = out[i].offset - lead.length
     const prev = out[i - 1]?.file === file ? end(out[i - 1]) : -1
-    const last = lineTo(source, out[j].offset + out[j].original.trimEnd().length)
+    const until = out[j].offset + out[j].original.trimEnd().length
+    /** 上一行末尾是注释。 */
+    const noted = start > 0 && remarkIn(source, start - 1) >= 0
     // 上一行末尾的 % 去掉了换行，直接接上就和后面的词连在一起；括号刚打开的、删掉的后面本来就不空的照旧
-    const spaced = remarkIn(last) < 0 && !/\\[a-zA-Z]+$/.test(last)
-    const glue = spaced ? /(?<=[^\s{[(~%\\])%\r?\n$/.exec(source.slice(0, start))?.[0] : undefined
+    const spaced = remarkIn(source, until) < 0 && !/\\[a-zA-Z]+$/.test(lineTo(source, until))
+    const glue = noted && spaced ? /(?<=[^\s{[(~%\\])%\r?\n$/.exec(source.slice(0, start))?.[0] : undefined
     if (tail === undefined && !(glue && /^[^\S\n]+\S/.test(rest))) continue
     // 那个 % 归前一处的，两处不能叠在一起；它前面的字也删掉了的，用不着去掉它
     const held = !!glue && prev >= start - glue.length && gone(out[i - 1])
     if (glue && !held && prev > start - glue.length) continue
     // 后面几处带不上行末的换行，就带上一行的；上一行是注释的不行
-    const up = only && out[i] === only && i < j && prev < start && remarkIn(lineTo(source, start - 1)) < 0 ? /(?<=\S[^\S\n]*)\r?\n$/.exec(source.slice(0, start))?.[0] : undefined
+    const up = only && out[i] === only && i < j && prev < start && !noted ? /(?<=\S[^\S\n]*)\r?\n$/.exec(source.slice(0, start))?.[0] : undefined
     grow(i, ((held ? '' : glue) || up || '') + lead, '')
     if (!glue || held) grow(j, '', tail ?? '')
   }
