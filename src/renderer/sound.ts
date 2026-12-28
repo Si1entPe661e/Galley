@@ -30,7 +30,9 @@ export function dropped(c: Change): boolean {
   if (c.file === PLAIN || now.length >= was.length) return false
   let n = 0
   while (now[n] === was[n] && n < now.length) n++
-  return was.endsWith(now.slice(n)) && !/[\p{L}\p{N}]/u.test(now.replace(/\\[a-zA-Z]+/g, ''))
+  if (!was.endsWith(now.slice(n))) return false
+  // ctable 的表注后面紧跟表体的第一条横线。其余命令可能印出符号或整段文字。
+  return /^(?:[\s{}&]|\\\\)*$/.test(now.replace(/\}\s*\{\s*\\FL\b/g, ''))
 }
 
 const fallen = new Set<string>()

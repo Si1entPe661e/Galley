@@ -45,3 +45,13 @@ test('缩放过的表格，记的是原来的大小，照外面的框缩回去',
   const sync = file(page(1, 9, [hbox(6, 100, 180, 100, hbox(5, 100, 180, 0, vbox(5, 100, 184, 200, 20, [row]).map((l) => l.replace(`${sp(184)}:${sp(200)},${sp(20)},0`, `${sp(180)}:${sp(200)},${sp(16)},${sp(4)}`)), 8, 2), 8, 2)]))
   assert.deepEqual([...new Set(at(sync, 5).map(String))], ['1,100,200,172'])
 })
+
+test('一行生成上万个框，逐个追加时不反复复制已有的框', () => {
+  const n = 30000
+  const sheet = page(1, 9, Array.from({ length: n }, (_, i) => hbox(7, 60, 100 + i % 500, 100, [ink(7, 150)])))
+  const start = process.cpuUsage()
+  const sync = file(sheet)
+  const { user, system } = process.cpuUsage(start)
+  assert.equal(at(sync, 7).length, n)
+  assert.ok(user + system < 1_000_000, '解析耗费了一秒以上的 CPU 时间')
+})

@@ -1,7 +1,7 @@
 import { FOOTNOTE, MATH, align, everywhere, plainTex, uncommented, words } from '../shared/text'
 import { textRects } from '../shared/sticky'
-import { PLAIN, called, defines, pictured } from '../shared/looks'
-import { tablesIn } from '../shared/tables'
+import { PLAIN, called, defines, heading, pictured } from '../shared/looks'
+import { cellsIn, tablesIn } from '../shared/tables'
 import type { Passage } from '../shared/trim'
 import type { Change, Doc, Rect, Version } from '../shared/types'
 import { unfolded, written } from './formula'
@@ -63,6 +63,10 @@ function few(index: TextIndex, tex: string, near: number | undefined, whole: boo
   if (own.length > 2 || !own.some((w) => /\p{L}/u.test(w))) return null
   const row = hint.at?.find((r) => { const there = index.held([r]).map((i) => index.words[i]); return there.length < own.length + 4 && own.every((w) => there.includes(w)) })
   if (whole && row) return rectsToRegions([row])
+  if (heading(tex) && !row && hint.at?.length === 1) {
+    const title = index.within(rectsToRegions(hint.at), own)
+    if (title) return title
+  }
   const hit = index.span(own, near, 0.99, hint)
   return hit && hit.end - hit.start <= own.length ? index.strip(index.edge(hit.start), index.edge(hit.end - 1, true)) : null
 }
@@ -90,6 +94,22 @@ function alike(a: string[], b: string[]): number | null {
 function common(a: string[], b: string[]): number {
   const left = [...b]
   return a.filter((c) => { const i = left.indexOf(c); return i >= 0 && left.splice(i, 1) }).length
+}
+
+/** 表体作为一个参数排版时，各行都记在同一处。相同的一行印了几次、写了几次，两边数得齐才按顺序认。 */
+function repeatedRow(index: TextIndex, at: Rect[], full: string, start: number, text: string): Region[] | null {
+  if (!at.length || !/(?<!\\)&/.test(text)) return null
+  const table = tablesIn(full).find(({ body: [a, b] }) => start >= a && start + text.trimEnd().length <= b)
+  if (!table) return null
+  const key = (s: string) => words(plainTex(cellsIn(s).join(' '))).map((w) => w.t)
+  const needle = key(text)
+  if (needle.length < 3) return null
+  const [a, b] = table.body
+  const hits = everywhere(needle, key(full.slice(a, b)), 1).filter((m) => m.end - m.start === needle.length)
+  if (hits.length < 2) return null
+  const n = key(full.slice(a, start)).length
+  const which = hits.findIndex((m) => m.start === n)
+  return which < 0 ? null : index.within(rectsToRegions(at), needle, { which, total: hits.length })
 }
 
 type Line = Region['lines'][number]
@@ -121,6 +141,16 @@ function spelled(index: TextIndex, tex: string, at: Rect[], { before = '', after
       while (rows.length > 1 && touch(rows.at(-2)!, rows.at(-1)!)) {
         const [a, b] = rows.splice(-2)
         rows.push({ x0: Math.min(a.x0, b.x0), x1: Math.max(a.x1, b.x1), y0: Math.min(a.y0, b.y0), y1: Math.max(a.y1, b.y1) })
+      }
+    }
+    // 大括号在 PDF 里可能高出一行。合并后连别行的字也圈住了，才用源码位置限制高度。
+    const here = at.filter((r) => r.page === page)
+    const top = Math.min(...here.map((r) => r.y)), bottom = Math.max(...here.map((r) => r.y + r.h))
+    for (const l of rows) {
+      if (l.y1 <= top || l.y0 >= bottom || (l.y0 >= top && l.y1 <= bottom)) continue
+      if (index.inside({ page, lines: [l] }).some((i) => i < there[start].i || i > there[end - 1].i)) {
+        l.y0 = Math.max(l.y0, top)
+        l.y1 = Math.min(l.y1, bottom)
       }
     }
     return { page, lines: rows }
@@ -285,9 +315,18 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   const { printed, target, start, text } = sourceOf(doc, v, c, side, patched)
   const notes = [v, ...(printed?.over ?? [])].flatMap((x) => x.request).filter((a, i, all) => c.annotationIds.includes(a.id) && all.findIndex((b) => b.id === a.id) === i)
   let near: number | undefined = notes.flatMap((a) => a.rects)[0]?.page
-  const size = file.sizes[(near ?? 1) - 1] ?? file.sizes[0]
+  const size = file.sizes[0]
   const full = c.file === PLAIN ? '' : await window.api.readSource(doc.id, target, c.file).catch(() => '')
-  const source = async (from: number, to: number) => (c.file === PLAIN ? [] : await window.api.sourceRects(doc.id, target, c.file, start + from, start + to, size, file.sha).catch(() => [] as Rect[]))
+  const source = async (from: number, to: number) => {
+    if (c.file === PLAIN) return []
+    const rects = await window.api.sourceRects(doc.id, target, c.file, start + from, start + to, size, file.sha).catch(() => [] as Rect[])
+    // 得到页码才知道纸张大小；一处修改也可能跨两种纸张。
+    return rects.map((r) => {
+      const [w, h] = file.sizes[r.page - 1] ?? size
+      if (w === size[0] && h === size[1]) return r
+      return { page: r.page, x: r.x * size[0] / w, y: r.y * size[1] / h, w: r.w * size[0] / w, h: r.h * size[1] / h }
+    })
+  }
   /** 两头的空白不算；另起一行的公式排完才记一处，里面的几行没有自己的位置，要看整条。 */
   const block = (from: number, to: number): [number, number] => {
     const said = full.slice(start + from, start + to)
@@ -343,9 +382,11 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
       // 图注可能在图的上面、下面或两张图之间，各找各的
       const said: Region[] = []
       for (const [i, from] of [0, ...drawn.map((m) => m.index + m[0].length)].entries()) {
-        const own = code.slice(from, drawn[i]?.index)
+        const part = code.slice(from, drawn[i]?.index)
+        // 摆放位置不印出来，不能拿去正文里找；源码位置仍按原长算。
+        const own = part.replace(/\\begin\s*\{[a-zA-Z]*figure\*?\}\s*\[[^\]]*\]/g, '')
         if (!words(plainTex(own)).length) continue
-        const hint = await ask(from, from + own.length)
+        const hint = await ask(from, from + part.length)
         said.push(...(index.findTex(own, shots[0].page, true, false, hint) ?? few(index, own, shots[0].page, true, hint) ?? []).filter((r) => shots.some((p) => p.page === r.page)))
       }
       return [...said, ...onPage(shots.map((p) => trimmed(p, index))).flatMap((r) => rectsToRegions([r]))].sort((a, b) => a.page - b.page)
@@ -360,7 +401,7 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   // 公式里的字母到处都有，先在这条公式里逐个字母地对
   const [from, to] = block(0, text.length)
   const piece = at.length > 0 && from <= 0 && to - from > text.trim().length
-  const found = piece ? null : byWords()
+  const found = piece ? null : (repeatedRow(index, at, full, start, text) ?? byWords())
   if (found && called(c)) {
     // 自定义的排版命令，正文里找得到的往往只是标题或注，整块的范围由源码位置得出
     const near = (r: Rect) => found.some((f) => Math.abs(f.page - r.page) < 2)
@@ -375,9 +416,18 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   const by = printed && at.length ? await drift(index, full, start, start + text.length, near, (from, to) => source(from - start, to - start), fits) : null
   const moved = at.map((r) => shifted(r, by))
   // 挪过去上下都没有字，不会在那里
-  const rects = by && !index.held(moved.map((r) => ({ ...r, y: r.y - 0.02, h: r.h + 0.04 }))).length ? [] : onPage(moved)
+  let rects = by && !index.held(moved.map((r) => ({ ...r, y: r.y - 0.02, h: r.h + 0.04 }))).length ? [] : onPage(moved)
   // 整条的公式连着编号，照源码位置取；说得太宽的，像写在命令的参数里的，和别的一样逐个字母地对
   const whole = DISPLAY.test(text)
+  if (whole && rects.length > 1 && hint.before) {
+    // 公式上面的末行也可能记在公式名下。只去掉确实属于上文的字，保留公式和编号。
+    const rows = rects.map((r) => {
+      // 版面稍有出入时，一行字可能只有上沿或下沿落在框里。
+      const ids = index.held([r])
+      return (ids.length ? ids : index.held([{ ...r, y: r.y - r.h / 2, h: 2 * r.h }])).map((i) => index.words[i])
+    })
+    rects = rects.slice(strays(rows, words(plainTex(hint.before)).map((w) => w.t), words(signs(text)).map((w) => w.t)))
+  }
   const part = whole && index.held(rects).flatMap((i) => letters(index.words[i])).length < 1.5 * said.length + 12 ? null : spelled(index, text, rects, hint)
   if (part && !whole) return part
   if (part) return gathered(index, rects.filter((r) => part.some((p) => p.page === r.page && p.lines.some((l) => Math.min(l.y1, r.y + r.h) - Math.max(l.y0, r.y) > 0.5 * Math.min(l.y1 - l.y0, r.h)))))

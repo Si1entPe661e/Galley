@@ -55,6 +55,13 @@ export interface Hint {
   after?: string
 }
 
+interface Span {
+  start: number
+  end: number
+  /** 两截之间夹着的图表、页眉等，分别记下前一截的结束和下一截的开始。 */
+  gaps?: [number, number][]
+}
+
 /** 估计页码时用几个词的词串。 */
 const RUN = 4
 /** 前后各看几个词；像到什么程度，不必再去别处找。 */
@@ -165,9 +172,12 @@ export class TextIndex {
           if (it.str) {
             const id = out.items.length
             const next = { str: it.str, x: (e - vx) / pw, y: (vy - f - size * 0.76) / ph, w: it.width / pw, h: size / ph, em: it.width / size, font: it.fontName }
-            // 上下隔开一整行的不是同一行，没有换行标记也断开
+            // 上下隔开一整行就断开。行末断词后紧跟小字脚注的，按小字的行高算。
             const last = out.items.at(-1)
-            if (last && /\S$/.test(out.text) && Math.max(next.y - last.y - last.h, last.y - next.y - next.h) > Math.max(last.h, next.h)) push('\n', -1, 0)
+            if (last && /\S$/.test(out.text)) {
+              const space = Math.max(next.y - last.y - last.h, last.y - next.y - next.h)
+              if (space > (last.str.endsWith('-') ? next.h : Math.max(last.h, next.h))) push('\n', -1, 0)
+            }
             out.items.push(next)
             for (let k = 0; k < it.str.length; k++) push(it.str[k], id, k)
           }
@@ -230,7 +240,7 @@ export class TextIndex {
   }
 
   /** 与 needle 最相近的一段，返回词下标 [start, end)。一样的有好几处时，取源码位置所在的、前后的文字也对得上的那处。 */
-  span(needle: string[], near?: number, least = 0.5, hint?: Hint): { start: number; end: number } | null {
+  span(needle: string[], near?: number, least = 0.5, hint?: Hint): Span | null {
     if (!needle.length) return null
     if (hint) return this.nearest(needle, near, least, hint)
     let hit = null
@@ -246,7 +256,7 @@ export class TextIndex {
     return hit && hit.ratio >= least ? hit : null
   }
 
-  private nearest(needle: string[], near: number | undefined, least: number, { at = [], before = '', after = '' }: Hint): { start: number; end: number } | null {
+  private nearest(needle: string[], near: number | undefined, least: number, { at = [], before = '', after = '' }: Hint): Span | null {
     type Spotted = Match & { ids?: number[] }
     const [head, tail] = [words(plainTex(before)).slice(-BESIDE), words(plainTex(after)).slice(0, BESIDE)].map((l) => l.map((w) => w.t))
     const beside = (own: string[], from: number, to: number) => (own.length ? (align(own, this.words, Math.max(0, from), Math.min(this.words.length, to))?.ratio ?? 0) : 0)
@@ -277,13 +287,20 @@ export class TextIndex {
     }
     if (!hit?.ids) return hit ?? null
     const { ids, ratio } = hit
+    // 跨页或换栏后仍对得上的词也要保留；夹在中间的文字不能再拿来对一次。
+    const gaps: [number, number][] = []
+    for (let k = 1; k < ids.length; k++) if (ids[k] - ids[k - 1] > 4) gaps.push([ids[k - 1] + 1, ids[k]])
+    if (gaps.length) {
+      let { start, end } = hit
+      // 两头孤零零的数字或字母也可能是页码、脚注号，得和原文的端点对得上。
+      if (gaps[0][0] === start + 1 && symbols(this.words[start]) && this.words[start] !== needle[0]) start = gaps[0][1]
+      if (gaps.at(-1)![1] === end - 1 && symbols(this.words[end - 1]) && this.words[end - 1] !== needle.at(-1)) end = gaps.at(-1)![0]
+      if (start < end) return { start, end, gaps }
+    }
     // 行末的词有时记在下一行名下，往外再看一点
     const all = align(needle, this.words, Math.max(0, ids[0] - needle.length), Math.min(this.words.length, ids.at(-1)! + 1 + needle.length))
     if (all && all.ratio > ratio - 0.02 && all.start <= ids.at(-1)! && all.end > ids[0] && all.end - all.start < 1.5 * needle.length + 12) return all
-    // 隔开了的，先取长的一截
-    const cuts = ids.flatMap((i, k) => (k && i - ids[k - 1] > 4 ? [k] : []))
-    const [from, to] = [0, ...cuts].map((k, n) => [k, cuts[n] ?? ids.length]).reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a))
-    return { start: ids[from], end: ids[to - 1] + 1 }
+    return hit
   }
 
   /** 落在这几块地方里的词。 */
@@ -403,6 +420,11 @@ export class TextIndex {
     // 两头是公式或引文时认不全，把它们一并框进来
     const listed = whole && /^\s*(?:\\begin\s*\{[^{}]*\}(?:\[[^\]]*\])?\s*)*\\item\b/.test(tex)
     let [a, z] = [this.which(needle, hit.start, 1), this.which(needle, hit.end - 1, -1)]
+    // 中间隔着图表的，不能用整段文字往外对。只补两头紧挨着、逐词对得上的部分。
+    if (hit.gaps) {
+      while (a > 0 && this.words[hit.start - 1] === needle[a - 1]) a--, hit.start--
+      while (z >= 0 && z + 1 < needle.length && this.words[hit.end] === needle[z + 1]) z++, hit.end++
+    }
     /** 开头那个词外面套着的命令自己不印字。 */
     const opening = (s: string) => shown(s.replace(/(?:\\[a-zA-Z]+\*?\s*(?:\[[^\]]*\]\s*)?\{\s*)+$/, ''))
     const sized = (s: number, e: number) => {
@@ -435,9 +457,15 @@ export class TextIndex {
       z = needle.length - 1
     }
     const [lead, tail] = [tex.slice(0, w[a]?.s ?? 0), tex.slice(w[z]?.e ?? tex.length)]
+    const gaps = hit.gaps?.filter(([end, start]) => hit.start < end && start < hit.end) ?? []
+    const spans = [hit.start, ...gaps.map(([, start]) => start)]
     return [
       ...(before ? this.regions(before.start, before.end, needle, sized(0, a)[0], shown(tex.slice(w[a - 1].e, w[a].s))) : []),
-      ...this.regions(hit.start, hit.end, needle, before ? 0 : opening(lead), after ? 0 : shown(tail), !after && ENDED.test(tail), !after && noted, listed && !before, whole && !before && /\\caption/.test(tex), footed(tex)),
+      ...spans.flatMap((start, i) => {
+        const first = !i && !before
+        const last = i === gaps.length && !after
+        return this.regions(start, gaps[i]?.[0] ?? hit.end, needle, first ? opening(lead) : 0, last ? shown(tail) : 0, last && ENDED.test(tail), last && noted, first && listed, first && whole && /\\caption/.test(tex), first && footed(tex))
+      }),
       ...(after ? this.regions(after.start, after.end, needle, 0, sized(z + 1, w.length)[1], sized(z + 1, w.length)[2], noted) : [])
     ]
   }
@@ -494,6 +522,20 @@ export class TextIndex {
     if (n < 4) return null
     const hit = align(part, this.words, from, to)
     return hit && hit.ratio > 0.75 && fits(hit.start, hit.end) ? hit : null
+  }
+
+  /** 同一块地方里挨着的几个词。表格里有几行一样的，照源码里的次序认。 */
+  within(regions: Region[], needle: string[], order?: { which: number; total: number }): Region[] | null {
+    if (!needle.length) return null
+    const list = this.held(regionsToRects(regions))
+    const all = list.filter((i, k) => needle.every((w, n) => list[k + n] === i + n && this.words[i + n] === w))
+    if (order) {
+      const start = all[order.which]
+      return all.length === order.total ? this.regions(start, start + needle.length, needle) : null
+    }
+    // 自成一行的才是标题，前面可以有编号；页眉里夹着的不算
+    const own = all.find((i) => this.outermost(i, false) || (/^\d+$|^[a-z]$/.test(this.words[i - 1] ?? '') && this.outermost(i - 1, false)))
+    return own === undefined ? null : this.strip(this.edge(own), this.edge(own + needle.length - 1, true))
   }
 
   /** 从 from 起往前或往后约 n 个字，按空白隔开的一串一串地取；碰到上一句的末尾为止。 */

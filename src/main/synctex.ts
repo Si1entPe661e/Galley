@@ -83,7 +83,9 @@ export function parse(text: string): Sync {
     let own = out.get(name)
     if (!own) out.set(name, (own = { lines: new Map(), ends: new Map() }))
     const line = Number(key.slice(at + 1))
-    own[which].set(line, [...(own[which].get(line) ?? []), { page, x0, y0, x1, y1 }])
+    let boxes = own[which].get(line)
+    if (!boxes) own[which].set(line, (boxes = []))
+    boxes.push({ page, x0, y0, x1, y1 })
   }
   const ship = (root: Node) => {
     // 正文以外的页眉、页脚和两栏的外框，翻页时才排，记的都是那时读到的一行

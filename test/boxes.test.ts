@@ -92,3 +92,11 @@ test('换上的写法只剩括号和换行，也是删除', () => {
   assert.ok(!dropped(c('two', '$2$')))
   assert.ok(!dropped(c('Yes.', '\\checkmark~done.')))
 })
+
+test('保留下来的公式、命令和标点仍然印出来，不算删除', () => {
+  for (const [original, now] of [
+    ["$\\beta,\\beta'$", '$\\beta$'], ['$\\pi/2$', '$\\pi$'], ['\\ours{} model', '\\ours{}'],
+    ['\\checkmark & \\checkmark', '\\checkmark'], ['Really?', '?'], ['Word and \\&', '\\&'],
+    ['\\maketitle More words', '\\maketitle']
+  ]) assert.equal(dropped({ file: 'main.tex', original, candidates: [now], chosen: 0 } as Change), false, now)
+})
