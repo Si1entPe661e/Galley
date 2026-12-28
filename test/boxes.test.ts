@@ -88,6 +88,9 @@ test('换上的写法只剩括号和换行，也是删除', () => {
   const c = (original: string, now: string) => ({ id: 'c', file: 'main.tex', original, candidates: [now], chosen: 0 }) as any as Change
   assert.ok(dropped(c('A sentence goes.', '')))
   assert.ok(dropped(c(' The last sentence of the note.}}{\\FL', '}}{\\FL')))
+  assert.ok(dropped(c('\\caption{A sentence goes.}\\label{fig}', '\\caption{}\\label{fig}')))
+  assert.ok(!dropped(c('$\\beta\\neq 2$ always', '$\\beta\\neq$')))
+  assert.ok(!dropped(c('{\\alpha and more}', '{\\alpha}')))
   assert.ok(!dropped(c('One. Two.', 'One.')))
   assert.ok(!dropped(c('two', '$2$')))
   assert.ok(!dropped(c('Yes.', '\\checkmark~done.')))

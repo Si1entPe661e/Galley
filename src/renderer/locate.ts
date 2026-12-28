@@ -383,8 +383,8 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
       const said: Region[] = []
       for (const [i, from] of [0, ...drawn.map((m) => m.index + m[0].length)].entries()) {
         const part = code.slice(from, drawn[i]?.index)
-        // 摆放位置不印出来，不能拿去正文里找；源码位置仍按原长算。
-        const own = part.replace(/\\begin\s*\{[a-zA-Z]*figure\*?\}\s*\[[^\]]*\]/g, '')
+        // 放在哪里、多宽，不印出来，不能拿去正文里找
+        const own = part.replace(/\\begin\{[^{}]*\}(?:\[[^\]]*\]|\{[^{}]*\})*/g, '')
         if (!words(plainTex(own)).length) continue
         const hint = await ask(from, from + part.length)
         said.push(...(index.findTex(own, shots[0].page, true, false, hint) ?? few(index, own, shots[0].page, true, hint) ?? []).filter((r) => shots.some((p) => p.page === r.page)))
@@ -402,19 +402,19 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   const [from, to] = block(0, text.length)
   const piece = at.length > 0 && from <= 0 && to - from > text.trim().length
   const found = piece ? null : (repeatedRow(index, at, full, start, text) ?? byWords())
-  if (found && called(c)) {
-    // 自定义的排版命令，正文里找得到的往往只是标题或注，整块的范围由源码位置得出
-    const near = (r: Rect) => found.some((f) => Math.abs(f.page - r.page) < 2)
-    // 标签、文件名一类的参数也会在旁边的正文里碰巧找到，落在范围外的不要
-    const within = (page: number, l: Line) => at.some((r) => r.page === page && Math.min(l.y1, r.y + r.h) - Math.max(l.y0, r.y) > 0.3 * (l.y1 - l.y0) && l.x0 < r.x + r.w && l.x1 > r.x)
-    const own = found.map((f) => ({ ...f, lines: f.lines.filter((l) => within(f.page, l)) })).filter((f) => f.lines.length)
-    return [...(own.length ? own : found), ...rectsToRegions(at.filter(near))].sort((a, b) => a.page - b.page)
-  }
-  if (found) return snap(file, found).catch(() => found)
+  if (found && !called(c)) return snap(file, found).catch(() => found)
   const said = letters(signs(full.slice(start + from, start + to)))
   const fits = (by: Shift | null) => alike(said, letters(index.held(at.map((r) => shifted(r, by))).map((i) => index.words[i]).join('')))
   const by = printed && at.length ? await drift(index, full, start, start + text.length, near, (from, to) => source(from - start, to - start), fits) : null
   const moved = at.map((r) => shifted(r, by))
+  if (found) {
+    // 自定义的排版命令，正文里找得到的往往只是标题或注，整块的范围由源码位置得出
+    const near = (r: Rect) => found.some((f) => Math.abs(f.page - r.page) < 2)
+    // 标签、文件名一类的参数也会在旁边的正文里碰巧找到，落在范围外的不要
+    const within = (page: number, l: Line) => moved.some((r) => r.page === page && Math.min(l.y1, r.y + r.h) - Math.max(l.y0, r.y) > 0.3 * (l.y1 - l.y0) && l.x0 < r.x + r.w && l.x1 > r.x)
+    const own = found.map((f) => ({ ...f, lines: f.lines.filter((l) => within(f.page, l)) })).filter((f) => f.lines.length)
+    return [...(own.length ? own : found), ...rectsToRegions(moved.filter(near))].sort((a, b) => a.page - b.page)
+  }
   // 挪过去上下都没有字，不会在那里
   let rects = by && !index.held(moved.map((r) => ({ ...r, y: r.y - 0.02, h: r.h + 0.04 }))).length ? [] : onPage(moved)
   // 整条的公式连着编号，照源码位置取；说得太宽的，像写在命令的参数里的，和别的一样逐个字母地对

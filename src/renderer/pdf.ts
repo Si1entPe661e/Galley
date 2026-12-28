@@ -58,8 +58,8 @@ export interface Hint {
 interface Span {
   start: number
   end: number
-  /** 两截之间夹着的图表、页眉等，分别记下前一截的结束和下一截的开始。 */
-  gaps?: [number, number][]
+  /** 两截之间夹着图表、页眉等：前一截到哪里，下一截从哪里起。bare 不算两边对不上的词，它们夹在 needle 的第 after 个词后面。 */
+  gaps?: { end: number; start: number; bare?: { end: number; start: number; after: number } }[]
 }
 
 /** 估计页码时用几个词的词串。 */
@@ -277,30 +277,55 @@ export class TextIndex {
     const own = this.held(at)
     const here = top(everywhere(needle, own.map((i) => this.words[i]), least).map((m) => ({ ratio: m.ratio, start: own[m.start], end: own[m.end - 1] + 1, ids: own.slice(m.start, m.end) })))
     let hit = here?.m
-    // 打开的 PDF 可能差着几行，那几行里碰巧有一样的话，前后的文字却对不上：全文里再看一遍。差得远又不全像的、只有几个字母碰巧一样的，不是它
+    // 打开的 PDF 可能差着几行，那几行里碰巧有一样的话，前后的文字却对不上：全文里再看一遍。差得远又不全像的、只有几个字母碰巧一样的，不是它；全文只有那里写着的几个词串除外
     const spoken = needle.length > BESIDE || needle.some((w) => /\p{L}{3}/u.test(w))
-    const likely = (m: Spotted) => away(m) < 1 || (m.ratio >= SURE && (spoken || around(m) > 0.1))
+    const lone = this.lone(needle)
+    const likely = (m: Spotted) => away(m) < 1 || (m.ratio >= SURE && (spoken || around(m) > 0.1)) || lone.filter((i) => i >= m.start && i < m.end).length > 1
     if (!here || here.m.ratio < SURE || here.n < here.m.ratio + 0.12) {
       const rough = align(needle, this.words)?.ratio ?? 0
       const there = rough < least ? null : top(everywhere(needle, this.words, Math.max(least, rough - 0.15)).filter((m) => !at.length || likely(m)))
       if (there && there.n > (here?.n ?? 0) + 0.05) hit = there.m
     }
-    if (!hit?.ids) return hit ?? null
-    const { ids, ratio } = hit
-    // 跨页或换栏后仍对得上的词也要保留；夹在中间的文字不能再拿来对一次。
-    const gaps: [number, number][] = []
-    for (let k = 1; k < ids.length; k++) if (ids[k] - ids[k - 1] > 4) gaps.push([ids[k - 1] + 1, ids[k]])
-    if (gaps.length) {
-      let { start, end } = hit
-      // 两头孤零零的数字或字母也可能是页码、脚注号，得和原文的端点对得上。
-      if (gaps[0][0] === start + 1 && symbols(this.words[start]) && this.words[start] !== needle[0]) start = gaps[0][1]
-      if (gaps.at(-1)![1] === end - 1 && symbols(this.words[end - 1]) && this.words[end - 1] !== needle.at(-1)) end = gaps.at(-1)![0]
-      if (start < end) return { start, end, gaps }
+    return hit?.ids ? this.pieced(needle, hit.ids, hit.ratio) : (hit ?? null)
+  }
+
+  /** 在源码位置说的几行里认出了 ids 这些词：漏说的补回来，夹在中间的图表、页眉隔开。 */
+  private pieced(needle: string[], ids: number[], ratio: number): Span {
+    const [first, last] = [ids[0], ids.at(-1)!]
+    const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a) }, (_, i) => a + i)
+    /** needle 的各个词对着这一串里的第几个。 */
+    const paired = (list: number[]) => lcs(needle, list.map((i) => this.words[i]))
+    const pair = last - first >= ids.length + 3 ? paired(ids) : []
+    /** 对上的词里，这一串的第 k 个之前的最后一个和之后的头一个，各是 needle 的第几个。 */
+    const between = (pair: number[], k: number) => [pair.findLastIndex((j) => j >= 0 && j < k), pair.findIndex((j) => j >= k)]
+    // 漏说的几行字接得上原文，或者只是一条公式
+    const missed = (k: number) => {
+      const hole = range(ids[k - 1] + 1, ids[k])
+      const said = hole.map((i) => this.words[i])
+      if (hole.length < 4 || (this.page[ids[k - 1]] === this.page[ids[k]] && said.filter((w) => /\p{L}{3}|\p{Script=Han}/u.test(w)).length < 4)) return hole
+      const [a, b] = between(pair, k)
+      return lcs(needle.slice(a + 1, b < 0 ? undefined : b), said).filter((j) => j >= 0).length > said.length / 2 ? hole : []
     }
-    // 行末的词有时记在下一行名下，往外再看一点
-    const all = align(needle, this.words, Math.max(0, ids[0] - needle.length), Math.min(this.words.length, ids.at(-1)! + 1 + needle.length))
-    if (all && all.ratio > ratio - 0.02 && all.start <= ids.at(-1)! && all.end > ids[0] && all.end - all.start < 1.5 * needle.length + 12) return all
-    return hit
+    // 行末的词有时记在下一行名下，两头再往外看一点
+    const list = [...range(Math.max(0, first - needle.length), first), ...ids.flatMap((i, k) => [...(k ? missed(k) : []), i]), ...range(last + 1, Math.min(this.words.length, last + 1 + needle.length))]
+    const all = align(needle, list.map((i) => this.words[i]))
+    const own = all && all.ratio > ratio - 0.02 && list[all.start] <= last && list[all.end - 1] >= first && all.end - all.start < 1.5 * needle.length + 12 ? list.slice(all.start, all.end) : ids
+    const whole = { start: own[0], end: own.at(-1)! + 1 }
+    const parts = own.reduce<number[][]>((out, i, k) => (k && i - own[k - 1] <= 4 ? out.at(-1)!.push(k) : out.push([k]), out), [])
+    if (parts.length < 2) return whole
+    // 一个字也对不上的是页脚一类；孤零零的数字或字母也可能是页码、脚注号，得和原文的端点一样
+    const to = paired(own), met = new Set(to)
+    const kept = parts.filter((p, n) => p.some((k) => met.has(k)) && (p.length > 1 || !symbols(this.words[own[p[0]]]) || this.words[own[p[0]]] === (n ? needle.at(-1) : needle[0])))
+    if (!kept.length) return whole
+    return {
+      start: own[kept[0][0]],
+      end: own[kept.at(-1)!.at(-1)!] + 1,
+      gaps: kept.slice(1).map((p, n) => {
+        const [a, b] = between(to, p[0])
+        const [end, start] = [own[kept[n].at(-1)!] + 1, own[p[0]]]
+        return { end, start, ...(b === a + 1 && { bare: { end: own[to[a]] + 1, start: own[to[b]], after: a } }) }
+      })
+    }
   }
 
   /** 落在这几块地方里的词。 */
@@ -348,14 +373,16 @@ export class TextIndex {
 
   private rare: Map<string, number> | null = null
 
+  /** needle 里全文只出现一次的词串，各从第几个词起。 */
+  private lone(needle: string[]): number[] {
+    const rare = (this.rare ??= once(this.words, RUN))
+    return needle.map((_, i) => rare.get(needle.slice(i, i + RUN).join(' ')) ?? -1).filter((i) => i >= 0)
+  }
+
   /** 由只出现一次的词串估计在哪一页，不必逐词比对全文。 */
   guess(needle: string[]): number | undefined {
-    const rare = (this.rare ??= once(this.words, RUN))
     const votes = new Map<number, number>()
-    for (let i = 0; i + RUN <= needle.length; i++) {
-      const at = rare.get(needle.slice(i, i + RUN).join(' ')) ?? -1
-      if (at >= 0) votes.set(this.page[at], (votes.get(this.page[at]) ?? 0) + 1)
-    }
+    for (const at of this.lone(needle)) votes.set(this.page[at], (votes.get(this.page[at]) ?? 0) + 1)
     const [best] = [...votes].sort((a, b) => b[1] - a[1])
     return best?.[1] > 1 ? best[0] + 1 : undefined
   }
@@ -420,11 +447,6 @@ export class TextIndex {
     // 两头是公式或引文时认不全，把它们一并框进来
     const listed = whole && /^\s*(?:\\begin\s*\{[^{}]*\}(?:\[[^\]]*\])?\s*)*\\item\b/.test(tex)
     let [a, z] = [this.which(needle, hit.start, 1), this.which(needle, hit.end - 1, -1)]
-    // 中间隔着图表的，不能用整段文字往外对。只补两头紧挨着、逐词对得上的部分。
-    if (hit.gaps) {
-      while (a > 0 && this.words[hit.start - 1] === needle[a - 1]) a--, hit.start--
-      while (z >= 0 && z + 1 < needle.length && this.words[hit.end] === needle[z + 1]) z++, hit.end++
-    }
     /** 开头那个词外面套着的命令自己不印字。 */
     const opening = (s: string) => shown(s.replace(/(?:\\[a-zA-Z]+\*?\s*(?:\[[^\]]*\]\s*)?\{\s*)+$/, ''))
     const sized = (s: number, e: number) => {
@@ -457,14 +479,15 @@ export class TextIndex {
       z = needle.length - 1
     }
     const [lead, tail] = [tex.slice(0, w[a]?.s ?? 0), tex.slice(w[z]?.e ?? tex.length)]
-    const gaps = hit.gaps?.filter(([end, start]) => hit.start < end && start < hit.end) ?? []
-    const spans = [hit.start, ...gaps.map(([, start]) => start)]
+    // 隔开处两边对不上的词，原文那里有引文或公式才是它的
+    const gaps = (hit.gaps ?? []).map((g) => (g.bare && !/[\\$]/.test(tex.slice(w[g.bare.after].e, w[g.bare.after + 1].s)) ? g.bare : g)).filter((g) => hit.start < g.end && g.start < hit.end)
+    const spans = [hit.start, ...gaps.map((g) => g.start)]
     return [
       ...(before ? this.regions(before.start, before.end, needle, sized(0, a)[0], shown(tex.slice(w[a - 1].e, w[a].s))) : []),
       ...spans.flatMap((start, i) => {
         const first = !i && !before
         const last = i === gaps.length && !after
-        return this.regions(start, gaps[i]?.[0] ?? hit.end, needle, first ? opening(lead) : 0, last ? shown(tail) : 0, last && ENDED.test(tail), last && noted, first && listed, first && whole && /\\caption/.test(tex), first && footed(tex))
+        return this.regions(start, gaps[i]?.end ?? hit.end, needle, first ? opening(lead) : 0, last ? shown(tail) : 0, last && ENDED.test(tail), last && noted, first && listed, first && whole && /\\caption/.test(tex), first && footed(tex), gaps.length > 0)
       }),
       ...(after ? this.regions(after.start, after.end, needle, 0, sized(z + 1, w.length)[1], sized(z + 1, w.length)[2], noted) : [])
     ]
@@ -552,8 +575,8 @@ export class TextIndex {
     return at
   }
 
-  /** head、tail 是两头还有大约几个字没有认出来；stops 是到句末为止，noted 是末尾带着脚注的编号，listed 是开头带着项目的编号，titled 是带着图表的编号，foot 是脚注自己的文字，不带编号。 */
-  private regions(start: number, end: number, needle: string[], head = 0, tail = 0, stops = false, noted = false, listed = false, titled = false, foot = false): Region[] {
+  /** head、tail 是两头还有大约几个字没有认出来；stops 是到句末为止，noted 是末尾带着脚注的编号，listed 是开头带着项目的编号，titled 是带着图表的编号，foot 是脚注自己的文字，不带编号，split 是隔成几截的一截，断开处可能是公式。 */
+  private regions(start: number, end: number, needle: string[], head = 0, tail = 0, stops = false, noted = false, listed = false, titled = false, foot = false, split = false): Region[] {
     /** 对得上的词、全部的词、其中真正的词（不是公式里的字母）各有几个。 */
     type Row = Line & { odd: Line[]; hit: number; all: number; real: number }
     const blocks: { page: number; lines: Row[] }[] = []
@@ -655,7 +678,7 @@ export class TextIndex {
       i = j
     }
     // 跨页、跨栏时夹在中间的页码、页眉与图表文字不属于这段话
-    const sum = (b: (typeof blocks)[number], k: 'hit' | 'real') => b.lines.reduce((n, l) => n + l[k], 0)
+    const sum = (b: (typeof blocks)[number], k: 'hit' | 'all' | 'real') => b.lines.reduce((n, l) => n + l[k], 0)
     const ours = blocks.map((b) => sum(b, 'hit') >= 2 && sum(b, 'hit') / Math.max(sum(b, 'hit'), sum(b, 'real')) > 0.4)
     // 上下都是这段话、中间没有别的文字，是段落里的公式
     const inner = (b: (typeof blocks)[number], i: number) => {
@@ -664,7 +687,7 @@ export class TextIndex {
       const [up, down] = [blocks[p], blocks[n]]
       return up.page === b.page && down.page === b.page && up.lines[0].y0 < down.lines[0].y0 && b.lines.every((l) => l.y0 > up.lines[0].y0 - 0.01 && l.y1 < down.lines.at(-1)!.y1)
     }
-    const kept = blocks.filter((b, i) => blocks.length === 1 || ours[i] || inner(b, i))
+    const kept = blocks.filter((b, i) => blocks.length === 1 || ours[i] || inner(b, i) || (split && !sum(b, 'real') && sum(b, 'all') > 1))
     return (kept.length ? kept : blocks).map((b) => ({
       page: b.page + 1,
       lines: b.lines.map(({ x0, x1, y0, y1, odd }) => {

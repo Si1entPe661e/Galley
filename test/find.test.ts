@@ -417,11 +417,46 @@ test('换页或换栏时，图前图后的两截都在，夹着的图注不在',
   }
 })
 
+/** 一段话被一张满是字的图隔在两页上，前半两行，后半四行；fig 是图里的字。 */
+const split = (cited: boolean) => {
+  const head: Row[] = [['Although early attempts sought to adapt the formulation', 60, 684], [cited ? 'directly (Zhao et al., 2025; Yang' : 'directly,', 60, 700]]
+  const fig = Array.from({ length: 6 }, (_, i): Row => [`Curve ${i} shows how the loss of one more model falls when its size grows by a step`, 60, 60 + 16 * i])
+  const tail: Row[] = [[(cited ? 'et al., 2025), ' : '') + 'they were often limited by states', 60, 240], ['that nobody had defined, which made rough', 60, 256], ['approximations necessary, and the field has moved', 60, 272], ['towards other objectives since then.', 60, 288]]
+  const tex = `Although early attempts sought to adapt the formulation directly${cited ? '~\\cite{a,b}' : ''}, they were often limited by states that nobody had defined, which made rough approximations necessary, and the field has moved towards other objectives since then.`
+  const said = ([text, x, y]: Row, page: number): [number, number, number, number] => [page, x, y, 5 * text.length]
+  const rows = (page: number, list: Row[]) => list.map(([text, x, y]) => [page, x, y - 8, x + 5 * text.length])
+  return { pages: [head, [...fig, ...tail]], tex, at: [...head.map((r) => said(r, 1)), ...tail.map((r) => said(r, 2))], lines: [...rows(1, head), ...rows(2, tail)] }
+}
+
+test('被图隔成两半的一段，源码位置漏说了一行也不缺；隔开处的引文仍是这句话的', async () => {
+  const { pages, tex, at, lines } = split(true)
+  assert.deepEqual(await place(pages, tex, () => at, tex, 'x', 'old', 0, true), lines)
+  assert.deepEqual(await place(pages, tex, () => at.filter((_, i) => i !== 3), tex, 'x', 'old', 0, true), lines)
+})
+
+test('换页前的最后一行是公式，也是这段话的；页码不是', async () => {
+  const was = 'Under the same assumptions the band covers every effect with the probability\n\\[ P_{2} = 1 - a \\]\nwhere the critical value comes from the bootstrap that was described above in detail.'
+  const pages: Row[][] = [
+    [['Under the same assumptions the band covers every effect with the probability', 60, 660], ['P2 = 1 a', 250, 700], ['24', 300, 760]],
+    [...split(true).pages[1].slice(0, 6), ['where the critical value comes from the bootstrap that was described above in detail.', 60, 240]]
+  ]
+  const at = await place(pages, was, () => [[1, 60, 660, 380], [1, 250, 700, 40], [2, 60, 240, 420]], was)
+  assert.deepEqual(rowsOf(at), [[1, 652], [1, 692], [2, 232]])
+})
+
+test('打开的 PDF 差着几页，被图隔成两半的一段靠只有那里写着的词认出来', async () => {
+  const { pages, tex, lines } = split(false)
+  const later: Row[][] = [[['A later page speaks of other things entirely.', 60, 400]], [['The last page has nothing that matters to us.', 60, 400]]]
+  assert.deepEqual(await place([...pages, ...later], tex, () => [[4, 60, 400, 220]], tex, 'x', 'old', 0, true), lines)
+})
+
 test('插图的排版参数不在正文里找，短图注仍在图下', async () => {
-  const rows: Row[] = [['Figure 2: Sample.', 60, 200], ['At time t the sample is ready.', 60, 450]]
-  const was = '\\begin{figure*}[t]\n\\centering\n\\includegraphics{plot}\n\\caption{Sample.}\n\\end{figure*}'
-  const at = await place([rows], was, (from, to) => from <= 3 && to >= 3 ? [[1, 60, 88, 180, 100]] : [[1, 60, 200, 90]], was, 'x', 'old', 0, false, true)
-  assert.deepEqual(rowsOf(at).sort((a, b) => a[1] - b[1]), [[1, 80], [1, 192]])
+  const rows: Row[] = [['Figure 2: Sample.', 60, 200], ['At time t the sample is ready, and r 0 5 is the last of its labels.', 60, 450]]
+  for (const [env, setup] of [['figure*', '[t]'], ['wrapfigure', '[9]{r}{0.5\\textwidth}'], ['wrapfigure', '{r}{0.5\\textwidth}']]) {
+    const was = `\\begin{${env}}${setup}\n\\centering\n\\includegraphics{plot}\n\\caption{Sample.}\n\\end{${env}}`
+    const at = await place([rows], was, (from, to) => (from <= 3 && to >= 3 ? [[1, 60, 88, 180, 100]] : [[1, 60, 200, 90]]), was, 'x', 'old', 0, false, true)
+    assert.deepEqual(rowsOf(at).sort((a, b) => a[1] - b[1]), [[1, 80], [1, 192]], setup)
+  }
 })
 
 test('同一表里的几组数据完全一样，按源码顺序分辨', async () => {

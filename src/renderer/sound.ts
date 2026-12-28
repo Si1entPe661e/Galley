@@ -1,5 +1,6 @@
 import { type Passage, trimmed } from '../shared/trim'
 import { PLAIN, pictured } from '../shared/looks'
+import { plainTex, words } from '../shared/text'
 import type { Change } from '../shared/types'
 
 // 换到旧稿版面上之前的核对。只看源码作的判断，新版排好后再对一遍；对不上的记在这里，不再那样显示。
@@ -22,6 +23,19 @@ export function cutOf(c: Change): Passage[] | null {
 /** 新版上不只少了那几句，或者找不到它们：仍旧换整块。 */
 export const refute = (c: Change) => void cuts.set(keyOf(c), null)
 
+/** 第 at 个字符所在的括号里写着什么；外面没有括号的是全部。 */
+function within(s: string, at: number): string {
+  const edge = (from: number, step: 1 | -1, open: string, close: string) => {
+    let depth = 0
+    for (let i = from; s[i]; i += step)
+      if (s[i - 1] === '\\') continue
+      else if (s[i] === open) depth++
+      else if (s[i] === close && !depth--) return i
+    return step > 0 ? s.length : -1
+  }
+  return s.slice(edge(at - 1, -1, '}', '{') + 1, edge(at, 1, '{', '}'))
+}
+
 /** 只删不写：原文里拿掉一截，剩下的不印出一个字，比如括号和换行。 */
 export function dropped(c: Change): boolean {
   if (c.chosen < 0) return false
@@ -30,9 +44,8 @@ export function dropped(c: Change): boolean {
   if (c.file === PLAIN || now.length >= was.length) return false
   let n = 0
   while (now[n] === was[n] && n < now.length) n++
-  if (!was.endsWith(now.slice(n))) return false
-  // ctable 的表注后面紧跟表体的第一条横线。其余命令可能印出符号或整段文字。
-  return /^(?:[\s{}&]|\\\\)*$/.test(now.replace(/\}\s*\{\s*\\FL\b/g, ''))
+  // 剩下的命令可能印出符号，写在这一处括号外面的不算
+  return was.endsWith(now.slice(n)) && !words(plainTex(now)).length && /^(?:[\s{}&]|\\\\)*$/.test(within(now, n))
 }
 
 const fallen = new Set<string>()
