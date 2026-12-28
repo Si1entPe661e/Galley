@@ -444,11 +444,13 @@ function sidesOf(lines: Line[]): Map<number, [number, number]> {
 }
 
 const RELATION = /[=<>≤≥≈≃≅∼≡≠∈→↦⊂⊆+−∑∏∫]/
+/** 像单独成行的公式：写着正文那么大的数学字母。图表里也有这样的。 */
+const formal = (l: Line, left: number, body: number) => l.size > 0.88 * body && displayed(l, left) && l.bits.some((b) => b.math && letters(b.str))
 /** 正文里单独成行的公式：印在一栏正中，或者右边带着编号；紧挨着它的几行也是。图里零星的符号不算。 */
 function equations(lines: Line[], sides: Map<number, [number, number]>, body: number): Line[] {
   const out = new Set(lines.filter((l) => {
     const [left, right] = sides.get(l.column)!
-    return l.skip && l.size > 0.88 * body && displayed(l, left) && l.bits.some((b) => b.math && letters(b.str)) && RELATION.test(l.text) &&
+    return l.skip && formal(l, left, body) && RELATION.test(l.text) &&
       (Math.abs(l.x0 - left - (right - l.x1)) < 2 * l.size || (l.x1 > right - l.size && /\(\S{1,8}\)$/.test(l.text)))
   }))
   for (const l of out) for (const o of [l.above, l.under]) if (o?.skip && (o === l.under ? topOf(o) - footOf(l) : topOf(l) - footOf(o)) < 0.9 * body) out.add(o)
@@ -921,8 +923,10 @@ function asidesOf(lines: Line[][], sizes: [number, number][], captions: Block[],
   const runs: { own: Line[]; within: Box; sure: boolean }[] = []
 
   const feet = new Set<Line>()
-  for (const { lines: [head], left, right } of notes) {
-    const own = lines[head.page].filter((l) => l.column === head.column && l.base > head.base - 1 && !captions.some((b) => b.lines.includes(l)))
+  for (const { lines: note, left, right } of notes) {
+    const [head] = note
+    // 没认出两栏时，旁边那一栏的不是它的
+    const own = lines[head.page].filter((l) => l.column === head.column && l.base > head.base - 1 && lap(l, hull(note)) && !captions.some((b) => b.lines.includes(l)))
     for (const l of own) feet.add(l)
     runs.push({ own, within: { x0: left, y0: topOf(head), x1: right, y1: sizes[head.page][1] }, sure: true })
   }
@@ -946,6 +950,25 @@ function asidesOf(lines: Line[][], sizes: [number, number][], captions: Block[],
   /** 像正文那样靠边或者居中。 */
   const set = (l: Line) => inset(l) < 3.6 * l.size || Math.abs(inset(l) - span(l)[1] + l.x1) < l.size
 
+  /** 从图表往外数，隔开的几块。 */
+  const groups = (ls: Line[], apart = spare) => {
+    const out: Line[][] = []
+    ls.forEach((l, i) => (i && apart(ls[i - 1], l) <= clear ? out.at(-1)!.push(l) : out.push([l])))
+    return out
+  }
+  /** 可能是没认出来的公式：至多夹着一行别的字，其余的除了编号连成一块。表格和图里零散的符号不是这样。 */
+  const equation = (ls: Line[]) => {
+    const own = ls.filter((l) => !l.words || displayed(l, span(l)[0]))
+    const parts: string[] = []
+    let end = -Infinity
+    for (const b of own.flatMap((l) => l.bits).sort((p, q) => p.px - q.px)) {
+      if (b.px > end + 4 * body) parts.push('')
+      parts.push(parts.pop() + b.str.trim())
+      end = Math.max(end, b.px + b.pw)
+    }
+    return own.length > ls.length - 2 && own.some((l) => formal(l, span(l)[0], body)) && parts.filter((t) => !/^(\(\S{1,8}\))+$/.test(t)).length < 2
+  }
+
   legends.forEach((own, n) => {
     const [{ page, column }, tail, wide, { left, right }] = [own[0], own.at(-1)!, hull(own), captions[n]]
     const here = lines[page].filter((l) => (l.column === column || !l.column || !column) && !feet.has(l) && !own.includes(l))
@@ -960,7 +983,8 @@ function asidesOf(lines: Line[][], sizes: [number, number][], captions: Block[],
       const along = (l: Line) => l.page === next.page && l.column === next.column
       // 离图表的字都远的，是正文的公式或条目
       const far = (l: Line) => text(l) && all.every((o) => text(o) || spare(o, l) > clear || spare(l, o) > clear)
-      if (!all.some((l) => far(l) || (along(l) && spare(l, next) < 0.35 * body)) && (topOf(all[0]) - top > 4 * body || !all.every((l) => heads.has(l) || written(l)))) return push(all, 0, along(own[0]) ? topOf(next) : sizes[page][1])
+      const ends = groups(all)
+      if (![ends[0], ends.at(-1)!].some(equation) && !all.some((l) => far(l) || (along(l) && spare(l, next) < 0.35 * body)) && (topOf(all[0]) - top > 4 * body || !all.every((l) => heads.has(l) || written(l)))) return push(all, 0, along(own[0]) ? topOf(next) : sizes[page][1])
     }
 
     /** 正文只有几行时，一栏的边在哪里也量不准。 */
@@ -985,9 +1009,10 @@ function asidesOf(lines: Line[][], sizes: [number, number][], captions: Block[],
       const drawn = took.length > 0 || room > 5 * body
       /** 可能是正文的标题、条目或者很短的一段：字不比正文小多少，写着词。 */
       const maybe = (l: Line) => l.size >= 0.72 * body && l.gaps < 2 && (known ? l.words >= 1 && set(l) : l.words >= 1 || l.skip)
-      const from = took.findLastIndex((l) => !maybe(l)) + 1
-      // 最外面的几行和图表隔开，再过去又没有放图的地方；或者认不出两栏，它又不在图注的上下：分不清是谁的
-      const loner = took.some((l, i) => maybe(l) && ((!known && !lap(l, wide)) || (i >= from && room < 5 * body && apart(took[i - 1] ?? (way > 0 ? tail : own[0]), l) > clear)))
+      /** 最外面的一块，和图表隔开的。 */
+      const outer = groups([way > 0 ? tail : own[0], ...took], apart).slice(1).at(-1)
+      // 再过去又没有放图的地方；或者认不出两栏，它又不在图注的上下：分不清是谁的
+      const loner = (!known && took.some((l) => maybe(l) && !lap(l, wide))) || (room < 5 * body && !!outer && (outer.every(maybe) || equation(outer)))
       const sure = !loner && (!stop || heads.has(stop) || (beside && (stop.x0 < wide.x0 - stop.size || stop.x1 > wide.x1 + stop.size)) || (drawn
         // 图里也有整句的话，不像正文那样靠边或者居中
         ? room > clear && (loose.has(stop) ? inset(stop) < 0.5 * stop.size : stop.skip || set(stop))

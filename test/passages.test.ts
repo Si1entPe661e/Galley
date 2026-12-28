@@ -278,6 +278,35 @@ test('图表旁边很短的标题和条目不当成图里的字，留着', () =>
   assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 6), line('Quiet homes', 220, 190), ...plot(240), ...lines(330, 4), last]), ['Quiet homes', '0.5', 'Figure 1: Prices of the homes near the runway.'])
 })
 
+test('没认出来的公式挨着图表：不当成图表里的字，留着；图里零散的符号和表格照样绕开', () => {
+  const lines = (y: number, n: number) => Array.from({ length: n }, (_, i) => line(LONG, 100, y + 12 * i))
+  const last = line('the opening.', 100, 700)
+  const sign = (str: string, x: number, y: number, size = 10) => line(str, x, y, size, str === '∑' ? 'CMEX10' : 'CMMI10')
+  const forms: [string, (y: number) => Glyphs[]][] = [
+    ['大的运算符隔成几行', (y) => [sign('G', 273, y + 7, 7), line('min', 268, y, 10, 'CMR10'), sign('D', 292, y + 7, 7), line('max', 286, y, 10, 'CMR10'), ...row(306, y, ['V', 'CMMI10'], ['(', 'CMR10'], ['D, G', 'CMMI10'], [')', 'CMR10'])]],
+    ['编号在左边', (y) => [line('(7)', 100, y), ...formula(y).slice(0, -1)]],
+    ['靠左，没有编号', (y) => row(125, y, ['p', 'CMMI10'], [' = ', 'CMR10'], ['a', 'CMMI10'])],
+    ['没有等号', (y) => row(285, y, ['f', 'CMMI10'], ['(', 'CMR10'], ['x', 'CMMI10'], [')', 'CMR10'])]
+  ]
+  const figure = (y: number) => [line('before', 180, y, 7), line('after', 360, y, 7), line('Figure 1: Prices of the homes near the runway.', 150, y + 90, 9)]
+  const table = (y: number) => [line('Table 1: Homes near the runway.', 220, y, 9), line('Quiet', 240, y + 16, 9), line('412', 340, y + 16, 9)]
+  for (const [name, of] of forms) {
+    assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 6), ...of(182), ...figure(220), ...lines(330, 4), last]), [], `${name}，下面是图`)
+    assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 6), ...table(190), ...of(236), ...lines(258, 4), last]), [], `${name}，上面是表`)
+    // 一句隔着一页，在图下面接着写
+    assert.deepEqual(skipped('We study', 'the opening', lines(100, 6), [...of(100), ...figure(130), line(NEXT, 100, 240), ...lines(252, 5), last]), [], `${name}，在一页的开头`)
+  }
+  // 两栏认不出来时，左边一栏的公式和右边的脚注一样低
+  const note = [line('1', 320, 676, 6), line('The data are described in the appendix of this paper.', 326, 680, 8)]
+  assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 6), ...row(150, 690, ['p', 'CMMI10'], [' = ', 'CMR10'], ['a', 'CMMI10']), ...note], [...lines(100, 2), last]), note.map((it) => it.str))
+  // 图里的符号
+  const marks = [sign('t', 180, 190), sign('t', 380, 190), ...figure(220)]
+  assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 6), ...marks, ...lines(330, 4), last]), marks.map((it) => it.str))
+  // 表格的几行
+  const cells = [line('Table 1: Homes near the runway.', 220, 190, 9), ...['Quiet homes', 'Noisy homes', 'All homes'].flatMap((t, i) => [line(t, 220, 212 + 12 * i), sign('n', 300, 212 + 12 * i), line('412', 330, 212 + 12 * i)])]
+  assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 6), ...cells, ...lines(260, 4), last]), cells.map((it) => it.str))
+})
+
 test('字母隔开印的程序不译', () => {
   const texts = said(cut([line(LONG, 100, 100), line('the opening.', 100, 112), line('d e f t r a i n ( model , data ) :', 100, 140), line(LONG, 100, 170), line('the opening.', 100, 182)]))
   assert.deepEqual(texts.map((t) => t[1].slice(0, 8)), ['We study', 'We study'])
