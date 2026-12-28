@@ -21,6 +21,9 @@ test('只改排版的整行和插入的行没有可以框的文字', () => {
   assert.ok(defines(edit(tex`\author{Ann}`, tex`\author[id]{Ann}`)))
   assert.ok(!defines(edit(tex`\section{Data}\label{data}`, tex`\section{Sample}\label{sample}`)))
   assert.ok(!defines(edit(tex`\author{Ann}`, tex`\author{Mary}`)))
+  // 写着年月日的日期印在标题下面，在原处换；\today 印的是哪天，旧稿上找不到
+  assert.ok(!defines(edit(tex`\date{March 3, 2021}`, tex`\date{9 May 2022}`)) && !defines(edit(tex`\date{March 3, 2021}`, tex`\date{\today}`)))
+  assert.ok(defines(edit(tex`\date{\today}`, tex`\date{9 May 2022}`)))
 })
 
 test('给列表添一项看重新排的，原有一项里的几个字照常改', () => {
@@ -256,8 +259,9 @@ test('导言区里印在标题页上的字照常改，定义和设置仍是整�
 \newcommand{\motto}{Slow and steady}
 \pdfinfo{/Title (Rivers of the north)}
 \hypersetup{pdftitle={Rivers in short}}
+\date{March 3, 2021}
 \begin{document}\maketitle Text.\end{document}`)
-  for (const s of ['of the north', tex`\title[Short one]{Rivers of the north}`, 'Ann', 'Physics', 'nothing new', 'High Street', 'ann@hall.org']) assert.ok(!defines(at(s, 'changed')) && !relaid([at(s, 'changed')]), s)
+  for (const s of ['of the north', tex`\title[Short one]{Rivers of the north}`, 'Ann', 'Physics', 'nothing new', 'High Street', 'ann@hall.org', '2021', tex`\date{March 3, 2021}`]) assert.ok(!defines(at(s, 'changed')) && !relaid([at(s, 'changed')]), s)
   for (const s of ['Main claim', 'Slow and steady', '/Title (Rivers', 'Rivers in short', 'sample']) assert.ok(defines(at(s, 'changed')), s)
 })
 

@@ -1,5 +1,5 @@
 import { changesItems, focus, scopeOf } from './context'
-import { DEFINES, INDIRECT, LABEL, PAGE, cjk } from './tex'
+import { DATED, DEFINES, INDIRECT, LABEL, PAGE, cjk } from './tex'
 import { tablesIn } from './tables'
 import { ADDRESS, SETTING, uncommented } from './text'
 import type { Change } from './types'
@@ -62,14 +62,16 @@ export function defines(c: Change): boolean {
   if (scope) return scope.kind === 'layout' || scope.kind === 'label' || (scope.kind === 'input' && PAGE.test(lines[0] ?? ''))
   const next = c.candidates[Math.max(c.chosen, 0)] ?? ''
   if (idle(c.original) && idle(next)) return true
+  // 旧稿上印着日期的，在原处换；印的是 \today 一类，找不到它
+  const unseen = (s: string) => elsewhere(s) && !(DATED.test(s) && DATED.test(c.original))
   const author = (s: string) => s.replace(/\\author\s*(?:\[[^\]]*\])?\s*(?=\{)/g, '\\author')
   if (/\\author\b/.test(c.original) && author(c.original) === author(next) && c.original !== next) return true
   // 版面设置后面接着正文的，看改的是哪一行
   if ((DEFINES.test(c.original) && !PAGE.test(c.original)) || PAGE.test(lines[0] ?? '')) return true
-  if (lines.length && lines.every((l) => sets(l) || elsewhere(l) || DEFINES.test(l))) {
+  if (lines.length && lines.every((l) => sets(l) || unseen(l) || DEFINES.test(l))) {
     return !/\\begin\s*\{(?!document\})/.test(c.original) && (!complex(c.original) || /\\begin\s*\{document\}/.test(c.original))
   }
-  return elsewhere(c.original) && (!next.trim() || elsewhere(next))
+  return unseen(c.original) && (!next.trim() || unseen(next))
 }
 
 const PARTS = {

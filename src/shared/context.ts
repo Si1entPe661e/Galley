@@ -1,7 +1,7 @@
 import { FLOAT, floatMacros, placesIn } from './floats'
 import { FRAME, type Macros, expand, macrosOf } from './macros'
 import { TABLE, tableArgs, tableSpans } from './tables'
-import { DEFINES, INPUT, PAGE, PAGEBREAK, SETUP, code, ctable, group, inputFile, optionTitle, unverbed } from './tex'
+import { DATED, DEFINES, INPUT, PAGE, PAGEBREAK, SETUP, code, ctable, group, inputFile, optionTitle, unverbed } from './tex'
 import { applyEdits, plainTex, uncommented } from './text'
 import type { Change } from './types'
 
@@ -90,7 +90,7 @@ function blocks(s: string, frames: Macros) {
     } else if (SETUP.test(cmd) || SIZE.test(cmd) || PAGEBREAK.test(cmd) || cmd === '\\author' || cmd === '\\label') {
       const count = cmd === '\\author' || PAGEBREAK.test(cmd) ? 0 : /^\\(?:resizebox|setlength|setcounter|fontsize|markboth)/.test(cmd) ? 2 : cmd === '\\definecolor' ? 3 : 1
       const to = args(s, end, count)
-      if (to === end) continue
+      if (to === end || (cmd === '\\date' && DATED.test(s.slice(start, to)))) continue
       set(start, to)
       if (!SIZE.test(cmd)) blocks.push({ start, end: to, kind: cmd === '\\label' ? 'label' : 'layout' })
       if (cmd.startsWith('\\includegraphics')) blocks.push({ start, end: to, kind: 'float' })
@@ -108,17 +108,18 @@ const DEFINER = /^\\(?:(?:(?:re)?new|provide)[a-z]+|[egx]?def|let|(?:New|Renew|P
 const SAID = /\p{L}{2,}\s+\p{L}{2,}|\p{Script=Han}|[\p{L}\d]@\p{L}/u
 const said = (s: string) => SAID.test(s) && !s.includes('=')
 
-/** 导言区里会印在标题页上的参数：标题、作者，和其他命令里的一段话。定义和设置里的不印。 */
+/** 导言区里会印在标题页上的参数：标题、作者、日期，和其他命令里的一段话。定义和设置里的不印。 */
 function front(s: string): Range[] {
   const out: Range[] = []
   for (let at = s.indexOf('\\'); at >= 0; at = s.indexOf('\\', at)) {
     const [cmd] = /^\\(?:[a-zA-Z@]+\*?|[^]?)/.exec(s.slice(at, at + 80))!
     at += cmd.length
-    const sets = DEFINER.test(cmd) || DEFINES.test(cmd) || PAGE.test(cmd) || SETUP.test(cmd) || /^\\(?:pdf|[a-zA-Z]*name$)/.test(cmd)
+    const dated = cmd === '\\date' && DATED.test(cmd + s.slice(at, group(s, at)?.end ?? at))
+    const sets = !dated && (DEFINER.test(cmd) || DEFINES.test(cmd) || PAGE.test(cmd) || SETUP.test(cmd) || /^\\(?:pdf|[a-zA-Z]*name$)/.test(cmd))
     // 定义的名字和参数的写法：\def\name#1、\newcommand\name[1]
     if (DEFINER.test(cmd)) at += /^(?:\s*\\[a-zA-Z@]+)?[^\\{[]*/.exec(s.slice(at))![0].length
     for (let g; (g = group(s, at, '[]') ?? group(s, at)); at = g.end)
-      if (!sets && s[g.start] === '{' && (/^\\(?:title|author|affil\w*)$/.test(cmd) || said(plainTex(s.slice(g.start, g.end))))) out.push(g)
+      if (!sets && s[g.start] === '{' && (/^\\(?:title|author|affil\w*|date)$/.test(cmd) || said(plainTex(s.slice(g.start, g.end))))) out.push(g)
   }
   return out
 }
