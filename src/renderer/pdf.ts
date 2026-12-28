@@ -5,7 +5,7 @@ import { type Box, both, divided, joined, numbered, owned } from './boxes'
 import { pdfjsLib } from './pdfjs'
 import { type Glyph, type Sign, type Spelt, chain, fit, glyphs, hangs, large, signs, spelt } from './printed'
 import { TextLayerBuilder } from 'pdfjs-dist/web/pdf_viewer.mjs'
-import { type Advance, type Page, type Sheet, centre, itemOf, pivot, sideways, sliceOf, viewport } from './turned'
+import { type Advance, type Page, type Sheet, type Start, centre, itemOf, pivot, sideways, sliceOf, viewport, written } from './turned'
 
 export { TextLayerBuilder }
 
@@ -1175,52 +1175,59 @@ export async function pageOf(file: PdfFile, n: number, drawn = false): Promise<P
   if (!drawn && !askew && items.length === level.length) return { items }
   const pages = sheets.get(file) ?? new Map<number, Promise<Sheet>>()
   sheets.set(file, pages)
-  const p = pages.get(n) ?? file.doc.getPage(n).then((page) => artwork(page, n))
+  const p = pages.get(n) ?? Promise.all([file.doc.getPage(n), file.doc.getMetadata()]).then(([page, { info }]) => artwork(page, n, items, /dvipdfmx/.test((info as any).Producer)))
   pages.set(n, p)
   p.catch(() => pages.delete(n))
   return { items, sheet: await p }
 }
 
-async function artwork(page: PDFPageProxy, n: number): Promise<Sheet> {
+async function artwork(page: PDFPageProxy, n: number, items: Item[], dvi: boolean): Promise<Sheet> {
   const { OPS, Util } = pdfjsLib as any
   const { fnArray, argsArray } = await page.getOperatorList()
   const { width, height, transform } = page.getViewport({ scale: 1 })
   // 从没有转过的纸的左上角往下量
   const [left, , , top] = page.view
-  const unturned = (m: number[]): number[] => Util.transform(m, [1, 0, 0, -1, left, top])
+  const view: number[] = Util.transform(transform, [1, 0, 0, -1, left, top])
   const turns: number[][] = []
-  const out: Rect[] = []
+  const starts: Start[] = []
+  const pictures: Sheet['pictures'] = []
   const put = (m: number[], [x0, y0, x1, y1]: number[]) => {
     const p = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => [(m[0] * x + m[2] * y + m[4]) / width, (m[1] * x + m[3] * y + m[5]) / height])
     const [xs, ys] = [p.map((q) => q[0]), p.map((q) => q[1])]
-    out.push({ page: n, x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) })
+    pictures.push({ turn, page: n, x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) })
   }
-  let m = transform as number[]
-  const saved: number[][] = []
+  let [m, turn] = [transform as number[], view]
+  let line: number[] = []
+  const saved: [number[], number[]][] = []
   let depth = 0
   fnArray.forEach((fn: number, i: number) => {
     const args = argsArray[i]
-    if (fn === OPS.save) saved.push(m)
-    else if (fn === OPS.restore) m = saved.pop() ?? m
+    if (fn === OPS.save) saved.push([m, turn])
+    else if (fn === OPS.restore) [m, turn] = saved.pop() ?? [m, turn]
     else if (fn === OPS.transform) {
-      const turn = !depth && pivot(transform, m, args)
-      if (turn) turns.push(unturned(turn))
+      // dvipdfmx 把转动和转轴写成一个变换；光倒过来的，是 pgf 倒两次，好把原点移回去
+      const next = !depth && !(dvi && !args[4] && !args[5]) && pivot(turn, m, args)
+      if (next) turns.push((turn = next))
       m = Util.transform(m, args)
+    } else if (fn === OPS.beginText || fn === OPS.setTextMatrix || fn === OPS.moveText || fn === OPS.setLeadingMoveText) {
+      line = fn === OPS.setTextMatrix ? args[0] : fn === OPS.beginText ? [1, 0, 0, 1, 0, 0] : Util.transform(line, [1, 0, 0, 1, ...args])
+      const [dx, dy, , , x, y] = Util.transform(m, line)
+      starts.push({ x, y, dx, dy, turn })
     }
     // 带透明度的图，外框记在这里
     else if (fn === OPS.beginGroup) {
       const { matrix, bbox } = args[0]
       if (!depth && bbox) put(matrix ? Util.transform(m, matrix) : m, bbox)
     } else if (fn === OPS.paintFormXObjectBegin) {
-      saved.push(m)
+      saved.push([m, turn])
       if (args[0]) m = Util.transform(m, args[0])
       if (!depth++ && args[1]) put(m, args[1])
     } else if (fn === OPS.paintFormXObjectEnd) {
       depth--
-      m = saved.pop() ?? m
+      ;[m, turn] = saved.pop() ?? [m, turn]
     } else if (!depth && (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject || fn === OPS.paintImageMaskXObject)) put(m, [0, 0, 1, 1])
   })
-  return { size: [width, height], view: unturned(transform), turns, pictures: out }
+  return { size: [width, height], view, turns, own: written(items, starts, [width, height], view), pictures }
 }
 
 /** 一行字从 l.x1 到 x1 这一截和上一行之间，墨最少的地方。 */

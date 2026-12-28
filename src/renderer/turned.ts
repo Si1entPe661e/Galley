@@ -63,20 +63,50 @@ export const sideways = (rs: Region[]) => rs.some((r) => r.lines.some((l) => l.t
 
 type Matrix = number[]
 
-/** TeX 先把原点移到旋转中心，再转动。SyncTeX 已经算过缩放，只补绕这个点的旋转。只认直角：斜着的水印盖着整页的字，会被当成是它们转过。 */
-export function pivot(view: Matrix, before: Matrix, op: Matrix): Matrix | null {
-  const [a, b, c, d, x, y] = op
-  if (x || y || a > 0.001 || Math.abs(a * b) > 0.001 || Math.abs(a - d) + Math.abs(b + c) + Math.abs(a * a + b * b - 1) > 0.001) return null
+/** 画到这里又转了一次，纸上的位置改到哪里：turn 是转之前的。SyncTeX 已经算过缩放，只补旋转。只认直角：斜着的水印盖着整页的字，会被当成是它们转过。 */
+export function pivot(turn: Matrix, before: Matrix, op: Matrix): Matrix | null {
+  const [a, b, c, d] = op
+  if (a > 0.001 || Math.abs(a * b) > 0.001 || Math.abs(a - d) + Math.abs(b + c) + Math.abs(a * a + b * b - 1) > 0.001) return null
   const { transform, inverseTransform } = pdfjsLib.Util
-  return transform(transform(before, op), transform(inverseTransform(before), view))
+  return transform(transform(before, op), transform(inverseTransform(before), turn))
 }
 
-/** 几个变换都从没有转过的纸的左上角换到页面上：view 是整页的，turns 是局部转过的。 */
+/** 一行字从哪里写起，朝哪边，当时是哪个变换。 */
+export interface Start {
+  x: number
+  y: number
+  dx: number
+  dy: number
+  turn: Matrix
+}
+
+/** 几个变换都从没有转过的纸的左上角换到页面上：view 是整页的，turns 是局部转过的，own 是每段字各自的。 */
 export interface Sheet {
   size: Size
   view: Matrix
   turns: Matrix[]
-  pictures: Rect[]
+  own: Matrix[]
+  pictures: (Rect & { turn: Matrix })[]
+}
+
+/** 每段字是在哪个变换下写的：看同一条基线上、朝同一边、在它前面最近的起点。 */
+export function written(items: Item[], starts: Start[], [w, h]: Size, view: Matrix): Matrix[] {
+  if (starts.every((s) => s.turn === view)) return items.map(() => view)
+  return items.map((it) => {
+    const [x, y] = centre(it, 0)
+    const { dx, dy, size } = it.advance ?? { dx: 1, dy: 0, size: it.h * h }
+    const length = Math.hypot(dx * w, dy * h) || 1
+    const [u, v] = [(dx * w) / length, (dy * h) / length]
+    let [turn, near] = [view, Infinity]
+    for (const s of starts) {
+      const [p, q] = [x * w - s.x, y * h - s.y]
+      const along = p * u + q * v
+      if (along < -1 || along >= near || Math.abs(p * v - q * u) > size / 2 || s.dx * u + s.dy * v < 0.99 * Math.hypot(s.dx, s.dy)) continue
+      turn = s.turn
+      near = along
+    }
+    return turn
+  })
 }
 
 function project(r: Rect, [pw, ph]: Size, [w, h]: Size, matrix: Matrix): Rect {
@@ -88,20 +118,19 @@ function project(r: Rect, [pw, ph]: Size, [w, h]: Size, matrix: Matrix): Rect {
 
 export type Page = { sheet?: Sheet; items: Item[] }
 
-/** 同一页上的页眉、正文和浮动体可能转角不同，只认实际压在字或图上的变换。 */
-function score(r: Rect, m: Matrix, page: Page) {
-  const { pictures, size: [w, h] } = page.sheet!
-  if (pictures.some((p) => Math.abs(p.x - r.x) * w < 3 && Math.abs(p.y + p.h - r.y - r.h) * h < 3)) return 2
-  return Number(page.items.some((it) => {
-    if (!it.str.trim()) return false
-    const [dx, dy] = it.advance ? [it.advance.dx * w, it.advance.dy * h] : [1, 0]
-    if (dx * m[0] + dy * m[1] < 0.99 * Math.hypot(dx, dy) * Math.hypot(m[0], m[1])) return false
-    return Math.min(it.x + it.w, r.x + r.w) - Math.max(it.x, r.x) > 0.4 * Math.min(it.w, r.w) && Math.min(it.y + it.h, r.y + r.h) - Math.max(it.y, r.y) > 0.4 * Math.min(it.h, r.h)
+/** 两块重叠的宽和高。 */
+const common = (a: Omit<Rect, 'page'>, b: Rect): Size => [Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)]
+
+/** 同一页上的页眉、正文和浮动体可能转角不同，换过去以后要压着在这个变换下画的字或图。斜着的水印压着整页，不算。 */
+function score(r: Rect, m: Matrix, { items, sheet }: Page) {
+  const { own, pictures, size: [w, h] } = sheet!
+  if (pictures.some((p) => p.turn === m && Math.abs(p.x - r.x) * w < 3 && Math.abs(p.y + p.h - r.y - r.h) * h < 3)) return 2
+  return Number(items.some((it, i) => {
+    if (own[i] !== m || !it.str.trim() || facing(it) < 0) return false
+    const [x, y] = common(it, r)
+    return x > 0.4 * Math.min(it.w, r.w) && y > 0.4 * Math.min(it.h, r.h)
   }))
 }
-
-/** 是哪个变换；分不出来的，算没有局部转过。 */
-const under = (page: Page, { view, turns }: Sheet, at: (m: Matrix) => Rect) => [view, ...turns].map((m) => ({ m, n: score(at(m), m, page) })).reduce((a, b) => (b.n > a.n ? b : a)).m
 
 export function projected(page: Page, size: Size, actual: Size, r: Rect): Rect {
   if (!page.sheet) {
@@ -109,16 +138,35 @@ export function projected(page: Page, size: Size, actual: Size, r: Rect): Rect {
     if (w === size[0] && h === size[1]) return r
     return { page: r.page, x: r.x * size[0] / w, w: r.w * size[0] / w, y: r.y * size[1] / h, h: r.h * size[1] / h }
   }
-  const at = (m: Matrix) => project(r, size, page.sheet!.size, m)
-  return at(under(page, page.sheet, at))
+  const { view, turns, size: paper } = page.sheet
+  // 分不出来的，算没有局部转过
+  return [view, ...turns]
+    .map((m) => {
+      const at = project(r, size, paper, m)
+      return { at, n: score(at, m, page) }
+    })
+    .reduce((a, b) => (b.n > a.n ? b : a)).at
+}
+
+/** 这一块盖住的字大多是在哪个变换下写的；没有字的，看图。 */
+function under({ items, sheet }: Page, r: Rect): Matrix {
+  const { own, pictures, view } = sheet!
+  const n = new Map<Matrix, number>()
+  items.forEach((it, i) => {
+    const [x, y] = common(it, r)
+    if (x > 0 && y > 0) n.set(own[i], (n.get(own[i]) ?? 0) + (it.str.trim().length * x * y) / (it.w * it.h))
+  })
+  const [x, y] = [r.x + r.w / 2, r.y + r.h / 2]
+  return [...n].filter(([, k]) => k).sort((a, b) => b[1] - a[1])[0]?.[0] ?? pictures.find((p) => x > p.x && x < p.x + p.w && y > p.y && y < p.y + p.h)?.turn ?? view
 }
 
 /** 反查源码时也要绕同一个中心转回去。批注的框本身仍用屏幕坐标；没有转过的，有框就够了。 */
 export function sourcePoint(page: Page, r: Rect): [number, number] | undefined {
   if (!page.sheet) return
   const { size: [w, h], view } = page.sheet
-  const m = under(page, page.sheet, () => r)
-  if (m[0] === 1) return
+  const m = under(page, r)
+  // 横页里的字转过来又转回去，方向没有变，位置变了
+  if (m === view && view[0] === 1) return
   // 取靠近行首的一点，行首在哪边要转回去才知道。
   const box = [Infinity, Infinity, -Infinity, -Infinity]
   pdfjsLib.Util.axialAlignedBoundingBox([r.x * w, r.y * h, (r.x + r.w) * w, (r.y + r.h) * h], pdfjsLib.Util.inverseTransform(m), box)

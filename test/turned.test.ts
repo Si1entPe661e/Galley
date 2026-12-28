@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+import { pathToFileURL } from 'node:url'
+import { compile, pdfToSource } from '../src/main/tex'
 
 // 只用到找字的部分；同一个文件里的 PDF 查看器载入时要问浏览器，给它一个什么都答应的空壳
 const shell: any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => '' : shell), apply: () => shell })
@@ -7,6 +12,8 @@ const shell: any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPr
 const shellWindow: any = { api: {} }
 Object.assign(globalThis, { Worker: class {}, scheduler: { postTask: async (f: () => void) => f() }, document: shell, window: new Proxy(shellWindow, { get: (t, k) => t[k] ?? shell }) })
 const { TextIndex, pageOf, regionsToRects } = await import('../src/renderer/pdf')
+const { projected, sourcePoint } = await import('../src/renderer/turned')
+const { OPS } = (await import('../src/renderer/pdfjs')).pdfjsLib
 const { locateChange } = await import('../src/renderer/locate')
 const { marked } = await import('../src/renderer/marks')
 const { stickAt, followed } = await import('../src/renderer/sticky')
@@ -17,8 +24,12 @@ const build = (transform: number[], items: ReturnType<typeof item>[], rotation =
   const page = { view: [20, 30, 620, 830], rotate: rotation, getViewport: () => ({ transform, rotation }), getTextContent: async () => ({ items }) }
   return TextIndex.build({ getPage: async () => page } as any, [rotation % 180 ? [800, 600] : [600, 800]])
 }
+/** 一页上的绘图指令。 */
+const drawn = (...ops: [keyof typeof OPS, ...any][]) => async () => ({ fnArray: ops.map(([k]) => OPS[k]), argsArray: ops.map(([, ...args]) => args) })
 /** 没有画图、也没有局部转过的一页。 */
-const bare = async () => ({ fnArray: [], argsArray: [] })
+const bare = drawn()
+/** 用哪个程序排的。 */
+const by = (Producer: string) => async () => ({ info: { Producer } })
 const points = (r: { x: number; y: number; w: number; h: number }, w = 600, h = 800) => [r.x * w, r.y * h, r.w * w, r.h * h].map((n) => Math.round(n * 10) / 10)
 
 test('横页按裁切后的视口找字，页面和文字的转角相消', async () => {
@@ -61,7 +72,7 @@ test('同一份文档中按命中的那页换算源码位置，横页上的数�
     { rotate: 0, view: [0, 0, 600, 800], getViewport: () => ({ transform: [1, 0, 0, -1, 0, 800] }), getTextContent: async () => ({ items: [] }) },
     { rotate: 90, view: [20, 30, 620, 830], getViewport: () => ({ transform: [0, 1, 1, 0, -30, -20], width: 800, height: 600 }), getTextContent: async () => ({ items: [item('42', [0, 10, -10, 0, 120, 130], 10)] }), getOperatorList: bare }
   ]
-  const doc = { getPage: async (n: number) => pages[n - 1] }
+  const doc = { getPage: async (n: number) => pages[n - 1], getMetadata: by('pdfTeX') }
   const file = { doc, sizes: [[600, 800], [800, 600]] as [number, number][], index: TextIndex.build(doc as any, [[600, 800], [800, 600]]) }
   shellWindow.api = {
     sourceRects: async (_d: string, _v: string, _f: string, _a: number, _b: number, [w, h]: number[]) => [{ page: 2, x: 92.4 / w, y: 690 / h, w: 10 / w, h: 10 / h }],
@@ -75,24 +86,22 @@ test('同一份文档中按命中的那页换算源码位置，横页上的数�
 })
 
 test('只转动浮动体，页眉照旧，图中的纵轴不当成转过的正文', async () => {
-  const { OPS } = (await import('../src/renderer/pdfjs')).pdfjsLib
   const page = {
     view: [0, 0, 600, 800],
     getViewport: () => ({ transform: [1, 0, 0, -1, 0, 800], width: 600, height: 800 }),
-    getOperatorList: async () => ({
-      fnArray: [OPS.save, OPS.transform, OPS.transform, OPS.transform, OPS.restore, OPS.paintFormXObjectBegin, OPS.paintFormXObjectEnd],
-      argsArray: [[], [1, 0, 0, 1, 200, 100], [0, 1, -1, 0, 0, 0], [1, 0, 0, 1, -200, -100], [], [null, [300, 300, 500, 550]], []]
-    }),
+    getOperatorList: drawn(
+      ['save'], ['transform', 1, 0, 0, 1, 200, 100], ['transform', 0, 1, -1, 0, 0, 0], ['transform', 1, 0, 0, 1, -200, -100], ['beginText'], ['moveText', 300, 100], ['restore'],
+      ['paintFormXObjectBegin', null, [300, 300, 500, 550]], ['beginText'], ['setTextMatrix', [0, 1, -1, 0, 310, 340]], ['paintFormXObjectEnd']
+    ),
     getTextContent: async () => ({ items: [
       item('Header', [10, 0, 0, 10, 100, 750]),
       item('Axis', [0, 10, -10, 0, 310, 340]),
       item('Value', [0, 10, -10, 0, 200, 200])
     ] })
   }
-  const doc = { getPage: async () => page } as any
+  const doc = { getPage: async () => page, getMetadata: by('pdfTeX') } as any
   const it = await TextIndex.build(doc, [[600, 800]])
   const own = await pageOf({ doc, index: Promise.resolve(it) } as any, 1)
-  const { projected, sourcePoint } = await import('../src/renderer/turned')
   const head = { page: 1, x: 100 / 600, y: 42 / 800, w: 60 / 600, h: 10 / 800 }
   const cell = { page: 1, x: 300 / 600, y: 692 / 800, w: 60 / 600, h: 10 / 800 }
   const [a, b] = [head, cell].map((r) => projected(own, [600, 800], [600, 800], r))
@@ -165,7 +174,7 @@ test('竖着的一行长了许多，让地方会切开旁边那一行的，不�
 })
 
 const locate = async (page: any, original: string, rects: any[]) => {
-  const doc = { getPage: async () => page }
+  const doc = { getPage: async () => page, getMetadata: by('pdfTeX') }
   const sizes: [number, number][] = [[600, 800]]
   const file = { doc, sizes, index: TextIndex.build(doc as any, sizes) }
   shellWindow.api = { sourceRects: async () => rects, readSource: async () => original }
@@ -175,15 +184,11 @@ const locate = async (page: any, original: string, rects: any[]) => {
 }
 
 test('转过的图片没有题注，仍按绘图指令里的转轴取整张图', async () => {
-  const { OPS } = (await import('../src/renderer/pdfjs')).pdfjsLib
   const page = {
     view: [0, 0, 600, 800],
     getViewport: () => ({ transform: [1, 0, 0, -1, 0, 800], width: 600, height: 800 }),
     getTextContent: async () => ({ items: [] }),
-    getOperatorList: async () => ({
-      fnArray: [OPS.transform, OPS.transform, OPS.transform, OPS.paintImageXObject],
-      argsArray: [[1, 0, 0, 1, 200, 100], [0, 1, -1, 0, 0, 0], [240, 0, 0, 80, 0, 0], []]
-    })
+    getOperatorList: drawn(['transform', 1, 0, 0, 1, 200, 100], ['transform', 0, 1, -1, 0, 0, 0], ['transform', 240, 0, 0, 80, 0, 0], ['paintImageXObject'])
   }
   for (const code of ['\\rotatebox{90}{\\includegraphics{chart}}', '\\begin{sidewaysfigure}\\includegraphics{chart}\\end{sidewaysfigure}', '\\begin{landscape}\\includegraphics{chart}\\end{landscape}']) {
     const [r] = await locate(page, code, [{ page: 1, x: 200 / 600, y: 620 / 800, w: 240 / 600, h: 80 / 800 }])
@@ -266,4 +271,135 @@ test('斜着的水印不进它压着的那几行', async () => {
   assert.deepEqual(rs, (await bare.index).findTex(FIRST.join(' ')))
   assert.ok(!index.inside(rs[0]).some((i) => index.words[i] === 'draft'))
   assert.doesNotMatch(index.textIn(regionsToRects(rs)[1]), /[DRAFT]{2}/)
+})
+
+/** 只有一页的一份，和这一页上转过的地方。 */
+const single = async (page: any, size: [number, number], producer: string) => {
+  const doc = { getPage: async () => ({ rotate: 0, ...page }), getMetadata: by(producer) } as any
+  const index = await TextIndex.build(doc, [size])
+  return { index, own: await pageOf({ doc, index: Promise.resolve(index) } as any, 1) }
+}
+const round = (p?: number[]) => p?.map(Math.round)
+
+test('横过来的一页，转角和 /Rotate 相消，位置仍要换回去；水印和页码不改它', async () => {
+  // pdflscape：整页 /Rotate 90，正文绕 (100, 100) 转 90 度，看上去是正的
+  const { index, own } = await single({
+    rotate: 90,
+    view: [0, 0, 600, 800],
+    getViewport: () => ({ transform: [0, 1, 1, 0, 0, 0], width: 800, height: 600 }),
+    getOperatorList: drawn(
+      ['beginText'], ['moveText', 300, 40],
+      ['save'], ['transform', 0.7, 0.7, -0.7, 0.7, 100, 100], ['beginText'], ['moveText', 0, 0], ['restore'],
+      ['save'], ['transform', 1, 0, 0, 1, 100, 100], ['transform', 0, 1, -1, 0, 0, 0], ['transform', 1, 0, 0, 1, -100, -100], ['beginText'], ['moveText', 120, 60], ['restore']
+    ),
+    getTextContent: async () => ({ items: [item('7', [10, 0, 0, 10, 300, 40], 5), item('DRAFT', [70, 70, -70, 70, 100, 100], 300), item('Total 10', [0, 10, -10, 0, 140, 120], 60)] })
+  }, [800, 600], 'pdfTeX')
+  const cell = regionsToRects(index.find(['total', '10'])!)[0]
+  assert.deepEqual(points(cell, 800, 600), [120, 132.4, 60, 10])
+  // 纸上没有转过时，这一行从 (120, 60) 写起
+  assert.deepEqual(round(sourcePoint(own, cell)), [150, 737])
+  assert.deepEqual(points(projected(own, [800, 600], [800, 600], { page: 1, x: 120 / 800, y: 732.4 / 600, w: 60 / 800, h: 10 / 600 }), 800, 600), points(cell, 800, 600))
+  // 页码没有跟着正文转
+  assert.deepEqual(round(sourcePoint(own, regionsToRects(index.find(['7'])!)[0])), [303, 757])
+})
+
+test('一页上几处各转各的，转过的里面还有转的，都绕自己的中心换算', async () => {
+  const label = (x: number, y: number): Parameters<typeof drawn> => [['save'], ['transform', 1, 0, 0, 1, x, y], ['transform', 0, 1, -1, 0, 0, 0], ['transform', 1, 0, 0, 1, -x, -y], ['beginText'], ['moveText', x, y], ['restore']]
+  const { index, own } = await single({
+    view: [0, 0, 600, 800],
+    getViewport: () => ({ transform: [1, 0, 0, -1, 0, 800], width: 600, height: 800 }),
+    getOperatorList: drawn(...label(100, 500), ...label(200, 500), ['transform', 1, 0, 0, 1, 300, 100], ['transform', 0, 1, -1, 0, 0, 0], ['transform', 1, 0, 0, 1, -300, -100], ...label(340, 80)),
+    getTextContent: async () => ({ items: [item('Apples', [0, 10, -10, 0, 100, 500]), item('Cherries', [0, 10, -10, 0, 200, 500]), item('Inner', [-10, 0, 0, -10, 320, 140])] })
+  }, [600, 800], 'pdfTeX')
+  const at = (w: string) => round(sourcePoint(own, regionsToRects(index.find([w])!)[0]))
+  assert.deepEqual([at('apples'), at('cherries'), at('inner')], [[130, 297], [230, 297], [370, 717]])
+})
+
+test('XeLaTeX 把转动和中心写成一个变换；pgf 倒两次只是移回原点，不算转过', async () => {
+  const { index, own } = await single({
+    view: [0, 0, 600, 800],
+    getViewport: () => ({ transform: [1, 0, 0, -1, 0, 800], width: 600, height: 800 }),
+    getOperatorList: drawn(
+      ['save'], ['transform', 0, 1, -1, 0, 300, -100], ['beginText'], ['moveText', 200, 100], ['restore'],
+      ['save'], ['transform', 1, 0, 0, 1, 150, 400], ['transform', -1, 0, 0, -1, 0, 0], ['transform', 1, 0, 0, 1, 150, 400], ['transform', -1, 0, 0, -1, 0, 0], ['transform', 0, 1, -1, 0, 550, 250], ['beginText'], ['moveText', 150, 400], ['restore']
+    ),
+    getTextContent: async () => ({ items: [item('Cell', [0, 10, -10, 0, 200, 100]), item('Axis', [0, 10, -10, 0, 150, 400])] })
+  }, [600, 800], 'xdvipdfmx (20260317)')
+  const at = (w: string) => round(sourcePoint(own, regionsToRects(index.find([w])!)[0]))
+  assert.deepEqual([at('cell'), at('axis')], [[230, 697], [180, 397]])
+})
+
+const SHEETS = String.raw`\documentclass{article}
+\usepackage{graphicx,rotating,pdflscape}
+\begin{document}
+A short paragraph comes first.
+
+\begin{tabular}{lll}
+Kind &
+\rotatebox{90}{Apples} &
+\rotatebox{90}{Cherries} \\
+Upright & 10 & 12 \\
+\end{tabular}
+
+\begin{sidewaystable}
+\begin{tabular}{lll}
+Fruit &
+\rotatebox{90}{Lemons} &
+\rotatebox{90}{Melons} \\
+Sideways & 31 & 32 \\
+\end{tabular}
+\end{sidewaystable}
+
+\begin{landscape}
+The spring table is on the wide page.
+
+\begin{tabular}{lll}
+Owls & 4 & 5 \\
+Total & 10 & 12 \\
+\end{tabular}
+
+The autumn table is on the same page.
+
+\begin{tabular}{lll}
+Mice & 6 & 7 \\
+Total & 10 & 12 \\
+\end{tabular}
+\end{landscape}
+\end{document}
+`
+
+test('横页、侧排的表格和竖着的标签，在哪个字上写批注就问到源码的哪一行', { timeout: 120000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zhupi-'))
+  const pdfjs = await import(pathToFileURL(resolve('node_modules/pdfjs-dist/legacy/build/pdf.mjs')).href)
+  try {
+    for (const engine of ['pdflatex', 'xelatex'] as const) {
+      const key = `test-turned-${engine}-${process.pid}`
+      const made = await compile(key, dir, 'main.tex', engine, { 'main.tex': SHEETS })
+      assert.ok(made.pdf && made.synctex, made.errors.join('\n'))
+      const [pdfFile, synctexFile] = ['pdf', 'gz'].map((x) => join(dir, `${engine}.${x}`))
+      writeFileSync(pdfFile, made.pdf)
+      writeFileSync(synctexFile, made.synctex)
+      const doc = await pdfjs.getDocument({ data: new Uint8Array(made.pdf), verbosity: 0 }).promise
+      const sizes: [number, number][] = []
+      for (let n = 1; n <= doc.numPages; n++) {
+        const { width, height } = (await doc.getPage(n)).getViewport({ scale: 1 })
+        sizes.push([width, height])
+      }
+      const index = await TextIndex.build(doc, sizes)
+      const file = { doc, sizes, index: Promise.resolve(index) } as any
+      for (const word of ['Upright', 'Apples', 'Cherries', 'Lemons', 'Melons', 'Sideways', 'Owls', 'autumn', 'Mice', 'Total']) {
+        const lines = SHEETS.split('\n').flatMap((l, i) => (l.includes(word) ? [i + 1] : []))
+        const told: (number | undefined)[] = []
+        for (const [i, w] of index.words.entries()) {
+          if (w !== word.toLowerCase()) continue
+          const [at] = regionsToRects(index.strip(index.edge(i), index.edge(i, true)))
+          const src = { sha: engine, pdfFile, synctexFile, buildKey: key, root: dir, up: 0, main: 'main.tex' }
+          told.push((await pdfToSource(src, at, sizes[at.page - 1], sourcePoint(await pageOf(file, at.page), at)))?.line)
+        }
+        assert.deepEqual(told, lines, `${engine} ${word}`)
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

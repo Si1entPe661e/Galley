@@ -51,7 +51,7 @@ test('图后添表，两页各找各的，表体上面的题注也在内', async
     }
   }
   page.api.sourceRects = async () => [{ page: 1, x: 0.1, y: 0.1, w: 0.5, h: 0.2 }]
-  const file: any = { index: Promise.resolve(index), sizes: [[300, 300], [300, 300]], doc: { getPage: async () => pdf } }
+  const file: any = { index: Promise.resolve(index), sizes: [[300, 300], [300, 300]], doc: { getPage: async () => pdf, getMetadata: async () => ({ info: {} }) } }
   const rs = await locateChange({ versions: [v] } as any, v, c, file, 'new', false)
   assert.ok(rs.some((r) => r.page === 1 && r.lines[0].x1 === 0.6), '图')
   assert.ok(rs.some((r) => r.page === 2 && r.lines[0].y0 === 0.1), '题注')
