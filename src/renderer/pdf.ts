@@ -1378,9 +1378,21 @@ export async function lined(file: PdfFile, regions: Region[]): Promise<Region[]>
   return Promise.all(
     regions.map(async (r) => {
       const [l] = r.lines
-      const [left, right] = await columnOf(file, r)
-      const blank = async (x0: number, x1: number) => x1 <= x0 || (await inked(file, r.page, { ...l, x0, x1 })) === null
-      return (await blank(left, l.x0)) && (await blank(l.x1, right)) ? { ...r, lines: [{ ...l, x0: Math.min(left, l.x0), x1: Math.max(right, l.x1) }] } : r
+      const [[left, right], { width, height, dark }] = await Promise.all([columnOf(file, r), inkOf(file, r.page)])
+      /** 这几行里，从 x0 到 x1 有没有墨。 */
+      const marks = (x0: number, x1: number) =>
+        Array.from({ length: Math.round((l.y1 - l.y0) * height) }, (_, k) => {
+          const y = (Math.round(l.y0 * height) + k) * width
+          for (let x = Math.max(0, Math.round(x0 * width)); x < Math.min(width, x1 * width); x++) if (dark[y + x]) return true
+          return false
+        })
+      const [own, before, after] = [marks(l.x0, l.x1), marks(left, l.x0), marks(l.x1, right)]
+      const [from, to] = [own.indexOf(true), own.lastIndexOf(true)]
+      const beside = own.map((_, k) => before[k] || after[k])
+      if (from < 0 || beside.slice(from, to + 1).includes(true)) return r
+      // 上下留的空白里，旁边那一段可能有邻行伸进来的一点，收到那里为止
+      const [top, bottom] = [beside.lastIndexOf(true, from) + 1, beside.indexOf(true, to)]
+      return { ...r, lines: [{ x0: Math.min(left, l.x0), x1: Math.max(right, l.x1), y0: l.y0 + top / height, y1: bottom < 0 ? l.y1 : l.y0 + bottom / height }] }
     })
   )
 }

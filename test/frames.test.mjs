@@ -110,9 +110,10 @@ test('公式和表格换成图', { timeout: 150000 * slow }, async (t) => {
       assert.match(now.ratio.words, /3 *− *k *\.$/)
       assert.match(now.ratio.shows, /3 k$/)
     })
-    await t.test('框选的批注：编号和紧接着的一行都没有盖住', () => {
-      assert.match(now.loss.shows, /u t dt$/)
-      assert.doesNotMatch(now.loss.words, /\(1\)|and it falls/)
+    await t.test('框选的批注：编号跟着一起换，紧接着的一行没有盖住', () => {
+      assert.match(now.loss.shows, /u t dt 1$/)
+      assert.match(now.loss.words, /\(1\)/)
+      assert.doesNotMatch(now.loss.words, /and it falls/)
     })
     await t.test('高了的公式，编号跟着它上下挪，连着一起换', () => {
       assert.match(now.sum.shows, /2$/)

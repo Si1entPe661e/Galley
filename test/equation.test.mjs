@@ -69,9 +69,15 @@ test('改公式时，旁边的句子不带进图里', { timeout: 120000 * slow }
     assert.match(now[0], /2.*Pr/)
     assert.doesNotMatch(now[1], /satisfies|learnable/)
     assert.match(now[1], /γ/)
-    // 改宽了的仍和原来的一样居中，不往右边伸出去
-    const off = await page.evaluate(() => [...document.querySelectorAll('.pane[data-side="new"] .mark .crop')].map((e) => [e, e.querySelector('canvas')].map((x) => x.getBoundingClientRect())).map(([a, b]) => [b.width - a.width, (b.left + b.right - a.left - a.right) / 2]))
-    assert.ok(off.some(([more]) => more > 5) && off.every(([, by]) => Math.abs(by) < 1), JSON.stringify(off))
+    // 改宽了的仍和原来的一样居中，不往右边伸出去：图占满一栏，左右的空白一样宽
+    const off = await page.locator('.pane[data-side="new"] .mark .crop').nth(1).evaluate((e) => {
+      const c = e.querySelector('canvas')
+      const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height)
+      const ink = Array.from({ length: c.width }, (_, x) => x).filter((x) => { for (let y = 0; y < c.height; y++) { const k = 4 * (y * c.width + x); if (data[k] + data[k + 1] + data[k + 2] < 300) return true } return false })
+      const [a, b] = [e, c].map((x) => x.getBoundingClientRect())
+      return { wide: (ink.at(-1) - ink[0]) / c.width, by: ink[0] + ink.at(-1) - c.width, out: Math.abs(a.left - b.left) + Math.abs(a.right - b.right) }
+    })
+    assert.ok(off.wide > 0.2 && off.wide < 0.8 && Math.abs(off.by) < 8 && off.out < 1, JSON.stringify(off))
     // 公式里的命令是这一版才定义的：读到定义以后，列表里照着重写
     await page.locator('.inspector [role=radio]').nth(1).click()
     await ask([['The integral is', '\\newcommand{\\lr}{\\mathrm{rate}}With $\\lr = 1$, the integral is']])

@@ -791,6 +791,11 @@ test('另起一行的公式框到一栏的两边；旁边有别的字的只框�
   const wide = async (file: any, page: number, x: number) => (await lined(file, [{ page, lines: [box(x)] }]))[0].lines.flatMap((l) => [Math.round(l.x0 * 100), Math.round(l.x1 * 100)])
   const file = printed(rows([['a + b = c', 200, 160]]), rows([['a + b = c', 200, 160], ['beside', 100, 160]]))
   assert.deepEqual([await wide(file, 1, 200), await wide(file, 2, 200)], [[10, 64], [33, 41]])
+  // 左边的邻行往框里伸进来一点，照样框满，上面收到它为止
+  const close = printed(rows([['a + b = c', 200, 160], ['beside', 100, 151]]))
+  assert.deepEqual(await wide(close, 1, 200), [10, 64])
+  const [{ lines: [l] }] = await lined(close, [{ page: 1, lines: [box(200)] }])
+  assert.ok(l.y0 * H >= 151 && l.y0 * H < 154 && Math.abs(l.y1 * H - 164) < 0.1, `${l.y0 * H} ${l.y1 * H}`)
   // 两栏各占各的
   const column = (x: number) => [100, 112, 124, 136, 190, 202, 214, 226].map((y): [string, number, number] => ['a line of this column goes to its very right end', x, y])
   const two = printed([...column(48), ...column(312), ['a + b = c', 150, 160], ['c = d + e', 400, 160]])
