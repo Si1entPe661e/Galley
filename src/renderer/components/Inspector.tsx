@@ -162,8 +162,7 @@ function Scope() {
 
 /** 停止后批注回到待提交，整体要求也放回输入框。 */
 function stop(doc: Doc, v: Version) {
-  if (!v.merged) giveBack(v.overall)
-  void attempt(window.api.stop(doc.id, v.id))
+  void attempt(window.api.stop(doc.id, v.id)).then((back) => back && !v.merged && giveBack(doc.id, v.overall))
 }
 
 /** Codex 此刻在做什么。 */

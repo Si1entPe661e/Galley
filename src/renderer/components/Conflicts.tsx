@@ -18,20 +18,22 @@ interface Way {
 /** Codex 合并时拿不准的地方，逐处询问；答复后由它继续合并。 */
 export function Conflicts({ doc, v }: { doc: Doc; v: Version }) {
   const list = v.changes.filter((c) => c.conflict)
+  // 复制出来的另一份项目里，版本的编号是一样的
+  const id = `${doc.id} ${v.id}`
   const [{ picks, note }, setAnswer] = useState((): Answer => {
-    const kept = answerOf(v.id)
+    const kept = answerOf(id)
     return { picks: Object.fromEntries(list.flatMap((c) => { const pick = kept?.picks[c.id] ?? c.conflict!.pick; return pick === undefined ? [] : [[c.id, pick]] })), note: kept?.note ?? '' }
   })
   const write = (patch: Partial<Answer>) => {
     const now = { picks, note, ...patch }
     setAnswer(now)
-    keepAnswer(v.id, now)
+    keepAnswer(id, now)
   }
   const ways = useMemo(() => new Map(list.map((c) => [c.id, waysOf(doc, v, c)])), [v.changes, locale()])
   const names = [...new Set([...ways.values()].flat().map((w) => w.name))]
   const ready = list.every((c) => c.id in picks) || !!note.trim()
   const settle = () => {
-    if (ready) void attempt(window.api.settleMerge(doc.id, v.id, picks, note).then(() => keepAnswer(v.id)))
+    if (ready) void attempt(window.api.settleMerge(doc.id, v.id, picks, note).then(() => keepAnswer(id)))
   }
   const all = (name: string) =>
     write({ picks: { ...picks, ...Object.fromEntries(list.flatMap((c) => ways.get(c.id)!.filter((w) => w.name === name).map((w) => [c.id, w.index]))) } })

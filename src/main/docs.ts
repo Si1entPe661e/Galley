@@ -385,9 +385,12 @@ export class Docs extends EventEmitter {
     // 这次运行里改了名的，原来的那个不再用；复制出来的另一份项目，编号也一样
     const same = this.entries.get(doc.id)
     if (same?.doc.root === root && !same.doc.versions.some(working) && !existsSync(join(root, same.doc.pdfPath))) this.entries.delete(doc.id)
-    if (this.entries.has(doc.id)) doc.id = uid() + uid()
+    const twin = this.entries.get(doc.id)
+    if (twin) doc.id = uid() + uid()
     this.entries.set(doc.id, e)
     store.took(pdfPath)
+    // 新的编号当时就记下，以后单独打开时才不会又认成原来那一篇
+    if (twin && existsSync(join(twin.doc.root, twin.doc.pdfPath))) await this.save(e)
     await this.sweep(doc.id)
     return this.reopen(await this.gather(e, [...strays, ...(await store.former(root, doc))]), true)
   }
@@ -1171,18 +1174,21 @@ export class Docs extends EventEmitter {
     else void this.fuse(e, v, credited(await this.differences(e, [v.parentId!, ...v.merged], true)), v.overall)
   }
 
-  stop(id: string, versionId: string) {
+  /** 返回收回了没有。 */
+  stop(id: string, versionId: string): boolean {
     const e = this.entry(id)
     const v = this.version(e, versionId)
     // 点下去时刚好做完的，留着；没有改成的，可以撤回
-    if (v.status !== 'writing' && v.status !== 'compiling' && !(v.status === 'failed' && !v.merged)) return
+    if (v.status !== 'writing' && v.status !== 'compiling' && !(v.status === 'failed' && !v.merged)) return false
     e.aborts.get(versionId)?.abort()
     if (v.status !== 'writing' || !v.changes.some((c) => c.conflict)) {
       if (v.parentId) this.drop(e, [v, ...this.descendants(id, versionId)])
-      return this.commit(e)
+      this.commit(e)
+      return !!v.parentId
     }
     v.status = 'conflict'
     this.commit(e)
+    return false
   }
 
   /** 恢复到一个版本里的某一次：在最后添上一样的一次，中间的都留着。 */
@@ -1807,6 +1813,8 @@ export class Docs extends EventEmitter {
       copy.origin = 'edit'
       copy.annotations = []
       copy.groups = copy.starts = copy.round = copy.stays = copy.back = undefined
+      // 正在再抽的，抽到的加在原来那一版里
+      for (const x of copy.changes) x.rolling = 0
       this.remember(e, copy)
       e.doc.versions.push(copy)
       e.doc.current = copy.id

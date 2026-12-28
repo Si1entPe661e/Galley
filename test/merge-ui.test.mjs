@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { cpSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { launch, reopen, row, slow } from './driver.mjs'
@@ -146,6 +146,24 @@ test('合并：由 Codex 合并，拿不准的在对话框里问，答复后继�
     ui = await reopen(ui)
     ;({ page } = ui)
     await page.locator('.dock', { hasText: '1 处冲突' }).locator('.pill').click()
+    assert.deepEqual(await answered(), was)
+    // 整个文件夹复制一份，两份一起开着：各答各的
+    const twin = join(ui.base, 'twin')
+    cpSync(ui.root, twin, { recursive: true })
+    const look = async (root) => {
+      await page.evaluate((pdf) => window.api.openDoc(pdf), join(root, 'main.pdf'))
+      await page.reload()
+      await page.locator('.dock', { hasText: '1 处冲突' }).locator('.pill').click()
+      await page.locator('.conflicts textarea').waitFor()
+    }
+    await look(twin)
+    assert.equal(await page.locator('.way[aria-checked="true"]').count(), 0)
+    assert.equal(await page.locator('.conflicts textarea').inputValue(), '')
+    await page.locator('.conflicts textarea').fill('另一份')
+    const answers = () => Object.values(JSON.parse(readFileSync(join(ui.base, 'data/settings.json'), 'utf8')).answers).map((a) => a.note).sort()
+    await until(() => answers().length === 2, '存下另一份的答复')
+    assert.deepEqual(answers(), ['另一份', '语气平实'].sort())
+    await look(ui.root)
     assert.deepEqual(await answered(), was)
     await page.locator('.conflicts textarea').fill('')
     await page.locator('.conflicts .primary').click()

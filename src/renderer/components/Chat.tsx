@@ -109,7 +109,7 @@ export function ChatWindow() {
           {waiting && <span className="typing" role="progressbar"><i /><i /><i /></span>}
         </div>
       )}
-      {doc && v?.status === 'conflict' && <Conflicts key={v.id + v.changes.filter((c) => c.conflict).map((c) => c.id).join()} doc={doc} v={v} />}
+      {doc && v?.status === 'conflict' && <Conflicts key={doc.id + v.id + v.changes.filter((c) => c.conflict).map((c) => c.id).join()} doc={doc} v={v} />}
       {chat?.requests[0] && <Request key={chat.requests[0].id} request={chat.requests[0]} name={name ?? ''} />}
       <footer className={running || text ? 'busy' : ''}>
         <GrowText value={text} onChange={setText} onEnter={() => void send()} placeholder={tr('Message', '消息', '訊息')} max={180} />

@@ -523,8 +523,8 @@ export interface Api {
   /** stay 时在原地改，不推进版本；versionId 不是它那个版本里最近一次的，仍然推进。 */
   submit(docId: string, versionId: string, overall: string, stay?: boolean): Promise<void>
   retry(docId: string, versionId: string): Promise<void>
-  /** 停下正在改的，或撤回在原地没有改成的；批注回到待提交。 */
-  stop(docId: string, versionId: string): Promise<void>
+  /** 停下正在改的，或撤回在原地没有改成的；批注回到待提交。刚好做完、没有收回的，答 false。 */
+  stop(docId: string, versionId: string): Promise<boolean>
   /** 把一个版本恢复到其中的一次：在最后添上一样的一次，中间的都还在。 */
   revert(docId: string, versionId: string): Promise<void>
   selectVersion(docId: string, versionId: string): Promise<void>

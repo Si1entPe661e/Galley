@@ -294,17 +294,15 @@ export function editing(v: Version, a: Annotation): Pick<Draft, 'id' | 'from' | 
   return { id: a.id, from: a, pen: a.pen ?? 'highlight', ink: a.ink ?? 'yellow', comment: a.comment, groups, was: groups }
 }
 
-/** 只是删掉，没有别的要求。 */
-export function cutting(d: Draft): boolean {
-  const v = versionOf(get().doc)
-  return d.pen === 'strike' && !d.comment.trim() && !(v && openGroups(v).some((g) => g.comment && d.groups.includes(g.id)))
-}
+/** 只是删掉，没有别的要求；提交过的，存下以后仍在原来的组里。 */
+export const cutting = (d: Draft, v = versionOf(get().doc)): boolean =>
+  d.pen === 'strike' && !d.comment.trim() && !v?.groups?.some((g) => g.comment && (d.groups.includes(g.id) || (d.from && g.notes.includes(d.from.id) && !d.was.includes(g.id))))
 
 /** 这一条要几个方案：删掉只有一种删法，不用也不改上次选的数。 */
 export const drawsOf = (d: Draft) => (cutting(d) ? 1 : get().draws)
 
 /** 打开已有的一条，接着上次选的数。 */
-export const reopened = (draft: Draft, { draws }: Annotation): Partial<State> => ({ draft, ...(!cutting(draft) && { draws }) })
+export const reopened = (v: Version, draft: Draft, { draws }: Annotation): Partial<State> => ({ draft, ...(!cutting(draft, v) && { draws }) })
 
 /** 正在写的这条和打开时不一样；新的要写了字、是删除线，或特意选了组。 */
 export function changed(d: Draft): boolean {
@@ -679,7 +677,7 @@ function renewed(next: Doc): Partial<State> {
   if (draft?.from && !changed(draft)) {
     const v = versionOf(next)
     const a = v?.annotations.find((x) => x.id === draft.id)
-    Object.assign(out, a ? reopened({ ...draft, ...editing(v!, a) }, a) : { draft: null })
+    Object.assign(out, a ? reopened(v!, { ...draft, ...editing(v!, a) }, a) : { draft: null })
   }
   if (group?.from && !regrouped(group)) {
     const v = versionOf(next, group.version)
@@ -783,10 +781,13 @@ export function stayable(s: State): boolean {
 /** 页面上打开了别的，历史窗口先让开，收起以后还在原处。 */
 export const covered = (s: State): boolean => !!(s.open || s.draft || s.chatOpen)
 
-/** 收回来的整体要求放回输入框；里面已经写着别的，就排在它前面。已经整行都在里面的，不再放一次。 */
-export function giveBack(text: string) {
-  const { overall } = get()
-  if (text && !`\n${overall}\n`.includes(`\n${text}\n`)) set({ overall: overall.trim() ? `${text}\n${overall}` : text })
+/** 收回来的整体要求放回这一篇的输入框；里面已经写着别的，就排在它前面。已经整行都在里面的，不再放一次。 */
+export function giveBack(id: string, text: string) {
+  const now = wordsOf(id)
+  if (!text || `\n${now}\n`.includes(`\n${text}\n`)) return
+  const overall = now ? `${text}\n${now}` : text
+  keepWords(id, overall)
+  if (get().saved?.id === id) set({ overall })
 }
 
 /** 恢复到这一次。没有改成的那次不留，它的整体要求放回输入框。 */
@@ -801,7 +802,7 @@ export async function revertTo(id: string) {
     await keepGroup(saved.id, group)
   }
   own()
-  if (last?.status === 'failed') giveBack(last.overall)
+  if (last?.status === 'failed') giveBack(saved.id, last.overall)
   await attempt(window.api.revert(saved.id, id))
 }
 

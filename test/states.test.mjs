@@ -53,6 +53,38 @@ test('整体要求：和批注一起交的，修改时、改好以后都写在�
   }
 })
 
+test('点停止时刚好改好：版本留着，要求不再放回框里', { timeout: 60000 * slow }, async () => {
+  const ui = await launch({ env: { FAKE_HOLD: '1' } })
+  const { page, app } = ui
+  const box = page.locator('.dock textarea')
+  try {
+    await ui.note('The main challenge', 'randomly assigned', '更有力')
+    await box.fill('全文更简短')
+    await page.locator('.dock .primary').click()
+    await page.locator('.dock.run').waitFor()
+    await page.locator('.tree li > button:first-child').first().click()
+    await box.fill('再改图注')
+    await page.locator('.tree li > button:first-child').nth(1).click()
+    // 点下去以后，等到已经改好才轮到它
+    await app.evaluate(({ ipcMain }) => {
+      const all = ipcMain._invokeHandlers
+      const real = all.get('stop')
+      const gate = new Promise((go) => (globalThis.go = go))
+      globalThis.stopped = new Promise((done) => all.set('stop', async (...a) => (await gate, real(...a).finally(done))))
+    })
+    await page.locator('.dock.run [aria-label="停止"]').click()
+    writeFileSync(join(ui.base, 'data/go'), '')
+    await ready(page, 2)
+    await app.evaluate(() => (globalThis.go(), globalThis.stopped))
+    assert.equal(await page.locator('.tree li').count(), 2)
+    await page.locator('.tree li > button:first-child').first().click()
+    assert.equal(await box.inputValue(), '再改图注')
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})
+
 test('失败可见，重启后批注与版本仍在，外部改动收为新版本', { timeout: 60000 * slow }, async () => {
   const ui = await launch({ env: { FAKE_FAIL: '1' } })
   try {

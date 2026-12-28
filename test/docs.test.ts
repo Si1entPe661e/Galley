@@ -1,6 +1,6 @@
 // 论文的各种操作遇到意外时，做过的不丢。Codex 与编译都是假的。
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Docs } from '../src/main/docs'
@@ -115,6 +115,60 @@ test('在已有下级的版本上接连换方案：只另起一个，以最后�
   doc.current = v.id
   await Promise.all([docs.choose(doc.id, v.id, c.id, 1), docs.choose(doc.id, v.id, c.id, 0)])
   assert.deepEqual([picked(), v.changes[0].chosen, next.parentId], [[2, 0], 0, v.id])
+  await docs.flush()
+})
+
+test('正在再抽时换了方案：另起的一版不跟着一直转，抽到的加在原来那一版', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  let answer: ((r: unknown) => void) | undefined
+  fake(docs, () => new Promise((r) => (answer = r)))
+  const c = change()
+  const v = grow(docs, doc, doc.versions[0].id, { changes: [c] })
+  grow(docs, doc, v.id)
+  const rolled = docs.reroll(doc.id, v.id, c.id, 3, '')
+  await until(() => c.rolling === 3)
+  await docs.choose(doc.id, v.id, c.id, 1)
+  const [copy] = doc.versions.at(-1)!.changes
+  assert.deepEqual([copy.chosen, copy.rolling, c.rolling], [1, 0, 3])
+  await until(() => answer)
+  answer!({ candidates: ['sharply'] })
+  await rolled
+  assert.deepEqual([c.candidates.at(-1), c.rolling, copy.rolling], ['sharply', 0, 0])
+  await docs.flush()
+})
+
+test('复制出来的另一份项目，和原来的一起打开过，以后也不会认成同一篇', async () => {
+  const p = paper()
+  const ann = p.mac('ann', 'Ann')
+  const { id } = await ann.open()
+  await ann.docs.flush()
+  const twin = join(p.base, 'twin')
+  cpSync(p.root, twin, { recursive: true })
+  const other = (await ann.docs.open(twin, 'main.pdf')).id
+  assert.notEqual(other, id)
+  await ann.docs.flush()
+  const later = p.mac('ann', 'Ann')
+  assert.equal((await later.docs.open(twin, 'main.pdf')).id, other)
+  assert.equal((await later.open()).id, id)
+  await later.docs.flush()
+})
+
+test('点停止时刚好做完：版本留着，答复里说没有收回', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  fake(docs, () => new Promise(() => {}))
+  await docs.submit(doc.id, doc.versions[0].id, '语气平实')
+  assert.equal(docs.stop(doc.id, doc.current), true)
+  assert.equal(doc.versions.length, 1)
+  fake(docs, () => ({ edits: [{ file: 'main.tex', original: 'slowly', annotations: [], candidates: ['fast'] }], replies: [] }))
+  await docs.submit(doc.id, doc.versions[0].id, '语气平实')
+  const v = doc.versions[1]
+  await until(() => v.status === 'ready')
+  assert.equal(docs.stop(doc.id, v.id), false)
+  assert.equal(doc.versions.length, 2)
   await docs.flush()
 })
 

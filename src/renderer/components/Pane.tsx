@@ -1134,14 +1134,15 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     if (grouping) return void (own && !submitted && toggleGrouped([id]))
     if (!own) return set({ open: null, note: null })
     await saving.current
-    const a = versionOf(get().doc)?.annotations.find((x) => x.id === id)
+    const now = versionOf(get().doc)
+    const a = now?.annotations.find((x) => x.id === id)
     const at = notes.find((x) => x.a.id === id)
     if (!a || !at) return
     set({
       open: null,
       note: a.id,
       tab: 'notes',
-      ...reopened({ side, kind: a.kind, quote: a.quote, spot: a.spot, rects: regionsToRects(at.regions), ...editing(versionOf(get().doc)!, a) }, a)
+      ...reopened(now!, { side, kind: a.kind, quote: a.quote, spot: a.spot, rects: regionsToRects(at.regions), ...editing(now!, a) }, a)
     })
   }
 
