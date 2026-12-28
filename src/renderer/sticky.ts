@@ -1,38 +1,53 @@
-import { type Line, type Stuck, follow, linesOf, stick } from '../shared/sticky'
+import { type Line, type Stuck, follow, linesOf, spun, stick } from '../shared/sticky'
 import { words } from '../shared/text'
 import type { Rect } from '../shared/types'
 import type { Bent } from '../shared/warp'
 import { INK, type PdfFile, type TextIndex, cropPng, type inkOf } from './pdf'
-import { movedNote, turnedNote } from './turned'
+import { facing, mostly } from './turned'
 
-const known = new WeakMap<TextIndex, Map<number, Line[]>>()
+interface Read {
+  /** 这一页转几个直角，大多数字才正。 */
+  turn: number
+  /** 转正以后的各行；朝着别的方向的字不算。 */
+  lines: Line[]
+}
+const known = new WeakMap<TextIndex, Map<number, Read>>()
 
 /** 一页上的各行文字，页从 1 起。 */
-function linesOn(index: TextIndex, page: number): Line[] {
-  const pages = known.get(index) ?? new Map<number, Line[]>()
+function linesOn(index: TextIndex, page: number): Read {
+  const pages = known.get(index) ?? new Map<number, Read>()
   known.set(index, pages)
-  let lines = pages.get(page)
-  if (!lines) pages.set(page, (lines = linesOf(index.pages[page - 1]?.items.filter((it) => !it.advance) ?? [])))
-  return lines
+  let own = pages.get(page)
+  if (!own) {
+    const items = index.pages[page - 1]?.items ?? []
+    const turn = mostly(items)
+    pages.set(page, (own = { turn, lines: linesOf(items.filter((it) => facing(it) === turn).map((it) => spun(it, turn))) }))
+  }
+  return own
 }
 
 export const stickAt = async (file: PdfFile, { page, x, y }: { page: number; x: number; y: number }): Promise<Stuck> => {
-  const index = await file.index
-  const size = file.sizes[page - 1]
-  return turnedNote(index.pages[page - 1]?.items ?? [], page, size, x, y) ?? stick(linesOn(index, page), page, size, x, y)
+  const { turn, lines } = linesOn(await file.index, page)
+  const [w, h] = file.sizes[page - 1]
+  const at = spun({ x, y, w: 0, h: 0 }, turn)
+  const note = stick(lines, page, turn % 2 ? [h, w] : [w, h], at.x, at.y)
+  return { ...note, rects: note.rects.map((r) => spun(r, (4 - turn) % 4)) }
 }
 
 /** 便签在另一份排版里的位置。 */
 export const followed = (index: TextIndex, a: Stuck): Rect[] =>
-  movedNote(index, a) ?? follow(
+  follow(
     a,
     index.pages.length,
     (text, near) => {
       const needle = words(text).map((w) => w.t)
       const r = needle.length > 2 ? index.find(needle, near, 0.75)?.[0] : null
-      return r ? { page: r.page, x: r.lines[0].x0, y: (r.lines[0].y0 + r.lines[0].y1) / 2 } : null
+      if (!r) return null
+      const [l] = r.lines
+      return { page: r.page, x: l.turned ? (l.x0 + l.x1) / 2 : l.x0, y: (l.y0 + l.y1) / 2 }
     },
-    (page) => linesOn(index, page)
+    (page) => linesOn(index, page).lines,
+    (page) => linesOn(index, page).turn
   )
 
 /** 旁边没有正文，多半贴在图表上：附一张图，圈出位置。 */

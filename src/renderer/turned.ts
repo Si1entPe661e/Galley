@@ -1,8 +1,6 @@
 import type { PDFPageProxy } from 'pdfjs-dist'
-import { type Stuck, linesOf, quoted, stick } from '../shared/sticky'
 import { plainTex, words } from '../shared/text'
 import type { Rect } from '../shared/types'
-import { both } from './boxes'
 import type { Hint, Item, Region, TextIndex } from './pdf'
 import { pdfjsLib } from './pdfjs'
 
@@ -48,41 +46,47 @@ export function sliceOf(it: Item, from: number, to: number) {
   return { x0: x + trim(dx), x1: x + w - trim(-dx), y0: y + trim(dy), y1: y + h - trim(-dy), turned: true }
 }
 
+/** 要转几个直角才正：竖着往上的是 1，倒着的是 2，往下的是 3。斜着的哪边都不是。 */
+export function facing({ advance }: Item): number {
+  if (!advance) return 0
+  const { dx, dy } = advance
+  return Math.abs(dx) < 0.1 * Math.abs(dy) ? (dy < 0 ? 1 : 3) : Math.abs(dy) < 0.1 * Math.abs(dx) && dx < 0 ? 2 : -1
+}
+/** 这些字大多朝哪边。横排的一页上，印章、水印和竖着的标签改不了它。 */
+export function mostly(items: Item[]): number {
+  const n = [0, 0, 0, 0]
+  for (const it of items) if (facing(it) >= 0) n[facing(it)] += it.str.trim().length
+  return n.indexOf(Math.max(...n))
+}
+
 export const sideways = (rs: Region[]) => rs.some((r) => r.lines.some((l) => l.turned))
 
 type Matrix = number[]
 
-/** TeX 先把原点移到旋转中心，再转动。SyncTeX 已经算过缩放，只补绕这个点的旋转。 */
+/** TeX 先把原点移到旋转中心，再转动。SyncTeX 已经算过缩放，只补绕这个点的旋转。只认直角：斜着的水印盖着整页的字，会被当成是它们转过。 */
 export function pivot(view: Matrix, before: Matrix, op: Matrix): Matrix | null {
   const [a, b, c, d, x, y] = op
-  if (x || y || a === 1 || Math.abs(a - d) + Math.abs(b + c) + Math.abs(a * a + b * b - 1) > 0.001) return null
+  if (x || y || a > 0.001 || Math.abs(a * b) > 0.001 || Math.abs(a - d) + Math.abs(b + c) + Math.abs(a * a + b * b - 1) > 0.001) return null
   const { transform, inverseTransform } = pdfjsLib.Util
   return transform(transform(before, op), transform(inverseTransform(before), view))
 }
 
+/** 几个变换都从没有转过的纸的左上角换到页面上：view 是整页的，turns 是局部转过的。 */
 export interface Sheet {
   size: Size
-  top: number
   view: Matrix
   turns: Matrix[]
   pictures: Rect[]
 }
 
-/** 图内的纵轴标注不插到正文里。 */
-export function axis(it: Item, pictures: Rect[]) {
-  const [x, y] = centre(it, 0.5)
-  return pictures.some((p) => x > p.x && x < p.x + p.w && y > p.y && y < p.y + p.h)
-}
-
-/** SyncTeX 从纸的左上角量，局部旋转在 PDF 的绘图指令里。 */
-function project(r: Rect, [pw, ph]: Size, { top, size: [w, h] }: Sheet, matrix: Matrix): Rect {
+function project(r: Rect, [pw, ph]: Size, [w, h]: Size, matrix: Matrix): Rect {
   const box = [Infinity, Infinity, -Infinity, -Infinity]
-  pdfjsLib.Util.axialAlignedBoundingBox([r.x * pw, top - (r.y + r.h) * ph, (r.x + r.w) * pw, top - r.y * ph], matrix, box)
+  pdfjsLib.Util.axialAlignedBoundingBox([r.x * pw, r.y * ph, (r.x + r.w) * pw, (r.y + r.h) * ph], matrix, box)
   const [x, y, right, bottom] = box
   return { page: r.page, x: x / w, y: y / h, w: (right - x) / w, h: (bottom - y) / h }
 }
 
-type Page = { sheet?: Sheet; items: Item[] }
+export type Page = { sheet?: Sheet; items: Item[] }
 
 /** 同一页上的页眉、正文和浮动体可能转角不同，只认实际压在字或图上的变换。 */
 function score(r: Rect, m: Matrix, page: Page) {
@@ -96,79 +100,36 @@ function score(r: Rect, m: Matrix, page: Page) {
   }))
 }
 
-export function projected(page: Page | undefined, size: Size, actual: Size, r: Rect): Rect {
-  if (!page?.sheet) {
+/** 是哪个变换；分不出来的，算没有局部转过。 */
+const under = (page: Page, { view, turns }: Sheet, at: (m: Matrix) => Rect) => [view, ...turns].map((m) => ({ m, n: score(at(m), m, page) })).reduce((a, b) => (b.n > a.n ? b : a)).m
+
+export function projected(page: Page, size: Size, actual: Size, r: Rect): Rect {
+  if (!page.sheet) {
     const [w, h] = actual
     if (w === size[0] && h === size[1]) return r
     return { page: r.page, x: r.x * size[0] / w, w: r.w * size[0] / w, y: r.y * size[1] / h, h: r.h * size[1] / h }
   }
-  const { sheet } = page
-  let best = project(r, size, sheet, sheet.view)
-  if (!sheet.turns.length) return best
-  let n = score(best, sheet.view, page)
-  for (const m of sheet.turns) {
-    const next = project(r, size, sheet, m)
-    const fit = score(next, m, page)
-    if (fit > n) best = next, n = fit
-  }
-  return best
+  const at = (m: Matrix) => project(r, size, page.sheet!.size, m)
+  return at(under(page, page.sheet, at))
 }
 
-/** 反查源码时也要绕同一个中心转回去。批注的框本身仍用屏幕坐标。 */
-export function sourcePoint(pages: Page[], r?: Rect): [number, number] | undefined {
-  const p = r && pages[r.page - 1]
-  if (!r || !p?.sheet) return
-  const { size: [w, h], turns, view, top } = p.sheet
-  const m = turns.find((t) => score(r, t, p)) ?? view
+/** 反查源码时也要绕同一个中心转回去。批注的框本身仍用屏幕坐标；没有转过的，有框就够了。 */
+export function sourcePoint(page: Page, r: Rect): [number, number] | undefined {
+  if (!page.sheet) return
+  const { size: [w, h], view } = page.sheet
+  const m = under(page, page.sheet, () => r)
+  if (m[0] === 1) return
   // 取靠近行首的一点，行首在哪边要转回去才知道。
   const box = [Infinity, Infinity, -Infinity, -Infinity]
   pdfjsLib.Util.axialAlignedBoundingBox([r.x * w, r.y * h, (r.x + r.w) * w, (r.y + r.h) * h], pdfjsLib.Util.inverseTransform(m), box)
-  const [left, bottom, right, upper] = box
+  const [left, top, right, bottom] = box
   const width = Math.hypot(view[0] * w, view[1] * h) / (view[0] ** 2 + view[1] ** 2)
-  return [left + Math.min((right - left) / 2, 0.05 * width), top - (upper + bottom) / 2]
+  return [left + Math.min((right - left) / 2, 0.05 * width), (top + bottom) / 2]
 }
 
-/** 浏览器会把整层的矩形也算入选区。又窄又长的那一块须确实盖着竖排字。 */
-export function vertical(items: Item[] | undefined, r: Rect) {
-  return r.w < 0.12 && r.h < 0.97 && items?.some((it) => it.advance?.dy && it.str.trim() && Math.abs(it.x + it.w / 2 - r.x - r.w / 2) < it.w / 2 && it.y < r.y + r.h && it.y + it.h > r.y)
-}
-
-/** 把便签旁边的字转正后沿用横排的分行和摘录规则。 */
-export function turnedNote(items: Item[], page: number, [w, h]: Size, x: number, y: number) {
-  const direction = (it: Item) => {
-    if (!it.advance) return 0
-    const { dx, dy } = it.advance
-    return Math.abs(dx) > Math.abs(dy) ? 2 : dy < 0 ? 1 : 3
-  }
-  let rotate = 0
-  let distance = Infinity
-  for (const it of items) {
-    if (!it.str.trim()) continue
-    const d = Math.hypot(w * Math.max(0, it.x - x, x - it.x - it.w), h * Math.max(0, it.y - y, y - it.y - it.h))
-    if (d < distance) distance = d, rotate = direction(it)
-  }
-  if (!rotate) return
-  function turn<T extends Omit<Rect, 'page'>>(r: T, n: number) {
-    for (let i = 0; i < n; i++) r = { ...r, x: 1 - r.y - r.h, y: r.x, w: r.h, h: r.w }
-    return r
-  }
-  const rows = linesOf(items.filter((it) => direction(it) === rotate).map((it) => turn(it, rotate)))
-  const at = turn({ x, y, w: 0, h: 0 }, rotate)
-  const note = stick(rows, page, rotate === 2 ? [w, h] : [h, w], at.x, at.y)
-  return { ...note, rects: note.rects.map((r) => turn(r, 4 - rotate)) }
-}
-
-/** 侧排的一行换了位置，便签跟着整行平移，不能只在上下找邻行。 */
-export function movedNote(index: TextIndex, a: Stuck): Rect[] | undefined {
-  const [own, line] = a.rects
-  if (!line || !index.pages.some((p) => p.sheet)) return
-  const needle = words(quoted({ ...a, kind: 'note' })).map((w) => w.t)
-  const hit = needle.length && index.find(needle, own.page, 1)?.[0]
-  if (!hit || !sideways([hit])) return
-  const { x0: x, y0: y, x1, y1 } = hit.lines.reduce(both)
-  const [w, h] = [x1 - x, y1 - y]
-  const clamp = (n: number, size: number) => Math.max(0, Math.min(1 - size, n))
-  return [{ ...own, page: hit.page, x: clamp(x + own.x - line.x, own.w), y: clamp(y + own.y - line.y, own.h) }, { page: hit.page, x, y, w, h }]
+/** 选区里的这一块是竖排的字。浏览器会把整层的矩形也算进来，那不是。 */
+export function vertical(items: Item[], r: Rect) {
+  return r.w < 0.12 && r.h < 0.97 && items.some((it) => facing(it) % 2 === 1 && Math.abs(it.x + it.w / 2 - r.x - r.w / 2) < it.w / 2 && it.y < r.y + r.h && it.y + it.h > r.y)
 }
 
 /** 转角和旋转中心不印在纸上。只改了短标签时，源码位置常常给出一整行。 */

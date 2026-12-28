@@ -5,16 +5,20 @@ import { test } from 'node:test'
 const shell: any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => '' : shell), apply: () => shell })
 /** 应用给界面的接口，用到哪个给哪个。 */
 const shellWindow: any = { api: {} }
-Object.assign(globalThis, { Worker: class {}, document: shell, window: new Proxy(shellWindow, { get: (t, k) => t[k] ?? shell }) })
-const { TextIndex, regionsToRects } = await import('../src/renderer/pdf')
+Object.assign(globalThis, { Worker: class {}, scheduler: { postTask: async (f: () => void) => f() }, document: shell, window: new Proxy(shellWindow, { get: (t, k) => t[k] ?? shell }) })
+const { TextIndex, pageOf, regionsToRects } = await import('../src/renderer/pdf')
 const { locateChange } = await import('../src/renderer/locate')
 const { marked } = await import('../src/renderer/marks')
+const { stickAt, followed } = await import('../src/renderer/sticky')
+const { passagesFor } = await import('../src/renderer/translation')
 
 const item = (str: string, transform: number[], width = 60) => ({ str, transform, width, height: 10, fontName: 'body', hasEOL: true })
 const build = (transform: number[], items: ReturnType<typeof item>[], rotation = 0) => {
   const page = { view: [20, 30, 620, 830], rotate: rotation, getViewport: () => ({ transform, rotation }), getTextContent: async () => ({ items }) }
   return TextIndex.build({ getPage: async () => page } as any, [rotation % 180 ? [800, 600] : [600, 800]])
 }
+/** 没有画图、也没有局部转过的一页。 */
+const bare = async () => ({ fnArray: [], argsArray: [] })
 const points = (r: { x: number; y: number; w: number; h: number }, w = 600, h = 800) => [r.x * w, r.y * h, r.w * w, r.h * h].map((n) => Math.round(n * 10) / 10)
 
 test('横页按裁切后的视口找字，页面和文字的转角相消', async () => {
@@ -55,12 +59,12 @@ test('侧排表格里的每个词沿基线取框、摘录和比对', async () =>
 test('同一份文档中按命中的那页换算源码位置，横页上的数字不会落到空白处', async () => {
   const pages = [
     { rotate: 0, view: [0, 0, 600, 800], getViewport: () => ({ transform: [1, 0, 0, -1, 0, 800] }), getTextContent: async () => ({ items: [] }) },
-    { rotate: 90, view: [20, 30, 620, 830], getViewport: () => ({ transform: [0, 1, 1, 0, -30, -20] }), getTextContent: async () => ({ items: [item('42', [0, 10, -10, 0, 120, 130], 10)] }) }
+    { rotate: 90, view: [20, 30, 620, 830], getViewport: () => ({ transform: [0, 1, 1, 0, -30, -20], width: 800, height: 600 }), getTextContent: async () => ({ items: [item('42', [0, 10, -10, 0, 120, 130], 10)] }), getOperatorList: bare }
   ]
   const doc = { getPage: async (n: number) => pages[n - 1] }
   const file = { doc, sizes: [[600, 800], [800, 600]] as [number, number][], index: TextIndex.build(doc as any, [[600, 800], [800, 600]]) }
   shellWindow.api = {
-    sourceRects: async (_d: string, _v: string, _f: string, _a: number, _b: number, [w, h]: number[]) => [{ page: 2, x: 112.4 / w, y: 690 / h, w: 10 / w, h: 10 / h }],
+    sourceRects: async (_d: string, _v: string, _f: string, _a: number, _b: number, [w, h]: number[]) => [{ page: 2, x: 92.4 / w, y: 690 / h, w: 10 / w, h: 10 / h }],
     readSource: async () => '42'
   }
   const c = { id: 'c', file: 'x.tex', original: '42', offset: 0, candidates: ['43'], chosen: 0, annotationIds: [] }
@@ -70,7 +74,7 @@ test('同一份文档中按命中的那页换算源码位置，横页上的数�
   assert.deepEqual(points(regionsToRects(rs)[0], 800, 600), [100, 92.4, 10, 10])
 })
 
-test('只转动浮动体，页眉照旧，图中纵轴不混进正文', async () => {
+test('只转动浮动体，页眉照旧，图中的纵轴不当成转过的正文', async () => {
   const { OPS } = (await import('../src/renderer/pdfjs')).pdfjsLib
   const page = {
     view: [0, 0, 600, 800],
@@ -85,25 +89,28 @@ test('只转动浮动体，页眉照旧，图中纵轴不混进正文', async ()
       item('Value', [0, 10, -10, 0, 200, 200])
     ] })
   }
-  const it = await TextIndex.build({ getPage: async () => page } as any, [[600, 800]])
-  assert.deepEqual(it.words, ['header', 'value'])
+  const doc = { getPage: async () => page } as any
+  const it = await TextIndex.build(doc, [[600, 800]])
+  const own = await pageOf({ doc, index: Promise.resolve(it) } as any, 1)
   const { projected, sourcePoint } = await import('../src/renderer/turned')
   const head = { page: 1, x: 100 / 600, y: 42 / 800, w: 60 / 600, h: 10 / 800 }
   const cell = { page: 1, x: 300 / 600, y: 692 / 800, w: 60 / 600, h: 10 / 800 }
-  const [a, b] = [head, cell].map((r) => projected(it.pages[0], [600, 800], [600, 800], r))
+  const [a, b] = [head, cell].map((r) => projected(own, [600, 800], [600, 800], r))
   assert.deepEqual(points(a), points(head))
   assert.deepEqual(points(b), [192, 540, 10, 60])
   assert.equal(it.textIn(b), 'Value')
-  assert.deepEqual(sourcePoint(it.pages, b)?.map(Math.round), [330, 697])
-  assert.deepEqual(sourcePoint(it.pages, { ...b, y: b.y - b.h, h: 2 * b.h })?.map(Math.round), [330, 697])
+  assert.equal(sourcePoint(own, a), undefined)
+  assert.deepEqual(sourcePoint(own, b)?.map(Math.round), [330, 697])
+  assert.deepEqual(sourcePoint(own, { ...b, y: b.y - b.h, h: 2 * b.h })?.map(Math.round), [330, 697])
 })
 
-test('侧排表格的外框包括两条竖着的表线', async () => {
+test('侧排表格的外框包括两条竖着的表线；竖线之间多是横排的字就不是', async () => {
   const { findTable } = await import('../src/renderer/tables')
   const it = await build(portrait, [
     item('one two', [0, 10, -10, 0, 220, 230]),
     item('three four', [0, 10, -10, 0, 236, 230])
   ])
+  const upright = await build(portrait, [item('one', [0, 10, -10, 0, 220, 230], 20), item('two three four', [10, 0, 0, 10, 212, 280], 30)])
   const canvas = { width: 0, height: 0, getContext: () => ({ getImageData: () => ({ data }) }) }
   const data = new Uint8Array(1800 * 2400 * 4).fill(255)
   for (let y = 530 * 3; y < 610 * 3; y++) for (const x of [188, 224]) data.fill(0, (1800 * y + x * 3) * 4, (1800 * y + x * 3 + 1) * 4)
@@ -115,13 +122,13 @@ test('侧排表格的外框包括两条竖着的表线', async () => {
     const table = await findTable(file as any, { words: it.words, once: it.words })
     const [r] = regionsToRects(table?.regions ?? [])
     assert.ok(r && r.x * 600 <= 188 && (r.x + r.w) * 600 >= 224, JSON.stringify(r))
+    assert.equal(await findTable({ ...file, index: Promise.resolve(upright) } as any, { words: it.words, once: it.words }), null)
   } finally {
     Object.assign(globalThis, { document: was })
   }
 })
 
 test('侧排的长行能选中，便签按相同方向摘录附近几行', async () => {
-  const { stickAt, followed } = await import('../src/renderer/sticky')
   const it = await build(portrait, [
     item('A first line', [0, 10, -10, 0, 220, 230], 180),
     item('A second line', [0, 10, -10, 0, 236, 230], 180),
@@ -139,6 +146,8 @@ test('侧排的长行能选中，便签按相同方向摘录附近几行', async
   assert.ok(vertical(it.pages[0].items, note.rects[1]))
   assert.ok(!vertical(it.pages[0].items, { ...note.rects[1], x: 0 }))
   assert.ok(!vertical(it.pages[0].items, { ...note.rects[1], w: 1, h: 1 }))
+  const slanted = await build(portrait, [item('DRAFT', [70, 70, -70, 70, 220, 330], 300)])
+  assert.ok(!vertical(slanted.pages[0].items, { page: 1, x: 0.45, y: 0.5, w: 0.05, h: 0.0125 }))
 })
 
 const locate = async (page: any, original: string, rects: any[]) => {
@@ -172,7 +181,8 @@ test('转过的图片没有题注，仍按绘图指令里的转轴取整张图',
 test('转角不是印出来的字，单独转的标签不框进同一行的正文', async () => {
   const page = {
     view: [0, 0, 600, 800],
-    getViewport: () => ({ transform: [1, 0, 0, -1, 0, 800] }),
+    getViewport: () => ({ transform: [1, 0, 0, -1, 0, 800], width: 600, height: 800 }),
+    getOperatorList: bare,
     getTextContent: async () => ({ items: [item('Frame', [0, 10, -10, 0, 200, 100]), item('Unchanged text', [10, 0, 0, 10, 230, 100])] })
   }
   const rs = await locate(page, '\\rotatebox{90}{Frame}', [{ page: 1, x: 180 / 600, y: 640 / 800, w: 200 / 600, h: 65 / 800 }])
@@ -180,4 +190,66 @@ test('转角不是印出来的字，单独转的标签不框进同一行的正�
   const small = { ...page, getTextContent: async () => ({ items: [item('X', [0, 10, -10, 0, 200, 100], 8), item('Unchanged text', [10, 0, 0, 10, 230, 100])] }) }
   const label = await locate(small, '\\rotatebox[origin=c]{90}{X}', [{ page: 1, x: 180 / 600, y: 690 / 800, w: 200 / 600, h: 15 / 800 }])
   assert.deepEqual(label.map((r) => points(r)), [[192.4, 692, 10, 8]])
+})
+
+/** 横排的几行，从纸的上边往下 y 处起，一行 14pt。 */
+const lines = (y: number, ...rows: string[]) => rows.map((r, i) => item(r, [10, 0, 0, 10, 100, 800 - y - 14 * i], 400))
+/** 一篇横排的论文，各页是给的这些字。 */
+async function paper(...pages: ReturnType<typeof item>[][]) {
+  const all = pages.map((items) => ({ view: [0, 0, 600, 800], rotate: 0, getViewport: () => ({ transform: [1, 0, 0, -1, 0, 800], width: 600, height: 800 }), getTextContent: async () => ({ items }), getOperatorList: bare, commonObjs: { has: () => false } }))
+  const doc = { getPage: async (n: number) => all[n - 1] } as any
+  const sizes = pages.map((): [number, number] => [600, 800])
+  const index = await TextIndex.build(doc, sizes)
+  return { doc, sizes, index: Promise.resolve(index) } as any
+}
+const FIRST = ['We asked every town for its ledger and most of them sent one back to us within', 'a month of the letter being posted to the clerk who keeps the books in order,', 'so the counts below are taken from the ledgers and from nothing else, and the']
+const REST = ['few towns that never wrote back are left out of every table and of every figure', 'that this paper prints, which we think is fair to the towns that did write to us.']
+const STAMP = item('arXiv:2401.01234v2 [cs.DL] 3 Jan 2024', [0, 20, -20, 0, 36, 240], 340)
+
+test('印在页边的竖排编号不当成标题，不移动正文的边，也不插进跨页的一段', async () => {
+  const [page, next] = [[STAMP, ...lines(300, ...FIRST)], lines(80, ...REST)]
+  for (const first of [page, [...page.slice(1), STAMP]]) {
+    const [bare, file] = [await paper(page.slice(1), next), await paper(first, next)]
+    const [a, b]: InstanceType<typeof TextIndex>[] = [await bare.index, await file.index]
+    const said = async (f: any) => (await passagesFor(f)).map((p) => [p.kind, Math.round(p.size), p.sentences.map((s) => s.text).join(' ')])
+    assert.deepEqual(await said(file), await said(bare))
+    assert.deepEqual(b.sides(1), a.sides(1))
+    const at = (x: any) => x.findTex([...FIRST, ...REST].join(' '))
+    assert.deepEqual(at(b), at(a))
+    // 贴在编号旁边的便签，说的是正文的那一行
+    const spot = { page: 1, x: 50 / 600, y: 312 / 800 }
+    assert.deepEqual(await stickAt(file, spot), await stickAt(bare, spot))
+  }
+  // 编号自己仍找得到
+  const file = await paper(page, next)
+  assert.deepEqual(points(regionsToRects((await file.index).find(['cs', 'dl', '3', 'jan', '2024']))[0]).slice(0, 3), [20.8, 220, 20])
+})
+
+test('横排的表格里有竖着的行名：跨页的一段和便签都照横排的来', async () => {
+  const label = (s: string, y: number) => item(s, [0, 10, -10, 0, 120, 800 - y], 40)
+  const cells = lines(500, 'Folded 27.9 11.8', 'Open 31.2 12.4', 'Rolled 22.0 10.1')
+  const table = (labels: ReturnType<typeof item>[]) => paper([...lines(300, ...FIRST), ...cells, ...labels], lines(80, ...REST))
+  const [bare, file] = [await table([]), await table([label('Readers', 540), label('Clerks', 620)])]
+  const texts = async (f: any) => (await passagesFor(f)).map((p) => p.sentences.map((s) => s.text).join(' '))
+  assert.deepEqual(await texts(file), await texts(bare))
+  const index: InstanceType<typeof TextIndex> = await file.index
+  const [first, rest] = index.findTex([...FIRST, ...REST].join(' '))!
+  assert.deepEqual([first.lines.length, rest.lines.length], [3, 2])
+  const { quote, rects } = await stickAt(file, { page: 1, x: 105 / 600, y: 520 / 800 })
+  assert.match(quote, /Folded 27\.9 11\.8\nOpen/)
+  assert.equal(points(rects[1])[2], 400)
+  // 整张表的框里有它，半截伸进来的不算
+  const box = (y0: number, y1: number) => index.inside({ page: 1, lines: [{ x0: 0.1, x1: 0.9, y0: y0 / 800, y1: y1 / 800 }] }).map((i) => index.words[i])
+  assert.ok(box(480, 560).includes('readers'))
+  assert.ok(!box(480, 530).includes('readers'))
+})
+
+test('斜着的水印不进它压着的那几行', async () => {
+  const mark = item('DRAFT', [70, 70, -70, 70, 180, 380], 300)
+  const [bare, file] = [await paper(lines(300, ...FIRST)), await paper([...lines(300, ...FIRST.slice(0, 2)), mark, ...lines(328, FIRST[2])])]
+  const index: InstanceType<typeof TextIndex> = await file.index
+  const rs = index.findTex(FIRST.join(' '))!
+  assert.deepEqual(rs, (await bare.index).findTex(FIRST.join(' ')))
+  assert.ok(!index.inside(rs[0]).some((i) => index.words[i] === 'draft'))
+  assert.doesNotMatch(index.textIn(regionsToRects(rs)[1]), /[DRAFT]{2}/)
 })

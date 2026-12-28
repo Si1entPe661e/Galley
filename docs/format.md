@@ -38,7 +38,7 @@ A record starts with two numbers.
 | 1 | 0.5.4 to 0.6.4 | 0.5.8: `pen`, `ink`. 0.5.9: `groups`, `asked`. 0.5.12: `inputs`, `pace`, `late`, `proofs`. 0.6.0: `trash`. 0.6.2: `wrote`, `starts`, `round`, `spot`, `undo`, `redo`, and `note` as a `kind` |
 | 2 | 0.7.0 | `format`, `needs`, `people`, `author`, `saves`, and `inputs` on the versions and `builds` where `\includeonly` leaves chapters out |
 | 3 | 0.7.1 | `stays` and `back` on versions |
-| 4 | 0.7.5 | `numbers` on versions and `builds`, `buildError` on `builds`, and an optional `sourcePoint` on annotations for SyncTeX lookup on rotated or cropped pages |
+| 4 | 0.7.5 | `numbers` on versions and `builds`, `buildError` on `builds`, and an optional `sourcePoint` on annotations made on a turned page or on turned text: the point to look up in SyncTeX, in bp from the top left corner of the page before it was turned |
 
 Records in format 1 have neither number, and the releases that write them don't check for one.
 

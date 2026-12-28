@@ -60,6 +60,12 @@ function columns(lines: Line[]): { line: Line; column: number; from: number; to:
   })
 }
 
+/** 页面转过几个直角以后，一块地方在哪里。 */
+export function spun<T extends Omit<Rect, 'page'>>(r: T, turns: number): T {
+  for (let i = 0; i < turns; i++) r = { ...r, x: 1 - r.y - r.h, y: r.x, w: r.h, h: r.w }
+  return r
+}
+
 const clamp = (n: number, max: number) => Math.min(max, Math.max(0, n))
 const outside = (n: number, a: number, b: number) => Math.max(0, a - n, n - b)
 
@@ -99,8 +105,8 @@ export const around = (a: Pick<Stuck, 'quote' | 'spot'>) => {
 /** 批注碰到的文字；便签自己不算，取旁边那一行。 */
 export const textRects = (a: Pick<Annotation, 'kind' | 'rects'>): Rect[] => (a.kind === 'note' ? a.rects.slice(1) : a.rects)
 
-/** 换了一份排版后便签的位置：先找旁边那一行，改写了就找再往外的；都没有时留在原处。 */
-export function follow(a: Stuck, pages: number, find: (text: string, page: number) => { page: number; x: number; y: number } | null, linesOn: (page: number) => Line[]): Rect[] {
+/** 换了一份排版后便签的位置：先找旁边那一行，改写了就找再往外的；都没有时留在原处。字朝着别的方向的那几页，turnOf 是转几个直角才正，linesOn 给的是转正以后的各行。 */
+export function follow(a: Stuck, pages: number, find: (text: string, page: number) => { page: number; x: number; y: number } | null, linesOn: (page: number) => Line[], turnOf: (page: number) => number = () => 0): Rect[] {
   const [own, line] = a.rects
   const stay = [{ ...own, page: Math.min(own.page, pages) }]
   if (!line || !a.quote) return stay
@@ -110,11 +116,18 @@ export function follow(a: Stuck, pages: number, find: (text: string, page: numbe
     const hit = find(all[i], own.page)
     if (!hit) continue
     const lines = linesOn(hit.page)
-    const far = (l: Line) => outside(hit.y, l.y0, l.y1) + 0.1 * outside(hit.x, l.x0, l.x1)
+    const turn = turnOf(hit.page)
+    const at = spun({ x: hit.x, y: hit.y, w: 0, h: 0 }, turn)
+    const far = (l: Line) => outside(at.y, l.y0, l.y1) + 0.1 * outside(at.x, l.x0, l.x1)
     const to = lines.length ? lines.reduce((p, q) => (far(q) < far(p) ? q : p)) : null
     if (!to) continue
-    const y = to.y0 + (own.y - line.y) + (row - i) * 1.25 * line.h
-    return [{ ...own, page: hit.page, y: clamp(y, 1 - own.h) }, { page: hit.page, x: to.x0, y: to.y0, w: to.x1 - to.x0, h: to.y1 - to.y0 }]
+    // 原来竖着的一行现在横过来了，或者反过来：离行首多远照旧
+    const tall = line.h > 4 * line.w
+    const was = tall === turn % 2 > 0 ? turn : Number(tall)
+    const [o, l] = [spun(own, was), spun(line, was)]
+    const back = <T extends Omit<Rect, 'page'>>(r: T) => ({ ...spun(r, (4 - turn) % 4), page: hit.page })
+    const put = back({ ...o, x: was === turn ? o.x : clamp(to.x0 + o.x - l.x, 1 - o.w), y: clamp(to.y0 + (o.y - l.y) + (row - i) * 1.25 * l.h, 1 - o.h) })
+    return [{ ...put, w: own.w, h: own.h }, back({ x: to.x0, y: to.y0, w: to.x1 - to.x0, h: to.y1 - to.y0 })]
   }
   return stay
 }

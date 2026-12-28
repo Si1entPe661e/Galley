@@ -41,7 +41,7 @@ export interface Annotation {
   /** rects 对应的 PDF，重新编译后据此判断是否需要重新定位。 */
   pdf: string | null
   pageSize: [number, number]
-  /** 旋转或裁切过的页面，反查 SyncTeX 用的原纸坐标（bp）。 */
+  /** 批注在转过的页面或文字上时，反查 SyncTeX 用的一点：把页面转回去，从左上角往右、往下多少 bp。 */
   sourcePoint?: [number, number]
   image?: string
   comment: string

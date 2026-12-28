@@ -4,6 +4,7 @@ import { basename, dirname, extname, isAbsolute, join, normalize, relative, reso
 import { gunzipSync } from 'node:zlib'
 import { many, tr } from '../shared/i18n'
 import { ENGINES, type Engine, type Numbers, type Rect } from '../shared/types'
+import { cropped } from './crop'
 import { encode, readTex } from './disk'
 import { handy, run, which } from './env'
 import { CACHE, OLD_CACHE } from './home'
@@ -694,8 +695,9 @@ export async function pdfToSource(s: SyncSource, rect: Rect, size: [number, numb
   const bin = await handy('synctex')
   if (!bin) return null
   const dir = await syncDir(s.sha, s.pdfFile, s.synctexFile)
+  const [left, top] = (await cutOf(s))[rect.page - 1] ?? [0, 0]
   const [x, y] = point ?? [(rect.x + Math.min(rect.w / 2, 0.05)) * size[0], (rect.y + rect.h / 2) * size[1]]
-  const { out } = await run(bin, ['edit', '-o', `${rect.page}:${x.toFixed(1)}:${y.toFixed(1)}:main.pdf`], dir, 15000)
+  const { out } = await run(bin, ['edit', '-o', `${rect.page}:${(x + left).toFixed(1)}:${(y + top).toFixed(1)}:main.pdf`], dir, 15000)
   const input = /^Input:(.+)$/m.exec(out)?.[1]
   const line = Number(/^Line:(\d+)$/m.exec(out)?.[1])
   if (!input || !line) return null
@@ -708,16 +710,21 @@ export async function pdfToSource(s: SyncSource, rect: Rect, size: [number, numb
   return file ? { file, line } : null
 }
 
-/** 最近用到的几份 SyncTeX，读一次用很多次。 */
-const synced = new Map<string, Promise<Sync>>()
-function syncOf({ sha, synctexFile }: SyncSource): Promise<Sync> {
-  const hit = synced.get(sha) ?? readFile(synctexFile).then((b) => parse(gunzipSync(b).toString()))
-  synced.delete(sha)
-  synced.set(sha, hit)
-  hit.catch(() => synced.delete(sha))
-  if (synced.size > 4) synced.delete(synced.keys().next().value!)
-  return hit
+/** 最近用到的几份，读一次用很多次。 */
+function few<T>(read: (s: SyncSource) => Promise<T>): (s: SyncSource) => Promise<T> {
+  const kept = new Map<string, Promise<T>>()
+  return (s) => {
+    const hit = kept.get(s.sha) ?? read(s)
+    kept.delete(s.sha)
+    kept.set(s.sha, hit)
+    hit.catch(() => kept.delete(s.sha))
+    if (kept.size > 4) kept.delete(kept.keys().next().value!)
+    return hit
+  }
 }
+const syncOf = few(async ({ synctexFile }) => parse(gunzipSync(await readFile(synctexFile)).toString()))
+/** 各页左边和上边裁掉了多少：页面上的位置从裁剩的那块量起。 */
+const cutOf = few(({ pdfFile }) => readFile(pdfFile).then(cropped).catch(() => []))
 
 /** 源文件行区间 → PDF 位置。 */
 export async function sourceToPdf(s: SyncSource, file: string, from: number, to: number, [pw, ph]: [number, number]): Promise<Rect[]> {
@@ -727,5 +734,9 @@ export async function sourceToPdf(s: SyncSource, file: string, from: number, to:
   const caches = [CACHE, await realpath(CACHE).catch(() => CACHE), OLD_CACHE]
   const own = Array.from({ length: s.up + 1 }, (_, up) => caches.map((cache) => join(mirrorOf(s.buildKey, s.root, up, cache), file))).flat()
   const names = [...sync.keys()].filter((n) => own.some((f) => normalize(n).endsWith(f)))
-  return view(sync, names, from, to).map(({ page, x0, y0, x1, y1 }) => ({ page, x: x0 / pw, y: y0 / ph, w: (x1 - x0) / pw, h: (y1 - y0) / ph }))
+  const cut = await cutOf(s)
+  return view(sync, names, from, to).map(({ page, x0, y0, x1, y1 }) => {
+    const [left, top] = cut[page - 1] ?? [0, 0]
+    return { page, x: (x0 - left) / pw, y: (y0 - top) / ph, w: (x1 - x0) / pw, h: (y1 - y0) / ph }
+  })
 }

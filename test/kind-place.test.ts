@@ -35,7 +35,7 @@ test('图后添表，两页各找各的，表体上面的题注也在内', async
   const v: any = { id: 'b', parentId: 'a', changes: [c], request: [] }
   const at = (page: number, y: number) => ({ page, lines: [{ x0: 0.1, x1: 0.7, y0: y, y1: y + 0.05 }] })
   const index = {
-    pages: [{ items: [] }, { items: [] }], wordsOn: (p: number) => p === 2 ? ['name', 'count', 'west', '3'] : [],
+    pages: [{ items: [], level: [] }, { items: [], level: [] }], wordsOn: (p: number) => p === 2 ? ['name', 'count', 'west', '3'] : [],
     inside: () => [0, 1, 2, 3], words: ['name', 'count', 'west', '3'], textIn: () => '',
     findTex: (s: string) => s.includes('Daily totals') ? [at(2, 0.1)] : null
   }
@@ -51,7 +51,7 @@ test('图后添表，两页各找各的，表体上面的题注也在内', async
     }
   }
   page.api.sourceRects = async () => [{ page: 1, x: 0.1, y: 0.1, w: 0.5, h: 0.2 }]
-  const file: any = { index: Promise.resolve(index), sizes: [[300, 300], [300, 300]], doc: { getPage: () => pdf } }
+  const file: any = { index: Promise.resolve(index), sizes: [[300, 300], [300, 300]], doc: { getPage: async () => pdf } }
   const rs = await locateChange({ versions: [v] } as any, v, c, file, 'new', false)
   assert.ok(rs.some((r) => r.page === 1 && r.lines[0].x1 === 0.6), '图')
   assert.ok(rs.some((r) => r.page === 2 && r.lines[0].y0 === 0.1), '题注')
@@ -86,7 +86,7 @@ test('TikZ 的外框由整幅图给出，不能像表格一样再往外找横线
   const c = { ...change('red', 'blue'), offset: s.indexOf('red') }
   new SourceContext(c.file, { [c.file]: s }).attach(c)
   const v: any = { id: 'b', parentId: 'a', changes: [c], request: [] }
-  const index = { guess: () => undefined, findTex: () => null, within: () => null, inside: () => [], held: () => [], words: [], pages: [{ items: [] }] }
+  const index = { guess: () => undefined, findTex: () => null, within: () => null, inside: () => [], held: () => [], words: [], pages: [{ items: [], level: [] }] }
   const pdf = {
     getViewport: () => ({ width: 300, height: 300 }),
     render: ({ canvas }: any) => {
@@ -107,7 +107,7 @@ test('两张图里只删了一句图注，只划一次', async () => {
   const c = change(two(' The dashed line marks the mean of all years.'), two(''))
   const v: any = { id: 'b', parentId: 'a', changes: [c], request: [] }
   const at = [{ page: 1, lines: [{ x0: 0.2, x1: 0.8, y0: 0.3, y1: 0.32 }] }]
-  const index = { guess: () => 1, findTex: (s: string) => s.includes('dashed') ? structuredClone(at) : null, pages: [{ items: [] }] }
+  const index = { guess: () => 1, findTex: (s: string) => s.includes('dashed') ? structuredClone(at) : null, pages: [{ items: [], level: [] }] }
   const file: any = { index: Promise.resolve(index), sizes: [[300, 300]] }
   assert.deepEqual(await locateChange({ versions: [{ id: 'a', pdf: 'a.pdf', request: [] }, v] } as any, v, c, file, 'old', false), at)
 })

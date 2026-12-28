@@ -33,7 +33,7 @@ import { Stickies } from './Sticky'
 import { type Form, ToldText, bentKey, rewritten, useTelling } from './Told'
 import { Who, facesFor } from './Who'
 import { type Laid, aimed, arrive, bind, drive, ease, gone, halt, headOf, lone, panes, place, riding, scrolled, stay, topOf, turnOver, zoomTo } from './panes'
-import { vertical } from '../turned'
+import { mostly, vertical } from '../turned'
 
 const TOP = 74
 const SIDE = 28
@@ -1217,7 +1217,8 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     if (!quote) return null
     // 新添的几行原来的页面上没有，算在整处修改上
     if (owner && setOf(marks.get(owner)).some((b) => b.opened)) return { quote, rects: regionsToRects(regions.get(owner)!) }
-    const lines: Rect[] = []
+    /** 横着和竖着的字各成各的行。 */
+    const [lines, upended]: Rect[][] = [[], []]
     const sheets = told ? [...el.querySelectorAll('.told')].map((e) => e.getBoundingClientRect()) : []
     for (const c of range.getClientRects()) {
       if (c.width < 1 || c.height < 2) continue
@@ -1229,22 +1230,25 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       const r: Rect = { page: p.page, w: c.width / (pw * scale), h: c.height / (ph * scale), x: 0, y: 0 }
       r.x = p.x - r.w / 2
       r.y = p.y - r.h / 2
-      if (r.h > 0.12 || (r.w > 0.97 && r.h > 0.05)) {
-        if (vertical(index?.pages[p.page - 1]?.items, r)) lines.push(r)
-        continue
-      }
-      const last = lines.at(-1)
-      const overlap = last && last.page === r.page ? Math.min(last.y + last.h, r.y + r.h) - Math.max(last.y, r.y) : 0
-      if (last && overlap > 0.4 * Math.min(last.h, r.h) && r.x < last.x + last.w + 0.06 && r.x + r.w > last.x - 0.06) {
+      const down = vertical(index?.pages[p.page - 1]?.items ?? [], r)
+      if (!down && (r.h > 0.12 || (r.w > 0.97 && r.h > 0.05))) continue
+      const list = down ? upended : lines
+      const last = list.at(-1)
+      const [a, b, w, h] = down ? (['y', 'x', 'h', 'w'] as const) : (['x', 'y', 'w', 'h'] as const)
+      const overlap = last && last.page === r.page ? Math.min(last[b] + last[h], r[b] + r[h]) - Math.max(last[b], r[b]) : 0
+      if (last && overlap > 0.4 * Math.min(last[h], r[h]) && r[a] < last[a] + last[w] + 0.06 && r[a] + r[w] > last[a] - 0.06) {
         const x = Math.min(last.x, r.x)
         const y = Math.min(last.y, r.y)
         last.w = Math.max(last.x + last.w, r.x + r.w) - x
         last.h = Math.max(last.y + last.h, r.y + r.h) - y
         last.x = x
         last.y = y
-      } else lines.push(r)
+      } else list.push(r)
     }
-    return lines.length ? { quote, rects: lines } : null
+    // 横排的一页上选了别的字，竖着的编号和标签只是顺带扫过
+    const own = [...lines, ...upended.filter((r) => mostly(index!.pages[r.page - 1].items) % 2)].sort((a, b) => a.page - b.page)
+    const rects = own.length ? own : upended
+    return rects.length ? { quote, rects } : null
   }
 
   const wheel = useRef((_: WheelEvent) => {})

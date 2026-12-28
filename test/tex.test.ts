@@ -65,6 +65,30 @@ test('英文论文：镜像编译、SyncTeX 双向，不在原文件夹留下产
   assert.deepEqual(await pdfToSource(old, rects[0], [595.276, 841.89]), back)
 })
 
+test('裁过边的一页：位置从裁剩的那块的左上角量起，两个方向都对', { timeout: 60000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zhupi-'))
+  dirs.push(dir)
+  // 一份压缩过、每页都写着，一份不压缩、只在上一级写一次
+  for (const [k, setup] of ['\\pdfpageattr{/CropBox [40 60 580 740]}', '\\pdfcompresslevel=0 \\pdfobjcompresslevel=0 \\pdfpagesattr{/CropBox [40 60 580 740]}'].entries()) {
+    const line = 'A line of text that is printed once.'
+    const text = (crop: string) => `\\documentclass{article}\n\\pdfpagewidth=612bp \\pdfpageheight=792bp ${crop}\n\\begin{document}\n${line}\n\\newpage\n${line}\n\\end{document}\n`
+    const at = async (name: string, crop: string, size: [number, number]) => {
+      const r = await compile(keys[0], dir, 'main.tex', 'pdflatex', { 'main.tex': text(crop) })
+      assert.ok(r.pdf && r.synctex, r.errors.join('\n'))
+      const [pdfFile, synctexFile] = ['pdf', 'gz'].map((x) => join(dir, `${name}${k}.${x}`))
+      writeFileSync(pdfFile, r.pdf)
+      writeFileSync(synctexFile, r.synctex)
+      const src = { sha: sha256(r.pdf), pdfFile, synctexFile, buildKey: keys[0], root: dir, up: 0, main: 'main.tex' }
+      const [rect] = await sourceToPdf(src, 'main.tex', 6, 6, size)
+      return { rect, back: await pdfToSource(src, rect, size), x: rect.x * size[0], y: rect.y * size[1] }
+    }
+    const [whole, cut] = [await at('whole', '', [612, 792]), await at('cut', setup, [540, 680])]
+    assert.equal(cut.rect.page, 2)
+    assert.deepEqual([whole.x - cut.x, whole.y - cut.y].map(Math.round), [40, 52])
+    assert.deepEqual([whole.back?.line, cut.back?.line], [6, 6])
+  }
+})
+
 test('中文论文：XeLaTeX', { timeout: 60000 }, async () => {
   const dir = fixture('zh')
   const files = await collect(dir, 'lunwen.tex')

@@ -8,7 +8,7 @@ import type { Change, Doc, Rect, Version } from '../shared/types'
 import { asPrinted, unfolded, written } from './formula'
 import { both, strays } from './boxes'
 import { around } from './printed'
-import { type Hint, type PdfFile, type Region, type Spot, type TextIndex, besides, cutBetween, enclose, lined, picturesOf, rectsToRegions, regionsToRects, rowsIn, snap } from './pdf'
+import { type Hint, type PdfFile, type Region, type Spot, type TextIndex, besides, cutBetween, enclose, lined, pageOf, rectsToRegions, regionsToRects, rowsIn, snap } from './pdf'
 import { type Side, basis, versionOf } from './state'
 import { cutOf, gone, refute } from './sound'
 import { tableRegions } from './tables'
@@ -266,7 +266,7 @@ function onPage(rects: Rect[]): Rect[] {
 
 /** 图的下边不切到挨着它的图注，也不切掉图里最下面的字。 */
 function trimmed(p: Rect, index: TextIndex): Rect {
-  const cut = index.pages[p.page - 1].items.filter((it) => it.str.trim() && it.y < p.y + p.h - 0.0005 && it.y + it.h > p.y + p.h && it.y > p.y + 0.6 * p.h && it.x < p.x + p.w && it.x + it.w > p.x)
+  const cut = index.pages[p.page - 1].level.filter((it) => it.str.trim() && it.y < p.y + p.h - 0.0005 && it.y + it.h > p.y + p.h && it.y > p.y + 0.6 * p.h && it.x < p.x + p.w && it.x + it.w > p.x)
   const [own, other] = [cut.filter((it) => inner(it, p)), cut.filter((it) => !inner(it, p))]
   if (other.length) return { ...p, h: Math.min(...other.map((it) => it.y)) - p.y }
   return own.length ? { ...p, h: Math.max(...own.map((it) => it.y + it.h)) - p.y } : p
@@ -286,7 +286,7 @@ async function trimmedAt(file: PdfFile, cut: Passage[], near: number | undefined
     if (!found?.length) return null
     const own = await snap(file, found).catch(() => found)
     const l = own[0].lines[0]
-    const items = index.pages[own[0].page - 1].items.filter((it) => it.str.trim() && Math.abs(it.y + it.h / 2 - (l.y0 + l.y1) / 2) < 0.4 * (l.y1 - l.y0) && it.x < l.x0 - 0.002).sort((a, b) => a.x - b.x)
+    const items = index.pages[own[0].page - 1].level.filter((it) => it.str.trim() && Math.abs(it.y + it.h / 2 - (l.y0 + l.y1) / 2) < 0.4 * (l.y1 - l.y0) && it.x < l.x0 - 0.002).sort((a, b) => a.x - b.x)
     // 同一行前面的字：每个字占多宽是估的，只要它自己成一截
     const before = items.map((it) => (it.x + it.w > l.x0 + 0.002 ? it.str.slice(0, Math.round((it.str.length * (l.x0 - it.x)) / it.w)) : it.str)).join('')
     if (items.length && LEAD.test(before) && before.trim().length < 10) own[0] = { ...own[0], lines: [{ ...l, x0: items[0].x }, ...own[0].lines.slice(1)] }
@@ -369,7 +369,7 @@ async function locateOne(doc: Doc, v: Version, c: Change, file: PdfFile, side: S
   const size = file.sizes[0]
   const full = c.file === PLAIN ? '' : await window.api.readSource(doc.id, target, path).catch(() => '')
   const raw = (from: number, to: number) => window.api.sourceRects(doc.id, target, path, start + from, start + to, size, file.sha).catch(() => [] as Rect[])
-  const source = async (from: number, to: number) => (c.file === PLAIN ? [] : (await raw(from, to)).map((r) => projected(index.pages[r.page - 1], size, file.sizes[r.page - 1] ?? size, r)))
+  const source = async (from: number, to: number) => (c.file === PLAIN ? [] : Promise.all((await raw(from, to)).map(async (r) => (index.pages[r.page - 1] ? projected(await pageOf(file, r.page), size, file.sizes[r.page - 1], r) : r))))
   const real = (from: number, to: number): [number, number] => (opened ? [0, length] : [from, to])
   /** 两头的空白不算；另起一行的公式排完才记一处，里面的几行没有自己的位置，要看整条。 */
   const block = (a: number, b: number): [number, number] => {
@@ -415,12 +415,10 @@ async function locateOne(doc: Doc, v: Version, c: Change, file: PdfFile, side: S
       const hints = await raw(...real(m.index, m.index + m[0].length))
       for (const n of new Set(hints.map((r) => r.page))) {
         if (!index.pages[n - 1]) continue
-        // 图里可能没有字，读到绘图指令才知道转了多少。
-        const sheet = await picturesOf(file, n)
-        const page = { sheet, items: index.pages[n - 1].items }
-        const rects = hints.filter((r) => r.page === n).map((r) => projected(page, size, sheet.size, r))
-        const [pw, ph] = file.sizes[n - 1] ?? file.sizes[0]
-        const near = sheet.pictures.flatMap((p) => rects.filter((r) => Math.abs(p.x - r.x) * pw < 3).map((r) => ({ p, r })))
+        const page = await pageOf(file, n, true)
+        const [pw, ph] = file.sizes[n - 1]
+        const rects = hints.filter((r) => r.page === n).map((r) => projected(page, size, [pw, ph], r))
+        const near = page.sheet!.pictures.flatMap((p) => rects.filter((r) => Math.abs(p.x - r.x) * pw < 3).map((r) => ({ p, r })))
         const exact = near.filter(({ p, r }) => Math.abs(p.y + p.h - r.y - r.h) * ph < 3)
         // 和旁边的字居中对齐的，上下挪过
         const off = ({ p, r }: { p: Rect; r: Rect }) => Math.abs(p.y + p.h / 2 - r.y - r.h / 2)

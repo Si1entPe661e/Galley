@@ -7,7 +7,7 @@ import { words } from '../../shared/text'
 import type { Annotation, Doc, NewAnnotation, Rect, Version } from '../../shared/types'
 import { Icon } from '../icon'
 import { holding, locateChange, touching } from '../locate'
-import { type PdfFile, type Region, cropPng, openPdf, rectsToRegions, regionsToRects } from '../pdf'
+import { type PdfFile, type Region, cropPng, openPdf, pageOf, rectsToRegions, regionsToRects } from '../pdf'
 import { type Draft, type Side, askInto, attempt, basis, changed, comparable, comparisonOf, contentOf, cutting, drafting, drawsOf, get, laidOut, removeNote, revealNote, set, startGroup, useApp, versionOf, writtenIn } from '../state'
 import { followed, sight, stickAt } from '../sticky'
 import { RTL, tagOf } from '../told'
@@ -54,7 +54,7 @@ async function placing(doc: Doc, v: Version, draft: Pick<Draft, 'side' | 'kind' 
   // 截不成图，批注也照样留下
   const imageData = await (draft.kind === 'area' ? cropPng(file, draft.rects[0]) : draft.kind === 'note' ? sight(file, draft) : Promise.resolve(undefined)).catch(() => undefined)
   const at = textRects({ kind: draft.kind, rects })[0] ?? rects[0]
-  const location = { pdf: sheet.sha, pageSize: sheet.sizes[(at?.page ?? page) - 1] ?? file.sizes[page - 1], sourcePoint: await sheet.index.then((index) => sourcePoint(index.pages, at)).catch(() => undefined), imageData }
+  const location = { pdf: sheet.sha, pageSize: sheet.sizes[(at?.page ?? page) - 1] ?? file.sizes[page - 1], sourcePoint: at && (await pageOf(sheet, at.page).then((page) => sourcePoint(page, at)).catch(() => undefined)), imageData }
   // 合起来看一组时，另一侧不是这一版的上级，只记它自己的位置
   if (get().compare?.whole) {
     const own = holding(versionOf(get().saved, v.id)?.changes ?? [], draft.quote)

@@ -2,6 +2,7 @@ import { asPrinted } from './formula'
 import type { SourceTable } from '../shared/tables'
 import type { Rect } from '../shared/types'
 import { type PdfFile, type Region, INK, inkOf } from './pdf'
+import { mostly } from './turned'
 
 // 在页面上认表格：上下两条同样宽的横线之间是一张表，里面的字与源码最像的就是要找的那张。
 
@@ -51,13 +52,10 @@ function ruledOf(file: PdfFile, page: number): Promise<Ruled> {
         return { rules: thin.map((r) => box(r)), boxes }
       }
       const across = scan(w, h, false)
-      // 竖着的表线只在有侧排字的地方认，免得把普通表格拆成一列一列。
-      const side = (await file.index).pages[page - 1].items.filter((it) => it.advance?.dy && it.str.trim())
-      if (side.length) {
-        for (const b of scan(h, w, true).boxes) {
-          if (side.some((it) => it.x >= b.y0 && it.x + it.w <= b.y1 && it.y >= b.x0 && it.y + it.h <= b.x1)) across.boxes.push({ x0: b.y0, x1: b.y1, y0: b.x0, y1: b.x1 })
-        }
-      }
+      // 两条竖线之间的字大多竖着，才是侧过来的表格；横排的表格里只有几个竖着的标签
+      const { items, level } = (await file.index).pages[page - 1]
+      const upended = items.length === level.length ? [] : scan(h, w, true).boxes.filter((b) => mostly(items.filter((it) => it.x >= b.y0 && it.x + it.w <= b.y1 && it.y >= b.x0 && it.y + it.h <= b.x1)) % 2)
+      across.boxes.push(...upended.map((b) => ({ x0: b.y0, x1: b.y1, y0: b.x0, y1: b.x1 })))
       return across
     })()
     pages.set(page, p)
@@ -145,7 +143,7 @@ export async function findTable(file: PdfFile, { words: needle, once }: Pick<Sou
     let now: Found = best
     const { page } = best
     const { rules } = await ruledOf(file, page)
-    const rows = index.pages[page - 1].items.filter((it) => it.str.trim()).map((it) => ({ x0: it.x, x1: it.x + it.w, y0: it.y, y1: it.y + it.h }))
+    const rows = index.pages[page - 1].level.filter((it) => it.str.trim()).map((it) => ({ x0: it.x, x1: it.x + it.w, y0: it.y, y1: it.y + it.h }))
     for (let step = 0; step < 30; step++) {
       const { box, score } = now
       const outside = (l: Box) => l.y0 < box.y0 - 0.001 || l.y1 > box.y1 + 0.001 || l.x0 < box.x0 - 0.004 || l.x1 > box.x1 + 0.004

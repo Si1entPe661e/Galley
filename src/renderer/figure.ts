@@ -104,7 +104,7 @@ async function hemmedIn(file: PdfFile, { page, lines: [l] }: Region): Promise<bo
 async function lowered(file: PdfFile, r: Region): Promise<Region> {
   const [l] = r.lines
   const { width, height, dark } = await inkOf(file, r.page)
-  const end = Math.max(l.y1, ...(await file.index).pages[r.page - 1].items.filter((it) => it.str.trim()).map((it) => it.y + it.h))
+  const end = Math.max(l.y1, ...(await file.index).pages[r.page - 1].level.filter((it) => it.str.trim()).map((it) => it.y + it.h))
   const [from, to] = [Math.floor(l.x0 * width), Math.min(width, Math.ceil(l.x1 * width))]
   let y = Math.ceil(l.y1 * height)
   while (y < end * height && !dark.subarray(y * width + from, y * width + to).some(Boolean)) y++
@@ -135,7 +135,7 @@ async function marksOf(old: PdfFile, ra: Region[], fresh: PdfFile, rb: Region[],
     for (let k = 0; k < list.length; k++) {
       if (same(k)) continue
       let e = k
-      while (e + 1 < list.length && !same(e + 1) && list[e + 1] === list[e] + 1) e++
+      while (e + 1 < list.length && !same(e + 1) && list[e + 1] === list[e] + 1 && index.turned(list[e + 1]) === index.turned(list[k])) e++
       n += e - k + 1
       out.push(...index.strip(index.edge(list[k]), index.edge(list[e], true)).filter((r) => all.some((q) => q.page === r.page)))
       k = e
