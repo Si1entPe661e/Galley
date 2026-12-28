@@ -8,9 +8,11 @@ const shellWindow: any = { api: {} }
 Object.assign(globalThis, { Worker: class {}, document: shell, window: new Proxy(shellWindow, { get: (t, k) => t[k] ?? shell }) })
 const { TextIndex } = await import('../src/renderer/pdf')
 const { Printed, borrowed, labelsOf, learn, lend } = await import('../src/renderer/references')
+const { use } = await import('../src/renderer/formula')
+const { macrosOf } = await import('../src/shared/macros')
 
 /** 印好的一页，每行一段文字。 */
-const index = (...rows: string[]) => {
+const leaf = (rows: string[]) => {
   const out = { text: '', item: [] as number[], at: [] as number[], items: [] as any[] }
   rows.forEach((str, id) => {
     out.items.push({ str, x: 0.1, y: (id + 1) / 50, w: str.length / 200, h: 0.0125, em: str.length / 2, font: 'body' })
@@ -19,8 +21,9 @@ const index = (...rows: string[]) => {
     out.item.push(-1)
     out.at.push(0)
   })
-  return new TextIndex([out])
+  return out
 }
+const index = (...rows: string[]) => new TextIndex([leaf(rows)])
 const aux = (s: string) => numbersIn({ 'main.aux': Buffer.from(s, 'utf8').toString('latin1'), 'main.bbl': String.raw`\bibcite{no}{9}` })
 
 test('从 .aux 读出标签与文献的编号', () => {
@@ -182,6 +185,61 @@ The sample is described in \nameref{sec:results}, together with the weights.
   const p = new Printed(page, aux(String.raw`\newlabel{sec:results}{{3}{1}{Empirical Results}{section.3}{}}`), { 'main.tex': source })
   assert.equal(p.get('\\nameref{sec:results}'), 'Empirical Results')
   assert.equal(p.get('\\ref{sec:results}'), '3')
+})
+
+test('挨着的两个引用各是各的，不把词拆开；带着页码的引文没有括号、排成上标，或者 cleveref 不认得只印问号的，都照页面上的写', () => {
+  const page = index(
+    'We come back to theorem 1 once more at the very end.',
+    'Look at ?? (H1)?? (H2) and compare them with the usual conditions.',
+    'A careful derivation is given for small lakes in Li and Zhang 2021, Theorem 2.',
+    'The rivers of the north freeze early in the season 1 and thaw late in the spring.',
+    'A simpler argument can be found in the notes of the course 3 Theorem 2.',
+    'All of this is explained on page 9 in more detail than here.'
+  )
+  const source = String.raw`\begin{document}
+We come back to \namecref{thm:main} \labelcref{thm:main} once more at the very end.
+
+Look at \cref{h:one,h:two} and compare them with the usual conditions.
+
+A careful derivation is given for small lakes in \textcites[Theorem 2]{li}.
+
+The rivers of the north freeze early in the season \cite{smith} and thaw late in the spring.
+
+A simpler argument can be found in the notes of the course \cite[Theorem 2]{li}.
+
+All of this is explained on \cpageref{thm:main} in more detail than here.
+\end{document}`
+  const numbers = aux(String.raw`\bibcite{smith}{{1}{2024}{{Smith et~al.}}{{}}}
+\bibcite{li}{{3}{2021}{{Li and Zhang}}{{}}}
+\newlabel{thm:main}{{1}{9}{}{theorem.1}{}}
+\newlabel{h:one}{{{\textbf {(H1)}}}{1}{}{hypi.1}{}}
+\newlabel{h:two}{{{\textbf {(H2)}}}{1}{}{hypi.2}{}}`)
+  const p = new Printed(page, numbers, { 'main.tex': source })
+  assert.equal(p.get('\\namecref{thm:main}'), 'theorem')
+  assert.equal(p.get('\\labelcref{thm:main}'), '1')
+  assert.equal(p.get('\\cpageref{thm:main}'), 'page 9')
+  assert.equal(p.get('\\cref{h:one,h:two}'), '?? (H1)?? (H2)')
+  assert.equal(p.get('\\cite[Theorem 2]{li}'), '3 Theorem 2')
+  // biblatex 的 .aux 里没有编号
+  assert.equal(new Printed(page, null, { 'main.tex': source }).get('\\textcites[Theorem 2]{li}'), 'Li and Zhang 2021, Theorem 2')
+})
+
+test('没有编号时，同一句短话说过两次，各读各那一页的', () => {
+  const [snow, rain] = ['Deep snow keeps the soil of the northern valleys warm all winter.', 'Heavy rain fills the small lakes along the southern border every spring.']
+  const pages = new TextIndex([[snow, 'Now from (3) we see that'], ...Array(6).fill(['Nothing of note.']), [rain, 'Now from (8) we see that']].map(leaf))
+  const p = new Printed(pages, null, { 'main.tex': ['\\begin{document}', snow, 'Now from \\eqref{eq:snow} we see that', 'Nothing of note. '.repeat(90), rain, 'Now from \\eqref{eq:rain} we see that', '\\end{document}'].join('\n\n') })
+  assert.deepEqual(['snow', 'rain'].map((k) => p.get(`\\eqref{eq:${k}}`)), ['(3)', '(8)'])
+})
+
+test('论文用自己的命令写引用的，也从页面上读', () => {
+  const source = String.raw`\newcommand{\fig}[1]{\hyperref[fig:#1]{Figure~\ref*{fig:#1}}}
+\begin{document}
+The cost of every step is listed in \fig{cost} for three sizes.
+\end{document}`
+  use(macrosOf({ 'main.tex': source }))
+  const p = new Printed(index('The cost of every step is listed in Figure 8 for three sizes.'), null, { 'main.tex': source })
+  assert.equal(p.get('\\ref*{fig:cost}'), '8')
+  use({})
 })
 
 test('新加的引用照新版的编号，旧稿上已有的不变', async () => {
