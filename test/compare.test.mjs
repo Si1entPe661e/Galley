@@ -146,10 +146,17 @@ for (const clean of [false, true]) test(`对照${clean ? '预览' : '标记'}：
   }
 })
 
-/** 去文件夹里的另一篇。 */
+/** 去文件夹里的另一篇，等它换到页面上。 */
 async function paper(page, name, n) {
-  await page.locator(`.files button[aria-label="${name}.pdf"]`).click()
-  await page.waitForFunction((name) => document.querySelector(`.files button[aria-label="${name}.pdf"]`)?.getAttribute('aria-current') === 'true', name)
+  const row = page.locator(`.files button[aria-label="${name}.pdf"]`)
+  if ((await row.getAttribute('aria-current')) !== 'true') {
+    const was = await page.$('.panes:not(.away)')
+    await row.click()
+    await page.waitForFunction(([name, was]) => {
+      const now = document.querySelector('.panes:not(.away)')
+      return now && now !== was && document.querySelector(`.files button[aria-label="${name}.pdf"]`)?.getAttribute('aria-current') === 'true'
+    }, [name, was])
+  }
   await ready(page, n, 60000)
 }
 
