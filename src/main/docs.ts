@@ -4,6 +4,7 @@ import { mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promi
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { beside, interrupted, locale, many, series, shown, tr, unnamed } from '../shared/i18n'
+import { tableSpans } from '../shared/tables'
 import { type Annotation, type Built, type Change, type Compared, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Numbers, type Progress, type Rect, type Reply, type Settings, type Span, type Titled, type Trashed, type Version } from '../shared/types'
 import { flattened } from '../shared/layers'
 import { common, compareSources, hunks, lineage, squash, tips } from '../shared/merge'
@@ -2654,7 +2655,7 @@ function settledIn(edits: Edited[], texts: Record<string, string>, request: Anno
   const last = edits.at(-1)
   const same = (c: Change) => !!last && basename(c.file) === basename(last.file) && squash(c.original).includes(squash(last.original))
   const whole = (c: Change) => squash(c.original) === squash(last!.original)
-  const inTable = (c: Change) => tables(texts[c.file]).some(([a, b]) => c.offset > a && c.offset + c.original.length < b)
+  const inTable = (c: Change) => tableSpans(texts[c.file]).some(([a, b]) => c.offset > a && c.offset + c.original.length < b)
   return changes.filter((c) => !same(c) || (whole(c) && !inTable(c)))
 }
 
@@ -2754,26 +2755,11 @@ export function resolve(
   return { changes: gather(closed(kept, texts), texts), replies, problems, lost, missing, odd }
 }
 
-const TABLE = /\\(begin|end)\{(tabular[xy]?\*?|tabulary|longtable|sidewaystable|(?:long|tall)?tblr|NiceTabular[X*]?)\}/g
-
-/** 每张表格的起止，嵌套的只算最外层。 */
-function tables(source: string): [number, number][] {
-  const out: [number, number][] = []
-  let depth = 0
-  let start = 0
-  for (const m of source.matchAll(TABLE)) {
-    if (m[1] === 'begin') {
-      if (!depth++) start = m.index
-    } else if (depth && !--depth) out.push([start, m.index + m[0].length])
-  }
-  return out
-}
-
 /** 同一张表格里为同一件事改的几格合成一处，整张表格一起看、一起选；表里还有为别的事改的，只合到最后改的那一格。 */
 export function gather(changes: Change[], texts: Record<string, string>): Change[] {
   const spans = new Map<string, [number, number][]>()
   const spanOf = (c: Change) => {
-    if (!spans.has(c.file)) spans.set(c.file, tables(texts[c.file]))
+    if (!spans.has(c.file)) spans.set(c.file, tableSpans(texts[c.file]))
     return spans.get(c.file)!.find(([a, b]) => c.offset >= a && c.offset + c.original.length <= b)
   }
   const out: Change[] = []

@@ -1,3 +1,4 @@
+import { fragment } from '../shared/context'
 import { type Passage, trimmed } from '../shared/trim'
 import { PLAIN, pictured } from '../shared/looks'
 import { plainTex, words } from '../shared/text'
@@ -10,7 +11,7 @@ const keyOf = (c: Change) => `${c.id} ${c.chosen} ${c.original.length} ${c.candi
 
 /** 图表里只删了几句话的：删的是哪几句。只在原处划掉，不换整块。 */
 export function cutOf(c: Change): Passage[] | null {
-  if (c.chosen < 0 || c.conflict || c.file === PLAIN) return null
+  if (fragment(c) || c.chosen < 0 || c.conflict || c.file === PLAIN) return null
   const id = keyOf(c)
   let hit = cuts.get(id)
   if (hit === undefined) {
@@ -47,6 +48,9 @@ export function dropped(c: Change): boolean {
   // 剩下的命令可能印出符号，写在这一处括号外面的不算
   return was.endsWith(now.slice(n)) && !words(plainTex(now)).length && /^(?:[\s{}&]|\\\\)*$/.test(within(now, n))
 }
+
+/** 整块都删掉了，新版上没有它；只删了设置一类的，外面那块还在。 */
+export const gone = (c: Change) => dropped(c) && !fragment(c)
 
 const fallen = new Set<string>()
 /** 拼到旧稿上会错位，整页直接看新版。 */

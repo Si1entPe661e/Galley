@@ -1,3 +1,4 @@
+import { fragment } from '../shared/context'
 import { type DiffPart, FOOTNOTE, diff, footed, lcs, normalize, pieces, plainTex, settle, uncommented, words } from '../shared/text'
 import { heading } from '../shared/looks'
 import type { Change } from '../shared/types'
@@ -98,6 +99,7 @@ export const cramped = (blocks: Block[]) => blocks.some((b) => b.clipped || b.ra
 async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Region[]): Promise<Mark> {
   if (c.chosen < 0 || !regions.length) return none
   const text = c.candidates[c.chosen]
+  if (fragment(c)) return { ...none, crop: true }
   if (!c.over && (!text.trim() || cutOf(c))) return { ...none, cuts: regions }
   const raw = c.file === PLAIN
   const parts = diff(c.original, text, pictured(c))

@@ -1,3 +1,4 @@
+import { code } from '../shared/tex'
 import { dirname, join, normalize, relative } from 'node:path'
 import { DEFINES } from '../shared/looks'
 import type { Span } from '../shared/types'
@@ -15,15 +16,8 @@ const SHELL = /^(?:CJK\*?|spacing|(?:single|double|onehalf)spac(?:e|ing)\*?|land
 /** 独占一行的读入：几章连着写时，也能只留其中一章。 */
 const READ = /^[ \t]*\\(?:input|include|subfile)\s*\{[^{}\n]+\}[ \t]*$/gm
 const TOKEN = /\\(begin|end)\s*\{([^{}]+)\}|\\(begingroup|bgroup|endgroup|egroup)(?![a-zA-Z@])|\\[\s\S]|[{}]|\n[ \t]*\n\s*/g
-const VERBATIM = /(\\begin\{(verbatim\*?|lstlisting|minted|comment|filecontents\*?)\})([\s\S]*?)(\\end\{\2\})/g
 /** 参数不会是文件名的命令。 */
 const OTHER = /^\\(?:[a-zA-Z@]*(?:ref|cite[a-zA-Z]*|label)|caption|begin|end|(?:sub)*section|chapter|part|(?:sub)?paragraph|includegraphics|bibliography|text\w+|emph|footnote|(?:usepackage|documentclass|RequirePackage))\*?$/
-
-const spaces = (s: string) => s.replace(/[^\n]/g, ' ')
-
-/** 注释与逐字的内容换成等长的空格。 */
-const code = (text: string) =>
-  text.replace(VERBATIM, (_, a: string, _n, b: string, c: string) => a + spaces(b) + c).replace(/(?<!\\)((?:\\\\)*)(%[^\n]*)/g, (_, a: string, b: string) => a + spaces(b))
 
 const posix = (p: string) => p.split('\\').join('/')
 export const plain = (p: string) => posix(normalize(p)).replace(/\.(?:tex|ltx|tikz)$/i, '')

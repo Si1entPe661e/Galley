@@ -1,3 +1,4 @@
+import { contextual, inContext } from './context'
 import { create } from 'zustand'
 import { use } from './formula'
 import { beside, numbered, series, shown, tr } from '../shared/i18n'
@@ -526,6 +527,7 @@ async function moveTo(docId: string, id: string) {
     await now.done
     if (moving === now) moving = null
   } else await moving?.done
+  await receiving
 }
 
 export async function useFolder(p: Promise<Folder | null>) {
@@ -573,8 +575,8 @@ export const openPdfEntry = (path: string) =>
     const n = ++opening
     const [doc, kept] = await Promise.all([attempt(window.api.openDoc(path)), drafting.commit()])
     if (!doc || !kept || n !== opening) return
-    await commands(doc)
-    if (n === opening) show(doc)
+    const [view] = await Promise.all([contextual(doc), commands(doc)])
+    if (n === opening) show(view)
   })
 
 let commanded = ''
@@ -594,6 +596,7 @@ async function commands(doc: Doc) {
 
 /** 换成另一篇论文；为空时关掉正在看的。 */
 export function show(doc: Doc | null) {
+  receiving = undefined
   void drafting.commit()
   if (doc) void commands(doc)
   const { saved, group } = get()
@@ -656,7 +659,17 @@ const fresh = (doc: Doc, keepView = false) => {
   return keepView ? { tab } : { mode: (v?.origin === 'import' || v?.back ? 'new' : 'old') as Mode, preview: false, tab }
 }
 
-export function receiveDoc(next: Doc) {
+// 读源码时又收到更新的记录，只显示最后一份。
+let receiving: Promise<void> | undefined
+export function receiveDoc(doc: Doc) {
+  if (get().saved?.id !== doc.id) return
+  const pending = contextual(doc).catch(() => doc).then((next) => {
+    if (receiving === pending) receive(next)
+  })
+  receiving = pending
+}
+
+function receive(next: Doc) {
   const { saved, compare, picked, mode } = get()
   if (!saved || saved.id !== next.id) return
   void commands(next)
@@ -743,7 +756,7 @@ export async function startCompare() {
   if (!saved || picked.length < 2) return
   const n = ++comparing
   const ids = versionsOf(saved).flatMap((v) => stepsIn(saved, v.id).map((x) => x.id)).filter((id) => picked.includes(id))
-  const changes = await attempt(window.api.compare(saved.id, ids))
+  const changes = await attempt(window.api.compare(saved.id, ids).then((cs) => inContext(saved, ids[0], cs)))
   if (!changes || n !== comparing) return
   if (!changes.length) {
     if (compare) own()
@@ -892,7 +905,7 @@ export async function goRound(key: string) {
   const ids = saved && spanOf(saved, key)
   if (!ids) return
   const n = ++comparing
-  const changes = await attempt(window.api.compare(saved.id, ids))
+  const changes = await attempt(window.api.compare(saved.id, ids).then((cs) => inContext(saved, ids[0], cs)))
   if (!changes || n !== comparing) return
   if (!changes.length) return toast(tr('These edits cancel out', '这几次改动互相抵消了', '這幾次改動互相抵消了'))
   const trip = get().going

@@ -1,3 +1,4 @@
+import { SourceContext } from '../shared/context'
 import { availableParallelism } from 'node:os'
 import { basename } from 'node:path'
 import { pictured } from '../shared/looks'
@@ -51,6 +52,7 @@ export interface Job {
 export class Press {
   private job: Job
   private changes: Change[] = []
+  private context?: SourceContext
   /** 单独排过的，不论成没成。 */
   private tried = new Set<string>()
   private faults = new Map<string, string[]>()
@@ -94,7 +96,12 @@ export class Press {
 
   /** 到目前为止改好的。 */
   update(changes: Change[]) {
-    this.changes = changes
+    this.changes = changes.map((c) => {
+      const copy = { ...c }
+      const context = this.context ??= new SourceContext(this.job.main, this.job.texts)
+      context.attach(copy)
+      return copy
+    })
     this.ring()
   }
 

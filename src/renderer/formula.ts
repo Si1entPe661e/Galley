@@ -1,3 +1,4 @@
+import { cjk } from '../shared/tex'
 import katex from 'katex'
 import { FRAME, type Macros, closing, expand } from '../shared/macros'
 import { ADDRESS, ALT, FOOTNOTE, MATH, uncommented } from '../shared/text'
@@ -38,7 +39,7 @@ export function use(every: Macros) {
   inner = pick((body, name) => count(body, 'begin') > 0 || REFERS.test(body) || REFERS.test(`\\${name}`))
   const all = (own = Object.fromEntries(Object.entries(every).filter(([name]) => !Object.hasOwn(shown, name))))
   // 标题、引用一类，正文里照平常的样子显示
-  const known = (name: string) => name === 'item' || name in LOOKS || name in SWITCHES || `\\${name}` in SPECIAL || silent(`\\${name}`) || /cite|ref$/.test(name)
+  const known = (name: string) => /^(?:item|affil(?:iation)?|address)$/.test(name) || name in LOOKS || name in SWITCHES || `\\${name}` in SPECIAL || silent(`\\${name}`) || /cite|ref$/.test(name)
   // 定义里是图标、整块排版的，留着命令本身
   const block = (name: string) => /\\(?:includegraphics|begin)(?![a-zA-Z])/.test(expand(all[name].body, all, [name]))
   inFull = Object.fromEntries(Object.entries(every).filter(([name]) => !known(name)))
@@ -46,7 +47,7 @@ export function use(every: Macros) {
 }
 
 /** 正文里自定义的命令换成它们的定义；公式里的到画的时候才换，只换一次。full 时有图标的也换。 */
-export const written = (tex: string, full = false) => beyond(expand(tex, full ? inFull : inText, [], true), formulas)
+export const written = (tex: string, full = false) => beyond(expand(cjk(framed(tex)), full ? inFull : inText, [], true), formulas)
 
 /** 照着印出来的字找的时候：公式里的、整块排版的也换。 */
 export const asPrinted = (tex: string) => expand(tex, inFull)
@@ -78,7 +79,7 @@ const REFERENCE = /\\(?!href|hyperref)[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]
 export function ordinary(tex: string): boolean {
   const mine = (s: string) => [...s.matchAll(/\\([a-zA-Z]+)/g)].some((m) => Object.hasOwn(own, m[1]))
   let fine = true
-  const text = uncommented(tex).replace(FOOTNOTE, '').replace(ALT, '').replace(ADDRESS, '').replace(REFERENCE, '').replace(MATH, (m) => {
+  const text = cjk(uncommented(tex)).replace(FOOTNOTE, '').replace(ALT, '').replace(ADDRESS, '').replace(REFERENCE, '').replace(MATH, (m) => {
     const body = /^\$([^$]+)\$$/.exec(m)?.[1] ?? /^\\\(([^]+)\\\)$/.exec(m)?.[1]
     fine &&= !!body && !mine(body) && plainly(body)
     return ''

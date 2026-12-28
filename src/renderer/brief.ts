@@ -1,3 +1,4 @@
+import { focus, scopeOf } from '../shared/context'
 import { series, tr } from '../shared/i18n'
 import { PLAIN, defines, formulaic, partsOf } from '../shared/looks'
 import { closing } from '../shared/macros'
@@ -5,7 +6,7 @@ import { editedCells, tableArgs, tabular, tablesIn } from '../shared/tables'
 import { pieces, uncommented, unset } from '../shared/text'
 import type { Change } from '../shared/types'
 import { bareOf, drawable, edition, framed, mathy, opened, unfolded, written } from './formula'
-import { cutOf, dropped } from './sound'
+import { cutOf, gone } from './sound'
 import { LOOKS, SPECIAL, SWITCHES, silent, tidied } from './spelling'
 
 // 修改列表里每一处写的两行字：改成了什么，原来是什么。
@@ -41,11 +42,17 @@ export function briefOf(c: Change): Digest {
   const id = `${edition} ${c.id} ${c.chosen} ${next.length} ${c.original.length}${cut ? ' cut' : ''}`
   let hit = briefs.get(id)
   if (!hit) {
-    hit = c.file === PLAIN ? { was: c.original.trim(), now: next.trim() } : cut ? { was: cut.map((p) => excerpt(p.text)).join(' … '), now: '' } : digest(c.original, dropped(c) ? '' : next)
+    hit = c.file === PLAIN ? { was: c.original.trim(), now: next.trim() } : cut ? { was: cut.map((p) => excerpt(p.text)).join(' … '), now: '' } : summary(c, next)
     briefs.set(id, hit)
     if (briefs.size > 2000) briefs.delete(briefs.keys().next().value!)
   }
   return hit
+}
+
+function summary(c: Change, next: string): Digest {
+  const scope = scopeOf(c)
+  if (scope?.kind === 'drawing') return { was: '', now: tr('Figure', '图', '圖') }
+  return digest(focus(c).text, gone(c) ? '' : scope ? focus(c, Math.max(0, c.chosen)).text : next)
 }
 
 export function digest(was: string, now: string): Digest {
@@ -57,6 +64,11 @@ export function digest(was: string, now: string): Digest {
     const cells = editedCells(written(was, true), written(now, true)).slice(0, 24).map((p) => p.map(excerpt) as [string, string]).filter(([a, b]) => a !== b).slice(0, 12)
     if (cells.length) return { was: '', now: '', cells }
   }
+  if (table && now.trim()) {
+    const [a, b] = [was, now].map((s) => tablesIn(s).flatMap((t) => t.outside))
+    const changed = (x: string[], y: string[]) => excerpt(x.filter((t) => !y.includes(t)).join(' '))
+    if (a.join() !== b.join()) return { was: changed(a, b), now: changed(b, a) }
+  }
   // 不在字里的：图、公式的编号
   const others = [was, now].map((s) => [...picturesIn(s), ...tagsIn(s)].join(' · '))
   const [a, b] = [was, now].map((s, i) => (rest ? rest[i] : excerpt(s)) || others[i])
@@ -65,7 +77,7 @@ export function digest(was: string, now: string): Digest {
 }
 
 /** 表格以外的字：标题、注。 */
-const outside = (tex: string) => tablesIn(tex).reduceRight((s, t) => s.slice(0, t.start) + s.slice(t.end), tex)
+const outside = (tex: string) => tablesIn(tex).reduceRight((s, t) => s.slice(0, t.start) + t.outside.join(' ') + s.slice(t.end), tex)
 
 const PICTURE = /\\includegraphics\*?\s*(?:\[[^\]]*\]\s*)*\{([^{}]*)\}/g
 /** 用到的图片，只写文件名。 */

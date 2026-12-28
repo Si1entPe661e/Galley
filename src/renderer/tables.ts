@@ -1,3 +1,4 @@
+import { asPrinted } from './formula'
 import type { SourceTable } from '../shared/tables'
 import type { Rect } from '../shared/types'
 import { type PdfFile, type Region, INK, inkOf } from './pdf'
@@ -168,4 +169,18 @@ export async function findTable(file: PdfFile, { words: needle, once }: Pick<Sou
       }
   const score = out.length > 1 ? Math.min(1, hits / once.length) : best.score
   return score < ALIKE ? null : { regions: out.sort((a, b) => a.page - b.page), score }
+}
+
+/** 长表和命令写的表格，源码里的题注、表注可能在横线外。 */
+export async function tableRegions(file: PdfFile, table: SourceTable, near?: number, at?: Rect[]): Promise<Region[]> {
+  const body = (await findTable(file, table, near, at))?.regions ?? []
+  if (!table.outside.length) return body
+  const index = await file.index
+  const extra = table.outside.map((s) => index.findTex(asPrinted(s), body[0]?.page ?? near, true, false, { at }) ?? [])
+  if (body.length) return [...body, ...extra.flat().filter((r) => body.some((b) => b.page === r.page))]
+  // 满表都是公式时，表体可能一个词也认不出。题注和表注都找到了、在同一栏才取两者之间。
+  const [[title], [note] = []] = extra
+  if (extra.length !== 2 || !title || !note || title.page !== note.page || table.outside[1].startsWith('\\caption')) return []
+  const [a, b] = [title.lines.at(-1)!, note.lines[0]]
+  return a.y1 < b.y0 && a.x0 < b.x1 && b.x0 < a.x1 ? [title, note] : []
 }
