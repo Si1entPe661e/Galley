@@ -195,6 +195,17 @@ export async function misplaced(f: Figure, both: Pick<Pair, 'x' | 'y' | 'pair'> 
   return leaking({ words: old.words, own: x }, { words: fresh.words, own: y }, (j) => kept.has(j), said(changes.flatMap((x) => x.candidates[x.chosen] ?? []))) || leaking({ words: fresh.words, own: y }, { words: old.words, own: x }, (i) => pair[i] >= 0, said(changes.map((x) => x.original)))
 }
 
+/** 竖着的一块长了，要在下面让出地方，旁边竖着的几行会从中间切开。 */
+export async function severing(f: Figure): Promise<boolean> {
+  const index = await f.old.index
+  return f.before.some((r, k) => {
+    if (lacking(f, k) <= 0) return false
+    const own = index.inside(r)
+    const { y1 } = r.lines[0]
+    return own.filter((i) => index.turned(i)).length * 2 > own.length && index.pages[r.page - 1].items.some((it) => it.advance && it.y < y1 - 0.005 && it.y + it.h > y1 + 0.005)
+  })
+}
+
 /** 除了删掉的那几句，新版上还有别的不同；或者找到的那几句不在这一块里，是别处一样的话。 */
 async function beyondCut(f: Figure, styled: number, c: Change, struck: Region[]): Promise<boolean> {
   if (f.added.length || styled) return true
@@ -249,7 +260,7 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
         return roomOf(old, b, [Math.min(...from), Math.max(...from.map((x, i) => x + sizeOf(fresh, after[i]).w / old.sizes[b.page - 1][0]))])
       }))
       const figure: Figure = { old, before, fresh, after, room, seat, ...marks, hemmed: pictured(c) ? undefined : await Promise.all(before.map((r) => hemmedIn(old, r))) }
-      const wrong = pictured(c) && (await misplaced(figure, both, c, v.changes))
+      const wrong = (await severing(figure)) || (pictured(c) && (await misplaced(figure, both, c, v.changes)))
       if (wrong) fall(v.pdf!)
       const more = !!cutOf(c) && (wrong || (await beyondCut(figure, styled.size, c, await placed(doc, v, c, old, 'old', false))))
       if (more) refute(c)

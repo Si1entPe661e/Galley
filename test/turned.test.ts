@@ -150,6 +150,20 @@ test('侧排的长行能选中，便签按相同方向摘录附近几行', async
   assert.ok(!vertical(slanted.pages[0].items, { page: 1, x: 0.45, y: 0.5, w: 0.05, h: 0.0125 }))
 })
 
+test('竖着的一行长了许多，让地方会切开旁边那一行的，不拼到旧稿上；横排的照旧', async () => {
+  const { severing } = await import('../src/renderer/figure')
+  const old = { sizes: [[600, 800]], index: build(portrait, [item('A turned caption', [0, 10, -10, 0, 220, 230], 200), item('A longer line beside it', [0, 10, -10, 0, 250, 130], 400), item('An upright line', [10, 0, 0, 10, 320, 700], 200)]) }
+  const box = (x: number, y: number, w: number, h: number) => ({ page: 1, lines: [{ x0: x / 600, x1: (x + w) / 600, y0: y / 800, y1: (y + h) / 800 }] })
+  const grown = (from: ReturnType<typeof box>, to: ReturnType<typeof box>) => severing({ old, fresh: old, before: [from], after: [to], room: [[0, 0]], hemmed: [true] } as any)
+  assert.equal(await grown(box(190, 398, 14, 204), box(190, 338, 14, 264)), true)
+  assert.equal(await grown(box(190, 398, 14, 204), box(190, 388, 14, 214)), false)
+  assert.equal(await grown(box(290, 110, 220, 30), box(290, 110, 220, 60)), false)
+  // 只改了一行里的半句
+  assert.equal(await grown(box(220, 460, 14, 150), box(220, 420, 14, 190)), true)
+  // 最长的一行下面没有别的字
+  assert.equal(await grown(box(220, 298, 14, 404), box(220, 98, 14, 604)), false)
+})
+
 const locate = async (page: any, original: string, rects: any[]) => {
   const doc = { getPage: async () => page }
   const sizes: [number, number][] = [[600, 800]]

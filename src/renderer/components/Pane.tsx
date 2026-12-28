@@ -761,7 +761,8 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     fall(pdf)
     set((s) => ({ checked: s.checked + 1 }))
   }, [clash, current])
-  const growth = useGrowth(doc, v, crops)
+  // “修改后”直接看新版的，旧稿上不用给它让地方
+  const growth = useGrowth(doc, v, laidOut(doc, current) ? NONE : crops)
   /** 改长了的文字按原来的大小排，后面的往下移；都算好了才让，页面只动一次。 */
   const longer = after && form !== 'only' && located && changes.every((c) => !regions.get(c.id)?.length || marks.has(c.id)) ? changes.flatMap((c) => (outer.has(c.id) || covered(c) ? [] : (marks.get(c.id)?.opened ?? []))) : []
   const rooms = useMemo(() => (longer.length ? [...growth, ...longer.map((o) => o.room)] : growth), [growth, longer.map(({ room: { region, need, turn } }) => `${region.page} ${region.lines[0].y0} ${need} ${turn?.x}`).join()])
