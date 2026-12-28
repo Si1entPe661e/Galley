@@ -345,8 +345,10 @@ const boxed = (c: Change, whole: boolean, printed: unknown) => pictured(c) && (w
 export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean, whole = false, box = false): Promise<Region[]> {
   if (defines(c)) return []
   const pos = sourceOf(doc, v, c, side, patched)
+  // 删掉的那几句按整处修改找，不必逐个图表再找一遍
+  const parts = !whole && cutOf(c) ? [pos] : separate(pos)
   const out: Region[] = []
-  for (const part of separate(pos)) {
+  for (const part of parts) {
     const rs = await locateOne(doc, v, c, file, side, patched, whole, { ...pos, ...part })
     // TikZ 已经给出整幅图的外框，再找周围的横线会带上图外的文字。
     const drawn = scopeOf(c)?.kind === 'drawing' && rs.length === 1 && rs[0].lines.length === 1

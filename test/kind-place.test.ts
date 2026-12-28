@@ -100,3 +100,13 @@ test('TikZ 的外框由整幅图给出，不能像表格一样再往外找横线
   const [r] = await locateChange({ versions: [v] } as any, v, c, file, 'new', false, true, true)
   assert.equal(r.lines[0].y0, 0.2)
 })
+
+test('两张图里只删了一句图注，只划一次', async () => {
+  const two = (note: string) => ['one', 'two'].map((f) => tex`\begin{figure}\includegraphics{${f}}\caption{Totals of set ${f}.${f === 'one' ? note : ''}}\end{figure}`).join('\n')
+  const c = change(two(' The dashed line marks the mean of all years.'), two(''))
+  const v: any = { id: 'b', parentId: 'a', changes: [c], request: [] }
+  const at = [{ page: 1, lines: [{ x0: 0.2, x1: 0.8, y0: 0.3, y1: 0.32 }] }]
+  const index = { guess: () => 1, findTex: (s: string) => s.includes('dashed') ? structuredClone(at) : null, pages: [{ items: [] }] }
+  const file: any = { index: Promise.resolve(index), sizes: [[300, 300]] }
+  assert.deepEqual(await locateChange({ versions: [{ id: 'a', pdf: 'a.pdf', request: [] }, v] } as any, v, c, file, 'old', false), at)
+})

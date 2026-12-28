@@ -334,6 +334,26 @@ test('公式上面只有两三个词的一行，不带进来，也不因此挪�
   assert.deepEqual(at, [328])
 })
 
+test('公式上下两句都在源码说的地方，它也在；别处更像的一条不是它', async () => {
+  const [up, down] = ['The first of these sentences stands right above the display and gives the law.', 'From this relation it follows that the energy of every particle is bounded.']
+  const at = await formulaAt(
+    [[up, 60, 300], ['h i j i = d', 200, 324], [down, 60, 350], ['a b c d g h i j k', 200, 500]],
+    [up, '\\[ a_b c_d g_h i_j k \\]', down],
+    { 0: [[300, 10]], 1: [[324, 10]], 2: [[350, 10]] }
+  )
+  assert.deepEqual(at, [316])
+})
+
+test('脚注记在公式名下时，哪怕碰巧有公式里的字母也不带进来', async () => {
+  const up = 'The first of these sentences stands right above the display and gives the law.'
+  const at = await formulaAt(
+    [[up, 60, 600], ['s f 0 s f 1 s f', 200, 624], ['2 For a given value of s the total over all states stays bounded from above.', 60, 760]],
+    [up, '\\[ s f 0 \\quad s f 1 \\quad s f \\]'],
+    { 0: [[600, 10]], 1: [[624, 10], [760, 10]] }
+  )
+  assert.deepEqual(at, [616])
+})
+
 test('没有换行标记的下一行字，不和上一行末尾的词连成一个', async () => {
   const at = (str: string, x: number, y: number, size: number) => ({ str, transform: [size, 0, 0, size, x, H - y], width: str.length * size * 0.5, height: size, hasEOL: false, fontName: 'body' })
   const items = [at('Figure 1: Group-Time Average Treatment Effects', 60, 100, 10), at('l', 200, 128, 3), at('E = mc', 60, 300, 10), at('2', 90, 296, 7)]
