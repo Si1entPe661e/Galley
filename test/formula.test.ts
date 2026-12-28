@@ -135,9 +135,9 @@ test('正文里带公式的命令，不拆散旁边的公式', () => {
   use({})
 })
 
-test('图标一类的命令留着，不把整段变成源码', () => {
+test('图标一类的命令不露出名字，也不把整段变成源码', () => {
   const icon = String.raw`\newcommand{\symbolimg}[2][1cm]{$\vcenter{\hbox{\includegraphics[height=#1]{#2}}}$}\newcommand{\full}{\symbolimg[0.35cm]{icons/full.png}}`
-  assert.equal(defined(icon, String.raw`We chose \full and others.`), String.raw`We chose \full and others.`)
+  assert.equal(defined(icon, String.raw`We chose \full and others.`), 'We chose  and others.')
 })
 
 test('注释不断开段落，网址里的百分号不是注释', () => {

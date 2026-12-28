@@ -308,7 +308,7 @@ export class Printed extends Map<string, string> {
     const any = '.{0,80}?'
     const plain = (s: string) => {
       for (const x of render(s)) {
-        const text = typeof x === 'string' ? x : x?.props.className !== 'command' && x?.props.children
+        const text = typeof x === 'string' ? x : x?.props.children
         const one = x === null ? '' : typeof text === 'string' ? literal(text) : any
         if (one && !(one === any && out.at(-1) === any)) out.push(one)
       }

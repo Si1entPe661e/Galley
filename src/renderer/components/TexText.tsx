@@ -69,7 +69,8 @@ export function render(text: string, labels?: Map<string, string>, at = hand(), 
     if (name === 'item') return p.endsWith('*') ? null : <span key={i} className="bullet">•</span>
     if (Object.hasOwn(SPECIAL, p)) return say(SPECIAL[p])
     if (silent(p)) return null
-    return name ? <span key={i} className="command">{p}</span> : say(p)
+    // 不认识的命令不露出名字，新版还没有排好、或者排不成时也一样
+    return name ? <span key={i} className="command" /> : say(p)
   })
 }
 

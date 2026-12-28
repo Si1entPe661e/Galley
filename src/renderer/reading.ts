@@ -111,7 +111,7 @@ const blank = (x: Atom) => !said(x).trim()
 function inside(on: HTMLElement, own: Range): { text: string; ranges: Range[] } {
   if (on.matches('.patch')) {
     const part = own.cloneContents()
-    part.querySelectorAll('.del, .command, .bullet').forEach((e) => e.remove())
+    part.querySelectorAll('.del, .bullet').forEach((e) => e.remove())
     return { text: part.textContent!, ranges: [own] }
   }
   const spans = [...on.querySelectorAll<HTMLElement>(PRINT)]

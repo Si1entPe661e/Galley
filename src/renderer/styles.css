@@ -522,6 +522,7 @@ main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-
 .tp { font-size: 0.7em; line-height: 0; vertical-align: super; }
 .tq { font-size: 0.7em; line-height: 0; vertical-align: sub; }
 .patch .bullet { display: none; }
+.patch .cite { color: var(--label-2); }
 .patch .katex { font-size: 1em; }
 .patch .katex-base { margin-block: -0.5em; }
 .pane.area .patch { pointer-events: none; }

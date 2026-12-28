@@ -14,7 +14,8 @@ const { pdfjsLib } = await import('../src/renderer/pdfjs')
 const { tidy } = await import('../src/renderer/told')
 const { locateChange } = await import('../src/renderer/locate')
 const { numbersIn } = await import('../src/renderer/captions')
-const { addedIn, markAt, marked, runsOf, sayings, tight } = await import('../src/renderer/marks')
+const { addedIn, html, markAt, marked, runsOf, sayings, tight } = await import('../src/renderer/marks')
+const { render } = await import('../src/renderer/components/TexText')
 const { learn } = await import('../src/renderer/references')
 const { agrees } = await import('../src/renderer/proof')
 const { lacking, misplaced, sizeIn } = await import('../src/renderer/figure')
@@ -1036,6 +1037,8 @@ test('在原处排字时，认不出的引文、编号和命令都要看新版',
     return sayings({ original: s + ' grew.', candidates: [s + ' fell.'], chosen: 0 } as any, file)
   }
   for (const s of ['\\citet{tree}', '\\ref{fig:a}', '\\unknown{Sales}']) assert.ok((await read(s)).includes(null), s)
+  // 换上新版之前，原处也不露出命令的名字
+  assert.doesNotMatch(render('We chose \\unknown{Sales}.').filter((x) => x !== null).map(html).join(''), /unknown/)
   const said = await read('\\ref{fig:a}', { 'fig:a': { n: '2' } })
   assert.ok(!said.includes(null))
   assert.equal(runsOf(said).map((x) => x.text).join(''), '2 fell.')
