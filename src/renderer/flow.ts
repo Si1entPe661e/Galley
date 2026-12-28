@@ -256,7 +256,8 @@ export function meet(views: [View, View], base: Flow, pin: Pin | null, k: Which,
   const near = Math.max(0, Math.min(views[k].tall * 0.08, Math.max(...SIDES.map((i) => to(i, 0))), ...(lines ? views.map((w, i) => lines[i] - pin!.low * w.tall) : [])))
   const far = to(k, near)
   const [p, q] = far >= near ? [near, far] : [to((1 - k) as Which, near), near]
-  return x < p ? (x * q) / p : to(k, x)
+  // 比顶端还高的，是本来要停在那里却停不到的
+  return x >= 0 && x < p ? (x * q) / p : to(k, x)
 }
 
 const cache = new Map<string, Promise<Flow>>()

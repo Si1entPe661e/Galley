@@ -875,7 +875,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       const { x, y } = focus && focus.side === side ? focus : { x: box.w / 2, y: box.h * 0.42 }
       const { top, left, to } = seen.current
       const from = focus ? top : to
-      place(side, from > 0 || focus ? toPx(old.toU(from + y)) - y : 0, ((left + x - old.width / 2) * scale) / old.scale + width / 2 - x)
+      place(side, from || focus ? toPx(old.toU(from + y)) - y : 0, ((left + x - old.width / 2) * scale) / old.scale + width / 2 - x)
     }
     before.current = { file, scale, width, height, toU, toPx }
     // 两侧都在的，等另一侧也换好了，由 bind 记下换之前的样子再停；只有这一侧，或者另一侧刚出现、要照着它的，这时就停好
@@ -901,7 +901,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       const rs = c && (await placed(doc, asked ? to : v, c, other, asked ? 'new' : 'old', false))
       const scale = fitted(widest(other))
       const { tops, ...now } = lay(other.sizes, scale)
-      const top = stay(side, { file, ...layout }, { file: other, ...now }, seen.current, box.h, [mark.current?.u, headOf(other, rs)]) ?? scrollTop()
+      const top = stay(side, { file, ...layout }, { file: other, ...now }, seen.current.to, box.h, [mark.current?.u, headOf(other, rs)]) ?? scrollTop()
       const from = Math.max(0, Math.min(top, now.height - box.h))
       await Promise.all(tops.map(async (y, i) => {
         const id = print(other, i + 1, tone) + scale

@@ -69,21 +69,22 @@ let pin: Pin | null = null
 /** 最近跳到的一处；low 是它在主动一侧的哪个高度。 */
 type Goal = { id: string; low: number }
 let goal: Goal | null = null
-/** 上一个收起的视图读到哪里：哪一篇、哪份 PDF、视线处的 u。 */
-let last: { doc: string; file: PdfFile; u: number; top: number; left: number } | null = null
-/** 照它停下的视图，和停在的位置。 */
-let landed: { el: HTMLElement; top: number } | null = null
+/** 上一个收起的视图里，哪一篇读到哪里。 */
+let last: { doc: string; read: Read; left: number } | null = null
 /** 已经停好的各侧；刚出现的一侧还没有，先照着原来就在的。 */
 const there = new Set<Side>()
 /** 各侧停在哪里：像素，和视线处的 u。 */
 const stood: Partial<Record<Side, { top: number; u: number }>> = {}
-/** 一侧换掉 PDF 以前的样子；另一侧还停在那里时，换回来还是那样。 */
-let prior: { id: string; leader: Side; pin: Pin | null; goal: Goal | null; at: (number | undefined)[] } | null = null
+/** 一侧换掉 PDF 以前的样子，tall 是那时视图多高；另一侧还停在那里时，换回来还是那样。 */
+let prior: { id: string; leader: Side; pin: Pin | null; goal: Goal | null; at: (number | undefined)[]; tall: number } | null = null
 
 /** 最多能滚到哪里。正在滑动时，浏览器算出来的会多一截。 */
 const end = ({ el, height }: PaneHandle) => height - el.clientHeight
-/** 视线处的 u。 */
-const seen = ({ el, toU }: PaneHandle) => toU(el.scrollTop + eye(el))
+/** 视线处的 u；纸不够长、停不到的，是本来要停的地方。 */
+const seen = (side: Side) => {
+  const { el, toU } = panes.handles[side]!
+  return toU(aimed(side, el.scrollTop) + eye(el))
+}
 
 /** to 是本来要停在哪里。 */
 export function place(side: Side, top: number, left: number, to = top) {
@@ -93,7 +94,7 @@ export function place(side: Side, top: number, left: number, to = top) {
   el.scrollTop = Math.min(top, end(h))
   el.scrollLeft = left
   panes.placed[side] = { top: el.scrollTop, left: el.scrollLeft, to }
-  stood[side] = { top: el.scrollTop, u: seen(h) }
+  stood[side] = { top: el.scrollTop, u: seen(side) }
   h.stopped()
   h.look()
 }
@@ -148,7 +149,7 @@ function hold() {
     if (kept) goal = { id, low }
   }
   // 眼前全是对不上的文字，用户怎么摆就怎么走
-  else if (!rows.some(near(0))) pin = new Pin(base, [seen(a), seen(b)], EYE)
+  else if (!rows.some(near(0))) pin = new Pin(base, [a.toU(a.el.scrollTop + h * EYE), b.toU(b.el.scrollTop + h * EYE)], EYE)
 }
 
 const tops = () => SIDES.map((s) => panes.handles[s]?.el.scrollTop).join()
@@ -178,7 +179,7 @@ export function bind() {
     if (aim()) follow(0)
     else sync()
     // 缩放或窗口变了高矮以后，视线处已经是另一处
-    for (const s of SIDES) stood[s] = { top: stood[s]?.top ?? panes.handles[s]!.el.scrollTop, u: seen(panes.handles[s]!) }
+    for (const s of SIDES) stood[s] = { top: stood[s]?.top ?? panes.handles[s]!.el.scrollTop, u: seen(s) }
     return
   }
   if (id !== bound) swap(id, old, fresh, late)
@@ -205,9 +206,10 @@ function swap(id: string, old: PaneHandle, fresh: PaneHandle, late: boolean) {
   const same = was[0] === old.file.sha ? 0 : was[1] === fresh.file.sha ? 1 : -1
   /** 没有换的那一侧。跟着的一侧刚换过、还没有对齐，停的不是正在读的地方，不算。 */
   const kept = level === bound || SIDES[same] === panes.leader ? same : -1
-  const stayed = kept < 0 || Math.abs(seen([old, fresh][kept]) - (prior?.at[kept] ?? NaN)) < 2
-  const back = prior?.id === id && !late && stayed ? prior : null
-  prior = late ? null : { id: bound, leader: panes.leader, pin, goal, at: SIDES.map((s) => stood[s]?.u) }
+  const stayed = kept < 0 || Math.abs(seen(SIDES[kept]) - (prior?.at[kept] ?? NaN)) < 2
+  const tall = old.el.clientHeight
+  const back = prior?.id === id && prior.tall === tall && !late && stayed ? prior : null
+  prior = late ? null : { id: bound, leader: panes.leader, pin, goal, at: SIDES.map((s) => stood[s]?.u), tall }
   bound = id
   if (back) {
     ;({ leader: panes.leader, pin, goal } = back)
@@ -228,7 +230,7 @@ function swap(id: string, old: PaneHandle, fresh: PaneHandle, late: boolean) {
     pin = null
   }
   // 还没有算好时，换了的一侧先停在原处
-  base = late ? new Flow() : new Flow().through([seen(old), seen(fresh)])
+  base = late ? new Flow() : new Flow().through([seen('old'), seen('new')])
 }
 
 /** 正在滑向新位置的一侧：从离终点 d、速度 v 出发。 */
@@ -361,11 +363,13 @@ function led(side: Side) {
   const h = panes.handles[side]!
   const { scrollTop: top } = h.el
   const from = stood[side]?.top ?? top
-  delete panes.placed[side]
+  const was = panes.placed[side]
+  // 上下一点没动的，本来要停的地方还是那里
+  panes.placed[side] = { top, left: h.el.scrollLeft, to: was?.top === top ? was.to : top }
   panes.leader = side
   there.add(side)
   prior = null
-  stood[side] = { top, u: seen(h) }
+  stood[side] = { top, u: seen(side) }
   follow(top - from)
 }
 
@@ -378,13 +382,62 @@ export function scrolled(side: Side) {
   if (!p || Math.abs(p.top - top) >= 1 || Math.abs(p.left - left) >= 1) led(side)
 }
 
-/** 和 was 的对应关系这时才算好的，side 还是这一份，又没有去过别处，就再停一次。 */
-function later(side: Side, was: PdfFile, again: () => void) {
+/** 读到哪里：at 是没有再滚动时，各份 PDF 里读到的地方：滚到 top，视线处是 u；file 是最近对上了正在读的一行的一份。 */
+interface Read {
+  file: PdfFile
+  at: Map<string, { top: number; u: number }>
+}
+/** 各侧换成 sha 以后停在 u，和这时读到哪里。 */
+const turned: Partial<Record<Side, Read & { sha: string; u: number }>> = {}
+/** 换成 sha 以后没有再滚动过。 */
+const rests = (side: Side, sha: string, u = NaN) => turned[side]?.sha === sha && Math.abs(turned[side].u - u) < 2
+
+/** 本来要停在 to 的一侧读到哪里。 */
+function readIn(side: Side, { file, toU }: Laid, to: number, eye: number): Read {
+  const u = toU(to + eye)
+  return rests(side, file.sha, u) ? turned[side]! : { file, at: new Map([[file.sha, { top: to, u }]]) }
+}
+
+/** 接着读，在 now 里滚到哪里：去过的一份回到原处；没有去过的，在顶端的仍在顶端，别处的正在读的一行不动。对应关系还没有算好时没有。 */
+function resume({ file, at }: Read, now: Laid, eye: number): number | undefined {
+  const been = at.get(now.file.sha)
+  const { top, u } = been ?? at.get(file.sha)!
+  if (top >= 0 && top < 1) return 0
+  const v = been ? u : lineIn(file, now.file, u)
+  return v === undefined ? v : now.toPx(v) - eye
+}
+
+/** 一侧原来要停在 to，从 was 换成 now 以后滚到哪里。打开着的修改看得到时，是它的顶端不动，mark 是它在两份里的 u。 */
+export function stay(side: Side, was: Laid, now: Laid, to: number, tall: number, mark: (number | undefined)[]): number | undefined {
+  const [a, b] = mark
+  const low = a === undefined ? -1 : was.toPx(a) - to
+  if (b !== undefined && low >= 0 && low < tall) return now.toPx(b) - low
+  return resume(readIn(side, was, to, tall * EYE), now, tall * EYE)
+}
+
+/** 换好了，照 stay 停下。 */
+export function turnOver(side: Side, was: Laid, { to, left }: { to: number; left: number }, mark: (number | undefined)[]) {
+  const h = panes.handles[side]!
+  land(side, readIn(side, was, to, eye(h.el)), stay(side, was, h, to, h.el.clientHeight, mark), to, left)
+}
+
+/** 接着 read 停在 top；对应关系还没有算好的先停在 to，算好了，又没有去过别处，就再停一次。 */
+function land(side: Side, read: Read, top: number | undefined, to: number, left: number) {
   const { el, file } = panes.handles[side]!
+  place(side, top ?? to, left)
   const { u } = stood[side]!
-  void (side === 'new' ? flowOf(was, file) : flowOf(file, was)).then(() => {
+  if (top !== undefined) {
+    turned[side] = { sha: file.sha, u, file, at: new Map(read.at).set(file.sha, { top, u }) }
+    // 挪了位置的，原来的画面不留着淡出
+    if (Math.abs(el.scrollTop - to) >= 1) for (const c of el.querySelectorAll('.page-canvas > canvas')) c.getAnimations().forEach((a) => a.finish())
+    return
+  }
+  turned[side] = { ...read, sha: file.sha, u }
+  void (side === 'new' ? flowOf(read.file, file) : flowOf(file, read.file)).then(() => {
     const h = panes.handles[side]
-    if (h?.el === el && h.file === file && Math.abs(seen(h) - u) < 2) again()
+    if (h?.el !== el || h.file !== file || Math.abs(seen(side) - u) >= 2) return
+    land(side, read, resume(read, h, eye(el)), aimed(side, el.scrollTop), el.scrollLeft)
+    sync()
   }, () => {})
 }
 
@@ -393,70 +446,21 @@ export function arrive(side: Side, doc?: string) {
   if (there.size) return
   there.add(side)
   panes.leader = side
-  landed = null
   if (!last || last.doc !== doc) return
-  const from = last
-  const go = () => {
-    const h = panes.handles[side]!
-    const u = lineIn(from.file, h.file, from.u)
-    place(side, from.top < 1 ? 0 : h.toPx(u ?? from.u) - eye(h.el), from.left)
-    landed = { el: h.el, top: h.el.scrollTop }
-    sync()
-    return u !== undefined
-  }
-  if (!go()) later(side, from.file, go)
-}
-
-/** 读到哪里：哪份 PDF，滚到 top 时视线处的 u。 */
-interface Spot { file: PdfFile; top: number; u: number }
-/** 各侧换成 sha 以后停在 u，和没有再滚动时在各份 PDF 里读到哪里，最近的在最后；还没有对上正在读的一行的，不在里面。 */
-const turned: Partial<Record<Side, { sha: string; u: number; spots: Spot[] }>> = {}
-/** 换成 sha 以后没有再滚动过。 */
-const rests = (side: Side, sha: string, u = NaN) => turned[side]?.sha === sha && Math.abs(turned[side].u - u) < 2
-
-/** 停在 top，本来要停在 to。 */
-type Stop = { top: number; to: number }
-const spotsOf = (side: Side, { file, toU }: Laid, { top, to }: Stop, eye: number): Spot[] => (rests(side, file.sha, toU(top + eye)) ? turned[side]!.spots : [{ file, top: to, u: toU(to + eye) }])
-
-/** 一侧原来停在 at，从 was 换成 now 以后滚到哪里：没有再滚动时，去过的一份回到原处；没有去过的，在顶端的仍在顶端，别处的正在读的一行不动。打开着的修改看得到时，是它的顶端不动，mark 是它在两份里的 u。对应关系还没有算好时没有。 */
-export function stay(side: Side, was: Laid, now: Laid, at: Stop, tall: number, mark: (number | undefined)[]): number | undefined {
-  const eye = tall * EYE
-  const [a, b] = mark
-  const low = a === undefined ? -1 : was.toPx(a) - at.to
-  if (b !== undefined && low >= 0 && low < tall) return now.toPx(b) - low
-  const spots = spotsOf(side, was, at, eye)
-  const { file, top, u } = spots.find((x) => x.file.sha === now.file.sha) ?? spots.at(-1)!
-  if (top < 1) return 0
-  const v = lineIn(file, now.file, u)
-  return v === undefined ? v : now.toPx(v) - eye
-}
-
-/** 换好了，照 stay 停下。 */
-export function turnOver(side: Side, was: Laid, at: Stop & { left: number }, mark: (number | undefined)[]) {
+  const { read, left } = last
   const h = panes.handles[side]!
-  const { el, file } = h
-  const spots = spotsOf(side, was, at, eye(el))
-  const top = stay(side, was, h, at, el.clientHeight, mark)
-  place(side, top ?? at.to, at.left)
-  turned[side] = { sha: file.sha, u: stood[side]!.u, spots: top === undefined ? spots : [...spots.filter((x) => x.file.sha !== file.sha), { file, top, u: h.toU(top + eye(el)) }] }
-  if (top === undefined)
-    return later(side, spots.at(-1)!.file, () => {
-      const { scrollTop, scrollLeft: left } = el
-      turnOver(side, panes.handles[side]!, { top: scrollTop, to: aimed(side, scrollTop), left }, [])
-      sync()
-    })
-  // 挪了位置的，原来的画面不留着淡出
-  if (Math.abs(el.scrollTop - at.to) >= 1) for (const c of el.querySelectorAll('.page-canvas > canvas')) c.getAnimations().forEach((a) => a.finish())
+  land(side, read, resume(read, h, eye(h.el)), h.toPx(read.at.get(read.file.sha)!.u) - eye(h.el), left)
+  sync()
 }
 
 /** 一侧不在了，由剩下的一侧带头。 */
 export function gone(side: Side, doc: string) {
   const h = panes.handles[side]
-  const { scrollTop: top = 0, scrollLeft: left = 0 } = h?.el ?? {}
-  // 停下以后没有滚动过的，读的还是原来那里
-  if (h && panes.leader === side && !(landed?.el === h.el && Math.abs(landed.top - top) < 1)) last = { doc, file: h.file, u: h.toU(aimed(side, top) + eye(h.el)), top, left }
+  if (h && panes.leader === side) last = { doc, read: readIn(side, h, aimed(side, h.el.scrollTop), eye(h.el)), left: h.el.scrollLeft }
   there.delete(side)
   delete stood[side]
+  delete turned[side]
+  delete panes.placed[side]
   if (there.size) [panes.leader] = there
 }
 
@@ -464,6 +468,7 @@ export function zoomTo(zoom: number | 'fit', focus?: typeof panes.focus) {
   halt()
   panes.focus = focus
   if (!focus) panes.zooms++
-  if (focus) panes.leader = focus.side
+  // 手指缩放的，视线处换了地方
+  if (focus) [panes.leader, prior] = [focus.side, null]
   set({ zoom: zoom === 'fit' ? zoom : Math.min(4, Math.max(0.4, zoom)) })
 }
