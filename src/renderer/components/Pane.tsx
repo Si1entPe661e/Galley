@@ -6,7 +6,7 @@ import { above, flattened, inside } from '../../shared/layers'
 import { plainTex, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
 import { type Tone, colour, useTone } from '../dark'
-import { type Figure, carried, figureAt, figureOf, landed, over, pictured, rowsOf, spread, useGrowth, variant } from '../figure'
+import { type Figure, carried, covers as covering, figureAt, figureOf, landed, over, pictured, rowsOf, spread, useGrowth, variant } from '../figure'
 import { GAP, flowOf, starts } from '../flow'
 import { gradually, turn } from '../later'
 import { union } from '../aim'
@@ -16,6 +16,7 @@ import { PLAIN, holding, placed, placedAt, touching } from '../locate'
 import { spelled } from '../../shared/passages'
 import { type Bent, back, down as sink, moved, up as rise } from '../../shared/warp'
 import { type Block, type Mark, addedIn, borrow, cramped, markAt, marked, none, typeset } from '../marks'
+import { area, outerOf } from '../laid'
 import { pressedAt, useProofs } from '../proof'
 import { between, quoted, read } from '../reading'
 import { labelsOf, learn, learned, stale } from '../references'
@@ -508,18 +509,8 @@ const strike = (l: Region['lines'][number], [pw, ph]: [number, number]) => {
 const hits = (r: Region, page: number, x: number, y: number) =>
   r.page === page && r.lines.some((l) => x >= l.x0 - 0.006 && x <= l.x1 + 0.006 && y >= l.y0 - 0.004 && y <= l.y1 + 0.004)
 
-/** a 的中心部分在 b 里面。 */
-const within = ({ lines: [a] }: Region, { lines: [b] }: Region) => {
-  const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)
-  const h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)
-  return w > 0 && h > 0 && w * h > 0.9 * (a.x1 - a.x0) * (a.y1 - a.y0)
-}
-
 /** 往下加高多少 pt。 */
 const grown = (r: Region, by: number, height: number): Region => (by ? { ...r, lines: r.lines.map((l, i) => (i === r.lines.length - 1 ? { ...l, y1: l.y1 + by / height } : l)) } : r)
-
-/** 占的面积。 */
-const area = (rs: Region[]) => rs.reduce((n, r) => n + r.lines.reduce((k, l) => k + (l.x1 - l.x0) * (l.y1 - l.y0), 0), 0)
 
 /** 页边序号的字号（pt）：页面缩小时相对放大。 */
 const lettering = (scale: number) => Math.max(7.4, Math.min(13, 10 / scale))
@@ -575,7 +566,7 @@ function Added({ doc, v, c, file, regions, page, size: [w, h], place }: { doc: D
   const [at, setAt] = useState<Region[]>([])
   useEffect(() => {
     let live = true
-    const found = pictured(c) ? figureOf(doc, v, c).then((f) => f?.added ?? []) : addedIn(c, file, regions)
+    const found = pictured(c) ? figureOf(doc, v, c).then((f) => (f?.text ? f.added.filter((r) => regionsToRects([r]).some((x) => covering(f.text!.own, x))) : (f?.added ?? []))) : addedIn(c, file, regions)
     void found.catch(() => []).then((rs) => live && setAt(rs))
     return () => void (live = false)
   }, [file, regions, c.id, c.chosen])
@@ -633,7 +624,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   }
   // “修改后”沿用旧稿的版面，预览时才是重新排好的新版；改了全文版式的，两种都用新版，差别只在标不标出改动
   const clean = compare && view === 'new' && preview
-  useApp((s) => s.checked)
+  const checked = useApp((s) => s.checked)
   const laid = compare && view === 'new' && !preview && laidOut(doc, current)
   const fresh = clean || laid
   // 还在修改时，新版是后台最近排好的那份
@@ -677,11 +668,11 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   const pressed = useMemo(() => {
     const out = new Map<string, Figure>()
     if (after) for (const c of changes) {
-      const figure = proofs.get(c.id) === 'crop' && pressedAt(doc, v, c)
+      const figure = marks.get(c.id)?.crop && pressedAt(doc, v, c)
       if (figure) out.set(c.id, figure)
     }
     return out
-  }, [after, doc, v, changes, proofs])
+  }, [after, doc, v, changes, marks, checked])
   const [patches] = useRegions(doc, shown, layers, file, 'old', true, here)
   /** 盖在别的修改上面、已经重排好的各处；几处改在同一块上时，只排最后一处。 */
   const covers = after && stacked ? stacked.filter((x) => x.over && marks.get(x.at.id)?.blocks.length) : []
@@ -748,22 +739,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   const solid = useMemo(() => reset.split(',').flatMap((id) => regions.get(id) ?? []), [reset, regions])
   const located = (!after || (stacked?.map((x) => x.at) ?? changes).every((c) => regions.has(c.id))) && (!patched || layers.every((c) => patches.has(c.id)))
   /** 整块都在另一处图表里面的，由外面那处一起画。 */
-  const outer = useMemo(() => {
-    const out = new Map<string, string>()
-    const list = after ? changes.filter((c) => regions.get(c.id)?.length) : []
-    for (const c of list) {
-      const holds = (o: Change) => regions.get(c.id)!.every(({ page, lines }) => lines.every((l) => regions.get(o.id)!.some((q) => q.page === page && within({ page, lines: [l] }, q))))
-      const o = list.find((x) => x !== c && marks.get(x.id)?.crop && holds(x) && area(regions.get(x.id)!) > area(regions.get(c.id)!))
-      if (o) out.set(c.id, o.id)
-    }
-    // 同一段里的几处一起换
-    const middle = (l: Region['lines'][number], page: number, rs: Region[]) => rs.some((r) => r.page === page && r.lines.some((b) => (l.x0 + l.x1) / 2 > b.x0 && (l.x0 + l.x1) / 2 < b.x1 && (l.y0 + l.y1) / 2 > b.y0 && (l.y0 + l.y1) / 2 < b.y1))
-    for (const [id, { before }] of pressed) {
-      if (out.has(id)) continue
-      for (const c of changes) if (c.id !== id && !out.has(c.id) && regions.get(c.id)?.length && regions.get(c.id)!.every((r) => r.lines.every((l) => middle(l, r.page, before)))) out.set(c.id, id)
-    }
-    return out
-  }, [after, changes, regions, marks, pressed])
+  const outer = useMemo(() => (after ? outerOf(changes, regions, (id) => !!marks.get(id)?.crop, new Map([...pressed].map(([id, f]) => [id, f.before]))) : new Map<string, string>()), [after, changes, regions, marks, pressed])
 
   const crops = useMemo(() => changes.filter((c) => marks.get(c.id)?.crop && regions.get(c.id)?.length && !outer.has(c.id)), [outer])
   // 两张图互相盖着，在旧稿上放不下，直接看新版
@@ -774,8 +750,8 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     fall(pdf)
     set((s) => ({ checked: s.checked + 1 }))
   }, [clash, current])
-  // “修改后”直接看新版的，旧稿上不用给它让地方
-  const growth = useGrowth(doc, v, laidOut(doc, current) ? NONE : crops)
+  // 修改前一直是原来的那一页
+  const growth = useGrowth(doc, v, after ? crops : NONE)
   /** 改长了的文字按原来的大小排，后面的往下移；都算好了才让，页面只动一次。 */
   const longer = after && form !== 'only' && located && changes.every((c) => !regions.get(c.id)?.length || marks.has(c.id)) ? changes.flatMap((c) => (outer.has(c.id) || covered(c) ? [] : (marks.get(c.id)?.opened ?? []))) : []
   const rooms = useMemo(() => (longer.length ? [...growth, ...longer.map((o) => o.room)] : growth), [growth, longer.map(({ room: { region, need, turn } }) => `${region.page} ${region.lines[0].y0} ${need} ${turn?.x}`).join()])

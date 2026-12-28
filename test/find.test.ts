@@ -282,7 +282,7 @@ test('旧公式只找到一截、或者找到了别处，不往上贴图', async
   const change = (more = '', tex = ['\\[ a_1 = b_2 + c_3 \\]', `\\[ a_1 = b_2 + c_3 ${more} \\]`]) => ({ id: 'c', file: 'main.tex', offset: 0, original: tex[0], candidates: [tex[1]], chosen: 0, annotationIds: [], seen: true, rolling: 0 })
   /** 旧稿、新稿这一行上的字，各框了哪里到哪里；room 是旧的左右各空多少。 */
   const wrong = ([was, a0, a1]: [Row, number, number], [now, b0, b1]: [Row, number, number], more = '', room: [number, number] = [a0 - 60, 540 - a1], tex?: string[]) =>
-    misplaced({ old: file(...was), before: [box(a0, a1)], fresh: file(...now), after: [box(b0, b1)], gone: [], added: [], room: [room], seat: [[b0 - a0]] } as any, null, change(more, tex), [])
+    misplaced({ old: file(...was), before: [box(a0, a1)], fresh: file(...now), after: [box(b0, b1)], gone: [], added: [], room: [room], seat: [[b0 - a0]], foot: [{ column: 0, foot: 1 }] } as any, null, change(more, tex), [])
   const [short, number]: Row = [['a1 = b2 + c3', 270, 246], ['(3)', 525, 246]]
   const [add, long]: [string, [Row, number, number]] = ['+ d_4 + e_5 + f_6 + g_7 + h_8', [[['a1 = b2 + c3 + d4 + e5 + f6 + g7 + h8', 208, 246]], 208, 393]]
   assert.equal(await wrong([[short, number], 270, 330], [[['a1 = b2 + c3 + d4', 258, 246], number], 258, 343], '+ d_4'), false)
@@ -293,7 +293,7 @@ test('旧公式只找到一截、或者找到了别处，不往上贴图', async
   // 框住的是证明末尾的方块
   assert.equal(await wrong([[['□', 300, 246]], 300, 305], long, add), true)
   // 找到了两处，一处是上一页的方块：真的那一处不能替它作数
-  const square = { old: file(['□', 535, 200], short), before: [{ page: 1, lines: [{ x0: 535 / W, x1: 540 / W, y0: 190 / H, y1: 204 / H }] }, box(270, 330)], fresh: file(...long[0]), after: [box(208, 393)], gone: [], added: [], room: [[475, 0], [210, 210]], seat: [[-327], [-62]] }
+  const square = { old: file(['□', 535, 200], short), before: [{ page: 1, lines: [{ x0: 535 / W, x1: 540 / W, y0: 190 / H, y1: 204 / H }] }, box(270, 330)], fresh: file(...long[0]), after: [box(208, 393)], gone: [], added: [], room: [[475, 0], [210, 210]], foot: [{ column: 0, foot: 1 }, { column: 0, foot: 1 }], seat: [[-327], [-62]] }
   assert.equal(await misplaced(square as any, null, change(add), []), true)
   // 只有三四个字母的公式也认得出来
   assert.equal(await wrong([[['b ≥ γ', 285, 246]], 285, 315], [[['w0 + y0 = b ≥ γ', 263, 246]], 263, 338], '', undefined, ['\\[ b \\geq \\gamma \\]', '\\[ w_0 + y_0 = b \\geq \\gamma \\]']), false)
@@ -1022,7 +1022,7 @@ test('编号和标题印成一截、框偏了一点，也认得出标题的样�
 test('换上的一段变高了：旁边空着就让地方，旁边有东西就缩小一点，不把它切开', () => {
   const box = (tall: number) => ({ page: 1, lines: [{ x0: 0.1, x1: 0.5, y0: 0.1, y1: 0.1 + tall }] })
   const file: any = { sizes: [[W, H]] }
-  const figure = (tall: number, hemmed: boolean): any => ({ old: file, fresh: file, before: [box(0.1)], after: [box(tall)], room: [[0, 0]], hemmed: [hemmed], text: { share: [[box(tall)]] } })
+  const figure = (tall: number, hemmed: boolean): any => ({ old: file, fresh: file, before: [box(0.1)], after: [box(tall)], room: [[0, 0]], foot: [hemmed ? null : { column: 0, foot: 0.2 }], text: { share: [[box(tall)]] } })
   const round = (x: number) => Math.round(x * 100) / 100
   assert.deepEqual([lacking(figure(0.11, false), 0), sizeIn(figure(0.11, false))].map(round), [8, 1])
   assert.deepEqual([lacking(figure(0.11, true), 0), sizeIn(figure(0.11, true))].map(round), [0, 0.91])

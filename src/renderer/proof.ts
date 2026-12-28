@@ -136,9 +136,9 @@ async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, 
   const size = figure ? sizeIn(figure) : 0
   /** 换上的图更好认：比原处排的大；原处没有排完、排得不对的，小一点也算。 */
   const better = (wrong = clipped) => size > (wrong ? 0.6 : Math.min(0.9, ...mark.blocks.map((b) => b.ratio)))
-  /** 原处没有排完，又换不了：整页直接看新版。 */
-  const give = (): Verdict => {
-    if (stuck && clipped) {
+  /** 原处没有排完、字排得不对，又换不了：整页直接看新版。 */
+  const give = (wrong = stuck && clipped): Verdict => {
+    if (wrong) {
       fall(v.pdf!)
       set((s) => ({ checked: s.checked + 1 }))
     }
@@ -153,13 +153,16 @@ async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, 
     await learn(figure!.fresh)
     return !said.includes(null) && agrees(lent ? said : sayings(c, figure!.fresh), await lettersOf(figure!.fresh, at))
   }
-  if (!figure?.text) {
-    if (!figure || !mark.blocks.length) return 'keep'
-    // 找不到整段的（如作者、单位）：字都排得出来，也没有分成更多截，就留着
-    const fine = plain || ((await matches(figure.after)) && (await piecesIn(figure.fresh, figure.after)) <= mark.blocks.reduce((n, b) => n + b.used.length, 0))
+  if (!figure?.text?.pair.old.length) {
+    if (!figure || !mark.blocks.length) return figure?.text ? 'crop' : 'keep'
+    // 切不出几行来换的，和不成段的作者、单位、日期：字都排得出来，也没有分成更多截，就留着
+    const own = await placed(doc, v, c, figure.fresh, 'new', false)
+    const right = plain || (await matches(own))
+    const fine = plain || (right && (await piecesIn(figure.fresh, own)) <= mark.blocks.reduce((n, b) => n + b.used.length, 0))
     if (fine && !stuck) return 'keep'
+    if (figure.text) return 'crop'
     // 自己占着整行的，才换得了
-    return better(clipped || !fine) && (await alone(figure.old, figure.before)) && (await alone(figure.fresh, figure.after)) && !(await strayed(figure, [c])) ? 'crop' : give()
+    return better(clipped || !fine) && (await alone(figure.old, figure.before)) && (await alone(figure.fresh, figure.after)) && !(await strayed(figure, [c])) ? 'crop' : give(!right || (stuck && clipped))
   }
   if (mark.crop) return 'crop'
   const { own, pair, styled } = figure.text

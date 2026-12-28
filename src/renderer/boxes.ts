@@ -2,20 +2,31 @@ import type { Item, Region } from './pdf'
 
 // 页面上的外框：分栏、相叠、横线归谁，只看坐标和墨迹。
 
-/** 各页是不是双栏。正中没有几行字，还要有几行占满半边的才算；满是表格的一页说不准，跟着别的页。 */
+/** 各页是不是双栏。正中没有几行字，多数的行又占满半边才算；满是表格的、一半通栏一半绕着图排的说不准，跟着别的页。 */
 export function divided(pages: Pick<Item, 'str' | 'x' | 'y' | 'w'>[][]): boolean[] {
-  const said = pages.map((items) => {
+  /** 通栏的行都在一头，另一头排着半边。 */
+  const ends: boolean[] = []
+  const said = pages.map((items, i) => {
     const text = items.filter((it) => it.str.trim() && it.x >= 0 && it.x + it.w <= 1)
     const rows = new Map<number, typeof text>()
     for (const it of text) rows.set(Math.round(it.y * 200), [...(rows.get(Math.round(it.y * 200)) ?? []), it])
     const list = [...rows.values()]
-    if (list.filter((r) => r.some((it) => it.x < 0.505 && it.x + it.w > 0.495)).length >= 0.35 * list.length) return false
     const [left, right] = [Math.min(...text.map((it) => it.x)), Math.max(...text.map((it) => it.x + it.w))]
     const wide = (r: typeof text, x0: number, x1: number) => r.filter((it) => it.x > x0 - 0.01 && it.x + it.w < x1 + 0.01).reduce((n, it) => n + it.w, 0) > 0.7 * (x1 - x0)
-    return list.filter((r) => wide(r, left, 0.49) || wide(r, 0.51, right)).length > 3 || null
+    // 正中只隔着一个词距，也是通栏的一行；版心偏左时，右栏就从正中开始，没有跨过去
+    const across = list.filter((r) => r.some((it) => it.x < 0.495 && it.x + it.w > 0.505) || Math.min(...r.map((it) => (it.x >= 0.5 ? it.x : 1))) - Math.max(...r.map((it) => (it.x < 0.5 ? it.x + it.w : 0))) < 0.012)
+    const halves = list.filter((r) => !across.includes(r) && (wide(r, left, 0.49) || wide(r, 0.51, right)))
+    const few = across.length < 0.35 * list.length
+    if (few && halves.length > Math.max(3, 2 * across.length)) return true
+    // 正中的页码不算
+    const ys = across.filter((r) => r.reduce((n, it) => n + it.w, 0) > 0.3).map((r) => r[0].y)
+    const [top, end] = [Math.min(...ys), Math.max(...ys)]
+    ends[i] = halves.filter((r) => r[0].y < top).length > 3 || halves.filter((r) => r[0].y > end).length > 3
+    return few && across.length <= Math.max(3, halves.length) ? null : false
   })
   const most = said.filter((x) => x === true).length > said.filter((x) => x === false).length
-  return said.map((x) => x ?? most)
+  // 通栏的图注很长、下面两栏没有排满的一页，跟着前后的双栏页
+  return said.map((x, i) => x || (ends[i] && (said[i - 1] || said[i + 1])) || (x ?? most))
 }
 
 /** 审稿用的行号：竖着排齐的一列数，挨着往下数，在正文外面占了大半页。不是正文。 */

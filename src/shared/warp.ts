@@ -43,15 +43,6 @@ function inRows(list: Gap[]): { g: Gap; row: number }[] {
     .sort((p, q) => p.row - q.row || (p.g.turn?.x ?? 1) - (q.g.turn?.x ?? 1) || p.g.id - q.g.id)
 }
 
-/** 一块从底边 y 起往下长，横着切开会切到旁边的一行（绕着表排的字、旁边的一栏）：在右边的从那一行起往下移，在左边的排完那一行再切。旁边窄窄的一个编号不算。 */
-export function stepped(items: { x: number; y: number; w: number; h: number }[], x0: number, x1: number, y: number): Pick<Gap, 'end' | 'turn'> {
-  const row = items.filter((it) => it.y + 0.15 * it.h < y && it.y + 0.85 * it.h > y && (it.x >= x1 || it.x + it.w <= x0))
-  const [from, to] = [Math.min(...row.map((it) => it.x)), Math.max(...row.map((it) => it.x + it.w))]
-  if (to - from < 0.1) return { end: y }
-  if (from >= x1) return { end: y, turn: { x: from - 0.002, y: Math.min(...row.map((it) => it.y)) } }
-  return to <= x0 ? { end: Math.max(...row.map((it) => it.y + it.h)), turn: { x: to + 0.002, y } } : { end: y }
-}
-
 /** 两栏之间。 */
 const MIDDLE = 0.5
 

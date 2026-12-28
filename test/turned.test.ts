@@ -163,7 +163,7 @@ test('竖着的一行长了许多，让地方会切开旁边那一行的，不�
   const { severing } = await import('../src/renderer/figure')
   const old = { sizes: [[600, 800]], index: build(portrait, [item('A turned caption', [0, 10, -10, 0, 220, 230], 200), item('A longer line beside it', [0, 10, -10, 0, 250, 130], 400), item('An upright line', [10, 0, 0, 10, 320, 700], 200)]) }
   const box = (x: number, y: number, w: number, h: number) => ({ page: 1, lines: [{ x0: x / 600, x1: (x + w) / 600, y0: y / 800, y1: (y + h) / 800 }] })
-  const grown = (from: ReturnType<typeof box>, to: ReturnType<typeof box>) => severing({ old, fresh: old, before: [from], after: [to], room: [[0, 0]], hemmed: [true] } as any)
+  const grown = (from: ReturnType<typeof box>, to: ReturnType<typeof box>) => severing({ old, fresh: old, before: [from], after: [to], room: [[0, 0]] } as any)
   assert.equal(await grown(box(190, 398, 14, 204), box(190, 338, 14, 264)), true)
   assert.equal(await grown(box(190, 398, 14, 204), box(190, 388, 14, 214)), false)
   assert.equal(await grown(box(290, 110, 220, 30), box(290, 110, 220, 60)), false)

@@ -113,3 +113,31 @@ test('保留下来的公式、命令和标点仍然印出来，不算删除', ()
     ['\\maketitle More words', '\\maketitle']
   ]) assert.equal(dropped({ file: 'main.tex', original, candidates: [now], chosen: 0 } as Change), false, now)
 })
+
+test('通栏的图注很长、下面两栏没有排满的一页，仍是双栏；绕着图排的一页不是', () => {
+  const columns = rows(40, [[0.1, 0.38], [0.52, 0.38]])
+  const prose = rows(30, [[0.12, 0.76]])
+  const down = (n: number, items: ReturnType<typeof rows>) => items.map((it) => ({ ...it, y: it.y + n / 50 }))
+  const figure = [...rows(24, [[0.1, 0.8]]), ...down(25, rows(12, [[0.1, 0.38]])), word(0.49, 0.02, 42)]
+  assert.deepEqual(divided([columns, figure, prose]), [true, true, false])
+  const wrapped = [...rows(10, [[0.12, 0.76]]), ...down(10, rows(12, [[0.12, 0.37]])), ...down(22, rows(10, [[0.12, 0.76]]))]
+  assert.deepEqual(divided([columns, wrapped, prose]), [true, false, false])
+  assert.deepEqual(divided([prose, figure, prose]), [false, false, false])
+})
+
+test('一行字在正中断成两截、又夹着许多上下标的一页，不是双栏', () => {
+  const math = [...rows(20, [[0.12, 0.374], [0.501, 0.379]]), ...rows(40, [[0.2, 0.006]]).map((it) => ({ ...it, y: it.y / 2 + 0.057 }))]
+  const short = rows(5, [[0.12, 0.35]]).map((it) => ({ ...it, y: it.y + 0.42 }))
+  assert.deepEqual(divided([[...math, ...short]]), [false])
+  // 上面是整行的字和表，下面绕着一张窄表排：跟着别的页
+  const wrapped = [...rows(9, [[0.12, 0.76]]), ...rows(14, [[0.2, 0.05], [0.6, 0.05]]).map((it) => ({ ...it, y: it.y + 0.2 })), ...rows(14, [[0.12, 0.37], [0.51, 0.37]]).map((it) => ({ ...it, y: it.y + 0.5 }))]
+  assert.deepEqual(divided([rows(30, [[0.12, 0.76]]), wrapped]), [false, false])
+  assert.deepEqual(divided([rows(30, [[0.12, 0.37], [0.51, 0.37]])]), [true])
+})
+
+test('版心不在正中的双栏：右栏贴着页面的中线开始，也是双栏', () => {
+  const main = rows(40, [[0.09, 0.383], [0.502, 0.385]])
+  // 附录是通栏的，多半是公式：不跟着正文算成双栏
+  const proofs = [...rows(12, [[0.09, 0.797]]), ...rows(26, [[0.3, 0.1], [0.42, 0.02]]).map((it) => ({ ...it, y: it.y + 0.3 }))]
+  assert.deepEqual(divided([main, main, main, proofs]), [true, true, true, false])
+})

@@ -3,13 +3,13 @@ import { called, pictured, staged } from '../shared/looks'
 import { byRow, plainTex, rejoined, uncommented, words } from '../shared/text'
 import type { Change, Doc, Rect, Version } from '../shared/types'
 import { unfolded } from './formula'
+import { type Foot, footOf, severed } from './bands'
 import { DISPLAY, crossed, placed, resembling } from './locate'
-import { type Pair, firsts, paired, poured, restyled, wordsOf } from './paragraph'
-import { INK, type PdfFile, type Region, type TextIndex, besides, columnOf, enclose, inkOf, inked, openPdf, regionsToRects } from './pdf'
+import { type Pair, firsts, paired, restyled, wordsOf } from './paragraph'
+import { INK, type PdfFile, type Region, type TextIndex, besides, columnOf, enclose, inkOf, openPdf, regionsToRects } from './pdf'
 import { cutOf, fall, leaking, refute } from './sound'
 import { attempt, basis, get, partway, set, versionOf } from './state'
 import type { Room } from './told'
-import { passagesFor } from './translation'
 import { sideways } from './turned'
 
 // 表格、公式、图和自定义的排版命令无法用文字重排，改为截取重新排好的 PDF。
@@ -26,10 +26,10 @@ export interface Figure {
   room: [left: number, right: number][]
   /** 新的第 i 块照它在新版上的横向位置放进旧的第 k 块，在那一块左边以右多远。单位 pt。 */
   seat: number[][]
-  /** 换的是整段文字：它在新版上的句子、旧的每块里放新的哪几行、新旧各段怎样对上。 */
+  /** 换的是几行文字：它在新版上的句子、旧的每块里放新的哪几行、新旧各段怎样对上。 */
   text?: { own: Region[]; share: Region[][]; pair: Pair; styled: Set<number>; words: Word[] }
-  /** 换的是文字时，各块的最后一行旁边是不是还有别的东西：从那里让地方，会把它切开。 */
-  hemmed?: boolean[]
+  /** 各块下面要让地方时从哪里切开；旁边还印着别的、一切就切断的为空。 */
+  foot: (Foot | null)[]
 }
 /** 新版上的一个词，连同它后面的标点和空白；old 是它在旧稿上的位置，by 是哪一处写的。 */
 export interface Word {
@@ -84,31 +84,6 @@ async function seatOf(old: PdfFile, b: Region, fresh: PdfFile, r: Region): Promi
   const by = from[0] * w - to[0] * u
   // 栏的边缘是估的，差一点就是同一处
   return r.lines[0].x0 * u + (Math.abs(by) > 0.02 * w ? by : 0) - b.lines[0].x0 * w
-}
-
-/** 在这一块下面让地方时一起切开的那一截里，底边旁边还印着别的。 */
-async function hemmedIn(file: PdfFile, { page, lines: [l] }: Region): Promise<boolean> {
-  const parts = (await passagesFor(file)).flatMap((p) => p.parts).filter((q) => q.page === page)
-  // 两栏的页上，通栏的段落那里还是整页一起切
-  const split = (file.edges[page - 1]?.columns || parts.some((q) => q.column)) && !parts.some((q) => !q.column && q.lines[0].y0 < l.y1 && q.lines.at(-1)!.y1 > l.y1 - 0.004)
-  const [left, right] = (await file.index).sides(page) ?? [0, 1]
-  const [pw, ph] = file.sizes[page - 1]
-  const row = { y0: l.y1 - 4 / ph, y1: l.y1 + 4 / ph }
-  const beside = await Promise.all([
-    inked(file, page, { ...row, x0: split && l.x0 > 0.49 ? 0.505 : left, x1: l.x0 - 1 / pw }),
-    inked(file, page, { ...row, x0: l.x1 + 1 / pw, x1: split && l.x1 < 0.51 ? 0.495 : right })
-  ])
-  return beside.some((x) => x !== null)
-}
-/** 旁边有东西、让不出地方的一块，下面空着的先用上：一直到下一样东西跟前。 */
-async function lowered(file: PdfFile, r: Region): Promise<Region> {
-  const [l] = r.lines
-  const { width, height, dark } = await inkOf(file, r.page)
-  const end = Math.max(l.y1, ...(await file.index).pages[r.page - 1].level.filter((it) => it.str.trim()).map((it) => it.y + it.h))
-  const [from, to] = [Math.floor(l.x0 * width), Math.min(width, Math.ceil(l.x1 * width))]
-  let y = Math.ceil(l.y1 * height)
-  while (y < end * height && !dark.subarray(y * width + from, y * width + to).some(Boolean)) y++
-  return { ...r, lines: [{ ...l, y1: Math.max(l.y1, (y - 5 * INK) / height) }] }
 }
 
 /** 图片里变动的字多到这个程度就不再标出。 */
@@ -173,7 +148,7 @@ export async function misplaced(f: Figure, both: Pick<Pair, 'x' | 'y' | 'pair'> 
   const like = (k: 0 | 1, rs: Region[], least?: number) => resembling(sides[k].tex, read(k, rs), least) ?? NaN
   if (f.before.some((b, k) => {
     const { regions, fit } = fitting(f, k, lacking(f, k))
-    if (fit < 0.6) return regions.length > 0
+    if (fit < (f.foot[k] === null ? 0.8 : 0.6)) return regions.length > 0
     if (regions.every((r) => sizeOf(f.old, b).w > 0.6 * sizeOf(f.fresh, r).w)) return false
     // 宽出这么多的，旧的那一块多半找错了：除非印的就是它，两旁又空着，正好照新版上的样子放
     const at = seated(f, k, fit)
@@ -199,12 +174,36 @@ export async function misplaced(f: Figure, both: Pick<Pair, 'x' | 'y' | 'pair'> 
 export async function severing(f: Figure): Promise<boolean> {
   const index = await f.old.index
   return f.before.some((r, k) => {
-    if (lacking(f, k) <= 0) return false
+    if (fitting(f, k).fit > 0.8) return false
     const own = index.inside(r)
     const { y1 } = r.lines[0]
     return own.filter((i) => index.turned(i)).length * 2 > own.length && index.pages[r.page - 1].items.some((it) => it.advance && it.y < y1 - 0.005 && it.y + it.h > y1 + 0.005)
   })
 }
+
+/** 这样切不干净：边上切到了笔画，带进了没改到的话，和别的改动叠着，或者要让地方的那里还印着别的。 */
+async function ragged(f: Figure, both: Pick<Pair, 'x' | 'y' | 'pair'> | null, c: Change, doc: Doc, v: Version): Promise<boolean> {
+  for (const [file, rs] of [[f.old, f.before], [f.fresh, f.after]] as const) for (const r of rs) if (await severed(file, r)) return true
+  if (f.before.some((_, k) => f.foot[k] === null && excess(f, k))) return true
+  for (const o of v.changes) {
+    if (o.id === c.id || o.chosen < 0) continue
+    // 两边都整个在里面，或者都不沾边
+    const at = await Promise.all(([[f.old, 'old', f.before], [f.fresh, 'new', f.after]] as const).map(async ([file, side, rs]) => {
+      const lines = (await placed(doc, v, o, file, side, false).catch(() => [])).flatMap((q) => q.lines.map((l): Region => ({ page: q.page, lines: [l] })))
+      return !lines.length ? null : lines.every((q) => rs.some((r) => r.page === q.page && inside(q.lines[0], r.lines[0]))) ? 1 : lines.some((q) => rs.some((r) => over(r, q))) ? 2 : 0
+    }))
+    if (at.includes(2) || (at.includes(0) && at.includes(1))) return true
+  }
+  if (!both) return false
+  const [a, b] = [await f.old.index, await f.fresh.index]
+  const [xs, ys] = [both.x.map((i) => a.words[i]), both.y.map((j) => b.words[j])]
+  const [[sx, sy], met] = [rejoined(xs, ys, both.pair), new Set(both.pair)]
+  const said = (list: string[]) => new Set(list.flatMap((s) => words(plainTex(s)).map((w) => w.t)))
+  const [was, now] = [said(v.changes.map((x) => x.original)), said(v.changes.flatMap((x) => x.candidates[x.chosen] ?? []))]
+  const real = (w: string) => /\p{L}{3}/u.test(w)
+  return xs.some((w, i) => both.pair[i] < 0 && !sx.has(i) && real(w) && !was.has(w)) || ys.some((w, j) => !met.has(j) && !sy.has(j) && real(w) && !now.has(w))
+}
+const inside = (l: Region['lines'][number], r: Region['lines'][number]) => l.x0 > r.x0 - 0.004 && l.x1 < r.x1 + 0.004 && l.y0 > r.y0 - 0.004 && l.y1 < r.y1 + 0.004
 
 /** 除了删掉的那几句，新版上还有别的不同；或者找到的那几句不在这一块里，是别处一样的话。 */
 async function beyondCut(f: Figure, styled: number, c: Change, struck: Region[]): Promise<boolean> {
@@ -240,16 +239,17 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
       const [old, fresh] = await Promise.all([openPdf(doc.id, base), openPdf(doc.id, v.pdf!)])
       let [before, after] = [await placed(doc, v, c, old, 'old', false, true), await placed(doc, v, c, fresh, 'new', false, true)]
       if (!before.length || !after.length) return null
-      const pair = sideways(before) || sideways(after) || (pictured(c) && !wordy(c)) ? null : await paired(doc, v, c, old, fresh).catch(() => null)
-      if (pair) {
-        const { share, ...both } = await poured(pair, old, fresh)
-        const { styled, ...marks } = await marksOf(old, both.before, fresh, both.after, pair)
-        const hemmed = await Promise.all(both.before.map((r) => hemmedIn(old, r)))
-        const before = await Promise.all(both.before.map((r, k) => (hemmed[k] ? lowered(old, r) : r)))
-        const figure: Figure = { old, fresh, ...both, before, ...marks, room: both.before.map(() => [0, 0]), seat: [], text: { own: after, share, pair, styled, words: await wordsIn(old, fresh, pair) }, hemmed }
+      /** 换的是几行字：一块一块照新版上的样子放。 */
+      const prose = async (pair: Pair): Promise<Figure> => {
+        const { before, after, share, foot } = pair
+        const { styled, ...marks } = await marksOf(old, before, fresh, after, pair)
+        const figure: Figure = { old, fresh, before, after, ...marks, room: before.map(() => [0, 0]), seat: [], text: { own: await placed(doc, v, c, fresh, 'new', false), share, pair, styled, words: await wordsIn(old, fresh, pair) }, foot }
         ready.set(id, figure)
         return figure
       }
+      const turned = sideways(before) || sideways(after)
+      const pair = turned || (pictured(c) && !wordy(c)) ? null : await paired(doc, v, c, old, fresh).catch(() => null)
+      if (pair) return prose(pair)
       if (!pictured(c)) [before, after] = await Promise.all([enclose(old, before, true), enclose(fresh, after, true)])
       ;[before, after] = await numbered(old, before, fresh, after)
       const both = await met(old, before, fresh, after)
@@ -259,14 +259,16 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
         const from = seat[k].map((x) => x / old.sizes[b.page - 1][0] + b.lines[0].x0)
         return roomOf(old, b, [Math.min(...from), Math.max(...from.map((x, i) => x + sizeOf(fresh, after[i]).w / old.sizes[b.page - 1][0]))])
       }))
-      const figure: Figure = { old, before, fresh, after, room, seat, ...marks, hemmed: pictured(c) ? undefined : await Promise.all(before.map((r) => hemmedIn(old, r))) }
+      const figure: Figure = { old, before, fresh, after, room, seat, ...marks, foot: await Promise.all(before.map((r) => footOf(old, r))) }
       const wrong = (await severing(figure)) || (pictured(c) && (await misplaced(figure, both, c, v.changes)))
-      if (wrong) fall(v.pdf!)
+      const band = pictured(c) && !turned && (wrong || (await ragged(figure, both, c, doc, v))) ? await paired(doc, v, c, old, fresh).catch(() => null) : null
+      if (wrong && !band) fall(v.pdf!)
       const more = !!cutOf(c) && (wrong || (await beyondCut(figure, styled.size, c, await placed(doc, v, c, old, 'old', false))))
       if (more) refute(c)
-      ready.set(id, figure)
-      if (wrong || more) set((s) => ({ checked: s.checked + 1 }))
-      return figure
+      if (band) await prose(band)
+      else ready.set(id, figure)
+      if (wrong || more || band) set((s) => ({ checked: s.checked + 1 }))
+      return ready.get(id)!
     })())
     figures.set(id, p)
     const drop = () => void (figures.get(id) === mine && (figures.delete(id), ready.delete(id)))
@@ -347,7 +349,7 @@ export function useGrowth(doc: Doc, v: Version, changes: Change[]): Growth[] {
   return useMemo(() => {
     const out = drawn.flatMap(({ at, c }) => {
       const figure = figureAt(doc, at, c)
-      return figure ? figure.before.map((region, k) => ({ id: c.id, k, region, need: lacking(figure, k) })).filter((g) => g.need) : []
+      return figure ? figure.before.map((region, k) => ({ id: c.id, k, region, need: lacking(figure, k), ...figure.foot[k] })).filter((g) => g.need) : []
     })
     return out.length ? out : LEVEL
   }, [key, seen])
@@ -373,20 +375,19 @@ const widest = ({ old, before, room }: Figure, k: number) => sizeOf(old, before[
 /** 差这么一点看不出来，不缩小，也不另外让地方。 */
 const LITTLE = 0.5
 /** 换上的图照原来的大小放，比第 k 块高出多少（pt）。 */
-export function lacking(figure: Figure, k: number): number {
-  const { regions, fit } = fitting(figure, k)
-  // 旁边的东西不能切开，缩小一点看得清就缩小
-  if (figure.hemmed?.[k] && fit > 0.8) return 0
-  const need = regions.map((r) => sizeOf(figure.fresh, r))
+function excess(figure: Figure, k: number): number {
+  const need = fitting(figure, k).regions.map((r) => sizeOf(figure.fresh, r))
   const all = need.reduce((n, s) => n + s.h, 0) * Math.min(1, widest(figure, k) / Math.max(1, ...need.map((s) => s.w)))
   const has = sizeOf(figure.old, figure.before[k]).h
   return all > has + LITTLE ? all - has : 0
 }
+/** 第 k 块下面要另外让出多少地方。旁边的东西不能切开，那里只缩小一点。 */
+export const lacking = (figure: Figure, k: number) => (figure.foot[k] === null ? 0 : excess(figure, k))
 
 /** 换上的图在旧稿里有多大，1 是原来的大小；要切开旁边的东西才放得下的是 0。 */
 export const sizeIn = (figure: Figure) => Math.min(...figure.before.map((_, k) => {
-  const need = lacking(figure, k)
-  return need && figure.hemmed?.[k] ? 0 : fitting(figure, k, need).fit
+  const { fit } = fitting(figure, k, lacking(figure, k))
+  return fit > 0.8 || figure.foot[k] !== null ? fit : 0
 }))
 
 const shares = new WeakMap<Figure, Region[][]>()

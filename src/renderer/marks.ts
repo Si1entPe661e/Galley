@@ -448,6 +448,17 @@ function prepare(parts: DiffPart[], raw: boolean, file: PdfFile, look: string): 
   return { full, clean: parts.some((p) => p.kind === 'del') ? tokens(parts.filter((p) => p.kind !== 'del'), raw, labels) : full }
 }
 
+/** 一行的旁边并排着图表，往下还没有完：从这一行下面分开，就把它切断了。左右各从 near 起往外看。 */
+export async function flanked(file: PdfFile, page: number, last: Region['lines'][number], near: [number, number], column: 0 | 1 | 2): Promise<boolean> {
+  const { left, right } = file.edges[page - 1]
+  const tall = 2 * (last.y1 - last.y0)
+  for (const [x0, x1] of [[column === 2 ? 0.505 : left, near[0]], [near[1], column === 1 ? 0.495 : right]]) {
+    const at = (y0: number) => inked(file, page, { x0, x1, y0, y1: y0 + tall })
+    if (x1 > x0 && (await at(last.y1 - tall)) !== null && (await at(last.y1)) !== null) return true
+  }
+  return false
+}
+
 /** 在后面让出几行，照原来的大小排；不在成段的文字里（例如表格的一格）时为空。 */
 async function open(parts: DiffPart[], raw: boolean, regions: Region[], file: PdfFile, { face, look }: { face: string; look: string }, hang = false): Promise<Mark['opened'] | null> {
   const region = regions.at(-1)!
@@ -476,6 +487,7 @@ async function open(parts: DiffPart[], raw: boolean, regions: Region[], file: Pd
   // 行末右边还有东西：证毕的方块、公式的编号跟着往下移，图表就不能从旁边切开
   const more = centre ? null : await inked(file, region.page, { x0: row.x1 + 0.02, x1, y0: last.y0, y1: last.y1 })
   if (more !== null && more < x1 - 24 / pw) return null
+  if (await flanked(file, region.page, last, [x0 - 0.08, x1 + 0.02], part.column)) return null
   const on = !centre && (more !== null || row.x1 > last.x1 + 1.2 / pw)
   const pitch = region.lines.length > 1 ? base.pitch : p.pitch || base.pitch
   const wide: Frame = { ...base, left: x0 * pw, width: (x1 - x0) * pw, top: base.top + (base.pitch - pitch) / 2, pitch, indent: (first.x0 - x0) * pw, rest: on ? (x1 - last.x1) * pw : 0 }

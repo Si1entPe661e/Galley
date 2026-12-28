@@ -451,7 +451,7 @@ export function byRow(a: string[], b: string[], firstA: boolean[], firstB: boole
   return out
 }
 
-/** 带连字符的词断在行末，就成了一个词：两边各有哪几个其实没有变。 */
+/** 带连字符的词断在行末，就成了一个词；翻页时断开的一个词成了两个，断在哪里两边可能不同。两边各有哪几个其实没有变。 */
 export function rejoined(a: string[], b: string[], pair: number[]): [Set<number>, Set<number>] {
   const back = new Array<number>(b.length).fill(-1)
   pair.forEach((j, i) => j >= 0 && (back[j] = i))
@@ -460,7 +460,15 @@ export function rejoined(a: string[], b: string[], pair: number[]): [Set<number>
     let j = 0
     p.forEach((w, i) => {
       if (to[i] >= 0) return void (j = to[i] + 1)
-      for (let k = j; k + 1 < q.length && from[k] < 0 && from[k + 1] < 0; k++) if (q[k] + q[k + 1] === w) return void (one.add(i), two.add(k).add(k + 1), (j = k + 2))
+      for (let k = j; k + 1 < q.length && from[k] < 0 && from[k + 1] < 0; k++) {
+        const whole = q[k] + q[k + 1]
+        const split = to[i + 1] < 0 && whole === w + p[i + 1]
+        if (whole !== w && !split) continue
+        one.add(i)
+        if (split) one.add(i + 1)
+        two.add(k).add(k + 1)
+        return void (j = k + 2)
+      }
     })
   }
   find(a, b, pair, back, out)

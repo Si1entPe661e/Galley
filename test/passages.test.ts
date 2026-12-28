@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { familiar, languageOf, legible, targetOf, tongueOf } from '../src/shared/language'
 import { type Glyphs, layoutOf, passagesOf, sentencesIn, spelled, strays } from '../src/shared/passages'
 import { covers, revise, spoken } from '../src/shared/revise'
-import { back, bend, down, halves, moved, shifted, stepped, up } from '../src/shared/warp'
+import { back, bend, down, halves, moved, shifted, up } from '../src/shared/warp'
 
 const [W, H] = [600, 800]
 /** 一行字，从 (x, y) 起，y 是基线，字宽一律半个字号。 */
@@ -386,15 +386,6 @@ test('让出空位：下面的往下移，两边的坐标能来回换算', () =>
   // 挨着的两行各有一处，不当作同一行切两次
   const next = bend(800, [{ id: -1, column: 0, end: 543, next: 545, need: 29, turn: { x: 0.29, y: 530 } }, { id: -2, column: 0, end: 557, next: 559, need: 29, turn: { x: 0.41, y: 542 } }], [[0, 800]])
   assert.deepEqual([[0.6, 535], [0.2, 550], [0.6, 550], [0.2, 565]].map(([x, y]) => moved(next, x, y)), [29, 29, 58, 58])
-  // 表的旁边排着字：切口绕开那一行，表下面的和它下面的都往下移，哪一行也不切断
-  const lines = (x: number, w: number) => [0, 1, 2, 3].map((k) => ({ x, w, y: 100 + 12 * k, h: 10 }))
-  for (const [x0, x1, rows, was] of [[0.1, 0.4, lines(0.45, 0.45), [0, 24, 24, 24]], [0.6, 0.9, lines(0.1, 0.45), [0, 0, 24, 24]]] as const) {
-    const { end, turn } = stepped([...rows], x0, x1, 118)
-    const by = bend(800, [{ id: -1, column: 0, end, next: end + 2, need: 24, turn }], [[0, 800]])
-    for (const [k, it] of rows.entries()) for (const x of [it.x, it.x + it.w - 0.01]) for (const y of [it.y, it.y + it.h - 0.1]) assert.equal(moved(by, x, y), was[k])
-    assert.deepEqual([moved(by, x0, 117), moved(by, x0, 124)], [0, 24])
-  }
-  assert.deepEqual(stepped([{ x: 0.85, y: 110, w: 0.04, h: 10 }], 0.3, 0.7, 118), { end: 118 })
   // 跨在切口上的一行，前后两截分开走
   const cut = halves(ended, { x0: 0.2, x1: 0.8, y0: 100 / 800, y1: 110 / 800 }, 800)
   assert.deepEqual(cut.map((l) => [l.x0, l.x1]), [[0.2, 0.4], [0.4, 0.8]])

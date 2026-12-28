@@ -212,4 +212,6 @@ test('带连字符的词断在行末，不算改过', () => {
   assert.deepEqual(same('relative to maxscore it saves', 'relative to max score it saves'), [[2], [2, 3]])
   assert.deepEqual(same('the high est gain', 'as noted the highest gain'), [[1, 2], [3]])
   assert.deepEqual(same('a low score', 'a max score'), [[], []])
+  // 翻页时断开的一个词，前后断的地方不同
+  assert.deepEqual(same('the infor mation we have', 'the informa tion we now have'), [[1, 2], [1, 2]])
 })
