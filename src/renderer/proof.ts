@@ -6,7 +6,7 @@ import { type Figure, covers, figureAt, figureOf, nameOf, sizeIn, variant, wordy
 import { ordinary } from './formula'
 import { gradually } from './later'
 import { PLAIN, placed } from './locate'
-import { type Mark, type Said, borrow, reworded, runsOf, sayings, tight } from './marks'
+import { type Mark, type Said, borrow, printedChange, reworded, runsOf, sayings, tight } from './marks'
 import { flat, moved, stylesOf } from './paragraph'
 import { type PdfFile, type Region, fontsOn, typeOf } from './pdf'
 import { learn } from './references'
@@ -128,16 +128,14 @@ export async function recenter(figure: Figure, original: string, look: string): 
   return moved(pair, figure.old, figure.fresh) || pair.old.some((p) => p.centered && p.kind === 'heading' && p.parts[0].lines.length > 1) || (heading(original) && (await piecesIn(figure.fresh, own)) > 1)
 }
 
-async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, learnt: () => void): Promise<Verdict> {
+async function judge(doc: Doc, v: Version, source: Change, mark: Mark, old: PdfFile, learnt: () => void): Promise<Verdict> {
   // 只划掉几个字的，划的就是原来印着的
   if (mark.cuts.length && !mark.blocks.length) {
     // 只看源码说是删了几句话的，和新版对一遍
-    if (cutOf(c)) await figureOf(doc, v, c)
+    if (cutOf(source)) await figureOf(doc, v, source)
     return 'keep'
   }
-  const text = c.candidates[c.chosen]
-  const figure = await figureOf(doc, v, c)
-  const plain = ordinary(c.original) && ordinary(text)
+  const figure = await figureOf(doc, v, source)
   const clipped = mark.blocks.some((b) => b.clipped)
   // 原处放不下，后面又让不出地方
   const stuck = tight(mark.blocks) && !mark.opened
@@ -152,6 +150,11 @@ async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, 
     }
     return 'keep'
   }
+  // 正文和页脚不能接着排，切不出完整的几行就看新版。
+  const c = printedChange(source)
+  if (!c) return figure?.text ? 'crop' : give(true)
+  const text = c.candidates[c.chosen]
+  const plain = ordinary(c.original) && ordinary(text)
   // 新加的引用，编号先从新版上读来
   const lent = !!figure && (await borrow(c, old, figure.fresh).catch(() => false))
   if (lent) learnt()
@@ -164,7 +167,7 @@ async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, 
   if (!figure?.text?.pair.old.length) {
     if (!figure || !mark.blocks.length) return figure?.text ? 'crop' : 'keep'
     // 切不出几行来换的，和不成段的作者、单位、日期：字都排得出来，也没有分成更多截，就留着
-    const own = await placed(doc, v, c, figure.fresh, 'new', false)
+    const own = await placed(doc, v, source, figure.fresh, 'new', false)
     const right = plain || (await matches(own))
     const fine = plain || (right && (await piecesIn(figure.fresh, own)) <= mark.blocks.reduce((n, b) => n + b.used.length, 0))
     if (fine && !stuck) return 'keep'

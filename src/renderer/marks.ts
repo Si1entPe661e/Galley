@@ -1,12 +1,11 @@
 import { fragment } from '../shared/context'
 import { type DiffPart, FOOTNOTE, align, diff, footed, lcs, normalize, pieces, plainTex, settle, uncommented, words } from '../shared/text'
-import { heading } from '../shared/looks'
+import { heading, noteParts, pictured } from '../shared/looks'
 import type { Change } from '../shared/types'
 import { footOf } from './bands'
 import { ahead, hand, render } from './components/TexText'
-import { pictured } from './figure'
 import { written } from './formula'
-import { PLAIN } from './locate'
+import { PLAIN, separateText } from './locate'
 import { type PdfFile, type Region, type Run, type Spot, type TextIndex, between, inked, ready, snug, typeOf, widen } from './pdf'
 import { borrowed, labelsOf, learn, lend } from './references'
 import { cutOf } from './sound'
@@ -100,8 +99,20 @@ export const tight = (blocks: Block[]) => blocks.some((b) => b.clipped || b.rati
 /** 挤得太小、不好读的，另外浮现重新排好的样子。 */
 export const cramped = (blocks: Block[]) => blocks.some((b) => b.clipped || b.ratio < 0.8)
 
+/** 只改一条注，像单独改注里的文字那样排。其余情形连同正文里的上标一起从新版取。 */
+export function printedChange(c: Change) {
+  const split = noteParts(c)
+  if (!split) return c
+  if (split.body || split.whole || split.notes.length !== 1) return null
+  const { old, new: next } = split.notes[0]
+  return old && next ? { ...c, original: old.body, candidates: [next.body], chosen: 0 } : null
+}
+
 async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Region[]): Promise<Mark> {
   if (c.chosen < 0 || !regions.length) return none
+  const print = printedChange(c)
+  if (!print) return { ...none, crop: true }
+  c = print
   const text = c.candidates[c.chosen]
   if (fragment(c)) return { ...none, crop: true }
   if (!c.over && (!text.trim() || cutOf(c))) return { ...none, cuts: regions }
@@ -124,7 +135,7 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
   let same: Region[] = []
   const changed = parts.filter((p) => p.kind !== 'same' && (raw ? p.text.trim() : visible(p.text)))
   if (!c.over && changed.every((p) => p.kind === 'del')) {
-    const spots = inPlace(await file.index, c.original, raw, parts, regions, changed.length > 0)
+    const spots = inPlace(await file.index, c.original, raw, parts, regions, changed.length > 0, separateText.has(regions))
     // 加粗一类的改动，照改后的样子排出来
     const shown = !changed.length && (pictured(c) ? slight(c.original) !== slight(text) : restyled(parts))
     if (!changed.length && !shown) return { ...none, dots: spots ?? regions }
@@ -145,8 +156,8 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
 
 const CITED = /\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/
 /** 这几个词各印在页面文字的哪里到哪里；对不上的为空。 */
-function seats(index: TextIndex, own: string[], start: number, end: number): ([from: Spot, to: Spot] | null)[] {
-  const pair = lcs(own, index.words.slice(start, end))
+function seats(index: TextIndex, own: string[], start: number, end: number, here?: number[]): ([from: Spot, to: Spot] | null)[] {
+  const pair = here ? lcs(own, here.map((i) => index.words[i])).map((j) => j < 0 ? -1 : here[j] - start) : lcs(own, index.words.slice(start, end))
   const out = pair.map((j): [Spot, Spot] | null => (j < 0 ? null : [index.edge(start + j), index.edge(start + j, true)]))
   let free = start
   own.forEach((w, i) => {
@@ -177,14 +188,25 @@ function seats(index: TextIndex, own: string[], start: number, end: number): ([f
   return out
 }
 /** 原文中改动的部分在页面上的位置。 */
-function inPlace(index: TextIndex, original: string, raw: boolean, parts: DiffPart[], regions: Region[], cuts: boolean): Region[] | null {
-  const own = words(raw ? original : plainTex(original))
+function inPlace(index: TextIndex, original: string, raw: boolean, parts: DiffPart[], regions: Region[], cuts: boolean, separate = false): Region[] | null {
+  // 注中常在网址前添一句。留下网址的词，标到网址前为止。
+  const sourceText = separate ? original.replace(/\\url\b/g, '    ') : original
+  const own = words(raw ? original : plainTex(sourceText))
   // 同行也可能有几处一样的话，只在已经找到的这一处对词
   const here = index.most(regions)
+  if (!here.length) return null
   const tokens = own.map((w) => w.t)
-  const hit = here.length && align(tokens, index.words, Math.min(...here), Math.max(...here) + 1)
-  if (!hit || hit.ratio < 0.5) return null
-  const seat = seats(index, tokens, hit.start, hit.end)
+  // 页脚的编号在 PDF 里常连在第一个词上，对词时带上，标记时去掉。
+  const first = index.words[here[0]]
+  const lead = separate && tokens.length && first.endsWith(tokens[0]) ? first.length - tokens[0].length : 0
+  if (lead) tokens[0] = first
+  // 单独找好的几行可以跨页。只对框里的词，不让中间一页正文挤掉前半条注。
+  const [start, end] = [Math.min(...here), Math.max(...here) + 1]
+  const aligned = separate ? null : align(tokens, index.words, start, end)
+  if (!separate && (!aligned || aligned.ratio < 0.5)) return null
+  const hit = aligned ?? { start, end }
+  const seat = seats(index, tokens, hit.start, hit.end, separate ? here : undefined)
+  if (lead && seat[0] && hit.start === here[0]) seat[0][0] = index.cut(hit.start, lead)
   const before = (at: number) => own.findLastIndex((w, i) => w.e <= at && seat[i])
   const after = (at: number) => own.findIndex((w, i) => w.s >= at && seat[i])
   // 句末是公式的，最后几个字母不在词里
@@ -237,12 +259,16 @@ function inPlace(index: TextIndex, original: string, raw: boolean, parts: DiffPa
 
 /** 新版里多出来的字，在新版页面上的位置；几乎整段换掉时不逐字标。 */
 export async function addedIn(c: Change, file: PdfFile, regions: Region[]): Promise<Region[]> {
-  const text = c.candidates[c.chosen] ?? ''
-  if (!text.trim() || !regions.length) return []
-  const parts = diff(text, c.original)
-  const size = (kind?: DiffPart['kind']) => parts.reduce((n, p) => n + (p.kind === 'add' || (kind && p.kind !== kind) ? 0 : p.text.length), 0)
-  if (size('del') > 0.85 * size()) return []
-  return inPlace(await file.index, text, c.file === PLAIN, parts, regions, true) ?? []
+  const split = separateText.get(regions)
+  const list = split ?? [{ original: c.original, text: c.candidates[c.chosen] ?? '', regions }]
+  const index = await file.index
+  return list.flatMap(({ original, text, regions }) => {
+    if (!text.trim() || !regions.length) return []
+    const parts = diff(text, original)
+    const size = (kind?: DiffPart['kind']) => parts.reduce((n, p) => n + (p.kind === 'add' || (kind && p.kind !== kind) ? 0 : p.text.length), 0)
+    if (size('del') > 0.85 * size()) return split ? regions : []
+    return inPlace(index, text, c.file === PLAIN, parts, regions, true, !!split) ?? []
+  })
 }
 
 /** 排在原处的一截：印着的字，中间隔着的公式（大约几个字），或者认不出来的命令和引用。 */
@@ -260,7 +286,10 @@ function saying(tex: string, file: PdfFile): Said[] {
   })
 }
 /** 选中的方案排成了哪些字。 */
-export const sayings = (c: Change, file: PdfFile) => saying(patched(legible(c.candidates[c.chosen] ?? ''), legible(c.original)), file)
+export function sayings(c: Change, file: PdfFile) {
+  const own = printedChange(c) ?? c
+  return saying(patched(legible(own.candidates[own.chosen] ?? ''), legible(own.original)), file)
+}
 /** 其中认得的字。 */
 export const runsOf = (said: Said[]) => said.filter((s): s is Run => !!s && 'text' in s)
 

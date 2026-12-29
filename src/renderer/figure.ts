@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { called, pictured, staged } from '../shared/looks'
+import { called, noteParts, pictured, staged } from '../shared/looks'
 import { byRow, plainTex, rejoined, uncommented, words } from '../shared/text'
 import type { Change, Doc, Rect, Version } from '../shared/types'
 import { unfolded } from './formula'
 import { type Foot, footOf, severed } from './bands'
 import { DISPLAY, crossed, placed, resembling } from './locate'
+import { addedIn } from './marks'
 import { type Pair, firsts, paired, restyled, wordsOf } from './paragraph'
 import { INK, type PdfFile, type Region, type TextIndex, besides, columnOf, enclose, inkOf, openPdf, regionsToRects } from './pdf'
 import { cutOf, fall, leaking, refute } from './sound'
@@ -216,8 +217,8 @@ async function beyondCut(f: Figure, styled: number, c: Change, struck: Region[])
   return f.gone.flatMap((r) => index.inside(r)).filter((i) => !cut.has(index.words[i])).length > 3
 }
 
-/** 用了论文自己定义的排版命令，展开以后仍是一段话。 */
-export const wordy = (c: Change) => called(c) && ![c.original, ...c.candidates].some((s) => staged(unfolded(uncommented(s))))
+/** 脚注和展开后仍是一段话的排版命令，都逐行核对。 */
+export const wordy = (c: Change) => !!noteParts(c) || (called(c) && ![c.original, ...c.candidates].some((s) => staged(unfolded(uncommented(s)))))
 
 const figures = new Map<string, Promise<Figure | null>>()
 const ready = new Map<string, Figure>()
@@ -243,7 +244,10 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
       const prose = async (pair: Pair): Promise<Figure> => {
         const { before, after, share, foot } = pair
         const { styled, ...marks } = await marksOf(old, before, fresh, after, pair)
-        const figure: Figure = { old, fresh, before, after, ...marks, room: before.map(() => [0, 0]), seat: [], text: { own: await placed(doc, v, c, fresh, 'new', false), share, pair, styled, words: await wordsIn(old, fresh, pair) }, foot }
+        const own = await placed(doc, v, c, fresh, 'new', false)
+        // 编号和首词印成一个词时，整行对不上也能照注里的改字标。
+        if (!marks.added.length && noteParts(c)) marks.added = await addedIn(c, fresh, own)
+        const figure: Figure = { old, fresh, before, after, ...marks, room: before.map(() => [0, 0]), seat: [], text: { own, share, pair, styled, words: await wordsIn(old, fresh, pair) }, foot }
         ready.set(id, figure)
         return figure
       }

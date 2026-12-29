@@ -1,7 +1,7 @@
 import { focus, fragment, scopeOf, separate } from '../shared/context'
 import { FOOTNOTE, MATH, align, everywhere, once, plainTex, uncommented, words } from '../shared/text'
 import { textRects } from '../shared/sticky'
-import { PLAIN, called, defines, heading, pictured } from '../shared/looks'
+import { PLAIN, called, defines, heading, noteChoice, noteParts, pictured } from '../shared/looks'
 import { cellsIn, tablesIn } from '../shared/tables'
 import { group } from '../shared/tex'
 import type { Passage } from '../shared/trim'
@@ -82,6 +82,8 @@ function author(index: TextIndex, full: string, start: number, text: string) {
   const arg = group(full, group(full, at + 7, '[]')?.end ?? at + 7)
   if (!arg || start + text.length > arg.end) return null
   const name = start === at && start + text.length === arg.end ? arg.text : start > arg.start ? text : ''
+  // 带作者注的一串姓名，单位上标也按紧挨着姓的数字对。
+  if (/\\thanks\b/.test(name) && /\$\^/.test(name)) return index.findTex(asPrinted(text.replace(/\$\^([^$]*)\$/g, '$1')), 1)
   if (!/^[\p{L}\p{M}\s~.'’-]+$/u.test(name)) return null
   const own = words(name).map((w) => w.t)
   if (own.length < 2) return null
@@ -362,12 +364,37 @@ function gathered(index: TextIndex, rects: Rect[]): Region[] {
 }
 
 /** 找到以后取整块的外框；整块删掉的，新版上只标一条接续处。 */
-const boxed = (c: Change, whole: boolean, printed: unknown) => pictured(c) && (whole || !cutOf(c)) && (!!printed || !gone(c))
+const boxed = (c: Change, whole: boolean, printed: unknown) => pictured(c) && !noteParts(c) && (whole || !cutOf(c)) && (!!printed || !gone(c))
+
+/** 同一处修改印在不同地方，标新字时也要分开对词。 */
+export const separateText = new WeakMap<Region[], { original: string; text: string; regions: Region[] }[]>()
 
 /** 一处修改在旧版或新版 PDF 中的位置；图表里只删了几句话的，只算那几句，whole 时算整块。 */
 export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean, whole = false, box = false): Promise<Region[]> {
   if (defines(c)) return []
   const pos = sourceOf(doc, v, c, side, patched)
+  const split = noteParts(c)
+  if (split) {
+    const list = []
+    for (const note of split.notes) {
+      const own = pos.printed ? note.old : note.new
+      if (!own) continue
+      const { start, text } = own
+      const regions = await locateOne(doc, v, c, file, side, patched, true, { ...pos, start: pos.start + start, text, length: text.length }, true)
+      list.push({ original: note.old?.body ?? '', text: note.new?.body ?? '', regions })
+    }
+    if (split.body && pos.text.trim()) {
+      const regions = await locateOne(doc, v, c, file, side, patched, true, pos, true)
+      // 只增删了注，正文里只改了上标，点列表先去页脚。
+      if (split.anchor) list.push({ ...split.body, regions })
+      else list.unshift({ ...split.body, regions })
+    }
+    if (list.length) {
+      const rs = list.flatMap((p) => p.regions)
+      separateText.set(rs, list)
+      return rs
+    }
+  }
   // 删掉的那几句按整处修改找，不必逐个图表再找一遍
   const parts = !whole && cutOf(c) ? [pos] : separate(pos)
   const out: Region[] = []
@@ -380,7 +407,7 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   return out
 }
 
-async function locateOne(doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean, whole: boolean, pos: ReturnType<typeof sourceOf>): Promise<Region[]> {
+async function locateOne(doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean, whole: boolean, pos: ReturnType<typeof sourceOf>, prose = false): Promise<Region[]> {
   const index = await file.index
   // 找的是印着的原文：上级没有自己的 PDF 时，在更早的那份里
   const { printed, target, start, text, length, file: path } = pos
@@ -469,14 +496,16 @@ async function locateOne(doc: Doc, v: Version, c: Change, file: PdfFile, side: S
   if (!near && !at.length) near = index.guess(words(plainTex(written(text))).map((w) => w.t))
   const tokens = tokensOf(c.file, text)
   // 换成图的，项目的编号一起换
-  const byWords = () => (tokens ? index.find(tokens, near) : (index.findTex(asPrinted(text), near, pictured(c), called(c), hint) ?? few(index, text, near, pictured(c), hint)))
+  const picture = !prose && pictured(c)
+  const call = !prose && called(c)
+  const byWords = () => (tokens ? index.find(tokens, near) : (index.findTex(asPrinted(text), near, picture, call, hint) ?? few(index, text, near, picture, hint)))
   // 公式里的字母到处都有，先在这条公式里逐个字母地对
   const [from, to] = block(0, text.length)
   const piece = !opened && at.length > 0 && from <= 0 && to - from > text.trim().length
   const found = piece ? null : (author(index, full, start, text) ?? repeatedRow(index, at, full, start, text) ?? byWords())
   const display = DISPLAY.test(text)
   const line = (rs: Region[]) => (display ? filled(file, text, rs) : rs)
-  if (found && !called(c)) return line(await snap(file, found).catch(() => found))
+  if (found && !call) return line(await snap(file, found).catch(() => found))
   const said = letters(signs(opened ? text : full.slice(start + from, start + to)))
   const fits = (by: Shift | null) => alike(said, letters(index.held(at.map((r) => shifted(r, by))).map((i) => index.words[i]).join('')))
   const by = printed && at.length ? await drift(index, full, start, start + length, near, (from, to) => source(from - start, to - start), fits) : null
@@ -550,7 +579,7 @@ const looking = new Map<string, Promise<Region[]>>()
 
 // SyncTeX 生成得比 PDF 晚，有了以后重新找一次
 const spotOf = (doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean, whole = false) =>
-  `${whole || !cutOf(c) ? '' : 'cut '}` + (side === 'old' ? `${file.sha} ${versionOf(doc, v.parentId)?.synctex} ${c.id} ${c.offset} ${c.original.length}` : `${file.sha} ${v.synctex} ${v.id} ${patched} ${c.id} ${v.changes.map((x) => x.chosen).join()}`)
+  `${whole || !cutOf(c) ? '' : 'cut '}` + (side === 'old' ? `${file.sha} ${versionOf(doc, v.parentId)?.synctex} ${c.id} ${c.offset} ${c.original.length} ${noteChoice(c)}` : `${file.sha} ${v.synctex} ${v.id} ${patched} ${c.id} ${v.changes.map((x) => x.chosen).join()}`)
 
 /** 已经找到过的位置。 */
 export const placedAt = (doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean) => known.get(spotOf(doc, v, c, file, side, patched))
@@ -564,7 +593,7 @@ export function placed(doc: Doc, v: Version, c: Change, file: PdfFile, side: Sid
   if (!p) {
     p = locateChange(doc, v, c, file, side, patched, whole, true)
       .then((rs) => (rs.length && boxed(c, whole, sourceOf(doc, v, c, side, patched).printed) ? alone(doc, v, c, file, side, patched, rs).catch(() => rs) : rs))
-      .then((rs) => (pictured(c) && !cutOf(c) && !gone(c) && (fragment(c) || c.candidates.some((s) => s.trim())) && APART.test(sourceOf(doc, v, c, side, patched).text) ? lined(file, rs) : rs))
+      .then((rs) => (pictured(c) && !separateText.has(rs) && !cutOf(c) && !gone(c) && (fragment(c) || c.candidates.some((s) => s.trim())) && APART.test(sourceOf(doc, v, c, side, patched).text) ? lined(file, rs) : rs))
       .then((rs) => {
         // 没找到的下次再找：SyncTeX 可能还没有生成
         if (rs.length) known.set(id, rs)

@@ -1,10 +1,47 @@
 import { changesItems, focus, scopeOf } from './context'
-import { DATED, DEFINES, INDIRECT, LABEL, PAGE, cjk, commandsIn } from './tex'
+import { DATED, DEFINES, INDIRECT, LABEL, PAGE, cjk, code, commandsIn, group } from './tex'
 import { tablesIn } from './tables'
-import { ADDRESS, SETTING, uncommented } from './text'
+import { ADDRESS, SETTING, lcs, uncommented } from './text'
 import type { Change } from './types'
 
 export const PLAIN = 'document.txt'
+
+const NOTE = /\\(?:footnote(?:text)?|thanks)\b/
+/** 原稿上该框正文还是脚注，也要看选中了哪个方案。 */
+export const noteChoice = (c: Change) => NOTE.test(c.original) || NOTE.test(c.candidates[c.chosen] ?? '') ? c.chosen : ''
+/** 脚注里的字另印。保留命令在源码中的位置，找页脚时要用。 */
+function footnotes(tex: string) {
+  const s = code(tex.replace(ADDRESS, (m) => ' '.repeat(m.length)))
+  const notes = []
+  let end = 0
+  for (const m of s.matchAll(/\\\\|\\(?:footnote(?:text)?|thanks)\b/g)) {
+    if (m.index < end || m[0] === '\\\\') continue
+    const at = m.index + m[0].length
+    const g = group(s, group(s, at, '[]')?.end ?? at)
+    if (!g) continue
+    end = g.end
+    notes.push({ start: m.index, end, head: s.slice(m.index, g.start).trimEnd(), text: tex.slice(m.index, end), body: tex.slice(g.start + 1, end - 1) })
+  }
+  return notes
+}
+
+/** 正文与脚注各改了哪几处。增删脚注时先对上没动过的，免得把后面的每条都算作改写。 */
+export function noteParts(c: Change) {
+  const [was, now] = [c.original, c.candidates[c.chosen]]
+  if (c.file === PLAIN || now === undefined || was === now || noteChoice(c) === '' || scopeOf(c)) return null
+  const [a, b] = [footnotes(was), footnotes(now)]
+  if (!a.length && !b.length) return null
+  const renumber = a.length !== b.length || a.some((n, i) => n.head !== b[i].head)
+  const outside = (s: string, ns: typeof a) => ns.map((n, i) => s.slice(ns[i - 1]?.end ?? 0, n.start)).concat(s.slice(ns.at(-1)?.end ?? 0))
+  const [x, y] = [outside(was, a), outside(now, b)]
+  const anchor = renumber && x.join('') === y.join('')
+  const show = renumber ? !!(x.join('').trim() || y.join('').trim()) : x.some((s, i) => s !== y[i])
+  const body = show ? { original: x.join(' '), text: y.join(' ') } : null
+  const paired = renumber ? lcs(a.map((n) => n.text), b.map((n) => n.text)) : a.map((_, i) => i)
+  const notes = a.flatMap((old, i) => old.text === b[paired[i]]?.text ? [] : [{ old, new: b[paired[i]] }])
+  const added = b.filter((_, i) => !paired.includes(i)).map((n) => ({ old: undefined, new: n }))
+  return { body, anchor, notes: [...notes, ...added], whole: renumber || notes.length + Number(show) > 1 }
+}
 
 /** 常见的带两个以上参数的命令，不算自定义的排版命令。 */
 const INLINE = /^(?:begin|end|multicolumn|multirow|makecell|parbox|rule|textcolor|colorbox|fcolorbox|href|SI|SIrange|qty|qtyrange|texorpdfstring|frac|dfrac|tfrac|binom|setcounter|addtocounter|setlength|raisebox|resizebox|scalebox|adjustbox|fontsize|specialrule|hyperref|foreignlanguage|newcommand|renewcommand)$/
@@ -121,6 +158,8 @@ export function pictured(c: Change): boolean {
 /** 旧稿的版面装不下这些改动，要看重新排好的：改了全文的版式，或者大半是整张的表格。 */
 export function relaid(changes: Change[]): boolean {
   const on = changes.filter((c) => c.chosen >= 0 && c.file !== PLAIN)
+  // 增删脚注会改变后面的编号。正文和页脚都改过时也不能切成一条来换。
+  if (on.some((c) => noteParts(c)?.whole)) return true
   if (on.some((c) => (defines(c) && !still(c)) || /\.(?:sty|cls)$/i.test(c.file) || !scopeOf(c) && touched(c).some((l) => PAGE.test(l) || /\\begin\{multicols\*?\}/.test(l)))) return true
   const tables = on.filter((c) => tablesIn(c.original).length).length
   return tables > 2 && tables * 2 >= changes.length

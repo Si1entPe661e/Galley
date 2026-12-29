@@ -451,3 +451,18 @@ test('类文件里没有启用的空命令仍会印，论文自己的空命令�
   const all = macrosOf({ 'style.cls': tex`\gdef\affiliation#1{}`, 'main.tex': tex`\newcommand{\hide}[1]{}` })
   assert.deepEqual(Object.keys(all), ['hide'])
 })
+
+test('增删脚注或改编号要看重新排的全文，正文里的上标和后面的编号一起变', () => {
+  const sentence = 'The water froze.'
+  const foot = tex`\footnote{Measured before sunrise.}`
+  const both = sentence + foot
+  for (const c of [edit(sentence, both), edit(both, sentence), edit(both, both.replace('footnote', 'footnote[7]')), edit(foot, '')]) {
+    assert.ok(relaid([c]))
+    assert.ok(!relaid([{ ...c, chosen: -1 }]))
+  }
+  assert.ok(relaid([edit(both, both.replace('sunrise', 'sunset').replace('froze', 'boiled'))]))
+  assert.ok(!relaid([edit(both, both.replace('sunrise', 'sunset'))]))
+  assert.ok(!relaid([edit(both, both.replace('froze', 'boiled'))]))
+  assert.ok(!relaid([edit('Only text. % ' + foot, 'Only text.')]))
+  assert.ok(!relaid([edit(tex`A \verb|\footnote{example}|.`, 'A word.')]))
+})

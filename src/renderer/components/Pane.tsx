@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { many, series, tr } from '../../shared/i18n'
 import { type Face, authorsOf, facesOf } from '../../shared/people'
 import { above, flattened, inside } from '../../shared/layers'
+import { noteChoice, noteParts } from '../../shared/looks'
 import { plainTex, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
 import { type Tone, colour, useTone } from '../dark'
@@ -90,7 +91,7 @@ const onPaper = (file: PdfFile | null, rs: Region[] = []) => rs.filter((r) => !f
 
 /** 各处修改的位置，和其中在现在这份 PDF 里找到了的。找到过的直接用，其余从眼前的页开始，在后台补齐。 */
 function useRegions(doc: Doc, v: Version, changes: Change[], file: PdfFile | null, side: Side, patched: boolean, here: () => number): [Map<string, Region[]>, { current: Map<string, Region[]> }] {
-  const key = `${file?.sha} ${v.id} ${side} ${patched} ${(side === 'new' ? v : versionOf(doc, v.parentId))?.synctex} ${changes.map((c) => `${c.id}:${side === 'new' ? c.chosen : ''}:${c.offset}:${c.original.length}${cutOf(c) ? ':cut' : ''}`).join()}`
+  const key = `${file?.sha} ${v.id} ${side} ${patched} ${(side === 'new' ? v : versionOf(doc, v.parentId))?.synctex} ${changes.map((c) => `${c.id}:${side === 'new' ? c.chosen : noteChoice(c)}:${c.offset}:${c.original.length}${cutOf(c) ? ':cut' : ''}`).join()}`
   const [found, setFound] = useState<{ from: Map<string, Region[]> | null; all: Map<string, Region[]> }>({ from: null, all: new Map() })
   const last = useRef(found.all)
   // 自己记着：大家共用的那一份放不下时，会丢掉最早找到的
@@ -566,7 +567,7 @@ function Added({ doc, v, c, file, regions, page, size: [w, h], place }: { doc: D
   const [at, setAt] = useState<Region[]>([])
   useEffect(() => {
     let live = true
-    const found = pictured(c) ? figureOf(doc, v, c).then((f) => (f?.text ? f.added.filter((r) => regionsToRects([r]).some((x) => covering(f.text!.own, x))) : (f?.added ?? []))) : addedIn(c, file, regions)
+    const found = pictured(c) && !noteParts(c) ? figureOf(doc, v, c).then((f) => (f?.text ? f.added.filter((r) => regionsToRects([r]).some((x) => covering(f.text!.own, x))) : (f?.added ?? []))) : addedIn(c, file, regions)
     void found.catch(() => []).then((rs) => live && setAt(rs))
     return () => void (live = false)
   }, [file, regions, c.id, c.chosen])

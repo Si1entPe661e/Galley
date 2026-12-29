@@ -12,7 +12,7 @@ const { INK, TextIndex, enclose, legible, lined, outline, ready, snap, typeOf } 
 const { around } = await import('../src/renderer/printed')
 const { pdfjsLib } = await import('../src/renderer/pdfjs')
 const { tidy } = await import('../src/renderer/told')
-const { locateChange } = await import('../src/renderer/locate')
+const { locateChange, placed } = await import('../src/renderer/locate')
 const { numbersIn } = await import('../src/renderer/captions')
 const { addedIn, html, markAt, marked, runsOf, sayings, tight } = await import('../src/renderer/marks')
 const { render } = await import('../src/renderer/components/TexText')
@@ -1187,4 +1187,86 @@ test('只改居中标题的一部分，首行位置没变也要把两行一起�
   const figure = { old: file, fresh: file, text } as any
   assert.ok(await recenter(figure, 'Benefit of Noise', 'tb'))
   assert.ok(!(await recenter(figure, 'Benefit of Noise', 'tb tm')))
+})
+
+test('一段里有两条注，只改第二条时，两版都只框第二条，原处只排注里的字', async () => {
+  for (const cmd of ['footnote', 'footnotetext[2]', 'thanks']) {
+    const body = 'We saw the river'
+    const note = 'The north bank remained closed.'
+    const s = body + '\\footnote{First note.} in winter.\\' + cmd + '{' + note + '} Then we went home.'
+    const next = s.replace('north', 'south')
+    const rows = (text: string): Row[][] => [[[body + '1 in winter.2 Then we went home.', 60, 100], ['1First note.', 60, 680], ['2' + text, 60, 700]]]
+    for (const side of ['old', 'new'] as const) {
+      const text = side === 'old' ? note : note.replace('north', 'south')
+      assert.deepEqual(rowsOf(await place(rows(text), s, () => [], s, next, side)), [[1, 692]], cmd)
+    }
+    const c = { file: 'p.tex', original: s, candidates: [next], chosen: 0 } as any
+    assert.equal(runsOf(sayings(c, {} as any)).map((r) => r.text).join(''), note.replace('north', 'south'))
+  }
+})
+
+test('正文和脚注一起改，两处各框各的，脚注可以续到下一页', async () => {
+  const old = 'We crossed the river in March.\\footnote{The path was closed during the storm and opened again in April.}'
+  const next = old.replace('March', 'May').replace('April', 'June')
+  for (const side of ['old', 'new'] as const) {
+    const pages: Row[][] = [
+      [['We crossed the river in ' + (side === 'old' ? 'March' : 'May') + '.3', 60, 100], ['Other unrelated text appears below the sentence.', 60, 200], ['3The path was closed during the storm', 60, 712]],
+      [['The discussion continues on the next page.', 60, 100], ['and opened again in ' + (side === 'old' ? 'April' : 'June') + '.', 60, 690]]
+    ]
+    assert.deepEqual(rowsOf(await place(pages, old, () => [], old, next, side)), [[1, 92], [1, 704], [2, 682]])
+  }
+})
+
+test('同一原文换方案要重新选框，单改正文保留上标，两处改字各自标，连在词首的编号不标', async () => {
+  const original = 'Rain fell in spring.\\footnote{Heavy snow fell in April.}'
+  const body = original.replace('spring', 'summer')
+  const both = body.replace('Heavy', 'Light')
+  const c: any = { id: 'season', file: 'p.tex', offset: 0, original, candidates: [original.replace('Heavy ', ''), body, both], chosen: 0, annotationIds: [] }
+  const v: any = { id: 'next', parentId: 'base', changes: [c], request: [] }
+  const doc: any = { versions: [{ id: 'base', pdf: 'base.pdf' }, v] }
+  const pdf = (s: string, t: string) => printed([['Rain fell in ' + s + '.4', 60, 100], ['4' + t + ' snow fell in April.', 60, 710]])
+  const old = pdf('spring', 'Heavy')
+  const fresh = pdf('summer', 'Light')
+  shellWindow.api = { sourceRects: async () => [], readSource: async (_: string, id: string) => id === 'base' ? original : both }
+  const note = await placed(doc, v, c, old, 'old', false)
+  assert.equal(Math.round(note[0].lines[0].y0 * H), 702)
+  const cut = (await marked(c, old, note)).cuts
+  assert.deepEqual(cut.flatMap((r) => r.lines.map((l) => [Math.round(l.x0 * W), Math.round(l.x1 * W)])), [[65, 90]])
+  c.chosen = 1
+  const sentence = await placed(doc, v, c, old, 'old', false)
+  assert.equal(Math.round(sentence[0].lines[0].y0 * H), 92)
+  assert.ok((await marked(c, old, sentence)).crop)
+  c.chosen = 2
+  const at = await placed(doc, v, c, fresh, 'new', false)
+  const ink = await addedIn(c, fresh, at)
+  assert.deepEqual(ink.flatMap((r) => r.lines.map((l) => [Math.round(l.x0 * W), Math.round(l.x1 * W), Math.round(l.y0 * H)])), [[125, 155, 92], [65, 90, 702]])
+})
+
+test('在已有脚注前增删一条，先去增删的那条，下一条只换编号', async () => {
+  const one = 'The paths crossed in May. Then it rained.\\footnote{Rain continued overnight.}'
+  const two = one.replace('May.', 'May.\\footnote{See the map.}')
+  const rows: Row[][] = [[['The paths crossed in May.1 Then it rained.2', 60, 100], ['1See the map.', 60, 680], ['2Rain continued overnight.', 60, 700]]]
+  assert.deepEqual(rowsOf(await place(rows, one, () => [], one, two, 'new')), [[1, 672], [1, 92]])
+  assert.deepEqual(rowsOf(await place(rows, two, () => [], two, one)), [[1, 672], [1, 92]])
+})
+
+test('正文与页脚同时改，注里的引言标到原网址之前，页脚编号也不染色', async () => {
+  const url = 'https://example.org/long/path'
+  const original = 'Rivers rise in spring.\\footnote{\\url{' + url + '}}'
+  const next = original.replace('spring', 'summer').replace('\\url', 'See also: \\url')
+  const c: any = { id: 'link', file: 'p.tex', offset: 0, original, candidates: [next], chosen: 0, annotationIds: [] }
+  const v: any = { id: 'v', request: [], changes: [c] }
+  const file = printed([['Rivers rise in summer.7', 60, 100], ['7See also: ' + url, 60, 690]])
+  shellWindow.api = { sourceRects: async () => [], readSource: async () => next }
+  const regions = await locateChange({ id: 'd' } as any, v, c, file, 'new', false)
+  const ink = await addedIn(c, file, regions)
+  const lines = ink.flatMap((r) => r.lines).filter((l) => l.y0 > 0.8)
+  assert.deepEqual(lines.map((l) => [Math.round(l.x0 * W), Math.round(l.x1 * W)]), [[65, 110]])
+})
+
+test('只改带单位上标的作者名，框住作者栏，页脚的致谢照旧', async () => {
+  const names = 'Ana Lee$^{1,2}$, Bo Li$^2$, Eve Roy$^1$, Jo Sun$^1$, Ali Fox$^2$\\thanks{Correspondence goes to the last author.}'
+  const source = '\\author{' + names + '}'
+  const rows: Row[][] = [[['Ana Lee1,2, Bo Li2, Eve Roy1, Jo Sun1, Ali Fox2*', 60, 90], ['*Correspondence goes to the last author.', 60, 720]]]
+  assert.deepEqual(rowsOf(await place(rows, source, () => [], names, names.replace('Ana', 'Anna'))), [[1, 82]])
 })
