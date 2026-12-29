@@ -79,3 +79,17 @@ export function author(index: TextIndex, full: string, start: number, text: stri
   const lines = [...out.values()].flat().flatMap((r) => r.lines).sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)
   return lines.length || fields.length > 1 ? lines.map((l) => ({ page: 1, lines: [l] })) : null
 }
+
+/** 共用单位的作者在源码里不一定相邻。换行和编号都要看整个署名栏。 */
+export function bylines(index: TextIndex, full: string): Region[] {
+  const s = code(full)
+  const names: string[] = []
+  for (const m of s.matchAll(/\\(?:icml)?(?:author|affil(?:iation)?)\b\*?/g)) {
+    const value = argument(s, m.index + m[0].length)
+    if (!value) continue
+    const key = m[0].startsWith('\\icml') && group(s, value.end)
+    names.push(s.slice(m.index, key ? key.end : value.end))
+  }
+  const all = names.join('\n')
+  return all ? author(index, all, 0, all, true) ?? [] : []
+}

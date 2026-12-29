@@ -10,7 +10,7 @@ const NOTE = /\\(?:footnote(?:text)?|thanks)\b/
 /** 原稿上该框正文还是脚注，也要看选中了哪个方案。 */
 export const noteChoice = (c: Change) => NOTE.test(c.original) || NOTE.test(c.candidates[c.chosen] ?? '') ? c.chosen : ''
 /** 脚注里的字另印。保留命令在源码中的位置，找页脚时要用。 */
-function footnotes(tex: string) {
+export function footnotes(tex: string) {
   const s = code(tex.replace(ADDRESS, (m) => ' '.repeat(m.length)))
   const notes = []
   let end = 0
@@ -158,21 +158,23 @@ export function pictured(c: Change): boolean {
   return [c.original, ...c.candidates].map(uncommented).some(staged) || changesItems(c)
 }
 
+/** 署名和单位要一起换。只改作者注时仍然只看页脚。 */
+export function authorBlock(c: Change): boolean {
+  if (c.chosen < 0 || c.file === PLAIN) return false
+  const n = noteParts(c)
+  if (n && !n.whole && !n.body) return false
+  const names = [c.original, c.candidates[c.chosen]].map(byline)
+  return !!names[0].length && names.some((a) => a.length !== 1 || /[\\$]/.test(a[0]))
+}
+
 /** 旧稿的版面装不下这些改动，要看重新排好的：改了全文的版式，或者大半是整张的表格。 */
 export function relaid(changes: Change[]): boolean {
   const on = changes.filter((c) => c.chosen >= 0 && c.file !== PLAIN)
-  // 增删脚注会改变后面的编号。正文和页脚都改过时也不能切成一条来换。
-  if (on.some((c) => noteParts(c)?.whole)) return true
-  // 只改了注里的字，在页脚原处换。
-  const noted = (c: Change) => {
+  // 单独改了编号，又没有正文可对照，找不到该换的上标。
+  if (on.some((c) => {
     const n = noteParts(c)
-    return !!n && !n.whole && !n.body
-  }
-  // 署名和单位分开排，增删还会改动别人的编号、页脚；不能只换原来那几行。
-  if (on.some((c) => !noted(c) && [c.original, c.candidates[c.chosen]].some((s) => {
-    const fields = byline(s)
-    return fields.length > 1 || (fields.length && (!c.candidates[c.chosen].trim() || /\\(?:thanks|icmlaffiliation)\b/.test(s)))
-  }))) return true
+    return n?.whole && !n.body && n.notes.some((p) => !p.old || !p.new) && !!c.candidates[c.chosen].trim()
+  })) return true
   if (on.some((c) => (defines(c) && !still(c)) || /\.(?:sty|cls)$/i.test(c.file) || !scopeOf(c) && touched(c).some((l) => PAGE.test(l) || /\\begin\{multicols\*?\}/.test(l)))) return true
   const tables = on.filter((c) => tablesIn(c.original).length).length
   return tables > 2 && tables * 2 >= changes.length

@@ -1,7 +1,9 @@
 import type { Passage } from '../shared/passages'
 import { words } from '../shared/text'
 import type { Change, Doc, Version } from '../shared/types'
-import { type Band, type Spot, bandOf } from './bands'
+import { authorBlock, noteParts } from '../shared/looks'
+import { type Separate, apart, partsOf } from './apart'
+import { type Spot, bandOf } from './bands'
 import { placed } from './locate'
 import { type PdfFile, type Region, type TextIndex, fontsOn, manner } from './pdf'
 import { passagesFor } from './translation'
@@ -13,7 +15,7 @@ type Line = Region['lines'][number]
 const cross = (a: Line, b: Line) => Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.35 * Math.min(a.y1 - a.y0, b.y1 - b.y0) && Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0.001
 const on = (p: Passage, r: Region) => p.parts.some((q) => q.page === r.page && q.lines.some((l) => r.lines.some((k) => cross(k, l))))
 
-export interface Pair extends Band {
+export interface Pair extends Separate {
   /** 改到的是哪几段。 */
   old: Passage[]
   fresh: Passage[]
@@ -23,7 +25,8 @@ export interface Pair extends Band {
 export async function paired(doc: Doc, v: Version, c: Change, old: PdfFile, fresh: PdfFile): Promise<Pair | null> {
   const spots = async (x: Change): Promise<Spot> => ({ x, before: await placed(doc, v, x, old, 'old', false).catch(() => []), after: await placed(doc, v, x, fresh, 'new', false).catch(() => []) })
   const own = await spots(c)
-  const band = await bandOf(own, await Promise.all(v.changes.filter((x) => x.id !== c.id && x.chosen >= 0).map(spots)), old, fresh)
+  const others = (await Promise.all(v.changes.filter((x) => x.id !== c.id && x.chosen >= 0).map(spots))).flatMap(partsOf)
+  const band = authorBlock(c) || noteParts(c)?.whole ? await apart(doc, v, own, others, old, fresh) : await bandOf(own, others, old, fresh)
   const of = async (file: PdfFile, rs: Region[]) => (await passagesFor(file)).filter((p) => rs.some((r) => on(p, r)))
   return band && { ...band, old: await of(old, own.before), fresh: await of(fresh, own.after) }
 }

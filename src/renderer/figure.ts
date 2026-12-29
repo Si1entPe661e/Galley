@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { focus } from '../shared/context'
-import { called, noteParts, pictured, staged } from '../shared/looks'
+import { authorBlock, called, noteParts, pictured, staged } from '../shared/looks'
 import { tabular } from '../shared/tables'
 import { byline } from '../shared/tex'
 import { byRow, plainTex, rejoined, uncommented, words } from '../shared/text'
 import type { Change, Doc, Rect, Version } from '../shared/types'
+import { newcomers } from './authors'
 import { unfolded } from './formula'
 import { type Foot, footOf, severed } from './bands'
 import { DISPLAY, crossed, placed, resembling } from './locate'
@@ -243,14 +244,18 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
     const mine = (p = (async () => {
       const [old, fresh] = await Promise.all([openPdf(doc.id, base), openPdf(doc.id, v.pdf!)])
       let [before, after] = [await placed(doc, v, c, old, 'old', false, true), await placed(doc, v, c, fresh, 'new', false, true)]
-      if (!before.length || !after.length) return null
+      const split = authorBlock(c) || noteParts(c)?.whole
+      if (!split && (!before.length || !after.length)) return null
       /** 换的是几行字：一块一块照新版上的样子放。 */
       const prose = async (pair: Pair): Promise<Figure> => {
         const { before, after, share, foot } = pair
         const { styled, ...marks } = await marksOf(old, before, fresh, after, pair)
         const own = await placed(doc, v, c, fresh, 'new', false)
         // 编号和首词印成一个词时，整行对不上也能照注里的改字标。
-        if (!marks.added.length && noteParts(c)) marks.added = await addedIn(c, fresh, own)
+        if (split || !marks.added.length) {
+          const extra = authorBlock(c) ? newcomers(await old.index, await fresh.index, own) : noteParts(c) ? await addedIn(c, fresh, own) : []
+          marks.added.push(...extra.filter((r) => !regionsToRects([r]).some((l) => covers(marks.added, l))))
+        }
         const figure: Figure = { old, fresh, before, after, ...marks, room: before.map(() => [0, 0]), seat: [], text: { own, share, pair, styled, words: await wordsIn(old, fresh, pair) }, foot }
         ready.set(id, figure)
         return figure
@@ -258,6 +263,7 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
       const turned = sideways(before) || sideways(after)
       const pair = turned || (pictured(c) && !wordy(c)) ? null : await paired(doc, v, c, old, fresh).catch(() => null)
       if (pair) return prose(pair)
+      if (split) return null
       if (!pictured(c)) [before, after] = await Promise.all([enclose(old, before, true), enclose(fresh, after, true)])
       ;[before, after] = await numbered(old, before, fresh, after)
       const both = await met(old, before, fresh, after)
@@ -387,10 +393,11 @@ const widest = ({ old, before, room }: Figure, k: number) => sizeOf(old, before[
 
 /** 差这么一点看不出来，不缩小，也不另外让地方。 */
 const LITTLE = 0.5
+export const headroom = (figure: Figure, k: number) => figure.foot?.[k]?.rule ? 8 : 0
 /** 换上的图照原来的大小放，比第 k 块高出多少（pt）。 */
 function excess(figure: Figure, k: number): number {
   const need = fitting(figure, k).regions.map((r) => sizeOf(figure.fresh, r))
-  const all = need.reduce((n, s) => n + s.h, 0) * Math.min(1, widest(figure, k) / Math.max(1, ...need.map((s) => s.w)))
+  const all = headroom(figure, k) + need.reduce((n, s) => n + s.h, 0) * Math.min(1, widest(figure, k) / Math.max(1, ...need.map((s) => s.w)))
   const has = sizeOf(figure.old, figure.before[k]).h
   return all > has + LITTLE ? all - has : 0
 }
@@ -435,7 +442,7 @@ export function fitting(figure: Figure, k: number, more = 0): { regions: Region[
   const regions = shared(figure)[k]
   const room = sizeOf(old, before[k])
   const need = regions.map((r) => sizeOf(fresh, r))
-  return { regions, fit: Math.min(1, widest(figure, k) / Math.max(1, ...need.map((s) => s.w)), (room.h + more + LITTLE) / (need.reduce((n, s) => n + s.h, 0) || 1)) }
+  return { regions, fit: Math.min(1, widest(figure, k) / Math.max(1, ...need.map((s) => s.w)), Math.max(0, room.h + more + LITTLE - headroom(figure, k)) / (need.reduce((n, s) => n + s.h, 0) || 1)) }
 }
 
 /** 第 k 块里的各块新的放在旧块左边以右多远：照新版上的位置，伸到别的字上了才往里挪。单位 pt。 */
@@ -462,7 +469,7 @@ export function spread(figure: Figure, k: number, tall = 0): Region {
 export function landed(figure: Figure, k: number, tall: number, { page, lines: [box] }: Region, [pw, ph]: [number, number], own: Region[]): Region[] {
   const { regions, fit } = fitting(figure, k, tall)
   const out: Region = { page, lines: [] }
-  let top = box.y0
+  let top = box.y0 + headroom(figure, k) / ph
   for (const { page: n, lines: [r] } of regions) {
     const [w, h] = figure.fresh.sizes[n - 1]
     const at = (l: Region['lines'][number]) => ({ x0: box.x0 + ((l.x0 - r.x0) * w * fit) / pw, x1: box.x0 + ((l.x1 - r.x0) * w * fit) / pw, y0: top + ((l.y0 - r.y0) * h * fit) / ph, y1: top + ((l.y1 - r.y0) * h * fit) / ph })

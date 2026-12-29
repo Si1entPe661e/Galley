@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { many, series, tr } from '../../shared/i18n'
 import { type Face, authorsOf, facesOf } from '../../shared/people'
 import { above, flattened, inside } from '../../shared/layers'
-import { noteChoice, noteParts } from '../../shared/looks'
+import { authorBlock, noteChoice, noteParts } from '../../shared/looks'
 import { byline } from '../../shared/tex'
 import { plainTex, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
@@ -571,11 +571,13 @@ function Added({ doc, v, c, file, regions, page, size: [w, h], place }: { doc: D
     let live = true
     const shown = async () => {
       if (noteParts(c)) return addedIn(c, file, regions)
-      const names = byline(c.original).length > 1
-      if (!names && !pictured(c)) return addedIn(c, file, regions)
+      if (byline(c.original).length > 1 || authorBlock(c)) {
+        const base = basis(doc, versionOf(doc, v.parentId)!).pdf
+        if (base) return newcomers(await (await openPdf(doc.id, base)).index, await file.index, regions)
+      }
+      if (!pictured(c)) return addedIn(c, file, regions)
       const f = await figureOf(doc, v, c)
       if (!f) return []
-      if (names) return newcomers(await f.old.index, await file.index, regions)
       return f.text ? f.added.filter((r) => regionsToRects([r]).some((x) => covering(f.text!.own, x))) : f.added
     }
     void shown().catch(() => []).then((rs) => live && setAt(rs))
@@ -671,10 +673,12 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     const out = new Map<string, Mark>()
     for (const [id, m] of drawnMarks) {
       const seen = proofs.get(id)
-      out.set(id, seen === 'crop' ? { ...none, crop: true, dots: m.dots } : seen === null ? none : seen === 'same' ? { ...none, dots: m.dots } : m.blocks.length && m.dots.length ? { ...m, dots: NOWHERE } : m)
+      const c = seen === 'crop' && changes.find((x) => x.id === id)
+      const kept = c && pressedAt(doc, v, c)?.text?.pair.kept
+      out.set(id, kept ? { ...kept.mark, crop: true } : seen === 'crop' ? { ...none, crop: true, dots: m.dots } : seen === null ? none : seen === 'same' ? { ...none, dots: m.dots } : m.blocks.length && m.dots.length ? { ...m, dots: NOWHERE } : m)
     }
     return out
-  }, [drawnMarks, proofs])
+  }, [drawnMarks, proofs, doc, v, changes])
   /** 整段换掉的各处。 */
   const pressed = useMemo(() => {
     const out = new Map<string, Figure>()
@@ -785,7 +789,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
   /** 只改了样子的：字体、大小没变，看不出是哪几个字的，用点线标出来。 */
   const dotted = (id: string, dots: Region[] = []) => {
     const figure = pressed.get(id)
-    if (!figure) return shift(dots)
+    if (!figure || figure.text?.pair.kept) return shift(dots)
     const seen = figure.added.some((r) => figure.text!.own.some((o) => o.page === r.page && o.lines.some((a) => r.lines.some((b) => Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.5 * (b.y1 - b.y0) && Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0)))))
     return seen ? [] : settledAt(id, figure, carried(figure, dots, []))
   }
@@ -1235,7 +1239,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     const whole = new Set<string>()
     for (const { ranges, on, hidden } of pieces) {
       const own = on?.closest<HTMLElement>('.mark')?.dataset.change
-      const words = own && pressed.get(own)?.text?.words
+      const words = own && !on?.matches('.patch') && pressed.get(own)?.text?.words
       const picked = words ? [...new Set(ranges.map((r) => (r.startContainer as HTMLElement).dataset.w))].map((w) => words[Number(w)]) : []
       // 换成新版的一段里选的，回到旧稿上那几个字；新写的字、新添的几行、换上的图原来的页面上没有，算在整处修改上
       const ids = [...picked.flatMap((w) => (!w.old && w.by ? [w.by] : [])), ...(own && !words && (on!.matches('.crop') || setOf(marks.get(own)).some((b) => b.opened)) ? [own] : [])]
@@ -1314,6 +1318,8 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
       const at = id === own ? v : variant(doc, v, changes.find((c) => c.id === id)!, changes.find((c) => c.id === id)!.chosen)
       const c = at?.changes.find((x) => x.id === id)
       const rs = settledAt(own, whole, id === own ? whole.text!.own : ((at && c && placedAt(doc, at, c, whole.fresh, 'new', false)) || []))
+      const kept = id === own && whole.text!.pair.kept
+      if (kept) return [...rs, ...shift(kept.frame)]
       // 整句删掉的，标在原来那里挨着的词上
       const near = rs.length || id === own ? rs : settledAt(own, whole, carried(whole, regions.get(id) ?? [], []))
       return near.length ? near : shift(whole.before).map((r, k) => grown(r, taller(own, k), sizes[r.page - 1][1]))
@@ -1396,7 +1402,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
                     {after &&
                       changes.map((c) => {
                         const m = marks.get(c.id)
-                        if (!m || !(pressed.get(c.id)?.before ?? regions.get(c.id))?.some((r) => r.page === n) || swapped(regions.get(c.id)) || outer.has(c.id)) return null
+                        if (!m || !(pressed.get(c.id)?.before.some((r) => r.page === n) || regions.get(c.id)?.some((r) => r.page === n)) || swapped(regions.get(c.id)) || outer.has(c.id)) return null
                         return (
                           <div key={c.id} className="mark" data-change={c.id} style={{ '--tint': tintOf(c) } as any}>
                             {!beneath(c) && <Typeset blocks={told ? setOf(m).map(block) : m.blocks} page={n} scale={scale} size={size} />}

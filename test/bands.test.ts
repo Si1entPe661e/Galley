@@ -193,3 +193,130 @@ test('公式里新写的 2 和公式的编号一样：标出来的是新写的�
   const last = band.x.findLastIndex((i) => a[i] === '2')
   assert.equal(band.pair[last], band.y.findLastIndex((j) => b[j] === '2'))
 })
+
+test('正文和页脚分两块换，增注让开页码，删注留在原处划掉', async () => {
+  const { apart } = await import('../src/renderer/apart')
+  const { separateText } = await import('../src/renderer/locate')
+  const { lacking, fitting } = await import('../src/renderer/figure')
+  const note = 'The airport opened last year.'
+  const next = note.replace('last', 'this')
+  const rest: Row[] = [['A paragraph in between must remain visible.', 60, 320], ['Another note is already here.', 60, 708], ['42', 290, 770]]
+  const print = (text: string, n: string, rule = true) => printed({ rows: [HEAD, [text + (n ? '2' : ''), 60, 130], ...rest, ...(n ? [['2' + n, 60, 720] as Row] : [])], boxes: rule ? [[60, 690, 180, 1]] : [] })
+  const set = async (file: File, text: string, n: string) => {
+    const index = await file.index
+    const list = [{ original: WAS, text: NOW, regions: index.findTex(text)! }, ...(n ? [{ original: note, text: next, note: 0, regions: index.findTex(n)! }] : [])]
+    const rs = list.flatMap((x) => x.regions)
+    separateText.set(rs, list)
+    return rs
+  }
+  for (const [a, b] of [['', next], [note, ''], [note, next]]) {
+    const old = print(WAS, a), fresh = print(NOW, b)
+    const tex = (n: string) => n ? '\\footnote{' + n + '}' : ''
+    const x = { id: 'sentence', file: 'a.tex', original: WAS + tex(a), candidates: [NOW + tex(b)], chosen: 0 } as any
+    const band = await apart({} as any, {} as any, { x, before: await set(old, WAS, a), after: await set(fresh, NOW, b) }, [], old, fresh)
+    assert.ok(band)
+    assert.equal(band.before.length, b ? 2 : 1)
+    assert.ok(band.before[0].lines[0].y1 * H < 150)
+    assert.ok(!(await read(old, band.before)).join().includes('between'))
+    if (!b) assert.match((await read(old, band.kept!.mark.cuts)).join(), /airport opened last/)
+    else assert.match((await read(fresh, band.share[1])).join(), /airport opened this/)
+    if (!a) {
+      assert.equal(band.foot[1].rule, false)
+      assert.ok(band.foot[1].foot * H > 708 && band.foot[1].foot * H < 755)
+      const f = { ...band, old, fresh, text: band, room: [[0, 0], [0, 0]] } as any
+      assert.ok(lacking(f, 1) > 5)
+      assert.equal(fitting(f, 1, lacking(f, 1)).fit, 1)
+    }
+  }
+})
+
+test('第一页只有正文：给第一条脚注和横线腾地方，框跟着落在横线下方', async () => {
+  const { appendNote } = await import('../src/renderer/bands')
+  const { fitting, headroom, lacking, landed } = await import('../src/renderer/figure')
+  const old = printed({ rows: [HEAD, [WAS, 60, 130], ['1', 290, 770]] })
+  const fresh = printed({ rows: [HEAD, [WAS + '1', 60, 130], NOTE, ['1', 290, 770]], boxes: [[60, 724, 175, 1]] })
+  const note = (await fresh.index).findTex(NOTE[0])!
+  const b = (await appendNote(old, (await old.index).findTex(WAS)![0], fresh, note, 'a'))!
+  assert.ok(b && b.foot[0].rule)
+  assert.ok(b.foot[0].foot > 0.8 && b.foot[0].foot < 770 / H)
+  assert.deepEqual(await read(old, b.before), [''])
+  const f = { ...b, old, fresh, text: b, room: [[0, 0]] } as any
+  const more = lacking(f, 0)
+  assert.equal(headroom({ ...f, foot: undefined }, 0), 0)
+  assert.ok(more > 14 && fitting(f, 0, more).fit === 1)
+  const at = landed(f, 0, more, b.before[0], [W, H], note)
+  assert.ok(at[0].lines[0].y0 > b.before[0].lines[0].y0 + 7 / H)
+})
+
+test('只改一名作者也换整栏，单位和换行一起挪，新名字标出来', async () => {
+  const { bylines, newcomers } = await import('../src/renderer/authors')
+  const { apart } = await import('../src/renderer/apart')
+  const common: Row[] = [HEAD, ['Ann Bell', 240, 130], ['Bob Hope', 240, 145]]
+  const old = printed({ rows: [...common, ['Hill College', 200, 165], ['Abstract goes here.', 150, 210]] })
+  const fresh = printed({ rows: [...common, ['and', 210, 160], ['Carol Fox', 240, 160], ['Hill College', 200, 180], ['Bay College', 200, 195], ['Abstract goes here.', 150, 240]] })
+  const before = String.raw`\author{Bob Hope}\affiliation{Hill College}`
+  const after = before + String.raw`\author{Carol Fox}\affiliation{Bay College}`
+  const source = (s: string) => String.raw`% \author{Abstract goes here.}
+\author{Ann Bell}` + s
+  const doc = { versions: [{ id: 'a', pdf: 'a', changes: [], status: 'ready' }] }
+  const x = { file: 'main.tex', id: 'edit', original: before, candidates: [after], chosen: 0 } as any
+  const a = await old.index, b = await fresh.index
+  const saved = window.api
+  Object.assign(window, { api: { readSource: async (_: string, id: string) => source(id === 'a' ? before : after) } })
+  try {
+    const names = bylines(b, source(after))
+    const pair = await apart(doc as any, { id: 'b', parentId: 'a' } as any, { x, before: bylines(a, source(before)), after: names }, [], old, fresh)
+    assert.ok(pair && pair.before.length === 1 && pair.after.length === 1)
+    assert.deepEqual(await read(old, pair.before), ['ann bell bob hope hill college'])
+    assert.deepEqual(await read(fresh, pair.after), ['ann bell bob hope and carol fox hill college bay college'])
+    assert.deepEqual(await read(fresh, newcomers(a, b, names)), ['carol fox', 'bay college'])
+  } finally {
+    Object.assign(window, { api: saved })
+  }
+})
+
+test('上一条注的链接边框跨进了新注，只有上一行不变才连着换', async () => {
+  const { appendNote } = await import('../src/renderer/bands')
+  const line: Row = ['The link is here.', 190, 718]
+  const old = printed({ rows: [HEAD, line] })
+  const body = (await old.index).findTex(HEAD[0])![0]
+  const last: Row = ['Another note on this page with a long explanation.', 60, 730]
+  for (const text of [line[0], 'The link moved.']) {
+    const fresh = printed({ rows: [HEAD, [text, 190, 718], last], boxes: [[200, 716, 27, 8]] })
+    const at = (await fresh.index).findTex(last[0])!
+    const b = await appendNote(old, body, fresh, at, 'a')
+    if (text !== line[0]) assert.equal(b, null)
+    else {
+      assert.ok(b && !await severed(fresh, b.after[0]))
+      assert.deepEqual(await read(old, b.before), ['the link is here'])
+      assert.deepEqual(await read(fresh, b.after), ['the link is here another note on this page with a long explanation'])
+    }
+  }
+})
+
+test('增注后不能把后面的 3 换成 4，也不能把正文的引用当作脚注再印一遍', async () => {
+  const { apart } = await import('../src/renderer/apart')
+  const { separateText } = await import('../src/renderer/locate')
+  const old = printed({ rows: [HEAD, [WAS + '3', 60, 130], NOTE] })
+  const fresh = printed({ rows: [HEAD, [WAS + '34', 60, 130], ['3', 60, 720], ['Another note.', 65, 720], NOTE] })
+  const before = (await old.index).findTex(WAS)!
+  const after = (await fresh.index).findTex(WAS)!
+  const index = await fresh.index
+  const start = index.pages[0].text.indexOf('Another note.')
+  const note = index.strip({ page: 0, c: start }, { page: 0, c: start + 'Another note.'.length })
+  const x = { file: 'a.tex', id: 'c', original: WAS + '\\footnote{Prices.}', candidates: [WAS + '\\footnote{Another note.}\\footnote{Prices.}'], chosen: 0 } as any
+  const body = { original: WAS, text: WAS, regions: before }
+  separateText.set(before, [body])
+  const other = await spot('elsewhere', old, HEAD[0], fresh, HEAD[0])
+  for (const regions of [note, after]) {
+    const rs = [...regions, ...after]
+    separateText.set(rs, [{ note: 0, original: '', text: 'Another note.', regions }, { ...body, regions: after }])
+    const own = { x, before, after: rs }
+    const b = await apart({} as any, {} as any, own, [other], old, fresh)
+    assert.ok(b?.kept && b.kept.frame.includes(before[0]))
+    assert.deepEqual(b.kept.mark.dots, before)
+    assert.equal(b.before.length, regions === note ? 1 : 0)
+    assert.ok(!(await read(fresh, b.after)).join().includes('34'))
+    assert.equal(await apart({} as any, {} as any, own, [], old, fresh), null)
+  }
+})

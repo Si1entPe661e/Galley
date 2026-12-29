@@ -1,7 +1,7 @@
 import { type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Change, Doc, Version } from '../../shared/types'
 import { colour, useTone } from '../dark'
-import { type Figure, fitting, seated, sizeOf, useFigure } from '../figure'
+import { type Figure, fitting, headroom, seated, sizeOf, useFigure } from '../figure'
 import { leaving, still } from '../motion'
 import { type PdfFile, type Region, regionsToRects } from '../pdf'
 import { tintOf, useApp } from '../state'
@@ -94,10 +94,12 @@ export function Swap({ doc, v, c, inner, k, scale, size: [pw, ph], place, tall =
   useEffect(() => void (figure && ready()), [figure])
   const at = figure?.before[k]
   const l = at && (place?.([at])[0] ?? at).lines[0]
-  if (!figure || !l) return null
+  if (!figure || !l || (!tall && figure.foot[k]?.rule !== undefined)) return null
+  const gap = headroom(figure, k)
   const { regions, fit } = fitting(figure, k, tall)
   return (
     <div className={`crop ${figure.text ? 'prose' : ''}`} style={{ left: `${l.x0 * 100}%`, top: `${l.y0 * 100}%`, width: (l.x1 - l.x0) * pw * scale, height: ((l.y1 - l.y0) * ph + tall) * scale }}>
+      {gap > 0 && <div style={{ height: gap * scale, width: 0.4 * (l.x1 - l.x0) * pw * scale, borderTop: `${0.4 * scale}px solid currentColor`, boxSizing: 'border-box' }} />}
       <Shot file={figure.fresh} regions={regions} marks={figure.added} tone="add" scale={scale * fit} at={seated(figure, k, fit).map((x) => x * scale)} over={(r) => (figure.text ? <Printed figure={figure} region={r} scale={scale * fit} /> : inner.map((x) => <Inner key={x.id} doc={doc} v={v} c={x} region={r} />))} />
     </div>
   )

@@ -6,7 +6,7 @@ import { optionText } from '../src/renderer/components/TexText'
 import { ordinary, use, written } from '../src/renderer/formula'
 import { SourceContext, focus, separate } from '../src/shared/context'
 import { setLanguage } from '../src/shared/i18n'
-import { called, defines, partsOf, pictured, relaid } from '../src/shared/looks'
+import { authorBlock, called, defines, partsOf, pictured, relaid } from '../src/shared/looks'
 import { macrosOf } from '../src/shared/macros'
 import { cellsIn, tableSpans, tablesIn } from '../src/shared/tables'
 import type { Change } from '../src/shared/types'
@@ -33,14 +33,15 @@ test('给列表添一项看重新排的，原有一项里的几个字照常改',
   assert.ok(!pictured(edit(tex`\item Last.`, tex`\item First.`)))
 })
 
-test('增删署名牵动别处的单位编号或页脚时看新版，只改姓名仍能在原处排', () => {
+test('署名和单位整块换，不让别处的删改失去标记', () => {
   const old = tex`\author{Ann Bell}\affiliation{Hill College}`
   const extra = tex`\author[1]{Leo Park}\affiliation{Bay College}`
   for (const c of [edit(old, old + extra), edit(old + extra, extra + old), edit(extra, ''), edit(tex`\author{Ann Bell}`, tex`\author{Ann Bell \and Leo Park\thanks{Hill College}}`)]) {
-    assert.ok(!defines(c) && relaid([c]))
-    assert.ok(!relaid([{ ...c, chosen: -1 }]))
+    assert.ok(!defines(c) && authorBlock(c))
+    assert.ok(!relaid([c]) && !relaid([c, edit('Lost sentence.', '')]))
+    assert.ok(!authorBlock({ ...c, chosen: -1 }))
   }
-  assert.ok(!relaid([edit(tex`\author{Ann Bell}`, tex`\author{Anna Bell}`)]))
+  assert.ok(!authorBlock(edit(tex`\author{Ann Bell}`, tex`\author{Anna Bell}`)))
 })
 
 test('句中的 CJK 环境不印编码和字体', () => {
@@ -462,15 +463,16 @@ test('类文件里没有启用的空命令仍会印，论文自己的空命令�
   assert.deepEqual(Object.keys(all), ['hide'])
 })
 
-test('增删脚注或改编号要看重新排的全文，正文里的上标和后面的编号一起变', () => {
+test('增删脚注和同时改正文、脚注，都先在原处标，不牵动别处的修改', () => {
   const sentence = 'The water froze.'
   const foot = tex`\footnote{Measured before sunrise.}`
   const both = sentence + foot
   for (const c of [edit(sentence, both), edit(both, sentence), edit(both, both.replace('footnote', 'footnote[7]')), edit(foot, '')]) {
-    assert.ok(relaid([c]))
+    assert.ok(!relaid([c]))
+    assert.ok(!relaid([c, edit('Lost sentence.', ''), edit('Here', tex`\emph{Here}`)]))
     assert.ok(!relaid([{ ...c, chosen: -1 }]))
   }
-  assert.ok(relaid([edit(both, both.replace('sunrise', 'sunset').replace('froze', 'boiled'))]))
+  assert.ok(!relaid([edit(both, both.replace('sunrise', 'sunset').replace('froze', 'boiled'))]))
   assert.ok(!relaid([edit(both, both.replace('sunrise', 'sunset'))]))
   assert.ok(!relaid([edit(both, both.replace('froze', 'boiled'))]))
   assert.ok(!relaid([edit('Only text. % ' + foot, 'Only text.')]))

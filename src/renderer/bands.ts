@@ -1,6 +1,6 @@
 import { matched, plainTex, rejoined, words } from '../shared/text'
 import type { Change } from '../shared/types'
-import { INK, type PdfFile, type Region, columnOf, inkOf } from './pdf'
+import { INK, type PdfFile, type Region, columnOf, inkOf, inked, snug } from './pdf'
 
 // 换上去的一块从哪里切：旧稿一栏里的一条，换成新版一栏里的一条。上下两边都没有笔画穿过，
 // 除了改动的，两条里的字一样，所以每一行不多不少正好出现一次。
@@ -123,6 +123,8 @@ export async function severed(file: PdfFile, { page, lines: [l] }: Region): Prom
 export interface Foot {
   column: 0 | 1 | 2
   foot: number
+  /** 新增的第一条脚注上方要留一道横线。 */
+  rule?: boolean
 }
 export async function footOf(file: PdfFile, r: Region): Promise<Foot | null> {
   await file.index
@@ -133,6 +135,65 @@ export async function footOf(file: PdfFile, r: Region): Promise<Foot | null> {
   // 离底边最近的一道空；差得不到 2 pt 才算
   const [best] = slices.map((s, k) => Math.max(s.y1, Math.min(slices[k + 1]?.y0 ?? height, y))).sort((a, b) => Math.abs(a - y) - Math.abs(b - y))
   return best !== undefined && Math.abs(best - y) < 2 * INK ? { column: at.half, foot: best / height } : null
+}
+
+/** 把新注的整行放在旧栏最后一行下面，页码跟着往下移。旧稿只占一道空白。 */
+export async function appendNote(old: PdfFile, body: Region, fresh: PdfFile, note: Region[], id: string): Promise<Band | null> {
+  const at = columnOn(old, [body])
+  const printed = columnOn(fresh, note)
+  if (!at || !printed) return null
+  const a = await columnAt(old, at)
+  const [m, n] = [await old.index, await fresh.index]
+  const [pw, ph] = old.sizes[a.page - 1]
+  const [qw] = fresh.sizes[printed.page - 1]
+  const [left, right] = await columnOf(old, body)
+  const [start] = await columnOf(fresh, note[0])
+  const lines = note.flatMap((r) => r.lines)
+  // 只截到注的末字，上一条注的下伸笔画可能就在右边。上面的横线另算。
+  const box = { x0: start - 2 / qw, x1: Math.max(...lines.map((l) => l.x1)) + 2 / qw, y0: lines[0].y0, y1: lines.at(-1)!.y1 }
+  const width = (box.x1 - start) * qw
+  if (box.y0 < 0.45 || width > (a.to - left) * pw || lines.some((l) => l.x0 < box.x0)) return null
+  const row = async (l: typeof box) => snug(fresh, printed.page, { ...l, x0: box.x0, x1: box.x1 })
+  const top = await row(lines[0]), low = await row(lines.at(-1)!)
+  const after = { page: printed.page, lines: [{ ...box, y0: top.y0, y1: low.y1 }] }
+  const y = n.inside(after)
+  const own = new Set(n.most(note))
+  if (!own.size || [...own].some((w) => !y.includes(w)) || y.some((w) => !own.has(w) && w !== y[0])) return null
+  const k = a.slices.findLastIndex((s) => s.y0 < 0.8 * a.height || s.words.some((w) => !/^\d+$/.test(m.words[w])))
+  if (k < 0) return null
+  const last = a.slices[k]
+  // 上一条注末尾的链接框伸到这一行。只有上一行原样印在新注前面时才连它一起换。
+  if (await severed(fresh, after)) {
+    const b = await columnAt(fresh, printed)
+    const j = b.at.get(y[0])
+    if (j === undefined || last.wall || b.slices[j].wall || !last.words.length) return null
+    const x = last.words
+    const all = b.slices[j].words
+    if (all.length !== x.length + y.length || x.some((w, i) => m.words[w] !== n.words[all[i]]) || y.some((w, i) => w !== all[x.length + i])) return null
+    const band = await framed([[a, [k, k]]], [[b, [j, j]]])
+    return band && { ...band, x, y: all, pair: x.map((_, i) => i), ids: [id], by: new Map(y.map((_, i) => [x.length + i, id])) }
+  }
+  const bottom = Math.min(a.slices[k + 1]?.y0 ?? a.height, Math.max(last.y1 + 3 * INK, 0.86 * a.height))
+  if (bottom - last.y1 < INK) return null
+  const foot = bottom / a.height
+  const before = { page: a.page, lines: [{ x0: left - 2 / pw, x1: Math.max(right, left + width / pw), y0: foot - 0.5 / ph, y1: foot }] }
+  const cut = await footOf(old, before)
+  if (!cut || Math.abs(cut.foot - foot) > 1e-6 || await inked(old, a.page, before.lines[0]) !== null || await severed(old, before)) return null
+  // 有些短注（例如一个网址）认不成段落，仍有栏底的脚注线。
+  const { dark, width: w } = await inkOf(old, a.page)
+  const x = Math.round(left * w)
+  const ruled = a.slices.slice(0, k + 1).some((s) => {
+    if (s.y0 < 0.45 * a.height) return false
+    for (let row = s.y0; row < s.y1; row++) {
+      const from = row * w + x + 4 * INK
+      if (!dark.subarray(from, from + 40 * INK).includes(0)) return true
+    }
+    return false
+  })
+  // 有的版式不用横线，栏底已经是和新注相同的小字。
+  const h = Math.max(...y.map((i) => n.spot(i).h))
+  const small = last.y0 > 0.7 * a.height && last.words.some((i) => Math.abs(m.spot(i).h - h) < 0.05 * h) && body.lines.some((l) => l.y1 - l.y0 > 1.1 * h)
+  return { before: [before], after: [after], share: [[after]], foot: [{ ...cut, rule: !ruled && !small }], x: [], y, pair: [], ids: [id], by: new Map(y.map((_, i) => [i, id])) }
 }
 
 interface Link {
@@ -226,12 +287,13 @@ function besideOf(file: PdfFile, { page, half }: Column, step: 1 | -1, whole: bo
 }
 
 /** 装得下这一处、上下都干净的几条；碰到的别的改动一起装进来。一栏里切不出来的（绕着图排的字下面接着通栏的行），按整页的宽切。 */
-export async function bandOf(own: Spot, others: Spot[], old: PdfFile, fresh: PdfFile): Promise<Band | null> {
+export async function bandOf(own: Spot, others: Spot[], old: PdfFile, fresh: PdfFile, block = false): Promise<Band | null> {
   await Promise.all([old.index, fresh.index])
+  if (block) return cutOut(own, others, old, fresh, true, true)
   const split = ([[old, own.before], [fresh, own.after]] as const).some(([file, rs]) => rs.some((r) => file.edges[r.page - 1]?.columns))
   return (await cutOut(own, others, old, fresh, false)) ?? (split ? cutOut(own, others, old, fresh, true) : null)
 }
-async function cutOut(own: Spot, others: Spot[], old: PdfFile, fresh: PdfFile, whole: boolean): Promise<Band | null> {
+async function cutOut(own: Spot, others: Spot[], old: PdfFile, fresh: PdfFile, whole: boolean, block = false): Promise<Band | null> {
   const [m, n] = [await old.index, await fresh.index]
   const sides = [{ file: old, index: m, parts: new Map() as Parts, at: (s: Spot) => s.before }, { file: fresh, index: n, parts: new Map() as Parts, at: (s: Spot) => s.after }] as const
   /** 这几行各在哪一栏的第几截。 */
@@ -263,8 +325,8 @@ async function cutOut(own: Spot, others: Spot[], old: PdfFile, fresh: PdfFile, w
     // 跨了很多栏的，只取自己占满的整行，不顺着重复的词带进别处。两两比对仍最多九次。
     const long = A.size > 3 || B.size > 3
     if (long && (turn || group.size > 1 || A.size * B.size > 9)) return null
-    // 对得上的字，两边都要在里面
-    if (!long) for (const a of [...A.keys()]) for (const b of [...B.keys()]) {
+    // 对得上的字，两边都要在里面。署名栏的范围已知，不沿着姓名去别处找。
+    if (!long && !block) for (const a of [...A.keys()]) for (const b of [...B.keys()]) {
       const { to, back } = await linked(a, b)
       const [i, j] = [new Set(wordsIn(new Map([[a, A.get(a)!]]))), new Set(wordsIn(new Map([[b, B.get(b)!]])))]
       put(B, b, [...i].flatMap((w) => (to.has(w) ? [b.at.get(to.get(w)!)!] : [])))
@@ -274,6 +336,12 @@ async function cutOut(own: Spot, others: Spot[], old: PdfFile, fresh: PdfFile, w
     const [x, y] = [wordsIn(A), wordsIn(B)]
     const [xs, ys] = [x.map((i) => m.words[i]), y.map((j) => n.words[j])]
     if (!x.length || !y.length || x.length * y.length > 4e6) return null
+    // 署名间的连词、编号由排版生成，也跟整栏走。
+    if (block) {
+      if (group.size > 1 || A.size !== 1 || B.size !== 1) return null
+      const box = await framed(inOrder(A), inOrder(B))
+      return box && { ...box, x, y, pair: matched(xs, ys), ids: [own.x.id], by: new Map(y.map((_, i) => [i, own.x.id])) }
+    }
     if (long) {
       const numbers = numbering(xs, own.x.original)
       if (numbers === null || numbers !== numbering(ys, own.x.candidates[own.x.chosen] ?? '')) return null

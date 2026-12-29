@@ -363,7 +363,7 @@ function gathered(index: TextIndex, rects: Rect[]): Region[] {
 const boxed = (c: Change, whole: boolean, printed: unknown) => pictured(c) && !noteParts(c) && !byline(c.original).length && (whole || !cutOf(c)) && (!!printed || !gone(c))
 
 /** 同一处修改印在不同地方，标新字时也要分开对词。 */
-export const separateText = new WeakMap<Region[], { original: string; text: string; regions: Region[] }[]>()
+export const separateText = new WeakMap<Region[], { original: string; text: string; regions: Region[]; note?: number }[]>()
 
 /** 一处修改在旧版或新版 PDF 中的位置；图表里只删了几句话的，只算那几句，whole 时算整块。 */
 export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFile, side: Side, patched: boolean, whole = false, box = false): Promise<Region[]> {
@@ -372,12 +372,12 @@ export async function locateChange(doc: Doc, v: Version, c: Change, file: PdfFil
   const split = noteParts(c)
   if (split) {
     const list = []
-    for (const note of split.notes) {
+    for (const [i, note] of split.notes.entries()) {
       const own = pos.printed ? note.old : note.new
       if (!own) continue
       const { start, text } = own
       const regions = await locateOne(doc, v, c, file, side, patched, true, { ...pos, start: pos.start + start, text, length: text.length }, true)
-      list.push({ original: note.old?.body ?? '', text: note.new?.body ?? '', regions })
+      list.push({ note: i, original: note.old?.body ?? '', text: note.new?.body ?? '', regions })
     }
     if (split.body && pos.text.trim()) {
       const regions = await locateOne(doc, v, c, file, side, patched, true, pos, true)

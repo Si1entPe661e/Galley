@@ -1,6 +1,6 @@
 import { fragment } from '../shared/context'
 import { type DiffPart, FOOTNOTE, align, diff, footed, lcs, normalize, pieces, plainTex, settle, uncommented, words } from '../shared/text'
-import { heading, noteParts, pictured } from '../shared/looks'
+import { authorBlock, heading, noteParts, pictured } from '../shared/looks'
 import type { Change } from '../shared/types'
 import { footOf } from './bands'
 import { ahead, hand, render } from './components/TexText'
@@ -118,6 +118,8 @@ export function printedChange(c: Change) {
 
 async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Region[]): Promise<Mark> {
   if (c.chosen < 0 || !regions.length) return none
+  if (authorBlock(c)) return { ...none, crop: true }
+  if (!c.candidates[c.chosen].trim() && noteParts(c)) return { ...none, cuts: regions }
   const print = printedChange(c)
   if (!print) return { ...none, crop: true }
   c = print

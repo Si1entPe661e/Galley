@@ -149,7 +149,7 @@ export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { 
 function Look({ doc, version, change, i, on, children }: { doc: Doc; version: Version; change: Change; i: number; on: boolean; children: ReactNode }) {
   const first = change.candidates.findIndex((t) => t.trim())
   const figure = useFigure(doc, version, change, i < 0 ? (change.chosen < 0 ? first : change.chosen) : i, on)
-  if (!on) return children
+  if (!on || figure?.text?.pair.kept) return children
   if (figure) return i < 0 ? <Fitted file={figure.old} regions={figure.before} marks={figure.gone} tone="del" /> : <Fitted file={figure.fresh} regions={figure.after} marks={figure.added} tone="add" />
   // 正在排的先占住位置
   return figure === undefined || version.building || partway(version) || (i >= 0 && waiting(version, change, i)) ? <div className="drawing"><Spinner /></div> : children

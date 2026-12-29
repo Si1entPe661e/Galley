@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { heading } from '../shared/looks'
-import { byline } from '../shared/tex'
+import { authorBlock, heading } from '../shared/looks'
 import { FOOTNOTE, MATH, diff, matched, plainTex, rejoined, uncommented, words } from '../shared/text'
 import type { Change, Doc, Version } from '../shared/types'
 import { type Figure, covers, figureAt, figureOf, nameOf, sizeIn, variant, wordy } from './figure'
@@ -166,11 +165,8 @@ async function judge(doc: Doc, v: Version, source: Change, mark: Mark, old: PdfF
   }
   // 正文和页脚不能接着排，切不出完整的几行就看新版。
   const c = printedChange(source)
-  if (!c) return figure?.text ? 'crop' : give(true)
+  if (!c || authorBlock(c)) return figure?.text ? 'crop' : give(true)
   const text = c.candidates[c.chosen]
-  // 署名的居中、分栏和图标随整行一起换；不能切开时看新版。只有一个名字的，照样在原处标。
-  const names = [c.original, text].map(byline)
-  if (names[0].length && names.some((n) => n.length !== 1 || /[\\$]/.test(n[0]))) return figure?.text ? 'crop' : give(true)
   const plain = ordinary(c.original) && ordinary(text)
   // 新加的引用，编号先从新版上读来
   const lent = !!figure && (await borrow(c, old, figure.fresh).catch(() => false))
@@ -230,7 +226,7 @@ export function useProofs(doc: Doc, v: Version, changes: Change[], marks: Map<st
   const list = on
     ? changes.flatMap((c) => {
         const mark = marks.get(c.id)
-        if (!mark || (mark.crop && !wordy(c)) || c.chosen < 0 || c.file === PLAIN || !c.candidates[c.chosen]?.trim() || !(mark.crop || mark.blocks.length || mark.dots.length || cutOf(c))) return []
+        if (!mark || (mark.crop && !wordy(c)) || c.chosen < 0 || c.file === PLAIN || (!c.candidates[c.chosen]?.trim() && !authorBlock(c)) || !(mark.crop || mark.blocks.length || mark.dots.length || cutOf(c))) return []
         const at = variant(doc, v, c, c.chosen)
         const own = at?.changes.find((x) => x.id === c.id)
         return at && own ? [{ c: own, at, mark, id: nameOf(doc, at, own) }] : []
