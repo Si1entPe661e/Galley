@@ -35,7 +35,9 @@ export function cropped(pdf: Buffer): [left: number, top: number][] {
     const own = objects.get(id)
     objects.delete(id)
     const box = (name: 'MediaBox' | 'CropBox') => {
-      const n = new RegExp(`/${name}\\s*\\[([^\\]]*)\\]`).exec(own ?? '')?.[1].trim().split(/\s+/).map(Number)
+      const field = new RegExp(`/${name}\\b\\s*(?:\\[([^\\]]*)\\]|(\\d+)\\s+\\d+\\s+R\\b)`).exec(own ?? '')
+      const array = field?.[2] ? /^\s*\[([^\]]*)\]/.exec(objects.get(field[2]) ?? '')?.[1] : field?.[1]
+      const n = array?.trim().split(/\s+/).map(Number)
       return n?.length === 4 && n.every(Number.isFinite) ? (n as Box) : up[name]
     }
     const [paper, crop] = [box('MediaBox'), box('CropBox')]
