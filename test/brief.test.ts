@@ -69,6 +69,13 @@ test('公式里的引用写成 …，和正文里一样', () => {
   use({})
 })
 
+test('公式里借旧的引用命令写编号，不再套一次新定义', () => {
+  use(macrosIn(tex`\let\oldref\ref\renewcommand{\ref}[1]{(\oldref{#1})}\renewcommand{\eqref}[1]{Eq.~(\oldref{#1})}`))
+  assert.equal(excerpt(tex`$a \overset{\eqref{eq:a}}{=} b$`), tex`$a \overset{Eq.~(…)}{=} b$`)
+  assert.equal(inWords(tex`$x \text{by \ref{eq:a}}$`), tex`$x \text{by (…)}$`)
+  use({})
+})
+
 test('用短名字写的几行公式画成公式，不当成表格', () => {
   use(macrosIn(tex`\newcommand{\be}{\begin{equation}}\newcommand{\ee}{\end{equation}}\newcommand{\ba}{\begin{aligned}}\newcommand{\ea}{\end{aligned}}\newcommand{\bea}{\begin{eqnarray}}\newcommand{\eea}{\end{eqnarray}}
 \newcommand{\bca}{\begin{cases}}\newcommand{\eca}{\end{cases}}\newcommand{\bba}{\be\ba}\newcommand{\eab}{\ea\ee}\newcommand{\al}[1]{\begin{aligned}#1\end{aligned}}\newcommand{\pmat}[1]{\begin{pmatrix}#1\end{pmatrix}}`))

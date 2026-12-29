@@ -31,12 +31,12 @@ const count = (body: string, side: string) => body.split(new RegExp(`\\\\${side}
 export function use(every: Macros) {
   edition++
   fit = null
-  const whole = Object.entries(every).map(([name, m]): [string, Macros[string]] => [name, { ...m, body: expand(m.body, every, [name]) }])
+  const whole = Object.entries(every).map(([name, m]): [string, Macros[string]] => [name, m.end ? m : { ...m, body: expand(m.body, every, [name]) }])
   const pick = (ok: (body: string, name: string) => boolean) => Object.fromEntries(whole.filter(([name, m]) => ok(m.body, name)))
   const shown = pick((body) => body.search(FRAME) >= 0)
   frames = { ...shown, ...pick((body) => count(body, 'begin') !== count(body, 'end')) }
-  // 名字像引用的，也照定义看是不是
-  inner = pick((body, name) => count(body, 'begin') > 0 || REFERS.test(body) || REFERS.test(`\\${name}`))
+  // 看展开后的定义来挑，实际只展开一次，免得 \let 留下的旧命令又换成新定义。
+  inner = Object.fromEntries(whole.filter(([name, { body }]) => count(body, 'begin') > 0 || REFERS.test(body) || REFERS.test(`\\${name}`)).map(([name]) => [name, every[name]]))
   const all = (own = Object.fromEntries(Object.entries(every).filter(([name]) => !Object.hasOwn(shown, name))))
   // 标题、引用一类，正文里照平常的样子显示
   const known = (name: string) => name === 'item' || name in LOOKS || name in SWITCHES || `\\${name}` in SPECIAL || silent(`\\${name}`) || /cite|ref$/.test(name)
