@@ -6,7 +6,7 @@ import { applyEdits, plainTex, uncommented } from './text'
 import type { Change } from './types'
 
 interface Range { start: number; end: number }
-type Kind = 'layout' | 'label' | 'float' | 'display' | 'drawing' | 'input' | 'item'
+type Kind = 'layout' | 'label' | 'comment' | 'float' | 'display' | 'drawing' | 'input' | 'item'
 interface Scope extends Range { kind: Kind; source: SourceContext }
 
 /** 只在看稿、试排时用，换方案时随修改一起复制，不写进记录。 */
@@ -178,10 +178,10 @@ export class SourceContext {
       Object.assign(c, { [context]: { kind, start: Math.min(r.start, offset), end: Math.max(r.end, offset + original.length), source: this } })
     }
     // 注释里的几个字，什么都不印
-    if (!s.slice(at.start, at.end).trim() && unverbed(this.texts[file]).slice(at.start, at.end).trim() && ![original, ...c.candidates].some((t) => t.includes('\n'))) return set('label')
+    if (!s.slice(at.start, at.end).trim() && unverbed(this.texts[file]).slice(at.start, at.end).trim() && ![original, ...c.candidates].some((t) => t.includes('\n'))) return set('comment')
     const { blocks, settings, calls, front } = this.indexed(file, s)
     const around = blocks.filter((r) => covers(r, at) && at.start < r.end)
-    const setup = around.find((r) => r.kind === 'layout' || r.kind === 'label')
+    const setup = around.find((r) => r.kind === 'label') ?? around.find((r) => r.kind === 'layout')
     if (at.end <= front.end) return front.printed.some((r) => r.start < at.end && at.start < r.end) ? undefined : set('layout', setup)
     const reads = [original, ...c.candidates].some((t) => t.search(INPUT) >= 0)
     // 图也会排在公式里，完整的一幅仍单独找。

@@ -36,7 +36,14 @@ const idle = (s: string) => !uncommented(s).replace(LABEL, '').trim()
 /** 原文和选定的方案里会印出来的那些行。 */
 const seen = (c: Change) => [c.original, c.candidates[Math.max(0, c.chosen)] ?? ''].map((s) => s.split('\n').filter((l) => !idle(l)))
 /** 只动了标签和注释，版面不变。 */
-const still = (c: Change) => scopeOf(c)?.kind === 'label' || (([a, b]) => a.join('\n') === b.join('\n'))(seen(c))
+function still(c: Change) {
+  const kind = scopeOf(c)?.kind
+  if (kind === 'comment') return true
+  // 只改了标签的一截也要看完整的命令，后面可能接着新增的正文。
+  if (kind === 'label') return idle(focus(c, c.chosen).text)
+  const [a, b] = seen(c)
+  return a.join('\n') === b.join('\n')
+}
 
 /** 选定的方案里增减的那些行。 */
 function touched(c: Change): string[] {
@@ -59,7 +66,7 @@ export function defines(c: Change): boolean {
   const scope = scopeOf(c)
   const lines = touched(c)
   // 读入文件的那几行，只有前后加的是版面设置时才算
-  if (scope) return scope.kind === 'layout' || scope.kind === 'label' || (scope.kind === 'input' && PAGE.test(lines[0] ?? ''))
+  if (scope) return scope.kind === 'layout' || scope.kind === 'label' || scope.kind === 'comment' || (scope.kind === 'input' && PAGE.test(lines[0] ?? ''))
   const next = c.candidates[Math.max(c.chosen, 0)] ?? ''
   if (idle(c.original) && idle(next)) return true
   // 旧稿上印着日期的，在原处换；印的是 \today 一类，找不到它

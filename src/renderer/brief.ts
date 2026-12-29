@@ -36,6 +36,10 @@ const briefs = new Map<string, Digest>()
 
 /** 一处修改前后的摘要；表格一类的只取改了的几格。 */
 export function briefOf(c: Change): Digest {
+  if (scopeOf(c)?.kind === 'label') {
+    const now = excerpt(focus(c, Math.max(0, c.chosen)).text)
+    if (now) return { was: '', now }
+  }
   if (defines(c)) return { was: layoutOf(c), now: '' }
   const next = c.candidates[c.chosen] ?? c.candidates[0] ?? ''
   const cut = cutOf(c)

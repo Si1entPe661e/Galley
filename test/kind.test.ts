@@ -301,6 +301,22 @@ Text. % aside
 \newpage`)]))
 })
 
+test('借标签插入正文、表或分页要看新版，换回只改标签的方案不重排', () => {
+  const label = tex`\label{sec:rain}`
+  const at = here('Heading.\n' + label + '\nText.')
+  const c = { ...at(label, ''), candidates: [label + '\nMore rain.', label + '\n' + short, label + '\\newpage', '\\label{wet}', label + '% note', ''] }
+  assert.deepEqual(c.candidates.map((_, chosen) => relaid([{ ...c, chosen }])), [true, true, true, false, false, false])
+  assert.ok(defines(c) && !relaid([{ ...c, chosen: -1 }]))
+  assert.deepEqual(briefOf(c), { was: '', now: 'More rain.' })
+  assert.match(briefOf({ ...c, chosen: 1 }).now, /West.*5/)
+  const tail = at('rain}', 'snow} More snow.')
+  assert.ok(relaid([tail]))
+  assert.equal(briefOf(tail).now, 'More snow.')
+  const inCommand = here(tex`\begin{document}\newcommand{\report}{Rain. ${label}}`)
+  assert.ok(!relaid([inCommand('sec:rain', 'sec:snow')]))
+  assert.equal(briefOf(inCommand(label, label + 'Dry.')).now, 'Dry.')
+})
+
 test('挨着的两条行内公式不是一条独立公式的开头', () => {
   const s = tex`\begin{document}The $x$$y$ one.
 
