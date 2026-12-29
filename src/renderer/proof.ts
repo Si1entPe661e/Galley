@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { heading } from '../shared/looks'
+import { byline } from '../shared/tex'
 import { diff, matched, plainTex, rejoined, uncommented, words } from '../shared/text'
 import type { Change, Doc, Version } from '../shared/types'
 import { type Figure, covers, figureAt, figureOf, nameOf, sizeIn, variant, wordy } from './figure'
@@ -153,6 +154,8 @@ async function judge(doc: Doc, v: Version, source: Change, mark: Mark, old: PdfF
   // 正文和页脚不能接着排，切不出完整的几行就看新版。
   const c = printedChange(source)
   if (!c) return figure?.text ? 'crop' : give(true)
+  // 署名的居中、分栏和图标随整行一起换；不能切开时看新版。
+  if (byline(c.original).length) return figure?.text ? 'crop' : give(true)
   const text = c.candidates[c.chosen]
   const plain = ordinary(c.original) && ordinary(text)
   // 新加的引用，编号先从新版上读来

@@ -16,6 +16,24 @@ export function group(s: string, i: number, [open, close] = '{}') {
   return end < 0 ? null : { text: s.slice(at + 1, end - 1), start: at, end }
 }
 
+/** 一连几条署名命令。方括号和关联单位用的键不印。 */
+export function byline(tex: string): string[] {
+  if (!/^\s*\\(?:icml)?(?:author|affil(?:iation)?)\b/.test(tex)) return []
+  const s = code(tex).trimEnd()
+  const out: string[] = []
+  for (let at = 0; at < s.length;) {
+    const m = /^\s*\\((?:icml)?(?:author|affil(?:iation)?)|email|orcid)\b\*?/.exec(s.slice(at))
+    if (!m) return []
+    at += m[0].length
+    const arg = group(s, group(s, at, '[]')?.end ?? at)
+    if (!arg) return []
+    const key = m[1].startsWith('icml') && group(s, arg.end)
+    if (m[1] !== 'orcid') out.push(key && m[1] === 'icmlaffiliation' ? key.text : arg.text)
+    at = key ? key.end : arg.end
+  }
+  return out
+}
+
 /** 命令名可以不加花括号，参数个数和首项默认值都可省。 */
 export function* commandsIn(s: string) {
   for (const m of s.matchAll(/\\(?:(?:(?:re)?new|provide)command|DeclareRobustCommand)\*?\s*\{?\s*(\\[a-zA-Z@]+)\s*\}?/g)) {

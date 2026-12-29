@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { called, noteParts, pictured, staged } from '../shared/looks'
+import { byline } from '../shared/tex'
 import { byRow, plainTex, rejoined, uncommented, words } from '../shared/text'
 import type { Change, Doc, Rect, Version } from '../shared/types'
 import { unfolded } from './formula'
@@ -217,8 +218,8 @@ async function beyondCut(f: Figure, styled: number, c: Change, struck: Region[])
   return f.gone.flatMap((r) => index.inside(r)).filter((i) => !cut.has(index.words[i])).length > 3
 }
 
-/** 脚注和展开后仍是一段话的排版命令，都逐行核对。 */
-export const wordy = (c: Change) => !!noteParts(c) || (called(c) && ![c.original, ...c.candidates].some((s) => staged(unfolded(uncommented(s)))))
+/** 脚注、署名和展开后仍是一段话的排版命令，都照整行换、逐行核对。 */
+export const wordy = (c: Change) => !!noteParts(c) || byline(c.original).length > 0 || (called(c) && ![c.original, ...c.candidates].some((s) => staged(unfolded(uncommented(s)))))
 
 const figures = new Map<string, Promise<Figure | null>>()
 const ready = new Map<string, Figure>()

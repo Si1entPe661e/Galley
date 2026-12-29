@@ -1177,6 +1177,41 @@ test('作者姓名后面连着单位编号，不跳到后面的同名处或摘�
   }
 })
 
+test('姓名、合用或新增的单位各框各的，署名顺序和单位顺序不同也不带进摘要', async () => {
+  const name = '\\author{Ari Snow}\\affiliation{West Hill College}'
+  for (const school of ['East Bay Institute', 'New Lake University']) {
+    const text = name + '\n\\author[0000-0000]{Jo Reed}\\affiliation{' + school + '}'
+    const who = school.startsWith('East') ? 'Jo Reed1' : 'Jo Reed3'
+    const file = printed([['Ada Grey1, Ari Snow2 and ' + who, 60, 100], ['1East Bay Institute', 60, 120], ['2West Hill College', 60, 134], ['3New Lake University', 60, 148], ['Submitted for publication', 60, 170], ['Abstract', 60, 190]])
+    const c = { id: 'by', file: 'a.tex', offset: 0, original: name, candidates: [text], chosen: 0, annotationIds: [] }
+    const v = { id: 'b', parentId: 'a', changes: [c], request: [] }
+    shellWindow.api.readSource = async () => text
+    shellWindow.api.sourceRects = async () => [{ page: 1, x: 0.1, y: 0.2, w: 0.45, h: 0.05 }]
+    const rs = await locateChange({ id: 'd', versions: [v] } as any, v as any, c as any, file, 'new', false, false, true)
+    const it = await file.index
+    assert.deepEqual(rs.map((r) => it.read(r)), ['Ari Snow2', who, ...(school.startsWith('East') ? ['1East Bay Institute', '2West Hill College'] : ['2West Hill College', '3New Lake University'])])
+  }
+})
+
+test('分栏的署名和页脚的单位分开框，重音符、上标和紧接的下一行不截断姓名', async () => {
+  const { author } = await import('../src/renderer/authors')
+  const it = index([['Eva M¨uller', 60, 100], ['Jo Reed', 280, 100], ['Abstract', 60, 140], ['East Bay College', 60, 700]])
+  for (const text of ['\\author{Eva Müller\\thanks{East Bay College}\\and Jo Reed}', '\\author{\\IEEEauthorblockN{Eva Müller}\\IEEEauthorblockA{East Bay College}\\And\\IEEEauthorblockN{Jo Reed}}']) {
+    const rs = author(it, text, 0, text)!
+    assert.deepEqual(rs.map((r) => it.read(r)), ['Eva M uller', 'Jo Reed', 'East Bay College'])
+    assert.ok(rs.every((r) => r.lines.length === 1))
+  }
+})
+
+test('末位作者删掉后标在上一位姓名后，不在摘要里找接续处', async () => {
+  const { authorSeam } = await import('../src/renderer/authors')
+  const it = index([['Ari Snow1', 60, 100], ['1West Hill College', 60, 130], ['Abstract', 60, 180]])
+  const kept = '\\author[1]{Ari Snow}\\affil[1]{West Hill College}'
+  const [r] = authorSeam(it, kept + '\\begin{abstract}', kept.length)
+  assert.equal(Math.round(r.lines[0].y0 * H), 92)
+  assert.ok(r.lines[0].x0 * W > 95)
+})
+
 test('只改居中标题的一部分，首行位置没变也要把两行一起居中', async () => {
   const { recenter } = await import('../src/renderer/proof')
   const file = printed([['A Study of the Cost', 250, 80], ['of Noise', 280, 96]])

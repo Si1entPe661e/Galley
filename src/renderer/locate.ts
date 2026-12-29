@@ -1,12 +1,13 @@
 import { focus, fragment, scopeOf, separate } from '../shared/context'
-import { FOOTNOTE, MATH, align, everywhere, once, plainTex, uncommented, words } from '../shared/text'
+import { FOOTNOTE, MATH, align, everywhere, plainTex, uncommented, words } from '../shared/text'
 import { textRects } from '../shared/sticky'
 import { PLAIN, called, defines, heading, noteChoice, noteParts, pictured } from '../shared/looks'
 import { cellsIn, tablesIn } from '../shared/tables'
-import { group } from '../shared/tex'
+import { byline } from '../shared/tex'
 import type { Passage } from '../shared/trim'
 import type { Change, Doc, Rect, Version } from '../shared/types'
 import { asPrinted, unfolded, written } from './formula'
+import { author, authorSeam } from './authors'
 import { both, strays } from './boxes'
 import { around } from './printed'
 import { type Hint, type PdfFile, type Region, type Spot, type TextIndex, besides, cutBetween, enclose, lined, pageOf, rectsToRegions, regionsToRects, rowsIn, snap } from './pdf'
@@ -73,26 +74,6 @@ function few(index: TextIndex, tex: string, near: number | undefined, whole: boo
   }
   const hit = index.span(own, near, 0.99, hint)
   return hit && hit.end - hit.start <= own.length ? index.strip(index.edge(hit.start), index.edge(hit.end - 1, true)) : null
-}
-
-/** 作者栏的单位编号常连在姓后面，不能因此选到正文里同名的地方。 */
-function author(index: TextIndex, full: string, start: number, text: string) {
-  const at = full.lastIndexOf('\\author', start)
-  if (at < 0 || !full.startsWith(text, start)) return null
-  const arg = group(full, group(full, at + 7, '[]')?.end ?? at + 7)
-  if (!arg || start + text.length > arg.end) return null
-  const name = start === at && start + text.length === arg.end ? arg.text : start > arg.start ? text : ''
-  // 带作者注的一串姓名，单位上标也按紧挨着姓的数字对。
-  if (/\\thanks\b/.test(name) && /\$\^/.test(name)) return index.findTex(asPrinted(text.replace(/\$\^([^$]*)\$/g, '$1')), 1)
-  if (!/^[\p{L}\p{M}\s~.'’-]+$/u.test(name)) return null
-  const own = words(name).map((w) => w.t)
-  if (own.length < 2) return null
-  const first = index.wordsOn(1).map((w) => w.replace(/\d+$/, ''))
-  const i = once(first, own.length).get(own.join(' '))
-  if (i === undefined || i < 0) return null
-  const last = i + own.length - 1
-  if (index.words[last] === first[last] || own.slice(0, -1).some((w, k) => index.words[i + k] !== w)) return null
-  return index.strip(index.edge(i), index.cut(last, first[last].length))
 }
 
 /** 源码位置得出的范围里没有几个字对得上，多半指到了别处。 */
@@ -364,7 +345,7 @@ function gathered(index: TextIndex, rects: Rect[]): Region[] {
 }
 
 /** 找到以后取整块的外框；整块删掉的，新版上只标一条接续处。 */
-const boxed = (c: Change, whole: boolean, printed: unknown) => pictured(c) && !noteParts(c) && (whole || !cutOf(c)) && (!!printed || !gone(c))
+const boxed = (c: Change, whole: boolean, printed: unknown) => pictured(c) && !noteParts(c) && !byline(c.original).length && (whole || !cutOf(c)) && (!!printed || !gone(c))
 
 /** 同一处修改印在不同地方，标新字时也要分开对词。 */
 export const separateText = new WeakMap<Region[], { original: string; text: string; regions: Region[] }[]>()
@@ -417,6 +398,8 @@ async function locateOne(doc: Doc, v: Version, c: Change, file: PdfFile, side: S
   let near: number | undefined = notes.flatMap((a) => a.rects)[0]?.page
   const size = file.sizes[0]
   const full = c.file === PLAIN ? '' : await window.api.readSource(doc.id, target, path).catch(() => '')
+  const names = c.file !== PLAIN && author(index, full, start, text, prose)
+  if (names) return names
   const raw = (from: number, to: number) => window.api.sourceRects(doc.id, target, path, start + from, start + to, size, file.sha).catch(() => [] as Rect[])
   const source = async (from: number, to: number) => (c.file === PLAIN ? [] : Promise.all((await raw(from, to)).map(async (r) => (index.pages[r.page - 1] ? projected(await pageOf(file, r.page), size, file.sizes[r.page - 1], r) : r))))
   const real = (from: number, to: number): [number, number] => (opened ? [0, length] : [from, to])
@@ -449,6 +432,7 @@ async function locateOne(doc: Doc, v: Version, c: Change, file: PdfFile, side: S
   if (c.file !== PLAIN) {
     // 删除的内容在新版中没有实体，标出接续处
     if (!printed && gone(c)) {
+      if (/^\s*\\(?:icml)?author\b/.test(c.original) && byline(c.original).length) return authorSeam(index, full, start)
       const at = await seam(index, full, start, start + length, near, ask)
       if (at) return at
     }
@@ -502,7 +486,7 @@ async function locateOne(doc: Doc, v: Version, c: Change, file: PdfFile, side: S
   // 公式里的字母到处都有，先在这条公式里逐个字母地对
   const [from, to] = block(0, text.length)
   const piece = !opened && at.length > 0 && from <= 0 && to - from > text.trim().length
-  const found = piece ? null : (author(index, full, start, text) ?? repeatedRow(index, at, full, start, text) ?? byWords())
+  const found = piece ? null : (repeatedRow(index, at, full, start, text) ?? byWords())
   const display = DISPLAY.test(text)
   const line = (rs: Region[]) => (display ? filled(file, text, rs) : rs)
   if (found && !call) return line(await snap(file, found).catch(() => found))

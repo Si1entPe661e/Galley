@@ -33,6 +33,16 @@ test('给列表添一项看重新排的，原有一项里的几个字照常改',
   assert.ok(!pictured(edit(tex`\item Last.`, tex`\item First.`)))
 })
 
+test('增删署名牵动别处的单位编号或页脚时看新版，只改姓名仍能在原处排', () => {
+  const old = tex`\author{Ann Bell}\affiliation{Hill College}`
+  const extra = tex`\author[1]{Leo Park}\affiliation{Bay College}`
+  for (const c of [edit(old, old + extra), edit(old + extra, extra + old), edit(extra, ''), edit(tex`\author{Ann Bell}`, tex`\author{Ann Bell \and Leo Park\thanks{Hill College}}`)]) {
+    assert.ok(!defines(c) && relaid([c]))
+    assert.ok(!relaid([{ ...c, chosen: -1 }]))
+  }
+  assert.ok(!relaid([edit(tex`\author{Ann Bell}`, tex`\author{Anna Bell}`)]))
+})
+
 test('句中的 CJK 环境不印编码和字体', () => {
   const s = tex`The \begin{CJK*}{UTF8}{gbsn}中文\end{CJK*} text.`
   assert.ok(!pictured(edit('The text.', s)))
