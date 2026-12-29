@@ -317,6 +317,26 @@ test('借标签插入正文、表或分页要看新版，换回只改标签的�
   assert.equal(briefOf(inCommand(label, label + 'Dry.')).now, 'Dry.')
 })
 
+test('页眉命令定义里的姓名不在正文里找', () => {
+  const at = here(tex`\begin{document}\renewcommand{\shortauthors}{Lee and Yu} {Lee writes.}`)
+  const c = at('Lee and Yu', 'Yu et al.')
+  assert.ok(defines(c) && relaid([c]) && !pictured(c))
+  assert.deepEqual(partsOf(c), ['heads'])
+  assert.ok(!defines(at('Lee writes', 'Yu writes')))
+})
+
+test('正文里用命令插入的题注和单位仍找印出的字', () => {
+  const at = here(tex`\begin{document}
+\renewcommand{\banner}{\includegraphics[width=3cm]{map}\captionof{figure}{Northern sites}}
+\newcommand{\lab}{\affiliation{1}{North Hall}}
+\banner\lab`)
+  for (const text of ['Northern sites', 'North Hall']) {
+    const c = at(text, 'East')
+    assert.ok(!defines(c) && !pictured(c) && !relaid([c]))
+    assert.equal(focus(c).text, text)
+  }
+})
+
 test('删去留白不划掉相邻文字，表内留白随表换', () => {
   for (const gap of [tex`\vspace{3pt}`, tex`\hspace*{3pt}`]) {
     const at = here('Before.\n' + gap + '\nAfter.')
@@ -325,6 +345,27 @@ test('删去留白不划掉相邻文字，表内留白随表换', () => {
     const c = here(t)(gap, '')
     assert.ok(pictured(c) && !relaid([c]))
     assert.equal(focus(c).text, t)
+  }
+})
+
+test('表内调整行高取整张表，数值不按别处的定义展开', () => {
+  const body = tex`\begin{table}\renewcommand\arraystretch{1.2}\begin{tabular}{lr}East & 7\end{tabular}\end{table}`
+  const source = body + tex`\renewcommand{\arraystretch}{1.4}`
+  const at = here(source)
+  use(macrosOf({ 'main.tex': source }))
+  try {
+    for (const old of ['1.2', tex`\arraystretch{1.2}`]) {
+      const c = at(old, old.replace('1.2', '1.3'))
+      assert.ok(pictured(c) && !relaid([c]), old)
+      assert.equal(focus(c).text, body)
+      assert.equal(focus(c, 0).text, body.replace('1.2', '1.3'))
+      assert.equal(briefOf(c).now, 'Layout')
+      assert.doesNotMatch(briefOf(c).was, /1\.4/)
+    }
+    assert.ok(relaid([at('1.4', '1.6')]))
+    assert.equal(focus(at('East', 'West')).text, 'East')
+  } finally {
+    use({})
   }
 })
 

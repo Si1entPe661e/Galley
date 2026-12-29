@@ -1,7 +1,7 @@
 import { FLOAT, floatMacros, placesIn } from './floats'
 import { FRAME, type Macros, expand, macrosOf } from './macros'
 import { TABLE, tableArgs, tableSpans } from './tables'
-import { DATED, DEFINES, INPUT, PAGE, PAGEBREAK, SETUP, code, ctable, group, inputFile, optionTitle, unverbed } from './tex'
+import { DATED, DEFINES, INPUT, PAGE, PAGEBREAK, SETUP, code, commandsIn, ctable, group, inputFile, optionTitle, unverbed } from './tex'
 import { applyEdits, plainTex, uncommented } from './text'
 import type { Change } from './types'
 
@@ -95,6 +95,12 @@ function blocks(s: string, frames: Macros) {
       if (!SIZE.test(cmd)) blocks.push({ start, end: to, kind: cmd === '\\label' ? 'label' : 'layout' })
       if (cmd.startsWith('\\includegraphics')) blocks.push({ start, end: to, kind: 'float' })
     }
+  }
+  for (const { start, end, name, body } of commandsIn(s)) {
+    // 正文里的命令也用来插入整段话；页眉等设置里的字才印在别处。
+    if (!SETUP.test(name) && said(plainTex(body))) continue
+    settings.push({ start, end })
+    blocks.push({ start, end, kind: 'layout' })
   }
   for (const m of s.matchAll(INPUT)) blocks.push({ start: m.index, end: m.index + m[0].length, kind: 'input' })
   return { blocks: blocks.sort(order), settings }

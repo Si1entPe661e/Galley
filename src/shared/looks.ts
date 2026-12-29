@@ -1,5 +1,5 @@
 import { changesItems, focus, scopeOf } from './context'
-import { DATED, DEFINES, INDIRECT, LABEL, PAGE, cjk } from './tex'
+import { DATED, DEFINES, INDIRECT, LABEL, PAGE, cjk, commandsIn } from './tex'
 import { tablesIn } from './tables'
 import { ADDRESS, SETTING, uncommented } from './text'
 import type { Change } from './types'
@@ -98,6 +98,9 @@ export function partsOf(c: Change): (keyof typeof PARTS)[] {
     const line = (i?: number) => uncommented(focus(c, i).text).replace(/\s+/g, ' ')
     c = { ...c, original: line(), candidates: c.candidates.map((_, i) => line(i)) }
   }
+  const original = c.original.trim()
+  const [definition] = commandsIn(original)
+  if (definition?.start === 0 && definition.end === original.length && PARTS.heads.test(definition.name)) return ['heads']
   const lines = touched(c).filter((l) => PAGE.test(l) || sets(l) || elsewhere(l)).map((l) => l.replace(/(?<!\\)%.*$/, '')).join('\n')
   return (Object.keys(PARTS) as (keyof typeof PARTS)[]).filter((k) => PARTS[k].test(lines))
 }
