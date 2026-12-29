@@ -56,7 +56,7 @@ export const tidied = (text: string) =>
   beyond(text, (s) =>
     s
       .replace(/\\(?:begin|end)\s*\{(?:itemize|enumerate|description|quote|quotation|abstract|center|flushleft|flushright)\*?\}(?:\[[^\]]*\])?[ \t]*\n?/g, '')
-      .replace(/\\(?:label|index|[hv]space\*?|(?:text|page|row|cell)?color)\s*(?:\[[^\]]*\])?\{[^{}]*\}/g, '')
+      .replace(/\\(?:label|index|[hv]space\*?|(?:text|page|row|cell|column)?color)\s*(?:\[[^\]]*\])?\{[^{}]*\}/g, '')
       .replace(SETTING, '')
       .replace(/\\(?:href|hypertarget|hyperlink)\s*\{[^{}]*\}/g, '')
       .replace(/\\hyperref\s*\[[^\]]*\]/g, '')

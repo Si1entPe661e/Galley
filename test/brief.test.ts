@@ -185,7 +185,7 @@ test('表格里自定义的命令换成印出来的字', () => {
 })
 
 test('只有一行表格，颜色的名字带下划线，仍旧写哪一格', () => {
-  for (const row of [tex`Ours & \textcolor{my_red}{#} & 3 \\`, tex`\rowcolor{light_gray} Ours & # & 3 \\`, tex`Ours & \cellcolor{my_blue}# & 3 \\`])
+  for (const row of [tex`Ours & \textcolor{my_red}{#} & 3 \\`, tex`\rowcolor{light_gray} Ours & # & 3 \\`, tex`Ours & \cellcolor{my_blue}# & 3 \\`, tex`Ours & \columncolor{my_blue}\colorbox{red}{#} & 3 \\`])
     assert.deepEqual(digest(row.replace('#', '0.75'), row.replace('#', '0.86')).cells, [['0.75', '0.86']], row)
   // 公式里的一行
   assert.equal(digest(tex`\mathbf{x}_1 &= 2 \\`, tex`\mathbf{x}_1 &= 3 \\`).cells, undefined)

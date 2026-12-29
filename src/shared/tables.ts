@@ -78,7 +78,7 @@ export function tablesIn(tex: string): SourceTable[] {
 const withoutTitles = (s: string, titles = captionsIn(s)) => titles.reduceRight((t, c) => t.slice(0, c.start) + t.slice(c.end), s)
 
 /** 参数不印出来的命令，连参数一起去掉。 */
-const SILENT = /\\(?:multicolumn\s*\{[^{}]*\}\s*\{(?:[^{}]|\{[^{}]*\})*\}|multirow\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}\s*(?:\[[^\]]*\])?|Set[A-Z]\w*\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}|specialrule(?:\s*\{[^{}]*\}){3}|(?:[ch]midrule|cline|hhline|rowcolor|cellcolor|textcolor|color|label|[a-zA-Z]*(?:ref|cite)[a-zA-Z]*|[hv]space|[hv]?phantom|setlength\s*\{[^{}]*\})\*?\s*(?:\[[^\]]*\]\s*)*(?:\([^)]*\)\s*)?\{[^{}]*\})/g
+const SILENT = /\\(?:multicolumn\s*\{[^{}]*\}\s*\{(?:[^{}]|\{[^{}]*\})*\}|multirow\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}\s*(?:\[[^\]]*\])?|Set[A-Z]\w*\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}|specialrule(?:\s*\{[^{}]*\}){3}|(?:[ch]midrule|cline|hhline|(?:row|cell|column|text)?color|colorbox|label|[a-zA-Z]*(?:ref|cite)[a-zA-Z]*|[hv]space|[hv]?phantom|setlength\s*\{[^{}]*\})\*?\s*(?:\[[^\]]*\]\s*)*(?:\([^)]*\)\s*)?\{[^{}]*\})/g
 
 /** 一格里印出来的字，公式照原样。 */
 const printed = (cell: string) =>

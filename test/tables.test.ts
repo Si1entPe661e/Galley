@@ -110,6 +110,12 @@ test('几篇论文各有一个同名的排表命令，也各用各的标题', ()
   assert.equal(at('tables/36_funds_2026.tex', table(2)), 'Report 36: Funds')
 })
 
+test('列底色和色框只留格里的字，换颜色不算改字', () => {
+  const row = String.raw`\columncolor[gray]{.5}West & \colorbox{light_blue}{12}`
+  assert.deepEqual(cellsIn(row), ['West', '12'])
+  assert.deepEqual(editedCells(row, row.replace('.5', '.3').replace('light_blue', 'red')), [])
+})
+
 test('表格只列改了的几格，不带排版命令；印出来一样的不算', () => {
   const tblr = (head: string, more = '') => `\\begin{tblr}[         %% outer open\n]                     %% outer close\n{                     %% inner open\ncolspec={Q[]Q[]},${more}\nhline{2}={1-2}{solid, black, 0.05em},\n}                     %% inner close\n${head} \\\\\n2008 & 14 \\\\\n\\end{tblr}`
   assert.deepEqual(cellsIn(tblr('Cohort & {Mean \\\\ spread}')), ['Cohort', 'Mean spread', '2008', '14'])
