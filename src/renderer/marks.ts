@@ -2,6 +2,7 @@ import { fragment } from '../shared/context'
 import { type DiffPart, FOOTNOTE, diff, footed, lcs, normalize, pieces, plainTex, settle, uncommented, words } from '../shared/text'
 import { heading } from '../shared/looks'
 import type { Change } from '../shared/types'
+import { footOf } from './bands'
 import { ahead, hand, render } from './components/TexText'
 import { pictured } from './figure'
 import { written } from './formula'
@@ -459,6 +460,17 @@ export async function flanked(file: PdfFile, page: number, last: Region['lines']
   return false
 }
 
+/** 绕图排的几行齐到同一处，末行右边仍有图注：沿用这几行的宽度，在两边都排完的地方让空。 */
+export async function wrappedEnd(file: PdfFile, region: Region, right: number) {
+  const { page, lines } = region
+  const last = lines.at(-1)!
+  const edge = Math.max(...lines.map((l) => l.x1))
+  if (lines.length < 2 || edge > right - 0.06 || lines.some((l) => edge - l.x1 > 0.006)) return null
+  if ((await inked(file, page, { ...last, x0: edge + 0.02, x1: right })) === null) return null
+  const cut = await footOf(file, region)
+  return cut && { edge, cut }
+}
+
 /** 在后面让出几行，照原来的大小排；不在成段的文字里（例如表格的一格）时为空。 */
 async function open(parts: DiffPart[], raw: boolean, regions: Region[], file: PdfFile, { face, look }: { face: string; look: string }, hang = false): Promise<Mark['opened'] | null> {
   const region = regions.at(-1)!
@@ -479,7 +491,8 @@ async function open(parts: DiffPart[], raw: boolean, regions: Region[], file: Pd
   // 比一栏窄的一段（如摘要），几行都齐到同一处、右边又一直空着：到那里为止
   const edge = Math.max(...part.lines.map((l) => l.x1))
   const narrow = part.lines.filter((l) => l.x1 > edge - 0.006).length > 1 && (await inked(file, region.page, { x0: edge + 0.005, x1: part.right, y0: part.lines[0].y0, y1: part.lines.at(-1)!.y1 })) === null
-  const x1 = centre ? (base.left + base.width) / pw : Math.max(narrow ? edge : part.right, last.x1)
+  const wrapped = centre || narrow || row.x1 > last.x1 + 1.2 / pw ? null : await wrappedEnd(file, region, part.right)
+  const x1 = centre ? (base.left + base.width) / pw : wrapped?.edge ?? Math.max(narrow ? edge : part.right, last.x1)
   // 绕着图表排的，下面几行窄一截；句子的第一行本来就可能从半行起
   const beside = (l: Region['lines'][number]) => !centre && (l.x1 < x1 - 0.06 || (l !== first && l.x0 > x0 + 0.06))
   const from = part.lines.findIndex((l) => l.y0 > first.y0 - 0.002)
@@ -498,7 +511,7 @@ async function open(parts: DiffPart[], raw: boolean, regions: Region[], file: Pd
   try {
     for (let extra = 1; extra < 60; extra += extra < 12 ? 1 : 4) {
       const blocks = flowInto([...before, { ...wide, extra, height: pitch * (region.lines.length + extra) }], list.full, face, own, 1, false, false)
-      if (blocks) return { blocks, room: { region, need: extra * pitch, turn, column: part.column } }
+      if (blocks) return { blocks, room: { region, need: extra * pitch, turn, column: part.column, ...wrapped?.cut } }
     }
     return null
   } finally {

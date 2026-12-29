@@ -8,7 +8,7 @@ Object.assign(globalThis, { Worker: class {}, document: new Proxy(page, { get: (
 const { INK, TextIndex } = await import('../src/renderer/pdf')
 const { bandOf, footOf, severed } = await import('../src/renderer/bands')
 const { outerOf } = await import('../src/renderer/laid')
-const { flanked } = await import('../src/renderer/marks')
+const { flanked, wrappedEnd } = await import('../src/renderer/marks')
 
 const [W, H] = [600, 800]
 type Row = [text: string, x: number, base: number]
@@ -134,6 +134,15 @@ test('一行的旁边立着表和图注，往下还没有完：不从这一行�
   const beside = printed({ rows: [...text(4), ['Table 1. Prices in each town,', 60, 154], ['in thousands of dollars.', 60, 166]], boxes: [[60, 90, 200, 50]] })
   const at = async (k: number) => flanked(beside, 1, line(k), [310 / W, 0.87], 0)
   assert.deepEqual([await at(1), await at(2), await at(3)], [true, true, false])
+})
+
+test('图注和左边窄排的两行一起结束：下面能让地方，仍照原宽排；图没完就不切', async () => {
+  const rows: Row[] = [['These are the final', 170, 130], ['two lines beside the figure.', 60, 142]]
+  const region = { page: 1, lines: rows.map(([, x, y]) => ({ x0: x / W, x1: 270 / W, y0: (y - 8) / H, y1: (y + 2) / H })) }
+  const beside = (h: number) => wrappedEnd(printed({ rows, boxes: [[290, 100, 240, h]] }), region, 0.9)
+  assert.deepEqual(await beside(42), { edge: 270 / W, cut: { column: 0, foot: 144 / H } })
+  assert.equal(await beside(90), null)
+  assert.equal(await wrappedEnd(printed({ rows }), region, 0.9), null)
 })
 
 test('紧挨着的横线没有字可对，也跟着换：不漏掉，不印两遍；不相干的脚注线不带进来', async () => {

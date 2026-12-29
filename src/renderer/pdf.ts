@@ -929,12 +929,12 @@ export function fontsOn(file: PdfFile, n: number): Promise<Map<string, string>> 
 }
 
 const fonts = new Map<string, Promise<unknown>>()
-/** 字体没到就量，量出来的比画出来的短：粗体、斜体和公式用的都先备好。 */
+/** 字体没到就量，量出来的比画出来的短：粗斜体、公式、网址用的都先备好。 */
 export function ready(face: string): Promise<unknown> {
   let p = fonts.get(face)
   if (!p) {
     const own = ['', 'italic ', 'bold ', 'italic bold '].map((s) => document.fonts.load(`${s}16px ${face}`))
-    fonts.set(face, (p = Promise.allSettled([...own, ...[...document.fonts].filter((f) => /KaTeX/.test(f.family)).map((f) => f.load())])))
+    fonts.set(face, (p = Promise.allSettled([...own, ...[...document.fonts].filter((f) => /KaTeX|Galley Mono/.test(f.family)).map((f) => f.load())])))
   }
   return p
 }

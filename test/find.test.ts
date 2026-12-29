@@ -8,7 +8,7 @@ const shellWindow: any = { api: {} }
 const page: any = { fonts: Object.assign([], { load: async () => [] }) }
 Object.assign(globalThis, { Worker: class {}, document: new Proxy(page, { get: (t, k) => t[k] ?? shell }), window: new Proxy(shellWindow, { get: (t, k) => t[k] ?? shell }) })
 const { words } = await import('../src/shared/text')
-const { INK, TextIndex, enclose, legible, lined, outline, snap, typeOf } = await import('../src/renderer/pdf')
+const { INK, TextIndex, enclose, legible, lined, outline, ready, snap, typeOf } = await import('../src/renderer/pdf')
 const { around } = await import('../src/renderer/printed')
 const { pdfjsLib } = await import('../src/renderer/pdfjs')
 const { tidy } = await import('../src/renderer/told')
@@ -195,6 +195,26 @@ test('只写了一个网址的脚注，照网址找', () => {
     ['https://www.example.org/r/cursor/comments/when_to_start/', 72, 704]
   ])
   assert.deepEqual(found(it, '\\footnote{\\url{https://www.example.org/r/cursor/comments/when_to_start/}}').map((l) => [l[0], l[2]]), [[72, 696]])
+})
+
+test('一条网址脚注排成两行，只框到自己的末尾', () => {
+  const url = 'https://example.org/data/seasonal-records'
+  const first = `3${url}. For the`
+  const it = index([[first, 72, 688], ['full list see the supplement.', 60, 700], ['4https://example.org/data/annual-records', 72, 712]])
+  assert.deepEqual(found(it, `\\footnote{\\url{${url}}. For the full list see the supplement.}`), [[77, 72 + first.length * 5, 680], [60, 205, 692]])
+})
+
+test('量网址的宽度之前要等到等宽字体载入，否则末尾几个字会挤到下一条脚注上', async () => {
+  const loaded = Promise.withResolvers<void>()
+  page.fonts.push({ family: 'Galley Mono', load: () => loaded.promise })
+  try {
+    const done = ready('Footnote').then(() => true)
+    assert.equal(await Promise.race([done, new Promise((r) => setImmediate(() => r(false)))]), false)
+    loaded.resolve()
+    assert.ok(await done)
+  } finally {
+    page.fonts.pop()
+  }
 })
 
 test('页脚里碰巧有同样的一个词，跨页的半句照样找得到', () => {
