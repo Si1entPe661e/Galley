@@ -426,16 +426,17 @@ export class Docs extends EventEmitter {
     // 内容到了，记录还没有同步过来：这时另写一份，会和之后到的打架
     if (!old && !fresh && (await store.headless(pdfPath))) throw new Broken(basename(pdfPath, '.pdf'))
     const doc = old ?? (await this.create(store, root, pdfPath))
+    const copy = doc.root !== root && (await store.isCopy(doc, this.places))
     const e = await this.ready(store, doc, root)
     // 这次运行里改了名的，只换了大小写的也是，原来的那个不再用；复制出来的另一份项目，编号也一样
     const same = this.entries.get(doc.id)
     if (same?.doc.root === root && !same.doc.versions.some(working) && (!existsSync(join(root, same.doc.pdfPath)) || (await twin(root, [same.doc.pdfPath], pdfPath)))) this.entries.delete(doc.id)
     const other = this.entries.get(doc.id)
-    if (other) doc.id = uid() + uid()
+    if (copy || other) doc.id = uid() + uid()
     this.entries.set(doc.id, e)
     store.took(pdfPath)
     // 新的编号当时就记下，以后单独打开时才不会又认成原来那一篇
-    if (other && existsSync(join(other.doc.root, other.doc.pdfPath))) await this.save(e)
+    if (copy || (other && existsSync(join(other.doc.root, other.doc.pdfPath)))) await this.save(e)
     await this.sweep(doc.id)
     await this.sweepUp(doc, store).catch(() => {})
     return this.reopen(await this.gather(e, [...strays, ...(await store.former(root, doc))]), true)

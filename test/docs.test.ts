@@ -547,3 +547,23 @@ test('回答前连按两次停止，只收回一次', async () => {
   assert.equal(doc.versions.length, 1)
   await docs.flush()
 })
+
+test('先打开副本，未提交的整体要求仍归原来的项目', async () => {
+  const p = paper()
+  const a = p.mac('ann', 'Ann')
+  const { id } = await a.open()
+  await a.docs.flush()
+  const twin = join(p.base, 'twin')
+  cpSync(p.root, twin, { recursive: true })
+  const b = p.mac('ann', 'Ann')
+  b.settings.overall = { [id]: 'Shorten it' }
+  const other = (await b.docs.open(twin, 'main.pdf')).id
+  const original = (await b.open()).id
+  await b.docs.flush()
+  assert.equal(b.settings.overall[other], undefined)
+  assert.equal(b.settings.overall[original], 'Shorten it')
+  const c = p.mac('ann', 'Ann')
+  assert.equal((await c.open()).id, id)
+  assert.equal((await c.docs.open(twin, 'main.pdf')).id, other)
+  await c.docs.flush()
+})

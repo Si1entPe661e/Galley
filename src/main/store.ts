@@ -402,6 +402,17 @@ export class Store {
     return Store.spots(root, places).some((dir) => existsSync(join(dir, name)))
   }
 
+  /** 原来的项目还在，另有一份同编号的记录，才算副本。改名、替身仍用原编号。 */
+  async isCopy({ root, pdfPath, id }: Doc, places: Places): Promise<boolean> {
+    if (!root || typeof root !== 'string' || !existsSync(join(root, pdfPath))) return false
+    const dir = Store.find(root, places)
+    if (!dir || dir === this.dir) return false
+    const [here, there] = await Promise.all([this.dir, dir].map((d) => stat(d).catch(() => null)))
+    if (!here || !there || (here.dev === there.dev && here.ino === there.ino)) return false
+    const original = await new Store(dir, []).load(pdfPath).catch(() => null)
+    return original?.id === id
+  }
+
   /** 选好存放的地方，把留在别处的搬过来。默认是文件夹内的 .galley，不可写时放到应用数据目录。搬不过来的留在原处，下次再搬；using 是正在使用的几处，先搬。strict 时它们搬不动就都不搬。 */
   private static async place(root: string, places: Places, using: string[], strict = false): Promise<{ dir: string; apart: number; moved: string[]; left: Left[] }> {
     const { userData, store, homes, left: behind, me } = places
