@@ -389,8 +389,10 @@ function textOf(s: string, panel: boolean): string {
         return blank(text) ? '' : `{${text}}`
       }).filter(Boolean).join(' ')
       i = list.at(-1)?.[1] ?? i
-      const after = GAP.test(name) || !list.length ? at(AFTER, s, i)?.[0] : ''
-      if (after && (GAP.test(name) || after.includes('='))) i += after.length
+      // \thinspace 等本身就是间距；\hspace 的长度已在括号里。
+      const length = GAP.test(name) && !name.endsWith('space')
+      const after = length || !list.length ? at(AFTER, s, i)?.[0] : ''
+      if (after && (length || after.includes('='))) i += after.length
       out += (said && out.endsWith('}') ? ' ' : '') + said || (GAP.test(name) || /graphics|rule|line|box$/.test(name) ? ' \0 ' : '\0')
     }
   }

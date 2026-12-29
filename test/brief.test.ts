@@ -156,6 +156,14 @@ test('括号里的长度是要印的字时，照样写出来', () => {
   use({})
 })
 
+test('固定间距后面的长度是正文，只有取长度的命令才吃掉数字', () => {
+  for (const gap of [tex`\thinspace`, tex`\enspace`, tex`\space`, tex`\hskip 1em`, tex`\hspace{1em}`]) {
+    const s = `Size${gap} 3 mm.`
+    assert.equal(excerpt(s), 'Size 3 mm.', gap)
+    assert.equal(inWords(s), 'Size 3 mm.', gap)
+  }
+})
+
 test('去掉命令以后不多出空格，也不少', () => {
   assert.equal(excerpt(tex`\textbf{Left}: \textbf{A}ctive \emph{Co}de (\textit{e.g.}, \textsc{One}).`), 'Left: Active Code (e.g., One).')
   assert.equal(excerpt(tex`(\icon~Code, \textsc{Full} \icon{}, and \textbf{two\label{a}}) \section{Data}We stop\footnote{Not yet.}, or go.\thanks{MIT}`), '(Code, Full, and two) Data We stop Not yet., or go. MIT')
