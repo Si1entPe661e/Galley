@@ -323,10 +323,17 @@ test('对照：分开时去一处修改，再锁定还是一样高；缩放、�
 
     // 找到过的位置大家共用一份，放不下时丢掉最早的；丢了也照样去得到
     await page.evaluate(() => {
-      const { set } = Map.prototype
+      const { get, set } = Map.prototype
+      const seen = (map, k, v) => { if (/^[0-9a-f]{64} /.test(k) && Array.isArray(v)) window.found = map }
       Map.prototype.set = function (k, v) {
-        if (/^[0-9a-f]{64} /.test(k) && Array.isArray(v)) window.found = this
+        seen(this, k, v)
         return set.call(this, k, v)
+      }
+      // 电脑空闲时早就全找好了，不会再存，只会来取
+      Map.prototype.get = function (k) {
+        const v = get.call(this, k)
+        seen(this, k, v)
+        return v
       }
     })
     await flip()
