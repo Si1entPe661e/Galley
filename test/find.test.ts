@@ -894,6 +894,14 @@ test('公式里的集合名认不出时，按关系符找到整条公式', () =>
   assert.deepEqual(between(it, math + ' ' + after, math), [[1, 150, 230, 102]])
 })
 
+test('改动只含一个词的一部分，按字截取两头', () => {
+  const source = 'The central heating system in this house needs repairs before winter.'
+  const it = index([[source, 60, 100]])
+  assert.deepEqual(between(it, source, 'ing system'), [[1, 140, 190, 92]])
+  assert.deepEqual(between(it, source, 'ing'), [[1, 140, 155, 92]])
+  assert.deepEqual(between(it, source, 'heat'), [[1, 120, 140, 92]])
+})
+
 test('自动印的编号不归这一段：条目、脚注、定理、公式', () => {
   const it = index([
     ['Some text is here for a start.', 60, 100],

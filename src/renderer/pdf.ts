@@ -669,7 +669,12 @@ export class TextIndex {
     }
     const at = known.map(([i, j]) => ({ s0: words[i].from, s1: words[i].to, g0: index(this.page[j + low], this.from[j + low]), g1: index(this.page[j + low], this.to[j + low]) }))
     for (const [k, w] of at.entries()) {
-      if (w.s0 >= a && w.s0 < b) mine.fill(1, w.g0, w.g1), got.fill(1, w.s0, w.s1)
+      // 词对上了，改动也可能只占词里的一截。
+      if (w.s0 < b && w.s1 > a && w.s1 - w.s0 === w.g1 - w.g0) {
+        const [lo, hi] = [Math.max(w.s0, a), Math.min(w.s1, b)]
+        mine.fill(1, w.g0 + lo - w.s0, w.g0 + hi - w.s0)
+        got.fill(1, lo, hi)
+      } else if (w.s0 >= a && w.s0 < b) mine.fill(1, w.g0, w.g1), got.fill(1, w.s0, w.s1)
       const next = at[k + 1]
       if (next && (!exact || (w.s0 >= a && next.s0 < b))) settle(w.s1, next.s0, w.g1, next.g0, w.g1 - 1, next.g0)
     }
