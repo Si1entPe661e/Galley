@@ -985,8 +985,10 @@ export class Docs extends EventEmitter {
       if (all(doc).some((v) => p in v.sources)) continue
       const text = await readTex(join(doc.root, p)).catch(() => null)
       if (text === null) continue
-      // 记录里提到过的不算见到，要照文件夹里的排出来才算
-      if (!all(doc).some((v) => v.changes.some((c) => c.file === p))) met.add(p)
+      // 记录里提到过的不算见到，换一种写法也一样，要照文件夹里的排出来才算
+      const at = await landing(join(doc.root, p))
+      const told = new Set(all(doc).flatMap((v) => [...Object.keys(v.sources), ...v.changes.map((c) => c.file)]))
+      if (!(await Promise.all([...told].map((q) => landing(join(doc.root, q))))).includes(at)) met.add(p)
       const sha = await store.put(text)
       for (const v of all(doc)) if (!(p in v.sources) && Object.keys(v.sources).length) v.sources[p] = sha
     }

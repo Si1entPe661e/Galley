@@ -584,6 +584,20 @@ test('只有记录里写着的文件夹之外的文件：更新源文件、另�
   assert.deepEqual(there(), { 'x.tex': 'Kept.\n' })
 })
 
+test('文件夹之外的文件，记录里换一种写法：编译时读到了，也不算论文在读', { timeout: 60000 }, async () => {
+  for (const odd of ['../shared/X.tex', '../shared/../shared/x.tex']) {
+    const { docs, doc, claim, there } = await beside('')
+    const id = await claim({ 'main.tex': MINE, [odd]: 'Overwritten.\n' })
+    doc.inputs = ['main.tex']
+    const inner = docs as unknown as { entry(id: string): unknown; learn(e: unknown, r: unknown): Promise<void> }
+    await inner.learn(inner.entry(doc.id), { pdf: Buffer.from(''), inputs: ['main.tex', '../shared/x.tex'], errors: [] })
+    Object.assign(docs, { typeset: async () => ({ pdf: null, inputs: ['main.tex'], errors: [] }) })
+    await assert.rejects(docs.writeBack(doc.id, id), { message: `Couldn’t read “${odd}”` })
+    assert.deepEqual(there(), { 'x.tex': 'Kept.\n' })
+    await docs.flush()
+  }
+})
+
 test('论文真的在读的文件夹之外的文件：照样更新，另存时在它旁边添一份', async () => {
   for (const [name, body] of [['../shared/x.tex', '\\input{../shared/x}'], ['link/x.tex', '\\input{link/x}'], ['link/x.tex', '\\import{link/}{x}']]) {
     const { p, docs, doc, claim, main, there } = await beside(body, ['main.tex', name])
