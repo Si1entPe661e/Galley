@@ -4,11 +4,14 @@
 
 - After marks only the words that changed and leaves the rest of the paragraph as it was printed. New text that doesn't fit in its old place is shown the way the new PDF has it. Before, it could be shrunk, cut off or printed over the lines around it
 - A changed formula, table or figure has the size and place it has in the new PDF, and a picture that grows no longer covers the one below it. When something can't be placed cleanly on the old page, After shows the new PDF
-- The frame around a change starts and ends with the changed words, and deleted words are crossed out where they were deleted. It works when the same words appear elsewhere on the page, when a figure or a page break cuts the sentence in two, and in footnotes, captions and author lists
-- A new setting for a figure or table, such as its width, columns or image file, shows on that figure or table and no longer on unrelated text. Tables printed by a paper's own command are recognized too
+- The frame around a change starts and ends with the changed words, and deleted words are crossed out where they were deleted. It works when the same words appear elsewhere on the page, when a figure or a page break cuts the sentence in two, and in captions and author lists
+- A changed footnote is marked at the bottom of the page, where it is printed. When one is added or removed, the numbers after it follow
+- A new author or affiliation shows in After, and is marked where the title page prints it
+- An edit that changes only the source and prints the same, such as another citation command, leaves the page as it is and no longer crosses out words to write them again
+- A new setting for a figure or table, such as its width, columns or image file, shows on that figure or table and no longer on unrelated text. Tables printed by a paper's own command are recognized too, and the frame no longer takes in the heading or text next to it
 - Changes on landscape pages, in sideways tables and in turned labels are framed where they are printed. You can select their text, and a comment on them leads Codex to the right lines
 - Taking out only a table's note crosses out the note and leaves the table as it is
-- The list of changes shows what changed: formulas are drawn instead of printed as source, tables and figures have their right number, a changed picture shows its file name, and a long passage starts just before the difference
+- The list of changes shows what changed: formulas are drawn instead of printed as source, tables and figures have their right number, a changed picture shows its file name, a long passage starts just before the difference, and a long web address wraps
 - References and citations read the way the PDF prints them, also with a paper's own commands and in languages other than English
 - A comment dragged across pages quotes only the text you dragged over. Page numbers, running heads, footnotes and the figures in between stay out, and Copy gives the same text
 - Galley keeps the line you're reading when you submit, open another version or switch between Before, After and Side by Side. As long as you don't scroll, going back takes you to where you were
