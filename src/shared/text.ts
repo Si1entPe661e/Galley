@@ -57,10 +57,14 @@ const literal = (head: string) => {
 }
 /** 第 at 个字符所在的那一行，到它为止。 */
 export const lineTo = (source: string, at: number) => source.slice(source.lastIndexOf('\n', at - 1) + 1, at)
-/** source 到第 at 个字符为止，后面接着写 more：最后一行从第几个字符起是注释，没有时为 -1。 */
-export function remarkIn(source: string, at: number, more = ''): number {
+/** 把 [at, end) 换成 more，写到这里的最后一行从第几个字符起是注释，没有时为 -1。 */
+export function remarkIn(source: string, at: number, more = '', end = at): number {
   const line = (lineTo(source, at) + more).split('\n').at(-1)!
-  for (const m of line.matchAll(COMMENT)) if (!m[1]) return literal(source.slice(0, at) + more) ? -1 : m.index + m[3].length
+  if (!line.includes('%')) return -1
+  // 行内代码的结束符可能在后面；后面的 % 不算。
+  const next = source.indexOf('\n', end)
+  const whole = line + source.slice(end, next < 0 ? undefined : next)
+  for (const m of whole.matchAll(COMMENT)) if (!m[1] && m.index + m[3].length < line.length) return literal(source.slice(0, at) + more) ? -1 : m.index + m[3].length
   return -1
 }
 /** 图的替代文字，不印出来。 */

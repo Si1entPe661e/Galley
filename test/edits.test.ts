@@ -88,6 +88,19 @@ test('代码里的 % 是印出来的字，不是注释', () => {
   assert.equal(done('\\lstinline|a| is 5. % of all\nNext.', [['is 5.', 'is 6.']]), '\\lstinline|a| is 6. % of all\nNext.')
 })
 
+test('只改行内代码的一部分：% 后面的字也能定位，不补换行或注释', () => {
+  for (const code of ['\\verb|num|', '\\lstinline[language=C]{num}', '\\mintinline{c}{num}', '\\url{num}']) {
+    const before = 'Use ' + code + ' here. % later'
+    const after = before.replace('num', 'num % 2')
+    assert.equal(done(before, [['num', 'num % 2']]), after)
+    assert.equal(done(after, [['num % 2', 'num']]), before)
+  }
+  const text = 'Use \\verb|n%code| and code.'
+  assert.equal(locate(text, 'code', 12)?.offset, 12)
+  assert.equal(locate(text, 'code'), null)
+  assert.equal(locate('Use % code\nand code.', 'code', 6)?.offset, 15)
+})
+
 test('要另起一段就另起一段；本来就空着一行的不多加，没说的不加', () => {
   assert.equal(done('One. Two. Three.', [['Two.', '\n\nTwo.']]), 'One. \n\nTwo. Three.')
   assert.equal(done('One.\nTwo.\nThree.', [['Two.', '\n\nSecond.']]), 'One.\n\nSecond.\nThree.')

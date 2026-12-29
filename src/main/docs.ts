@@ -2584,7 +2584,7 @@ function clean(list: string[], { offset, original }: Pick<Change, 'offset' | 'or
   const [front, back] = [behind(source.slice(0, offset)) + ahead(original), ahead(rest)]
   const shared = /^[^\S\n]*\S/.test(rest)
   /** 写到这里，最后一行从哪里起是注释。 */
-  const remark = (s: string) => remarkIn(source, offset, s)
+  const remark = (s: string) => remarkIn(source, offset, s, offset + original.length)
   const was = remark(original.trimEnd())
   const added = (gap: string) => (gap.includes('\n') ? '\n' : '\n\n')
   for (const raw of list) {
