@@ -7,7 +7,7 @@ import { beside, interrupted, locale, many, series, shown, tr, unnamed } from '.
 import { tableSpans } from '../shared/tables'
 import { type Annotation, type Built, type Change, type Compared, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Numbers, type Progress, type Rect, type Reply, type Settings, type Span, type Titled, type Trashed, type Version } from '../shared/types'
 import { flattened } from '../shared/layers'
-import { common, compareSources, hunks, lineage, squash, tips } from '../shared/merge'
+import { common, compareSources, hunks, lineage, mergeKey, squash, tips } from '../shared/merge'
 import { textRects } from '../shared/sticky'
 import { folded, keyOf, lineOf, rounds } from '../shared/tree'
 import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
@@ -1915,10 +1915,17 @@ export class Docs extends EventEmitter {
       const base = root[file] ?? text
       for (const s of compareSources(base, [text, ...rest.map((t) => t[file] ?? base)], /\.(tex|ltx|txt)$/i.test(file))) {
         const options: { text: string; from: string[] }[] = []
+        const original = mergeKey(s.original)
+        let spacing: Record<string, string> | undefined
         s.texts.forEach((t, i) => {
-          const same = options.find((o) => squash(o.text) === squash(t))
-          if (same) same.from.push(ids[i + 1])
-          else if (squash(t) !== squash(s.original)) options.push({ text: t, from: [ids[i + 1]] })
+          const id = ids[i + 1]
+          const key = mergeKey(t)
+          const same = options.find((o) => mergeKey(o.text) === key)
+          if (!same && key !== original) options.push({ text: t, from: [id] })
+          else {
+            same?.from.push(id)
+            if (merging && t !== (same?.text ?? s.original)) (spacing ??= {})[id] = t
+          }
         })
         const texts = new Map(ids.map((id, i): [string, string] => [id, i ? s.texts[i - 1] : s.original]))
         const causes = this.causes(versions, texts, shared, file, s.base)
@@ -1939,7 +1946,7 @@ export class Docs extends EventEmitter {
           from: options.map((o) => o.from),
           note: beside([...new Set(notes)]) || undefined,
           authors: [...new Set(causes.map(({ c }) => c.author))],
-          ...(merging ? { conflict: { base: s.base } } : { by: ids.filter((id) => squash(texts.get(id)!) !== squash(s.base)) })
+          ...(merging ? { conflict: { base: s.base, spacing } } : { by: ids.filter((id) => mergeKey(texts.get(id)!) !== mergeKey(s.base)) })
         })
       }
     }
@@ -1949,14 +1956,15 @@ export class Docs extends EventEmitter {
   /** 这处差异是由哪些版本里的哪几处修改来的。 */
   private causes(versions: Version[], texts: Map<string, string>, shared: Set<string>, file: string, base: string): { v: Version; c: Change }[] {
     const out: { v: Version; c: Change }[] = []
+    const source = mergeKey(base)
     for (const [id, text] of texts) {
-      const here = squash(text)
+      const here = mergeKey(text)
       for (const v of versions) {
         if (shared.has(v.id) || !lineage(versions, id).has(v.id)) continue
         for (const c of v.changes) {
           if (c.file !== file || c.chosen < 0) continue
-          const [was, now] = [squash(c.original), squash(c.candidates[c.chosen])]
-          const mine = now ? !!here && (here.includes(now) || now.includes(here)) && here !== squash(base) : squash(base).includes(was) && !here.includes(was)
+          const [was, now] = [mergeKey(c.original), mergeKey(c.candidates[c.chosen])]
+          const mine = now ? !!here && (here.includes(now) || now.includes(here)) && here !== source : source.includes(was) && !here.includes(was)
           if (mine) out.push({ v, c })
         }
       }
@@ -2666,17 +2674,25 @@ export function arrange(reply: MergeReply, texts: Record<string, string>, list: 
     }
     if (picked.has(c.id)) continue
     const who = ids[ids.findIndex((_, i) => letter(i) === p.use.trim())]
-    if (who) c.chosen = c.from!.findIndex((f) => f.includes(who))
-    else if (p.use === 'new') {
+    if (who) {
+      c.chosen = c.from!.findIndex((f) => f.includes(who))
+      const exact = c.conflict?.spacing?.[who]
+      if (exact !== undefined) {
+        if (c.chosen < 0) c.chosen = c.from!.push([who]) - 1
+        c.candidates[c.chosen] = exact
+      }
+    } else if (p.use === 'new') {
       const by = foreign(texts, c.file)
       const said = restoreEscapes(p.text, c.original)
-      const [text] = clean([by ? fit(said) : said], c, [], texts[c.file] ?? '')
+      // 照抄已有方案时，连两头的分段也照它的，不按原文补回去。
+      const known = (s: string) => c.candidates.findIndex((x) => mergeKey(x) === mergeKey(s))
+      const text = c.candidates[known(said)] ?? clean([by ? fit(said) : said], c, [], texts[c.file] ?? '')[0]
       const odd = by && strays(text ?? '')
       if (odd) {
         problems.push(`difference ${p.difference}: ${c.file} is not saved as UTF-8 and can't hold ${odd}. Write these with TeX commands.`)
         continue
       }
-      c.chosen = text === undefined ? -1 : c.candidates.findIndex((x) => squash(x) === squash(text))
+      c.chosen = text === undefined ? -1 : known(text)
       if (text !== undefined && c.chosen < 0) {
         c.candidates.unshift(text)
         c.from!.unshift([])

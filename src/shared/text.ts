@@ -46,11 +46,14 @@ export const FOOTNOTE = /\\footnote(?:text)?\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]|\{(?
 export const MATH = /(?<!\\)\$\$[^]*?\$\$|(?<!\\)\$(?:\\.|[^$\\])*\$|\\\((?:[^\\]|\\[^)])*\\\)|\\\[(?:[^\\]|\\[^\]])*\\\]|\\begin\{((?:equation|align|gather|multline|eqnarray|displaymath|math|flalign|alignat)\*?)\}[^]*?\\end\{\1\}/g
 /** 网址，里面的符号照原样印。 */
 export const ADDRESS = /\\(?:url|nolinkurl|path|href)\*?\s*\{[^{}]*\}/g
-const COMMENT = /(\\(?:url|nolinkurl|path|href)\*?\s*\{[^{}]*\}|\\(?:verb\*?|lstinline(?:\[[^\]]*\])?|mintinline(?:\[[^\]]*\])?\{[^{}]*\})(?:([^\w\s*{])[^\n]*?\2|\{(?:[^{}\n]|\{[^{}\n]*\})*\}))|(?<!\\)((?:\\\\)*)%[^\n]*(\n[ \t]*(?:\n\s*)?)?/g
+/** 逐字印出的行内命令。 */
+export const INLINE = /(\\(?:url|nolinkurl|path|href)\*?\s*\{[^{}]*\}|\\(?:verb\*?|lstinline(?:\[[^\]]*\])?|mintinline(?:\[[^\]]*\])?\{[^{}]*\})(?:(?<delimiter>[^\w\s*{])[^\n]*?\k<delimiter>|\{(?:[^{}\n]|\{[^{}\n]*\})*\}))/y
+const COMMENT = new RegExp(INLINE.source + String.raw`|(?<!\\)((?:\\\\)*)%[^\n]*(\n[ \t]*(?:\n\s*)?)?`, 'g')
 /** 去掉注释：连同行末的换行；后面空着一行的，仍旧另起一段。 */
 export const uncommented = (s: string) => s.replace(COMMENT, (_, kept: string | undefined, __, before = '', after = '') => kept ?? before + (/\n[^]*\n/.test(after) ? '\n\n' : ''))
 /** 照原样印的环境，如代码：里面的 % 也印出来。 */
 const LITERAL = /\\begin\{((?:[a-zA-Z]*[vV]erbatim|lstlisting|minted|alltt)\*?)\}/g
+export const VERBATIM = new RegExp(LITERAL.source + String.raw`[^]*?\\end\{\1\}`, 'y')
 const literal = (head: string) => {
   const last = [...head.matchAll(LITERAL)].at(-1)
   return !!last && !head.includes(`\\end{${last[1]}}`, last.index)

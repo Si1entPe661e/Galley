@@ -1,4 +1,4 @@
-import { squash } from '../shared/merge'
+import { mergeKey } from '../shared/merge'
 import { drawsIn, groupAsks, groupName } from '../shared/notes'
 import { HERE, around } from '../shared/sticky'
 import type { Annotation, Change, Group, Passaged } from '../shared/types'
@@ -270,7 +270,7 @@ export function mergePrompt(sources: Record<string, string>, versions: { id: str
       const seen: [string, string][] = c.conflict?.base ? [['common source', c.conflict.base]] : []
       const texts = versions.map((v, k) => {
         const text = show(c, v.id)
-        const same = seen.find(([, t]) => squash(t) === squash(text))
+        const same = seen.find(([, t]) => mergeKey(t) === mergeKey(text))
         if (same) return `<version id="${letter(k)}">same as ${same[0]}</version>`
         seen.push([letter(k), text])
         return tag(`version id="${letter(k)}"`, text)

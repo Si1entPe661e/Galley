@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { arrange } from '../src/main/docs'
 import { mergePrompt } from '../src/main/prompt'
-import { compareSources, squash, units } from '../src/shared/merge'
+import { compareSources, units } from '../src/shared/merge'
 import type { Change } from '../src/shared/types'
 import { applyEdits } from '../src/shared/text'
+import { fake, paper, until } from './paper'
 
 const keys = (s: string) => units(s).map((u) => u.key)
 const edit = (s: string, ...pairs: [string, string][]) =>
@@ -93,7 +94,87 @@ test('比较：主文件即共同来源，逐句对应', () => {
     ['Many people live near airports, e.g. in Dallas.', 'So many people live near airports, e.g. in Dallas.'],
     ['Households move away.', '']
   ])
-  assert.equal(squash(apply(O, spots, (s) => s.texts[0])), squash(B))
+  assert.equal(apply(O, spots, (s) => s.texts[0]), B)
+})
+
+test('分段和合段连同接缝处的空白一起换；正文多空几格不算', () => {
+  for (const head of ['First sentence.', '\\section{Start}', '文首。']) {
+    for (const gap of [' ', '\n', '\r\n  ']) {
+      const one = head + gap + 'Next sentence.'
+      const two = head + (gap.includes('\r') ? '\r\n\r\n  ' : '\n\n  ') + 'Next sentence.'
+      for (const [a, b] of [[one, two], [two, one]]) {
+        const spots = compareSources(a, [a, b])
+        assert.equal(spots.length, 1)
+        assert.equal(apply(a, spots, (s) => s.texts[0]), b)
+      }
+    }
+  }
+  assert.deepEqual(compareSources(O, [O, O.replace('people live', 'people  \n  live')]), [])
+})
+
+test('改写时一起换行的相邻句子、删掉一句后的空白，随选中的版本走', () => {
+  for (const [a, b] of [
+    ['One. Two. Three.', 'One changed.\nTwo.\nThree.'],
+    ['One. Two. Three.', 'One. Three.'],
+    ['One. Two. Three.', 'One.  Two.\nThree changed.']
+  ]) {
+    const spots = compareSources(a, [a, b])
+    assert.equal(spots.length, 1)
+    assert.equal(apply(a, spots, (s) => s.texts[0]), b)
+  }
+})
+
+test('代码里的空白照原样比较，命令里的标点不分句', () => {
+  for (const code of ['\\verb|x.  Yield|', '\\lstinline{a  b}', '\\mintinline{c}{a  b}', '\\begin{Verbatim}\n  emit()\n\\end{Verbatim}', '\\begin{lstlisting}\n  foo\n\\end{lstlisting}']) {
+    const next = code.replace('  ', ' ')
+    const spots = compareSources(code, [code, next])
+    assert.equal(spots.length, 1, code)
+    assert.equal(apply(code, spots, (s) => s.texts[0]), next)
+  }
+})
+
+test('同一处改缩进或分段：比较列出来源，合并提示和取舍也分得清', async () => {
+  const file = 'main.tex'
+  const line = 'Use \\verb|    run|.'
+  const original = '\\documentclass{article}\n\\begin{document}\n' + line + ' More text.\n\\end{document}\n'
+  const { docs, open } = paper({ [file]: original }).mac('ann', 'Ann')
+  const doc = await open()
+  const first = doc.versions[0]
+  const options = [line + '\n\n', line.replace('    ', '  '), line.replace('    ', ' ')]
+  for (const text of options) {
+    fake(docs, () => ({ edits: [{ file, original: line, candidates: [text], annotations: [] }], replies: [] }))
+    await docs.submit(doc.id, first.id, '改一下')
+    await until(() => !docs.busy)
+    assert.equal(await docs.source(doc.id, doc.versions.at(-1)!.id, file), original.replace(line, text))
+  }
+  const ids = doc.versions.map((v) => v.id)
+  const rows = await docs.compare(doc.id, ids)
+  assert.equal(rows.length, 1)
+  const [c] = rows
+  assert.deepEqual(c.by, ids.slice(1))
+  assert.deepEqual(c.from, ids.slice(1).map((id) => [id]))
+  const prompt = mergePrompt({}, doc.versions, rows, new Set(), '')
+  for (const [i, use] of ['B', 'C', 'D'].entries()) {
+    assert.ok(prompt.includes('<version id="' + use + '">\n' + c.candidates[i] + '\n</version>'))
+    const { changes } = arrange({ passages: [{ difference: 1, use, text: '' }], open: [], edits: [] }, { [file]: original }, rows, ids)
+    assert.equal(applyEdits(original, changes.map((x) => ({ ...x, text: x.candidates[x.chosen] }))), original.replace(line, options[i]))
+  }
+  const { changes } = arrange({ passages: [{ difference: 1, use: 'new', text: options[2] }], open: [], edits: [] }, { [file]: original }, rows, ids)
+  assert.equal(changes[0].chosen, 2)
+
+  // 正文多一个空格不另列方案，点名用这一版时仍保留它的空格。
+  const spaced = options[1].replace('Use ', 'Use  ')
+  fake(docs, () => ({ edits: [{ file, original: line, candidates: [spaced], annotations: [] }], replies: [] }))
+  await docs.submit(doc.id, first.id, '再改')
+  await until(() => !docs.busy)
+  const siblings = doc.versions.slice(1).map((v) => v.id)
+  const [row] = await docs.compare(doc.id, siblings)
+  assert.deepEqual(row.from, [[siblings[1], siblings[3]], [siblings[2]]])
+  fake(docs, () => ({ passages: [{ difference: 1, use: 'D', text: '' }], open: [], edits: [] }))
+  await docs.merge(doc.id, siblings, '')
+  await until(() => !docs.busy)
+  assert.equal(await docs.source(doc.id, doc.versions.at(-1)!.id, file), original.replace(line, spaced))
+  await docs.flush()
 })
 
 test('随机改动：逐处取对方的文字，就得到对方', () => {
@@ -112,9 +193,9 @@ test('随机改动：逐处取对方的文字，就得到对方', () => {
     }
     const [A, B, C] = ['A', 'B', 'C'].map(version)
     const spots = compareSources(base, [A, B, C])
-    assert.equal(squash(apply(A, spots, (s) => s.texts[0])), squash(B), `第 ${k} 次`)
-    assert.equal(squash(apply(A, spots, (s) => s.texts[1])), squash(C), `第 ${k} 次`)
-    assert.equal(squash(apply(A, compareSources(A, [A, B]), (s) => s.texts[0])), squash(B), `第 ${k} 次`)
+    assert.equal(apply(A, spots, (s) => s.texts[0]), B, `第 ${k} 次`)
+    assert.equal(apply(A, spots, (s) => s.texts[1]), C, `第 ${k} 次`)
+    assert.equal(apply(A, compareSources(A, [A, B]), (s) => s.texts[0]), B, `第 ${k} 次`)
   }
 })
 
@@ -151,6 +232,15 @@ test('按 Codex 的答复合并：选用某版、写新的、留给用户、另�
   const next = arrange({ passages: [{ difference: 3, use: 'A', text: '' }, { difference: 1, use: 'Z', text: '' }, { difference: 9, use: 'A', text: '' }], open: [], edits: [{ file: 'main.tex', original: 'The main challenge is selection.', candidates: ['x'] }] }, files, settled, ['a', 'b'], new Set(['3']))
   assert.equal(next.changes.find((c) => c.id === '3')!.chosen, 0)
   assert.equal(next.problems.length, 6, next.problems.join('\n'))
+})
+
+test('合并时照抄了一份已有的方案：按它分段或合段，不套用原文的段尾', () => {
+  const a = 'First sentence.\n\n'
+  const b = 'First sentence. '
+  const files = { 'main.tex': a + 'Second sentence.' }
+  const c = { ...change('1', a, { b }), offset: 0 }
+  const { changes } = arrange({ passages: [{ difference: 1, use: 'new', text: b }], open: [], edits: [] }, files, [c], ['a', 'b'])
+  assert.deepEqual(changes.map((x) => x.candidates[x.chosen]), [b])
 })
 
 test('发给 Codex 的内容：各版本的文字、已定与未定', () => {

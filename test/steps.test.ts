@@ -115,12 +115,13 @@ test('恢复：分段变过也逐处列得出来，换一次方案再换回来�
   const back = doc.versions.at(-1)!
   const same = async () => assert.equal(await text(docs, doc, back), await text(docs, doc, two))
   await same()
-  assert.equal(back.changes.length, 1)
+  // 合成一段是一处，换了词是一处
+  assert.equal(back.changes.length, 2)
   assert.deepEqual(back.groups!.map((g) => [g.name, g.notes]), [['Tone', [late]]])
   delete (docs as any).rebuild
-  await docs.choose(doc.id, back.id, back.changes[0].id, -1)
+  for (const c of back.changes) await docs.choose(doc.id, back.id, c.id, -1)
   assert.equal(await text(docs, doc, back), await text(docs, doc, three))
-  await docs.choose(doc.id, back.id, back.changes[0].id, 0)
+  for (const c of back.changes) await docs.choose(doc.id, back.id, c.id, 0)
   await same()
   await docs.flush()
 })

@@ -1,3 +1,4 @@
+import { INLINE, VERBATIM } from './text'
 import type { Version } from './types'
 
 // 几份源码按句对齐，列出逐处的差异。
@@ -10,20 +11,24 @@ export interface Unit {
 }
 
 const BLOCK =
-  /\\begin\{(equation|align|alignat|flalign|gather|multline|eqnarray|displaymath|math|tabular[xy]?|longtable|tabulary|(?:long|tall)?tblr|table|figure|wrapfigure|sidewaystable|sidewaysfigure|tikzpicture|algorithm|lstlisting|verbatim|minted)(\*?)\}[\s\S]*?\\end\{\1\2\}|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/y
+  /\\begin\{(equation|align|alignat|flalign|gather|multline|eqnarray|displaymath|math|tabular[xy]?|longtable|tabulary|(?:long|tall)?tblr|table|figure|wrapfigure|sidewaystable|sidewaysfigure|tikzpicture|algorithm)(\*?)\}[\s\S]*?\\end\{\1\2\}|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/y
 const HEAD =
   /\\(?:part|chapter|(?:sub)*section|(?:sub)?paragraph|title|author|date|input|include|bibliography|bibliographystyle)\*?(?:\[[^\]]*\])?\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}|\\(?:begin|end)\{[^{}]*\}(?:\[[^\]]*\])?(?:\{[^{}]*\})*|%[^\n]*/y
-const BREAK = /[ \t]*\n[ \t]*\n\s*/y
+const BREAK = /[ \t]*\r?\n[ \t]*\r?\n\s*/y
 const CLOSERS = /[’”"'」』）)\]]*/y
 const ABBREVIATION = /(?:^|[\s(~{\[])(?:al|e\.g|i\.e|cf|vs|etc|figs?|eqs?|secs?|tab|refs?|nos?|dr|mr|mrs|ms|prof|st|jr|sr|approx|resp|pp?|vol|eds?|[a-z]|(?:[a-z]\.)+[a-z])$/i
 
 export const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 
+/** 比较与合并时，分段和代码里的空白都算，正文里多空几格不算。 */
+const SPACING = new RegExp([VERBATIM.source, INLINE.source, '\\s+'].join('|'), 'g')
+export const mergeKey = (s: string) => s.replace(SPACING, (t) => t.startsWith('\\') ? t : /\n[^\S\n]*\n/.test(t) ? '\n\n' : ' ').replace(/^ | $/g, '')
+
 /** 切成句子、公式与图表、标题和段落分隔；导言区与非正文文件按行切。 */
 export function units(source: string, prose = true): Unit[] {
   const out: Unit[] = []
   const add = (start: number, end: number) => {
-    const key = squash(source.slice(start, end))
+    const key = mergeKey(source.slice(start, end))
     if (key) out.push({ start, end, key })
   }
   const byLine = (from: number, to: number) => {
@@ -57,7 +62,7 @@ export function units(source: string, prose = true): Unit[] {
       i++
       continue
     }
-    const whole = at(BLOCK, i) || at(HEAD, i)
+    const whole = at(BLOCK, i) || at(VERBATIM, i) || at(HEAD, i)
     if (whole) {
       add(i, i + whole)
       i += whole
@@ -69,9 +74,9 @@ export function units(source: string, prose = true): Unit[] {
     for (; j < n; j++) {
       const c = source[j]
       if (c === '\\') {
-        if (j > i && at(BLOCK, j)) break
+        if (j > i && (at(BLOCK, j) || at(VERBATIM, j))) break
         if (j > i && /\n[ \t]*$/.test(source.slice(Math.max(i, j - 40), j)) && (at(HEAD, j) || /^\\(?:bib)?item\b/.test(source.slice(j, j + 9)))) break
-        j++
+        j += (at(INLINE, j) || 2) - 1
       } else if (c === '$') {
         if (j > i && at(BLOCK, j)) break
         const close = /(?:\\.|[^$\\])*\$/y
@@ -230,7 +235,6 @@ export function compareSources(base: string, sources: string[], prose = true): S
   const keys = O.map((u) => u.key)
   const docs = sources.map((text) => ({ text, units: text === base ? O : units(text, prose) }))
   const list = regions(docs.map((d) => (d.text === base ? [] : pairUp(hunks(keys, d.units.map((u) => u.key)), keys, d.units.map((u) => u.key)))))
-  const raw = (v: number, [a, b]: [number, number]) => (b > a ? docs[v].text.slice(docs[v].units[a].start, docs[v].units[b - 1].end) : '')
   const solid = (v: number, [a, b]: [number, number]) => docs[v].units.slice(a, b).some((u) => u.key !== '¶')
 
   // 主文件里必须有可以替换的文字：新增的内容并到相邻的一句
@@ -270,12 +274,34 @@ export function compareSources(base: string, sources: string[], prose = true): S
   }
 
   const out: Spot[] = []
-  for (const g of groups) {
-    const [own, ...rest] = docs.map((_, v) => spanOf(g, v))
-    const original = raw(0, own)
-    const texts = rest.map((span, v) => raw(v + 1, span))
-    if (texts.every((t) => squash(t) === squash(original))) continue
-    out.push({ offset: docs[0].units[own[0]]?.start ?? docs[0].text.length, original, texts, base: g.e > g.s ? base.slice(O[g.s].start, O[g.e - 1].end) : '' })
+  for (const [i, g] of groups.entries()) {
+    const prev = groups[i - 1]?.e ?? -1
+    const next = groups[i + 1]?.s ?? O.length
+    // 同一段里连着几句一起换过行，字没变的也带上，不另列一处。
+    const reflowed = (left: boolean) => {
+      const parts = docs.map(({ text, units: us }, v) => {
+        const [a, b] = spanOf(g, v)
+        return left ? text.slice(us[a - 2]?.end ?? 0, us[a - 1].end) : text.slice(us[b].start, us[b + 1]?.start)
+      })
+      return parts.some((s) => s !== parts[0])
+    }
+    while (g.s > Math.max(0, prev) && reflowed(true)) g.s--
+    while (g.e < next && reflowed(false)) g.e++
+
+    // 两头的空白不同就一起换；相邻两处之间的归前一处。
+    const raw = (text: string, us: Unit[], a: number, b: number) => {
+      const start = us[a]?.start ?? text.length
+      const from = g.s === prev ? start : us[a - 1]?.end ?? 0
+      const to = us[b]?.start ?? text.length
+      return { from, text: text.slice(from, to), head: text.slice(from, start), tail: text.slice(b > a ? us[b - 1].end : from, to), empty: a === b }
+    }
+    const pieces = [raw(base, O, g.s, g.e), ...docs.map((d, v) => raw(d.text, d.units, ...spanOf(g, v)))]
+    const { from, head, tail } = pieces[1]
+    const lead = pieces.every((p) => p.empty ? p.text.startsWith(head) : p.head === head) ? head.length : 0
+    const end = pieces.every((p) => p.empty ? p.text.slice(lead).endsWith(tail) : p.tail === tail) ? tail.length : 0
+    const [common, original, ...texts] = pieces.map((p) => p.text.slice(lead, p.text.length - end))
+    if (texts.every((t) => mergeKey(t) === mergeKey(original))) continue
+    out.push({ offset: from + lead, original, texts, base: common })
   }
   return out
 }

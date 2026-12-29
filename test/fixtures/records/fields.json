@@ -109,6 +109,7 @@
   },
   "Conflict": {
     "base": "string",
+    "spacing": "Record<string, string> (optional)",
     "question": "string (optional)",
     "pick": "number (optional)"
   },

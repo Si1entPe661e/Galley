@@ -96,6 +96,8 @@ export interface Titled {
 export interface Conflict {
   /** 共同来源的文字。 */
   base: string
+  /** 只差正文空白的共用一个方案。指定版本时按它的原样写回。 */
+  spacing?: Record<string, string>
   question?: string
   /** 已选好但还没有合并的方案。 */
   pick?: number
