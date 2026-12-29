@@ -102,6 +102,13 @@ test('从公式中间截起、截到公式中间的，也不露出源码', () =>
   assert.equal(clean(excerpt(tex`We need \( x_1 \le 2.`)), tex`We need $x_1 \le 2.$`)
 })
 
+test('分情况的公式只剩末几行也保留符号、列距和换行', () => {
+  const tail = tex`x_{\sf{ref}} & \alpha \le y_{\sf{old}} \\ b & \text{otherwise}\end{cases}`
+  assert.equal(excerpt(tail), tex`$x_{\sf{ref}} \; \alpha \le y_{\sf{old}} \quad b \; \text{otherwise}$`)
+  assert.equal(inWords(tex`b & x > 0\end{cases}`), tex`$b \; x > 0$`)
+  assert.equal(excerpt(tex`\end{cases}.`), '.')
+})
+
 test('程序清单里的符号不当成公式和命令', () => {
   const read = (s: string) => shown(excerpt(s))
   assert.equal(read(tex`\begin{lstlisting}[language=C] foo_bar = 1 \end{lstlisting}`), 'foo_bar = 1')

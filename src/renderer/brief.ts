@@ -154,6 +154,7 @@ const FENCES: Record<string, [string, string]> = { pmatrix: ['(', ')'], bmatrix:
 /** 列的格式一类的参数。 */
 const SPEC = /^\s*\{(?:[^{}]|\{[^{}]*\})*\}/
 const INNER = /\\begin\s*\{([a-zA-Z]+)\*?\}(?:\s*\[[^\]]*\])?((?:(?!\\begin\s*\{)[^])*?)\\end\s*\{\1\*?\}/g
+const CASE_END = /\S\s*\\end\s*\{[dr]?cases\*?\}\s*[,.;]?\s*$/
 /** 几行的公式排成一行；画不出来的只写字母和数字。 */
 function line(tex: string): string {
   // 只为摆一张图的
@@ -168,7 +169,7 @@ function line(tex: string): string {
       return ` ${a} ${row(/array|at$/.test(name) ? body.replace(SPEC, '') : body, /matrix|cases|array/.test(name) ? '\\;' : ' ')} ${b} `
     })
   }
-  s = row(s, ' ').replace(/\\begin\s*\{(?:array|[a-z]+at)\*?\}(?:\s*\[[^\]]*\])?\s*\{(?:[^{}]|\{[^{}]*\})*\}|\\(?:begin|end)\s*\{[^{}]*\}/g, ' ').replace(/^(?:\s|\\quad(?![a-zA-Z]))+|(?:\s|\\quad(?![a-zA-Z]))+$/g, '')
+  s = row(s, CASE_END.test(s) ? '\\;' : ' ').replace(/\\begin\s*\{(?:array|[a-z]+at)\*?\}(?:\s*\[[^\]]*\])?\s*\{(?:[^{}]|\{[^{}]*\})*\}|\\(?:begin|end)\s*\{[^{}]*\}/g, ' ').replace(/^(?:\s|\\quad(?![a-zA-Z]))+|(?:\s|\\quad(?![a-zA-Z]))+$/g, '')
   const drawn = s && drawable(s)
   return drawn ? `$${drawn}$` : bareOf(s)
 }
@@ -205,9 +206,13 @@ const NAMED = /\\[a-zA-Z]+\*?\s*(?:\[[^\]]*\]\s*)*\{[a-zA-Z]{2,}[\w./:!-]*\}/g
 const scripted = (tex: string) => formulaic(tidied(tex).replace(NAMED, ' '))
 
 /** 从公式里截出来的一段，前后没有标记：有上下标，又没有几个词。 */
-const loose = (tex: string) =>
-  tex.search(EDGE) < 0 && !/\\begin\s*\{(?!array|split|[a-zA-Z]*(?:cases|matrix))/.test(tex) && (scripted(tex) || mathy(tex)) &&
-  (tex.replace(REFERENCE, '').replace(/(?:\\(?:text|math|operator|mbox)[a-zA-Z]*\*?\s*|[_^])\{[^{}]*\}|\\[a-zA-Z]+/g, ' ').match(/[a-z]{2,}/gi) ?? []).length < 3
+function loose(tex: string) {
+  if (tex.search(EDGE) >= 0 || /\\begin\s*\{(?!array|split|[a-zA-Z]*(?:cases|matrix))/.test(tex)) return false
+  // 分情况的末几行，条件里有好几个词也还是公式。
+  if (CASE_END.test(tex) && !PROSE.test(bare(tex))) return true
+  return (scripted(tex) || mathy(tex)) &&
+    (tex.replace(REFERENCE, '').replace(/(?:\\(?:text|math|operator|mbox)[a-zA-Z]*\*?\s*|[_^])\{[^{}]*\}|\\[a-zA-Z]+/g, ' ').match(/[a-z]{2,}/gi) ?? []).length < 3
+}
 
 /** 夹在中间的定义，不印：\renewcommand\arraystretch{1.2}。 */
 const DEFINED = /\\(?:(?:(?:re)?new|provide)command|DeclareMathOperator|DeclareRobustCommand)\*?\s*(?:\{\s*\\[a-zA-Z]+\s*\}|\\[a-zA-Z]+)\s*(?:\[[^\]]*\]\s*)*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g
