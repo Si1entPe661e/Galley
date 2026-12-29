@@ -1,3 +1,4 @@
+import symbols from 'katex/src/symbols.ts'
 import { ALT, SETTING, normalize, unset, weight } from '../shared/text'
 import { closing } from '../shared/macros'
 import { LOOKS, SPECIAL, SWITCHES, silent } from './spelling'
@@ -226,6 +227,11 @@ export function signs(raw: string, from: number, to: number, whole: boolean): Si
       else if (NAMED.test(cmd)) put(cmd, at)
       else if (/^(?:l|c|v|d)?dots[a-z]?$/.test(cmd)) put('...', at)
       else if (REF.test(cmd)) (i = group(i)?.end ?? i), any(10, at, { must: true })
+      else {
+        // 只印一个运算符的公式也有字可对。
+        const s = symbols.math[all]
+        if (s?.replace && /^(?:bin|rel|op-token)$/.test(s.group)) put(s.replace, at)
+      }
       continue
     }
     if (Object.hasOwn(SPECIAL, all)) {

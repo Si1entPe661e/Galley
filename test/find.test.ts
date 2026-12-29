@@ -872,6 +872,28 @@ test('另写的脚注里的短语，只用这条注的上下文', () => {
   assert.deepEqual(between(it, `\\footnotetext{${note}} ${body}`, 'further questions'), [[1, 130, 215, 702]])
 })
 
+test('脚注开头手写的上标运算符，单独改也框得住', () => {
+  const note = 'Both authors contributed equally to the design of the study and the analysis.'
+  const it = index([['∗' + note, 60, 710]])
+  const source = `\\footnote{$^\\ast$${note}}`
+  assert.deepEqual(between(it, source, '$^\\ast$'), [[1, 60, 65, 702]])
+  assert.deepEqual(between(it, source, '$^\\ast$Both authors'), [[1, 60, 125, 702]])
+})
+
+test('前后两条公式，后一条开头的运算符不归前一条', () => {
+  const before = 'The following inequalities describe our three sets of samples.'
+  const after = 'These examples all satisfy the conditions outlined in this section.'
+  const it = index([[before, 60, 90], ['X ≥ 5', 150, 110], [after, 60, 130]])
+  assert.deepEqual(between(it, before + '\n$X$ $\\ge 5$\n' + after, '$X$'), [[1, 150, 155, 102]])
+})
+
+test('公式里的集合名认不出时，按关系符找到整条公式', () => {
+  const math = '\\[\\first \\subseteq \\second \\subseteq \\third.\\]'
+  const after = 'These examples all satisfy the conditions outlined in this section.'
+  const it = index([['AAA ⊆ BBB ⊆ CCC.', 150, 110], [after, 60, 130]])
+  assert.deepEqual(between(it, math + ' ' + after, math), [[1, 150, 230, 102]])
+})
+
 test('自动印的编号不归这一段：条目、脚注、定理、公式', () => {
   const it = index([
     ['Some text is here for a start.', 60, 100],
