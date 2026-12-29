@@ -1,6 +1,9 @@
 import { Fragment, type JSX, memo } from 'react'
+import { focus, scopeOf } from '../../shared/context'
 import { tr } from '../../shared/i18n'
+import { PLAIN, defines } from '../../shared/looks'
 import { type DiffPart, pieces } from '../../shared/text'
+import type { Change } from '../../shared/types'
 import { styled } from '../brief'
 import { drawn, edition, written } from '../formula'
 import { LOOKS, REFERENCE, SPECIAL, SWITCHES, silent, tidied } from '../spelling'
@@ -90,6 +93,16 @@ export function inWords(tex: string): string {
 export const alike = (options: string[]) => {
   const all = [...new Set(options)]
   return new Set(all.map(inWords)).size < all.length
+}
+
+/** 借标签插入正文时，看完整的命令。没有印出来的字，仍让读者看见原来的标签。 */
+export function optionText(c: Change) {
+  const label = scopeOf(c)?.kind === 'label'
+  const options = label ? [focus(c).text, ...c.candidates.map((_, i) => focus(c, i).text)] : [c.original, ...c.candidates]
+  const plain = c.file === PLAIN || (!label && defines(c))
+  const raw = plain || alike(options)
+  const read = raw ? (s: string) => s : inWords
+  return { options, plain, raw, read, fallback: !raw && !read(options[0]) ? options[0] : '' }
 }
 
 /** 只差引用的方案都写成省略号就分不清了。查不到印法时，只给不同的引用写出名字。 */

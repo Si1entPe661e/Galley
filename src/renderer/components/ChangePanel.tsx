@@ -9,8 +9,7 @@ import { useTitles } from '../captions'
 import { briefOf } from '../brief'
 import { edition } from '../formula'
 import { Icon } from '../icon'
-import { defines, pictured, useFigure, usePreviews, variant, waiting } from '../figure'
-import { PLAIN } from '../locate'
+import { pictured, useFigure, usePreviews, variant, waiting } from '../figure'
 import { awake } from '../motion'
 import { cutOf, dropped } from '../sound'
 import { attempt, basis, comparisonOf, get, namesOf, partway, set, sourcesOf, stepChange, tintOf, useApp, versionOf } from '../state'
@@ -19,7 +18,7 @@ import { VersionName } from './LineKey'
 import { panes } from './panes'
 import { PrintedText } from './PrintedText'
 import { Fitted } from './Shot'
-import { TitleText, alike, inWords } from './TexText'
+import { TitleText, optionText } from './TexText'
 import { Who } from './Who'
 
 /** fresh 是这一处在页面上看到的是新排好的样子。 */
@@ -41,18 +40,14 @@ export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { 
   const comment = beside(askedOf(version, change.annotationIds)) || change.note
   const place = useTitles(doc, version, [change])(change)
   const { was, now } = briefOf(change)
-  const options = [change.original, ...change.candidates]
-  // 命令的定义照原样显示
-  const plain = change.file === PLAIN || defines(change)
-  const raw = plain || alike(options)
-  const read = raw ? (s: string) => s : inWords
+  const { options, plain, raw, read, fallback } = optionText(change)
   useApp((s) => s.checked)
   // 每个方案都只是删了几句话的，写删了什么
   const cuts = change.candidates.map((_, chosen) => cutOf({ ...change, chosen })?.map((p) => read(p.text)).join('\n\n'))
   const cut = cuts.length > 0 && cuts.every(Boolean)
-  const parts = useMemo(() => change.candidates.map((c, i) => (cut ? [{ kind: 'del' as const, text: cuts[i]! }] : diff(read(change.original), read(c)))), [change.original, change.candidates, cut, edition])
+  const parts = useMemo(() => options.slice(1).map((c, i) => (cut ? [{ kind: 'del' as const, text: cuts[i]! }] : diff(read(options[0]), read(c)))), [change.original, change.candidates, cut, raw, edition])
   const focus = peek ?? change.chosen
-  const original = focus >= 0 && parts[focus] ? parts[focus].filter((p) => p.kind !== 'add') : [{ kind: 'same' as const, text: cut ? cuts[0]! : read(change.original) }]
+  const original = !fallback && focus >= 0 && parts[focus] ? parts[focus].filter((p) => p.kind !== 'add') : [{ kind: 'same' as const, text: cut ? cuts[0]! : fallback || read(options[0]) }]
 
   // 表格、公式一类的看排好的样子，不看源码
   const drawn = pictured(change) && !cut
@@ -109,7 +104,7 @@ export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { 
       <div ref={awake} className="options">
         <button className={`option original ${change.chosen < 0 ? 'chosen' : ''}`} aria-pressed={change.chosen < 0} onClick={() => choose(-1)}>
           <b>{from ? title(from.original) : <Name>{names?.original ?? tr('Original', '原文', '原文')}</Name>}<Check /></b>
-          <Look doc={doc} version={version} change={change} i={-1} on={drawn}><PrintedText docId={doc.id} pdfs={[old, version.pdf]} options={options} parts={original} raw={raw} /></Look>
+          <Look doc={doc} version={version} change={change} i={-1} on={drawn}><PrintedText docId={doc.id} pdfs={[old, version.pdf]} options={options} parts={original} raw={raw || !!fallback} /></Look>
         </button>
         <div className={grid ? 'grid' : 'list'}>
           {parts.map((p, i) => (

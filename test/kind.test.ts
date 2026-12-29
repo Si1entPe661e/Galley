@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Captions } from '../src/main/captions'
 import { briefOf, excerpt } from '../src/renderer/brief'
+import { optionText } from '../src/renderer/components/TexText'
 import { ordinary, use, written } from '../src/renderer/formula'
 import { SourceContext, focus, separate } from '../src/shared/context'
 import { setLanguage } from '../src/shared/i18n'
@@ -328,6 +329,20 @@ test('借标签插入正文、表或分页要看新版，换回只改标签的�
   const inCommand = here(tex`\begin{document}\newcommand{\report}{Rain. ${label}}`)
   assert.ok(!relaid([inCommand('sec:rain', 'sec:snow')]))
   assert.equal(briefOf(inCommand(label, label + 'Dry.')).now, 'Dry.')
+})
+
+test('借标签插入文字或表格，原文保留标签，方案只写印出的字', () => {
+  const label = tex`\label{sec:road}`
+  const at = here('Roads.\n' + label + '\nWe count cars.')
+  const table = tex`\begin{table}\caption{Counts}\begin{tabular}{lr}Day & Cars \\ Tue & 12\end{tabular}\end{table}`
+  const c = { ...at(label, ''), candidates: [label + '\nNo buses.', label + '\n' + table] }
+  const { options, read, raw, fallback } = optionText(c)
+  assert.equal(raw, false)
+  assert.equal(fallback, label)
+  assert.deepEqual(options.map(read), ['', 'No buses.', '{Counts}\n\nDay · Cars\n\nTue · 12'])
+  const tail = optionText(at('road}', 'road} No buses.'))
+  assert.equal(tail.read(tail.options[1]), 'No buses.')
+  assert.ok(optionText(at(label, tex`\label{sec:bus}`)).raw)
 })
 
 test('正文中的短标题只管页眉，印出来的标题照常改', () => {
