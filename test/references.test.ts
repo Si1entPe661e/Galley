@@ -8,6 +8,8 @@ const shellWindow: any = { api: {} }
 Object.assign(globalThis, { Worker: class {}, document: shell, window: new Proxy(shellWindow, { get: (t, k) => t[k] ?? shell }) })
 const { TextIndex } = await import('../src/renderer/pdf')
 const { Printed, borrowed, labelsOf, learn, lend } = await import('../src/renderer/references')
+const { optionLabels, render } = await import('../src/renderer/components/TexText')
+const { sayings, runsOf } = await import('../src/renderer/marks')
 const { use } = await import('../src/renderer/formula')
 const { macrosOf } = await import('../src/shared/macros')
 
@@ -240,6 +242,119 @@ The cost of every step is listed in \fig{cost} for three sizes.
   const p = new Printed(index('The cost of every step is listed in Figure 8 for three sizes.'), null, { 'main.tex': source })
   assert.equal(p.get('\\ref*{fig:cost}'), '8')
   use({})
+})
+
+test('论文重新定义了引用命令；定义没有生效时照 PDF 上的写', (t) => {
+  t.after(() => use({}))
+  const rows = ['We lower the loss in equation 1 with a small step on every example.', 'The size of the weights 𝑅 equation 2 is kept low over the whole run.', 'We call the case R Example 3 throughout this paper.']
+  const source = String.raw`\def\autoref#1{Example~\ref{#1}}
+\def\eqref#1{equation~\ref{#1}}
+\begin{document}
+We lower the loss in \eqref{eq:loss} with a small step on every example.
+
+The size of the weights $R$ \eqref{eq:size} is kept low over the whole run.
+
+We call the case $R$ \autoref{ex:case} throughout this paper.
+\end{document}`
+  const known = aux(['eq:loss', 'eq:size', 'ex:case', 'eq:new'].map((k, i) => String.raw`\newlabel{${k}}{{${i + 1}}{1}}`).join('\n'))
+  use(macrosOf({ 'main.tex': source }))
+  for (const numbers of [known, null]) {
+    const p = new Printed(index(...rows), numbers, { 'main.tex': source })
+    assert.deepEqual(['\\eqref{eq:loss}', '\\eqref{eq:size}', '\\autoref{ex:case}', '\\eqref{eq:new}'].map((r) => p.get(r)), ['equation 1', 'equation 2', 'Example 3', numbers ? 'equation 4' : undefined])
+    const plain = new Printed(index(...rows.map((x) => x.replace(/equation (\d)/, '($1)'))), numbers, { 'main.tex': source })
+    assert.deepEqual(['\\eqref{eq:loss}', '\\eqref{eq:size}'].map((r) => plain.get(r)), ['(1)', '(2)'])
+  }
+  use(macrosOf({ 'main.tex': String.raw`\let\plain\ref \renewcommand{\ref}[1]{(\plain{#1})}` }))
+  assert.equal(new Printed(index('The curves in Figure (4) are flat.'), known, {}).get('\\ref{eq:new}'), '(4)')
+})
+
+test('方案换用论文定义的引用命令，原处和卡片都照已知的编号写，旧版也不露出代号', async (t) => {
+  t.after(() => use({}))
+  const texts = {
+    'names.tex': String.raw`\renewcommand{\eqref}[1]{Eq.~(\ref{#1})}
+\renewcommand{\autoref}[1]{Rule~\ref{#1}}`,
+    'main.tex': String.raw`\begin{document}
+The lower bound is given in formula \ref{a} and the upper bound in formula \ref{b}.
+\end{document}`
+  }
+  use(macrosOf(texts))
+  const page = index('The lower bound is given in formula 7 and the upper bound in formula 9.')
+  const known = aux('\\newlabel{a}{{7}{1}}\n\\newlabel{b}{{9}{1}}')
+  for (const numbers of [known, null]) {
+    shellWindow.api.numbers = async () => ({ texts, numbers })
+    const file = { docId: 'd', sha: 'v', index: Promise.resolve(page) } as any
+    await learn(file)
+    for (const [name, expected] of [['eqref', ['Eq. (7)', 'Eq. (9)']], ['autoref', ['Rule 7', 'Rule 9']]] as const) {
+      const refs = ['a', 'b'].map((k) => `\\${name}{${k}}`)
+      const candidates = refs.map((ref) => `See ${ref}.`)
+      const labels = labelsOf(file)
+      const options = optionLabels(candidates, new Map(refs.filter((r) => labels.has(r)).map((r) => [r, labels.get(r)!])))
+      for (const [chosen, text] of candidates.entries()) {
+        const want = `See ${expected[chosen]}.`
+        assert.equal(render(text, options).join(''), want)
+        assert.equal(runsOf(sayings({ candidates, chosen, original: 'See below.' } as any, file)).map((x) => x.text).join(''), want)
+      }
+    }
+  }
+})
+
+test('宏包改了公式编号的样子：照页面上的；没有印过的也照这样写', () => {
+  const source = String.raw`\begin{document}
+We lower the loss in \eqref{eq:loss} with a small step on every example.
+
+The size of the weights $R$ \eqref{eq:size} is kept low over the whole run.
+\end{document}`
+  const known = aux(['eq:loss', 'eq:size', 'eq:new'].map((k, i) => String.raw`\newlabel{${k}}{{${i + 1}}{1}{}{equation.${i + 1}}{}}`).join('\n'))
+  for (const style of ['[1]', '⟨1⟩', 'eq. (1)']) {
+    const page = index(`We lower the loss in ${style} with a small step on every example.`, `The size of the weights 𝑅 ${style.replace('1', '2')} is kept low over the whole run.`)
+    const p = new Printed(page, known, { 'main.tex': source })
+    assert.deepEqual(['loss', 'size', 'new'].map((k) => p.get(`\\eqref{eq:${k}}`)), ['1', '2', '3'].map((n) => style.replace('1', n)))
+    assert.equal(new Printed(page, null, { 'main.tex': source }).get('\\eqref{eq:loss}'), style)
+  }
+  const tag = String.raw`\begin{document}
+\begin{equation} a+b=c \label{one}\end{equation}
+\begin{equation}\tag{\ref{one}$'$}\label{two} d+e=f \end{equation}
+\end{document}`
+  assert.equal(new Printed(index('a + b = c [1.1] d + e = f [1.1′]'), null, { 'main.tex': tag }).get('\\ref{one}'), '1.1')
+})
+
+test('公式旁边的子图编号，括号也照页面上的写', () => {
+  const texts = { 'main.tex': String.raw`The second panel $R$ \subref{right} shows the width of the lake.` }
+  const page = index('The second panel R (b) shows the width of the lake.')
+  for (const numbers of [aux('\\newlabel{sub@right}{{b}{1}}'), null]) assert.equal(new Printed(page, numbers, texts).get('\\subref{right}'), '(b)')
+})
+
+test('旧版从页面上读出不同语言的连词，保留各条的括号和标点', () => {
+  for (const [before, list, after, numbers] of [
+    ['Les bornes des ', 'équations (1), (2a) et (2b)', ' sont exactes pour tous les poids.', ['1', '2a', '2b']],
+    ['Wir vergleichen die ', 'Abbildungen 1, 2 und 3', ' für beide Gruppen.', ['1', '2', '3']],
+    ['Las curvas de las ', 'figuras 1, 2 y 3', ' tienen la misma escala.', ['1', '2', '3']],
+    ['各组数据如', '图1、2和3', '所示，差异明显。', ['1', '2', '3']]
+  ] as const) {
+    const ref = '\\cref{a,b,c}'
+    const texts = { 'main.tex': before + ref + after }
+    const known = aux(['a', 'b', 'c'].map((k, i) => String.raw`\newlabel{${k}}{{${numbers[i]}}{1}}`).join('\n'))
+    for (const n of [null, known]) assert.equal(new Printed(index(before + list + after), n, texts).get(ref), list)
+  }
+})
+
+test('几条之间的词不论是哪种语言', () => {
+  const page = index('Les bornes des théorèmes 1 et 2 sont exactes pour tous les poids.', 'Les courbes de la figure 1 et tableau 1 montrent la même tendance.', 'Tout cela se trouve dans les sections 1 à 3 de cet article.', '(4)', 'Éq. (4) affirme que la rivière gèle en hiver.')
+  const source = String.raw`\begin{document}
+Les bornes des \cref{thm:a,thm:b} sont exactes pour tous les poids.
+
+Les courbes de la \cref{fig:a,tab:a} montrent la même tendance.
+
+Tout cela se trouve dans les \cref{sec:a,sec:b,sec:c} de cet article.
+
+\cref{eq:a} affirme que la rivière gèle en hiver.
+\end{document}`
+  const known = aux(Object.entries({ 'thm:a': 1, 'thm:b': 2, 'fig:a': 1, 'tab:a': 1, 'sec:a': 1, 'sec:b': 2, 'sec:c': 3, 'sec:d': 4, 'eq:a': 4 }).map(([k, n]) => String.raw`\newlabel{${k}}{{${n}}{1}{}{${k.split(':')[0]}.${n}}{}}`).join('\n'))
+  for (const numbers of [known, null]) {
+    const p = new Printed(page, numbers, { 'main.tex': source })
+    assert.deepEqual(['thm:a,thm:b', 'fig:a,tab:a', 'sec:a,sec:b,sec:c', 'eq:a'].map((k) => p.get(`\\cref{${k}}`)), ['théorèmes 1 et 2', 'figure 1 et tableau 1', 'sections 1 à 3', 'Éq. (4)'])
+    if (numbers) assert.equal(p.get('\\cref{sec:b,sec:c,sec:d}'), 'sections 2 à 4')
+  }
 })
 
 test('新加的引用照新版的编号，旧稿上已有的不变', async () => {
