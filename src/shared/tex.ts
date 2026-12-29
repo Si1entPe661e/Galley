@@ -81,7 +81,8 @@ export const INDIRECT = new RegExp(String.raw`${command(HELD).source}\*?(?:\s*\[
 export const SETUP = command(`${SETS}|${HELD}|setlength|setcounter|hypersetup|[hv]space`)
 /** 写着年月日的日期印在标题下面，和作者一样找得到；\today 一类和空着的仍算设置。 */
 export const DATED = /\\date\s*\{(?=[^{}]*\d)[^{}\\]{6,}\}/
-export const PAGEBREAK = /^\\(?:no)?pagebreak$/
+/** 只有方括号里是设置。 */
+export const OPTIONAL = /^\\(?:(?:no)?pagebreak|author|title)$/
 
 /** 开头是命令的定义，或者全文的版式设置。 */
 export const DEFINES = /^\s*(?:%[^\n]*\n\s*)*\\(?:(?:(?:re)?new|provide)command|(?:New|Renew|Provide|Declare)[A-Z]\w*|(?:re)?newenvironment|def|let|definecolor|ExplSyntaxOn|usepackage|RequirePackage|documentclass|geometry|pagestyle|pagenumbering|fancyhf|fancyhead|fancyfoot|[lcr](?:head|foot)|title(?:format|spacing)|linespread|(?:one|two)column|captionsetup|hypersetup|set(?:length|counter|\w*font|stretch)|[a-zA-Z@]*_[a-zA-Z_]*:[a-zA-Z]*)(?![a-zA-Z])/

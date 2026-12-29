@@ -71,8 +71,8 @@ export function defines(c: Change): boolean {
   if (idle(c.original) && idle(next)) return true
   // 旧稿上印着日期的，在原处换；印的是 \today 一类，找不到它
   const unseen = (s: string) => elsewhere(s) && !(DATED.test(s) && DATED.test(c.original))
-  const author = (s: string) => s.replace(/\\author\s*(?:\[[^\]]*\])?\s*(?=\{)/g, '\\author')
-  if (/\\author\b/.test(c.original) && author(c.original) === author(next) && c.original !== next) return true
+  const printed = (s: string) => s.replace(/(\\(?:author|title))\s*(?:\[[^\]]*\])?\s*(?=\{)/g, '$1')
+  if (/\\(?:author|title)\b/.test(c.original) && printed(c.original) === printed(next) && c.original !== next) return true
   // 版面设置后面接着正文的，看改的是哪一行
   if ((DEFINES.test(c.original) && !PAGE.test(c.original)) || PAGE.test(lines[0] ?? '')) return true
   if (lines.length && lines.every((l) => sets(l) || unseen(l) || DEFINES.test(l))) {
@@ -100,7 +100,7 @@ export function partsOf(c: Change): (keyof typeof PARTS)[] {
   }
   const original = c.original.trim()
   const [definition] = commandsIn(original)
-  if (definition?.start === 0 && definition.end === original.length && PARTS.heads.test(definition.name)) return ['heads']
+  if (/^\\title\s*\[/.test(original) || (definition?.start === 0 && definition.end === original.length && PARTS.heads.test(definition.name))) return ['heads']
   const lines = touched(c).filter((l) => PAGE.test(l) || sets(l) || elsewhere(l)).map((l) => l.replace(/(?<!\\)%.*$/, '')).join('\n')
   return (Object.keys(PARTS) as (keyof typeof PARTS)[]).filter((k) => PARTS[k].test(lines))
 }

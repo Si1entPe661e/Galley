@@ -317,6 +317,18 @@ test('借标签插入正文、表或分页要看新版，换回只改标签的�
   assert.equal(briefOf(inCommand(label, label + 'Dry.')).now, 'Dry.')
 })
 
+test('正文中的短标题只管页眉，印出来的标题照常改', () => {
+  const title = tex`\title[Sea]{The open sea}`
+  const at = here(tex`\begin{document}${title}\maketitle`)
+  for (const old of ['Sea', '[Sea]', title]) {
+    const c = at(old, old.replace('Sea', 'Lake'))
+    assert.ok(defines(c) && relaid([c]) && !pictured(c), old)
+    assert.deepEqual(partsOf(c), ['heads'])
+  }
+  assert.ok(!defines(at('open sea', 'blue sea')))
+  assert.ok(!defines(at(title, title.replace('open', 'blue'))))
+})
+
 test('页眉命令定义里的姓名不在正文里找', () => {
   const at = here(tex`\begin{document}\renewcommand{\shortauthors}{Lee and Yu} {Lee writes.}`)
   const c = at('Lee and Yu', 'Yu et al.')

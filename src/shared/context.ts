@@ -1,7 +1,7 @@
 import { FLOAT, floatMacros, placesIn } from './floats'
 import { FRAME, type Macros, expand, macrosOf } from './macros'
 import { TABLE, tableArgs, tableSpans } from './tables'
-import { DATED, DEFINES, INPUT, PAGE, PAGEBREAK, SETUP, code, commandsIn, ctable, group, inputFile, optionTitle, unverbed } from './tex'
+import { DATED, DEFINES, INPUT, OPTIONAL, PAGE, SETUP, code, commandsIn, ctable, group, inputFile, optionTitle, unverbed } from './tex'
 import { applyEdits, plainTex, uncommented } from './text'
 import type { Change } from './types'
 
@@ -87,8 +87,8 @@ function blocks(s: string, frames: Macros) {
         blocks.push({ start, end: t.end, kind: 'float' })
         set(start, t.notes.start)
       }
-    } else if (SETUP.test(cmd) || SIZE.test(cmd) || PAGEBREAK.test(cmd) || cmd === '\\author' || cmd === '\\label') {
-      const count = cmd === '\\author' || PAGEBREAK.test(cmd) ? 0 : /^\\(?:resizebox|setlength|setcounter|fontsize|markboth)/.test(cmd) ? 2 : cmd === '\\definecolor' ? 3 : 1
+    } else if (SETUP.test(cmd) || SIZE.test(cmd) || OPTIONAL.test(cmd) || cmd === '\\label') {
+      const count = OPTIONAL.test(cmd) ? 0 : /^\\(?:resizebox|setlength|setcounter|fontsize|markboth)/.test(cmd) ? 2 : cmd === '\\definecolor' ? 3 : 1
       const to = args(s, end, count)
       if (to === end || (cmd === '\\date' && DATED.test(s.slice(start, to)))) continue
       set(start, to)
