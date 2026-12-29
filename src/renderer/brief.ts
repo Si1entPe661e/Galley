@@ -3,7 +3,7 @@ import { locale, series, tr } from '../shared/i18n'
 import { PLAIN, defines, formulaic, partsOf } from '../shared/looks'
 import { closing } from '../shared/macros'
 import { editedCells, tableArgs, tabular, tablesIn } from '../shared/tables'
-import { pieces, uncommented, unset } from '../shared/text'
+import { GLUE, LENGTH, pieces, uncommented, unset } from '../shared/text'
 import type { Change } from '../shared/types'
 import { bareOf, drawable, edition, framed, mathy, opened, unfolded, written } from './formula'
 import { cutOf, gone } from './sound'
@@ -174,11 +174,10 @@ function line(tex: string): string {
   return drawn ? `$${drawn}$` : bareOf(s)
 }
 
-const LENGTH = String.raw`[-+]?(?:\d*\.?\d+\s*(?:pt|pc|in|cm|mm|em|ex|bp|sp|mu|fil+)(?![a-z])|[\d.]*\s*\\[a-zA-Z]*(?:width|height|skip|sep|size|space|indent)(?![a-zA-Z]))`
 const LONG = new RegExp(`^${LENGTH}$`)
 /** 后面直接写着多长的命令：\vskip 2em plus 1em、\hsize=3in。 */
 const GAP = /(?:skip|kern|width|height|depth|sep|size|space|spacing|stretch|indent|penalty)$/
-const AFTER = new RegExp(String.raw`\s*=?\s*${LENGTH}(?:\s*(?:plus|minus)\s*${LENGTH})*|\s*=\s*-?[\d.]+`, 'y')
+const AFTER = new RegExp(String.raw`\s*=?\s*${GLUE}|\s*=\s*-?[\d.]+`, 'y')
 /** 只略过确定是设置的几个花括号。横线后面可能就是第一格；不认识的命令保留全部文字。 */
 const SETTINGS: Record<string, number> = {
   phantom: 1, hphantom: 1, vphantom: 1, scalebox: 1, rotatebox: 1, raisebox: 1, parbox: 1, colorbox: 1, resizebox: 2, fcolorbox: 2,
@@ -230,7 +229,7 @@ const LISTED = /\\end\s*\{(?:itemize|enumerate|description|quote|quotation|abstr
 export function styled(tex: string, panel = false): string {
   // 换行后面紧跟着公式时隔开，免得当成 \$
   const read = uncommented(literal(tex)).replace(DEFINED, '\0').replace(/\\\\(?=\$)/g, '\\\\ ')
-  const src = written(unset(framed(panel ? read.replace(LISTED, '$&\n\n\n') : read), (m) => (/^\\\w*space/.test(m) ? ' \0 ' : '\0')), true).replace(PICTURE, ' \0 ')
+  const src = written(unset(framed(panel ? read.replace(LISTED, '$&\n\n\n') : read), (m) => (/^\\(?:\w*space|[vh]skip|kern)/.test(m) ? ' \0 ' : '\0')), true).replace(PICTURE, ' \0 ')
   if (loose(src)) return line(src)
   const s = tidied(
     closed(src).replace(SHOWN, (m, a, b, name, c) => {

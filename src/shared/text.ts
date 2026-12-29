@@ -28,9 +28,13 @@ const MATH_ENV = 'equation|align|gather|multline|eqnarray|displaymath|math|flali
 
 const ARG = String.raw`\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}`
 const OPT = String.raw`(?:\s*\[[^\]]*\])*`
+export const LENGTH = String.raw`[-+]?(?:\d*\.?\d+\s*(?:pt|pc|in|cm|mm|em|ex|bp|sp|mu|fil+)(?![a-z])|[\d.]*\s*\\[a-zA-Z]*(?:width|height|skip|sep|size|space|indent)(?![a-zA-Z]))`
+/** 直接写在间距命令后面的长度，可带伸缩量。 */
+export const GLUE = String.raw`${LENGTH}(?:\s*(?:plus|minus)\s*${LENGTH})*`
 /** 只管排版的命令，参数也不印出来。 */
 const UNSEEN = new RegExp(
   [
+    String.raw`\\(?:[vh]skip|kern)\s*${GLUE}`,
     String.raw`\\begin\s*\{(?:minipage|adjustbox|spacing)\*?\}${OPT}${ARG}`,
     String.raw`\\(?:fontsize|addtolength|setlength|setcounter|addtocounter)\*?(?:${ARG}){2}`,
     String.raw`\\(?:captionof|captionsetup|caption@?type|linespread|setstretch|zihao|SetTbl[a-zA-Z]*|Set[A-Z][a-zA-Z]*|tblrset|vskip|(?:add)?[vh]space|stepcounter|refstepcounter|label|pagestyle|thispagestyle|usefont|selectlanguage)\*?${OPT}${ARG}`

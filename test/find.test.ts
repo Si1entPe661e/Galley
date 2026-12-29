@@ -142,6 +142,15 @@ test('表格的定义两头只管排版的命令不印字，不带上旁边的�
   assert.deepEqual(found(it, '\\begin{table}[t]\\centering\\small\\caption{Counts by month}\\vspace{2pt}\\resizebox{\\linewidth}{!}{', true), [[60, 180, 92]])
 })
 
+test('图表两头直接写的间距不去邻行找，题注长短和表注里的长度照原样', () => {
+  for (const caption of ['Average county prices.', 'Average prices over the first two years by county and year.']) {
+    const it = index([['Table 2: Prices in March', 60, 80], ['Figure 3: ' + caption, 60, 100], ['4.2 In regional markets', 60, 124]])
+    assert.deepEqual(found(it, '\\vskip -.2in\\caption{' + caption + '}\\end{center}\\vskip -0.3in\\end{figure*}', true), [[60, 110 + 5 * caption.length, 92]])
+  }
+  const it = index([['Note: The gap was 2 mm.', 60, 100], ['Table 4: Prices in June', 60, 120]])
+  assert.deepEqual(found(it, 'Note: The gap was 2 mm.\\vskip 2pt plus 1pt minus .5pt'), [[60, 175, 92]])
+})
+
 test('短标题在正文里找，不认页眉里的同样几个字', () => {
   const it = index([
     ['Conformal Prediction as Bayesian Quadrature', 200, 40],
@@ -611,6 +620,16 @@ test('新加的表浮到了下一页，标题留在原处，很短的题注连�
   assert.deepEqual(rowsOf(at).sort(([a, b], [c, d]) => a - c || b - d), [[1, 132], [2, 52], [2, 72]])
 })
 
+test('浮动表的题注在源码前后的正文里也出现，认表上方带编号的那一行', async () => {
+  const caption = 'Relative frequency of trials for which the decision rule exceeded the specified target risk threshold.'
+  const before = 'We now describe the results of the experiment in detail.'
+  const after = 'The results do not depend on the choice of the threshold.'
+  const table = ['\\begin{table}', '\\caption{' + caption + '}', '\\begin{tabular}{ll}', 'Symbol & Meaning \\\\', 'alpha & Packing constant \\\\', 'omega & Root lattice \\\\', '\\end{tabular}', '\\end{table}'].join('\n')
+  const rows: Row[] = [['Table 1: ' + caption, 60, 60], ['Symbol Meaning', 60, 80], ['alpha Packing constant', 60, 100], ['omega Root lattice', 60, 120], [before, 60, 300], [caption, 60, 320], [after, 60, 340]]
+  const at = await place([rows], [before, caption, table, after].join('\n'), (from) => from < 5 ? [[1, 60, 60, 560]] : [[1, 60, 80, 110, 50]], table)
+  assert.deepEqual(rowsOf(at).sort((a, b) => a[1] - b[1]), [[1, 52], [1, 72]])
+})
+
 test('表格前面设了行距：别处碰巧一样的数字不算进来', async () => {
   const pages: Row[][] = [
     [['2 4 2 4', 60, 50], ['Symbol Meaning', 200, 80], ['alpha Packing constant', 200, 104], ['omega Root lattice', 200, 128], ['The notation of the outlook is explained here.', 60, 300]],
@@ -690,6 +709,15 @@ test('插图的排版参数不在正文里找，短图注仍在图下', async ()
     const at = await place([rows], was, (from, to) => (from <= 3 && to >= 3 ? [[1, 60, 88, 180, 100]] : [[1, 60, 200, 90]]), was, 'x', 'old', 0, false, true)
     assert.deepEqual(rowsOf(at).sort((a, b) => a[1] - b[1]), [[1, 80], [1, 192]], setup)
   }
+})
+
+test('图注没有印完，不去另一栏正文接上几个相同的词', async () => {
+  const caption = 'The change in prices by county and year.'
+  const body = 'We show results by season for each county.'
+  const rows: Row[] = [['Figure 1: ' + caption, 60, 200], [body, 320, 150]]
+  const was = ['\\begin{wrapfigure}{l}{0.4\\textwidth}', '\\includegraphics{plot}', '\\caption{' + caption + ' ' + body + '}', '\\end{wrapfigure}'].join('\n')
+  const at = await place([rows], was, (from, to) => from <= 2 && to >= 2 ? [[1, 60, 88, 180, 100]] : [[1, 60, 200, 250]], was, 'x', 'old', 0, false, true)
+  assert.deepEqual(rowsOf(at).sort((a, b) => a[1] - b[1]), [[1, 80], [1, 192]])
 })
 
 test('同一表里的几组数据完全一样，按源码顺序分辨', async () => {

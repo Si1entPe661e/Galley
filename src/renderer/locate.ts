@@ -28,6 +28,21 @@ const cutAt = (from: number, to: number, at: number[]) => {
 /** 源码里的一段（从这处修改的开头量起）在 SyncTeX 里印在哪里，前后写着什么。 */
 type Ask = (from: number, to: number) => Promise<Hint>
 
+/** 题注跟着图表浮动，源码里紧挨着的正文未必在旁边。 */
+function besideFloat(index: TextIndex, text: string, page: number, hint: Hint, whole = true) {
+  const tex = asPrinted(text)
+  const found = index.findTex(tex, page, whole, false, hint)
+  if (hint.at?.length && /\\caption\b/.test(tex)) {
+    // 图注没印完时，别从另一栏接上几个相同的词。
+    const boxes = hint.at
+    const own = index.findTex(tex, page, whole, false, { at: boxes })?.filter((r) => boxes.some((b) => r.page === b.page && r.lines.some((l) => l.x0 < b.x + b.w && l.x1 > b.x)))
+    const at = new Set(index.held(boxes))
+    const score = (rs: Region[]) => rs.flatMap((r) => index.inside(r)).reduce((n, i) => n + (at.has(i) ? 1 : -1), 0)
+    if (own?.length && score(own) > (found ? score(found) : 0)) return own
+  }
+  return found ?? few(index, text, page, true, hint) ?? []
+}
+
 /** 含有整张表格的一段：表格按页面上的横线认，表前表后的文字另找。 */
 async function aroundTables(file: PdfFile, text: string, near: number | undefined, ask: Ask): Promise<Region[] | null> {
   const tables = tablesIn(text)
@@ -54,7 +69,7 @@ async function aroundTables(file: PdfFile, text: string, near: number | undefine
       const long = loose && list.length > 12
       const own = { ...hint, at: hint.at!.length || long ? hint.at : beside }
       const fits = (r: Region) => pages.has(r.page) || (long ? !far(r) : loose && hint.at!.some((h) => h.page === r.page))
-      seen.push(...(index.findTex(asPrinted(said), seen[0].page, /\\caption/.test(said), false, own) ?? few(index, said, seen[0].page, true, own) ?? []).filter(fits))
+      seen.push(...besideFloat(index, said, seen[0].page, own, /\\caption/.test(said)).filter(fits))
     }
     at = t.end
   }
@@ -468,7 +483,7 @@ async function locateOne(doc: Doc, v: Version, c: Change, file: PdfFile, side: S
         const own = part.replace(/\\begin\{[^{}]*\}(?:\[[^\]]*\]|\{[^{}]*\})*/g, '')
         if (!words(plainTex(own)).length) continue
         const hint = await ask(from, from + part.length)
-        said.push(...(index.findTex(asPrinted(own), shots[0].page, true, false, hint) ?? few(index, own, shots[0].page, true, hint) ?? []).filter((r) => shots.some((p) => p.page === r.page)))
+        said.push(...besideFloat(index, own, shots[0].page, hint).filter((r) => shots.some((p) => p.page === r.page)))
       }
       return [...said, ...onPage(shots.map((p) => trimmed(p, index))).flatMap((r) => rectsToRegions([r]))].sort((a, b) => a.page - b.page)
     }
