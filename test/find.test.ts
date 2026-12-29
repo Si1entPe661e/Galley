@@ -1176,3 +1176,15 @@ test('作者姓名后面连着单位编号，不跳到后面的同名处或摘�
     assert.equal(Math.round(at[0].lines[0].x1 * W), 170 + 'Ann Bell1 and Leo Park'.length * 5)
   }
 })
+
+test('只改居中标题的一部分，首行位置没变也要把两行一起居中', async () => {
+  const { recenter } = await import('../src/renderer/proof')
+  const file = printed([['A Study of the Cost', 250, 80], ['of Noise', 280, 96]])
+  const index = await file.index
+  const lines = index.find(['a', 'study', 'of', 'the', 'cost', 'of', 'noise'])[0].lines
+  const p = { kind: 'heading', centered: true, parts: [{ page: 1, left: 0.1, lines }], size: 14, pitch: 16 }
+  const text = { pair: { old: [p], fresh: [p] }, own: index.find(['cost', 'of', 'noise']) }
+  const figure = { old: file, fresh: file, text } as any
+  assert.ok(await recenter(figure, 'Benefit of Noise', 'tb'))
+  assert.ok(!(await recenter(figure, 'Benefit of Noise', 'tb tm')))
+})

@@ -120,6 +120,14 @@ async function strayed(f: Figure, changes: Change[]): Promise<boolean> {
   return xs.filter((w, i) => met[i] < 0 && !split.has(i) && !own.has(w) && /\p{L}{3}|\p{Script=Han}/u.test(w)).length > 2
 }
 
+/** 居中的标题，前面的编号要跟着字的长短一起挪；不止一行的，原处排不成居中。 */
+export async function recenter(figure: Figure, original: string, look: string): Promise<boolean> {
+  const { pair, own } = figure.text!
+  if (/\btm\b/.test(look) || !pair.old.some((p) => p.centered)) return false
+  // 只改了标题里的几个字，源码里没有标题命令，首行也可能没动。
+  return moved(pair, figure.old, figure.fresh) || pair.old.some((p) => p.centered && p.kind === 'heading' && p.parts[0].lines.length > 1) || (heading(original) && (await piecesIn(figure.fresh, own)) > 1)
+}
+
 async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, learnt: () => void): Promise<Verdict> {
   // 只划掉几个字的，划的就是原来印着的
   if (mark.cuts.length && !mark.blocks.length) {
@@ -177,8 +185,7 @@ async function judge(doc: Doc, v: Version, c: Change, mark: Mark, old: PdfFile, 
   if (!plain || !mark.blocks.length) return 'crop'
   if (stuck && (better() || clipped) && !(await strayed(figure, v.changes.filter((x) => pair.ids.includes(x.id))))) return better() ? 'crop' : give()
   const { font, ratio, face, look } = mark.blocks[0]
-  // 居中的标题，前面的编号要跟着字的长短一起挪；不止一行的，原处排不成居中
-  if (!/\btm\b/.test(look) && pair.old.some((p) => p.centered) && (moved(pair, figure.old, figure.fresh) || (heading(c.original) && (await piecesIn(figure.fresh, own)) > 1))) return 'crop'
+  if (await recenter(figure, c.original, look)) return 'crop'
   // 没有文献库时，新版上的引用只印成问号；原处排的还留着旧稿上的编号
   if (!said.includes(null) && !text.includes('?') && figure.text.words.some((w) => w.text.includes('?') && w.at.some((r) => covers(own, r)))) return 'keep'
   if (!(await matches(own))) return 'crop'
