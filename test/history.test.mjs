@@ -389,7 +389,7 @@ test('最近一次没有改成的版本也能选来比较；没有提交按钮�
   let ui = await launch()
   let { page } = ui
   const on = () => page.locator('.tree li.on .name').allInnerTexts()
-  const tick = (name) => row(page, name).locator('.tick').click({ force: true })
+  const tick = (name) => row(page, name).locator('.tick').click()
   try {
     await twice(ui)
     await ui.note('The rest of the paper', 'as follows.', '删除', 1, 'old')
@@ -446,7 +446,7 @@ test('正在比较的版本在另一台电脑上又改过：比较跟着换成�
     await big(page).click()
     await settled(ann, 3)
     await page.locator('.tree .toggle').click()
-    await row(page, '版本 2').locator('.tick').click({ force: true })
+    await row(page, '版本 2').locator('.tick').click()
     await page.locator('.dock.picked .pill').first().click()
     await page.locator('.legend').waitFor()
     await shows(titles(page), ['删除'])
