@@ -43,12 +43,13 @@ export function author(index: TextIndex, full: string, start: number, text: stri
   const said = raw.replace(/[^\s\p{L}\p{N}]/gu, (c) => glyphs(c) ? c : '\u0301')
   const page = words(said).map(({ s, e }) => {
     const a = items[item[s]]
+    const [whole, all] = [bare(glyphs(said.slice(s, e))), e]
     for (let i = s + 1; i < e; i++) {
       const b = items[item[i]]
       if (a && b && (b.h < a.h * 0.85 || Math.abs(a.y - b.y) > a.h * 0.5)) e = i
     }
     const t = said.slice(s, e).replace(/\d+$/, '')
-    return { t: bare(glyphs(t)), s, e: s + t.length }
+    return { t: bare(glyphs(t)), s, e: s + t.length, whole, all }
   }).filter((w) => w.t)
   const out = new Map<number, Region[]>()
   let next = 0
@@ -57,15 +58,18 @@ export function author(index: TextIndex, full: string, start: number, text: stri
     // 多栏和页脚会打断词序。只取确实连着印出来的词，相同的单位优先取紧接姓名的那处。
     for (let i = 0; i < own.length;) {
       let best = -1, size = 0
+      // 行末断词的后半截在下一行，也算这个词
+      const same = (w: (typeof page)[number] | undefined, t: string) => !!w && (w.t === t || w.whole === t)
       for (let j = 0; j < page.length; j++) {
-        if (own[i] !== page[j].t) continue
+        if (!same(page[j], own[i])) continue
         let k = 1
-        while (page[j + k] && page[j + k].t === own[i + k]) k++
+        while (i + k < own.length && same(page[j + k], own[i + k])) k++
         if (k > size || (k === size && j === next)) [best, size] = [j, k]
       }
       if (size >= 2 || (size && own.length === 1 && fields.length)) {
         const first = page[best].s
-        const last = page[best + size - 1].e
+        const w = page[best + size - 1]
+        const last = w.t === own[i + size - 1] ? w.e : w.all
         out.set(first, index.strip({ page: 0, c: first }, { page: 0, c: last }))
         next = best + size
       }

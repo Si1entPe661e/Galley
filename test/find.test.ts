@@ -1360,3 +1360,10 @@ test('多了一位作者时只标新名字和新单位，早就印着的单位�
   const at = newcomers(await old.index, await fresh.index, lines.slice(1))
   assert.deepEqual(at, [lines[1], lines[3]])
 })
+
+test('新加的单位在行末断了词，两行都框上', async () => {
+  const one = '\\icmlaffiliation{a}{North College, Oslo}'
+  const two = one + '\n\\icmlaffiliation{b}{Lake Institution}'
+  const rows: Row[][] = [[['Ana Lee1 Eve Roy2', 60, 90], ['1North College, Oslo 2Lake Institu-', 60, 700], ['tion. Correspondence to: Ana Lee.', 60, 712]]]
+  assert.deepEqual(rowsOf(await place(rows, two, () => [], one, two, 'new')), [[1, 692], [1, 692], [1, 704]])
+})
