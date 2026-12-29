@@ -102,6 +102,10 @@ export function place(side: Side, top: number, left: number, to = top) {
 /** 停在哪里；程序设定以后没有动过的，是本来要停的地方。 */
 export function aimed(side: Side, top: number) {
   const p = panes.placed[side]
+  // 窗口变高，整份放得下时浏览器把滚动位置归零，仍记着原来读的那一行。
+  const h = panes.handles[side]
+  const was = stood[side]
+  if (h && was && p?.top && !top && end(h) <= 0) return h.toPx(was.u) - eye(h.el)
   return p && Math.abs(p.top - top) < 1 ? p.to : top
 }
 
@@ -379,6 +383,7 @@ export function scrolled(side: Side) {
   h.look()
   const { scrollTop: top, scrollLeft: left } = h.el
   const p = panes.placed[side]
+  if (p?.top && !top && end(h) <= 0) return place(side, top, left, aimed(side, top))
   if (!p || Math.abs(p.top - top) >= 1 || Math.abs(p.left - left) >= 1) led(side)
 }
 

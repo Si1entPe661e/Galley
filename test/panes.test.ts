@@ -248,3 +248,21 @@ test('捏着放大以后再换回去，两侧仍在放大后读到的一行', as
   assert.deepEqual([w.line('old'), w.line('new')], at)
   w.close()
 })
+
+test('短稿在放大窗口后刚好放得下，换回长稿仍读到原来那一行', async () => {
+  for (const both of [false, true]) {
+    const w = open()
+    const view = (file: PdfFile) => both ? { old: file, new: file } : { new: file }
+    await w.size({ h: 420 })
+    await w.show(view(LONG))
+    await w.wheel('new', 0, 5600)
+    const at = w.eye('new')
+    await w.show(view(SHORT))
+    assert.ok(w.top('new') > 0)
+    await w.size({ h: 600 })
+    assert.equal(w.top('new'), 0)
+    await w.show({ new: LONG })
+    assert.equal(w.eye('new'), at)
+    w.close()
+  }
+})
