@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.5 - 2026-12-29
+
 - After marks only the words that changed and leaves the rest of the paragraph as it was printed. New text that doesn't fit in its old place is shown the way the new PDF has it. Before, it could be shrunk, cut off or printed over the lines around it
 - A changed formula, table or figure has the size and place it has in the new PDF, and a picture that grows no longer covers the one below it. When something can't be placed cleanly on the old page, After shows the new PDF
 - The frame around a change starts and ends with the changed words, and deleted words are crossed out where they were deleted. It works when the same words appear elsewhere on the page, when a figure or a page break cuts the sentence in two, and in captions and author lists
