@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { focus } from '../shared/context'
 import { called, noteParts, pictured, staged } from '../shared/looks'
+import { tabular } from '../shared/tables'
 import { byline } from '../shared/tex'
 import { byRow, plainTex, rejoined, uncommented, words } from '../shared/text'
 import type { Change, Doc, Rect, Version } from '../shared/types'
@@ -11,6 +13,7 @@ import { type Pair, firsts, paired, restyled, wordsOf } from './paragraph'
 import { INK, type PdfFile, type Region, type TextIndex, besides, columnOf, enclose, inkOf, openPdf, regionsToRects } from './pdf'
 import { cutOf, fall, leaking, refute } from './sound'
 import { attempt, basis, get, partway, set, versionOf } from './state'
+import { symbolMarks } from './tables'
 import type { Room } from './told'
 import { sideways } from './turned'
 
@@ -259,6 +262,11 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
       ;[before, after] = await numbered(old, before, fresh, after)
       const both = await met(old, before, fresh, after)
       const { styled, ...marks } = await marksOf(old, before, fresh, after, both, true)
+      if (tabular(focus(c).text)) {
+        const symbols = symbolMarks(await old.index, before, await fresh.index, after)
+        // 整行新增时，两个词之间的符号已经在底色里。
+        for (const side of ['gone', 'added'] as const) marks[side].push(...symbols[side].filter((r) => !covers(marks[side], regionsToRects([r])[0])))
+      }
       const seat = await Promise.all(before.map((b) => Promise.all(after.map((r) => seatOf(old, b, fresh, r)))))
       const room = await Promise.all(before.map((b, k) => {
         const from = seat[k].map((x) => x / old.sizes[b.page - 1][0] + b.lines[0].x0)

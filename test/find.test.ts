@@ -1305,3 +1305,20 @@ test('只改带单位上标的作者名，框住作者栏，页脚的致谢照�
   const rows: Row[][] = [[['Ana Lee1,2, Bo Li2, Eve Roy1, Jo Sun1, Ali Fox2*', 60, 90], ['*Correspondence goes to the last author.', 60, 720]]]
   assert.deepEqual(rowsOf(await place(rows, source, () => [], names, names.replace('Ana', 'Anna'))), [[1, 82]])
 })
+
+test('表格新列里的横线和改过的符号都标出来，原有的勾和数字前的负号不标', async () => {
+  const { symbolMarks } = await import('../src/renderer/tables')
+  const table = (rows: string[]) => index(rows.flatMap((row, i) => row.split(' ').map((s, k): [string, number, number] => [s, 60 + 70 * k, 80 + 12 * i])))
+  const region = [{ page: 1, lines: [{ x0: 0, x1: 1, y0: 0, y1: 0.3 }] }]
+  const was = table(['Site A B', 'North ✓ ✗', 'South ✓ ✓'])
+  const marks = (rows: string[]) => {
+    const { gone, added } = symbolMarks(was, region, table(rows), region)
+    return [gone, added].map((rs) => rs.flatMap((r) => r.lines.map((l) => [Math.round(l.x0 * W), Math.round(l.y0 * H)])))
+  }
+  assert.deepEqual(marks(['Site A B Note', 'North ✓ ✗ –', 'South ✓ ✓ –']), [[], [[270, 84], [270, 96]]])
+  assert.deepEqual(marks(['Site A Note B', 'North ✓ ✗ ✗', 'South ✓ ✓ ✓']), [[], [[200, 84], [200, 96]]])
+  assert.deepEqual(marks(['Site A B', 'North ✓ ✓', 'South ★ ✓']), [[[200, 84], [130, 96]], [[200, 84], [130, 96]]])
+  assert.deepEqual(marks(['Site A B', 'North ✓ ✗', 'South ✓ ✓']), [[], []])
+  const signed = index([['A', 60, 80], ['−', 130, 80], ['2', 135, 80]])
+  assert.deepEqual(symbolMarks(table(['A 2']), region, signed, region).added, [])
+})

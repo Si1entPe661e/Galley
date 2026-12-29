@@ -1,12 +1,53 @@
 import { asPrinted } from './formula'
 import type { SourceTable } from '../shared/tables'
+import { byRow } from '../shared/text'
 import type { Rect } from '../shared/types'
-import { type PdfFile, type Region, INK, inkOf } from './pdf'
+import { type PdfFile, type Region, type TextIndex, INK, inkOf } from './pdf'
 import { mostly } from './turned'
 
 // 在页面上认表格：上下两条同样宽的横线之间是一张表，里面的字与源码最像的就是要找的那张。
 
 type Box = Region['lines'][number]
+
+/** 词索引里没有纯符号格。按表内的空隙分格，紧靠数字的负号、百分号等仍和数字算一格。 */
+function printedCells(index: TextIndex, regions: Region[]) {
+  const cells: { page: number; first: boolean; text: string; box: Box }[] = []
+  for (const { page, lines } of regions) {
+    for (const it of index.pages[page - 1].level) {
+      const { x, y, w, h, str } = it
+      if (!str.trim() || !lines.some((l) => x + w / 2 > l.x0 && x + w / 2 < l.x1 && y + h / 2 > l.y0 && y + h / 2 < l.y1)) continue
+      const last = cells.at(-1)
+      const a = last?.box
+      const first = !a || last?.page !== page || x < a.x0 || Math.min(a.y1, y + h) - Math.max(a.y0, y) < 0.4 * Math.min(h, a.y1 - a.y0)
+      if (last && a && !first && x - a.x1 < 0.5 * w / it.em) {
+        last.text += str.trim()
+        a.x1 = Math.max(a.x1, x + w)
+      } else cells.push({ page, first, text: str.trim(), box: { x0: x, x1: x + w, y0: y, y1: y + h } })
+    }
+  }
+  return cells
+}
+
+/** 只补标没有词的格子。格数不变时按位置比，免得相邻的两个勾对错。 */
+export function symbolMarks(a: TextIndex, before: Region[], b: TextIndex, after: Region[]) {
+  const [x, y] = [printedCells(a, before), printedCells(b, after)]
+  const symbol = (s: string) => !/[\p{L}\p{N}]/u.test(s)
+  if (x.length * y.length > 2e7 || ![...x, ...y].some((c) => symbol(c.text))) return { gone: [], added: [] }
+  // 每行一样多格时，表头能分清连着几列相同的符号中哪一列是新增的。
+  const headers = (cells: typeof x) => {
+    const n = cells.findIndex((c, i) => i > 0 && c.first)
+    return n > 0 && cells.length % n === 0 && cells.every((c, i) => c.first === (i % n === 0)) ? cells.slice(0, n) : []
+  }
+  const [left, right] = [headers(x), headers(y)]
+  const keys = (cells: typeof x, head: typeof x) => cells.map(({ text }, i) =>
+    left.length && right.length && left.length !== right.length && symbol(text) ? head[i % head.length].text + '\n' + text : text)
+  const pair = x.length === y.length && x.every((c, i) => c.first === y[i].first)
+    ? x.map((c, i) => c.text === y[i].text ? i : -1)
+    : byRow(keys(x, left), keys(y, right), x.map((c) => c.first), y.map((c) => c.first))
+  const kept = new Set(pair)
+  const marks = (cells: typeof x, same: (i: number) => boolean) => cells.flatMap(({ text, page, box }, i) => !same(i) && symbol(text) ? [{ page, lines: [box] }] : [])
+  return { gone: marks(x, (i) => pair[i] >= 0), added: marks(y, (i) => kept.has(i)) }
+}
 
 const found = new WeakMap<PdfFile, Map<number, Promise<Ruled>>>()
 
