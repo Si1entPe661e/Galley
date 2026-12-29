@@ -448,11 +448,14 @@ const RELATION = /[=<>≤≥≈≃≅∼≡≠∈→↦⊂⊆+−∑∏∫]/
 const formal = (l: Line, left: number, body: number) => l.size > 0.88 * body && displayed(l, left) && l.bits.some((b) => b.math && letters(b.str))
 /** 正文里单独成行的公式：印在一栏正中，或者右边带着编号；紧挨着它的几行也是。图里零星的符号不算。 */
 function equations(lines: Line[], sides: Map<number, [number, number]>, body: number): Line[] {
+  const formula = (l: Line) => l.skip && formal(l, sides.get(l.column)![0], body) && RELATION.test(l.text)
   const out = new Set(lines.filter((l) => {
     const [left, right] = sides.get(l.column)!
-    return l.skip && formal(l, left, body) && RELATION.test(l.text) &&
+    return formula(l) &&
       (Math.abs(l.x0 - left - (right - l.x1)) < 2 * l.size || (l.x1 > right - l.size && /\(\S{1,8}\)$/.test(l.text)))
   }))
+  // 两条公式之间单独一行的连接词，和两条公式都跟着正文走，编号在左边也一样。
+  for (const l of lines) if (!l.math && /^\p{L}+$/u.test(l.text) && l.above && l.under && formula(l.above) && formula(l.under)) out.add(l.above).add(l).add(l.under)
   for (const l of out) for (const o of [l.above, l.under]) if (o?.skip && (o === l.under ? topOf(o) - footOf(l) : topOf(l) - footOf(o)) < 0.9 * body) out.add(o)
   return [...out]
 }

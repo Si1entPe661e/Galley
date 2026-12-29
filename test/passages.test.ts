@@ -451,3 +451,10 @@ test('译成哪种：特意选过的在先，再是母语、界面语言、英�
   assert.deepEqual([tongueOf('noise', 'en', zh), tongueOf('噪声', 'zh', zh), tongueOf('噪声', 'en', zh), tongueOf('noise', 'zh', zh)], ['en', 'zh', 'zh', 'en'])
   assert.deepEqual([tongueOf('騒音', 'ja', zh), tongueOf('bruit', 'fr', { native: 'en' }), tongueOf('noise', '', zh)], ['ja', 'fr', ''])
 })
+
+test('左边带编号的公式和上一条之间只有一个词，选区仍包括两条', () => {
+  const eq = (y: number) => row(280, y, ['p', 'CMMI10'], [' = ', 'CMR10'], ['a', 'CMMI10'], [' + ', 'CMR10'], ['b', 'CMMI10'])
+  const caption = 'Figure 1: Prices before and after the opening of the runway.'
+  const items = [...Array.from({ length: 7 }, (_, i) => line(LONG, 100, 28 + 12 * i)), ...eq(124), line('and', 100, 148), line('(2)', 100, 172), ...eq(172), line(caption, 150, 280), line(NEXT, 100, 304), line('the opening.', 100, 316)]
+  assert.deepEqual(skipped('We study', 'the opening', items), [caption])
+})
