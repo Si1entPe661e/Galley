@@ -18,7 +18,7 @@ import { type Macros, macrosOf } from '../shared/macros'
 import { Captions } from './captions'
 import { type Codex, Stopped, type Stream, message } from './codex'
 import { copied } from './copy'
-import { ODD, type Rewrite, Stale, absent, decode, encode, failed, fit, foreign, full, landing, leftovers, readTex, remove, rewrite, strays, written } from './disk'
+import { ODD, type Rewrite, Stale, absent, decode, encode, failed, fit, foreign, full, landing, leftovers, readSafely, readTex, remove, replace, rewrite, strays, written } from './disk'
 import { EDIT_SCHEMA, type EditReply, type Hint, MERGE_SCHEMA, type MergeReply, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, earlierPrompt, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
 import { entire, settle, stepsOf } from '../shared/steps'
 import { asked, blank, join as merge, lacks, putBack, saw, unsure } from './join'
@@ -52,7 +52,7 @@ interface Entry {
   renewed?: { from: string; to: string }
   /** 删版本时回到上级 at 去的批注和空着的组 → 原来在哪一版，放回来时又跟过去。 */
   lent: Map<string, { at: string; to: string }>
-  /** 这次打开后，编译时见到论文真的在读的源文件，不是记录里写的。 */
+  /** 在这台 Mac 上编译时见到论文真的在读的源文件，不是记录里写的。 */
   met: Set<string>
   /** 等着再看一眼文件夹。 */
   later?: NodeJS.Timeout
@@ -486,7 +486,7 @@ export class Docs extends EventEmitter {
     doc.root = root
     // 缓存里的文件夹用它起名，记录坏了时不能爬到外面去
     if (!/^[\w-]+$/.test(doc.id)) doc.id = uid() + uid()
-    const e: Entry = { doc, store, aborts: new Map(), builds: new Map(), undoing: new Map(), retried: new Set(), previews: new Map(), base: Promise.resolve(), presses: new Map(), proofs: new Map(), history: new Map(), lent: new Map(), met: new Set() }
+    const e: Entry = { doc, store, aborts: new Map(), builds: new Map(), undoing: new Map(), retried: new Set(), previews: new Map(), base: Promise.resolve(), presses: new Map(), proofs: new Map(), history: new Map(), lent: new Map(), met: new Set((await this.far())[root]) }
     for (const v of doc.versions) {
       await this.rescue(e, v)
       halted(v)
@@ -992,6 +992,24 @@ export class Docs extends EventEmitter {
       const sha = await store.put(text)
       for (const v of all(doc)) if (!(p in v.sources) && Object.keys(v.sources).length) v.sources[p] = sha
     }
+    await this.jot(doc.root, met)
+  }
+
+  /** 这台 Mac 上编译时真的读到过的、文件夹之外的文件，按论文的文件夹记着；不写进记录，记录可能是别人给的。 */
+  private far = async () => (await readSafely(this.farFile()).catch(() => null)) as Record<string, string[]> ?? {}
+  private farFile = () => join(this.userData, 'read.json')
+  private jotting: Promise<unknown> = Promise.resolve()
+
+  /** 记下 met 里在文件夹之外的几个；存不下来，下次照文件夹里的再认一遍。 */
+  private jot(root: string, met: Set<string>): Promise<unknown> {
+    return (this.jotting = this.jotting.then(async () => {
+      const home = (await landing(root)) + sep
+      const out = (await Promise.all([...met].map(async (p) => ((await landing(join(root, p))).startsWith(home) ? [] : [p])))).flat().sort()
+      const was = await this.far()
+      if (!out.length || String(out) === String(was[root])) return
+      await mkdir(this.userData, { recursive: true })
+      await replace(this.farFile(), JSON.stringify({ ...was, [root]: out }))
+    }).catch(() => {}))
   }
 
   /** 交给 Codex 的源文件：只有这几个版本的 PDF 里有的，不含没有排的几章和论文没有用到的。 */
@@ -1334,11 +1352,17 @@ export class Docs extends EventEmitter {
     putBack(doc, versionId)
     doc.versions = inTime(doc.versions)
     settle(doc.versions)
+    const moves: { a: string; from: Version; to: Version }[] = []
     for (const [a, { at, to }] of lent) {
       const v = doc.versions.find((x) => x.id === to)
       const from = v && (doc.versions.find((x) => x.annotations.some((y) => y.id === a)) ?? doc.versions.find((x) => x.id === at))
-      if (from) this.bring(e, from, v, from.annotations.filter((y) => y.id === a), idle(from).filter((g) => g.id === a))
+      if (from) moves.push({ a, from, to: v })
       if (v) e.lent.delete(a)
+    }
+    // 同一处来的一起挪，一组不会拆成几组
+    for (const { from, to } of moves.filter((m, i) => moves.findIndex((x) => x.from === m.from && x.to === m.to) === i)) {
+      const ids = new Set(moves.filter((x) => x.from === from && x.to === to).map((x) => x.a))
+      this.bring(e, from, to, from.annotations.filter((y) => ids.has(y.id)), idle(from).filter((g) => ids.has(g.id)))
     }
     // 删除时回到待提交的批注，又算作已提交了
     for (const [v, annotations] of was) if (v.annotations !== annotations) this.remember(e, v)
@@ -2335,6 +2359,7 @@ export class Docs extends EventEmitter {
     if (doc.main && doc.main in named) {
       const { inputs } = await this.typeset(e, await collect(doc.root, doc.main, doc.inputs, true))
       for (const file of inputs) e.met.add(file)
+      await this.jot(doc.root, e.met)
       if (await covered(inputs)) return
     }
     throw unread(far[0].file)

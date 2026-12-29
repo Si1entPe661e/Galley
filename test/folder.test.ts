@@ -476,6 +476,25 @@ test('两个人的界面语言不同，各做出一个 Version 2：合到一起�
   assert.deepEqual([names.length, new Set(names).size], [3, 3])
 })
 
+test('一组里几条批注跟着版本删了又放回来：还是一组，两边写的话都在', async () => {
+  const p = paper({ 'main.tex': TEX })
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const first = doc.versions[0]
+  const notes = [await docs.addAnnotation(doc.id, first.id, note('one')), await docs.addAnnotation(doc.id, first.id, note('two')), await docs.addAnnotation(doc.id, first.id, note('three'))]
+  first.groups = [{ id: 'g', letter: 'A', name: 'Tone', comment: 'old', notes }]
+  writeFileSync(join(p.root, 'main.tex'), TEX.replace('slowly', 'fast'))
+  await back(docs, doc)
+  const theirs = doc.versions[1]
+  await new Promise((r) => setTimeout(r, 5))
+  theirs.groups![0].notes.push(await docs.addAnnotation(doc.id, theirs.id, note('late')))
+  docs.remove(doc.id, theirs.id)
+  doc.versions[0].groups![0].comment = 'new'
+  docs.restore(doc.id, theirs.id)
+  assert.deepEqual(doc.versions[1].groups!.map((g) => [g.comment, g.notes.length]), [['old', 1], ['new', 3]])
+  await docs.flush()
+})
+
 test('名字很长的 PDF 也存得下；以前存得下的，记录的名字不变', async () => {
   for (const [name, kept] of [['long name '.repeat(24), 200], ['论文'.repeat(120), 200], ['a'.repeat(230), 230]] as const) {
     const p = paper()
@@ -595,6 +614,22 @@ test('文件夹之外的文件，记录里换一种写法：编译时读到了�
     await assert.rejects(docs.writeBack(doc.id, id), { message: `Couldn’t read “${odd}”` })
     assert.deepEqual(there(), { 'x.tex': 'Kept.\n' })
     await docs.flush()
+  }
+})
+
+test('编译时读到过的文件夹之外的文件：论文后来不读了，重启以后仍写得回去；记录里写着的不算', { timeout: 60000 }, async () => {
+  for (const real of [true, false]) {
+    const { p, docs, doc } = await beside('')
+    const inner = (x: unknown) => x as { entry(id: string): { doc: Doc }; learn(e: unknown, r: unknown): Promise<void>; reach(e: unknown, files: string[]): Promise<void> }
+    if (real) await inner(docs).learn(inner(docs).entry(doc.id), { pdf: Buffer.from(''), inputs: ['main.tex', '../shared/x.tex'], errors: [] })
+    else doc.inputs = ['main.tex', '../shared/x.tex']
+    await docs.flush()
+    const again = p.mac('ann', 'Ann').docs
+    Object.assign(again, { typeset: async () => ({ pdf: null, inputs: ['main.tex'], errors: [] }) })
+    const { id } = await again.open(p.root, 'main.pdf')
+    const reached = inner(again).reach(inner(again).entry(id), ['../shared/x.tex'])
+    await (real ? reached : assert.rejects(reached, { message: 'Couldn’t read “../shared/x.tex”' }))
+    await again.flush()
   }
 })
 
