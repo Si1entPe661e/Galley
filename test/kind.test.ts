@@ -4,6 +4,7 @@ import { Captions } from '../src/main/captions'
 import { briefOf, excerpt } from '../src/renderer/brief'
 import { ordinary, use, written } from '../src/renderer/formula'
 import { SourceContext, focus, separate } from '../src/shared/context'
+import { setLanguage } from '../src/shared/i18n'
 import { called, defines, partsOf, pictured, relaid } from '../src/shared/looks'
 import { macrosOf } from '../src/shared/macros'
 import { cellsIn, tableSpans, tablesIn } from '../src/shared/tables'
@@ -135,6 +136,18 @@ test('图里的文件名、宽度和绘图语句取整张图，换方案时计�
   assert.ok(pictured(draw) && !called(draw))
   assert.equal(focus(draw).text, drawing)
   assert.doesNotMatch(briefOf(draw).now, /3,4/)
+})
+
+test('切换界面语言时，同一处绘图修改的摘要也换语言', () => {
+  const c = here(tex`\begin{tikzpicture}\node at (1,2) {A};\end{tikzpicture}`)('1,2', '3,4')
+  try {
+    for (const [language, name] of [['en', 'Figure'], ['zh', '图'], ['zh-Hant', '圖'], ['en', 'Figure']] as const) {
+      setLanguage(language)
+      assert.equal(briefOf(c).now, name)
+    }
+  } finally {
+    setLanguage('en')
+  }
 })
 
 test('读入图表时在读入的文件找位置，嵌套读入和循环有界', () => {

@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { beside, many, series, shown, tr } from '../../shared/i18n'
+import { beside, locale, many, series, shown, tr } from '../../shared/i18n'
 import { askedOf, drawsIn, inOrder, openGroups } from '../../shared/notes'
 import { quoted } from '../../shared/sticky'
 import { authorsOf } from '../../shared/people'
@@ -258,7 +258,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
       {v.changes.map((c) => {
         const place = titles(c)
         const count = c.candidates.length > 1 && !c.conflict && !c.by
-        const brief = { c, cut: !!cutOf(c), checked, fresh: !!v.merged && !c.conflict, room: count ? room - 9 : room }
+        const brief = { c, lang: locale(), cut: !!cutOf(c), checked, fresh: !!v.merged && !c.conflict, room: count ? room - 9 : room }
         return <li key={c.id}>
           <button
             className={`row ${open?.change === c.id ? 'open' : ''} ${hover === c.id ? 'hover' : ''}`}
@@ -298,7 +298,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
 }
 
 /** 改了什么。标题或批注已经在上面时只写一行：有批注的写原来是什么，没有的、合并好的写改成了什么。 */
-const Brief = memo(function Brief({ c, room, under, fresh, number, tex }: { c: Change; cut: boolean; checked: number; room: number; under?: 'ask' | 'title'; fresh?: boolean } & Partial<Title>) {
+const Brief = memo(function Brief({ c, room, under, fresh, number, tex }: { c: Change; lang: string; cut: boolean; checked: number; room: number; under?: 'ask' | 'title'; fresh?: boolean } & Partial<Title>) {
   const { cells, ...all } = briefOf(c)
   const [was, now] = near(all.was, all.now, room, c.file === PLAIN)
   // 没有源码的论文，文字照原样

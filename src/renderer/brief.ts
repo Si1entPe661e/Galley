@@ -1,5 +1,5 @@
 import { focus, scopeOf } from '../shared/context'
-import { series, tr } from '../shared/i18n'
+import { locale, series, tr } from '../shared/i18n'
 import { PLAIN, defines, formulaic, partsOf } from '../shared/looks'
 import { closing } from '../shared/macros'
 import { editedCells, tableArgs, tabular, tablesIn } from '../shared/tables'
@@ -43,7 +43,7 @@ export function briefOf(c: Change): Digest {
   if (defines(c)) return { was: layoutOf(c), now: '' }
   const next = c.candidates[c.chosen] ?? c.candidates[0] ?? ''
   const cut = cutOf(c)
-  const id = `${edition} ${c.id} ${c.chosen} ${next.length} ${c.original.length}${cut ? ' cut' : ''}`
+  const id = `${locale()} ${edition} ${c.id} ${c.chosen} ${next.length} ${c.original.length}${cut ? ' cut' : ''}`
   let hit = briefs.get(id)
   if (!hit) {
     hit = c.file === PLAIN ? { was: c.original.trim(), now: next.trim() } : cut ? { was: cut.map((p) => excerpt(p.text)).join(' … '), now: '' } : summary(c, next)
