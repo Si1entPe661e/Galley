@@ -762,6 +762,16 @@ test('脚注的序号碰巧也在公式里出现，不算跨页的另一截', ()
   assert.deepEqual(rs.flatMap((r) => r.lines.map((l) => Math.round(l.y0 * H))), [112])
 })
 
+test('脚注开头重复时，不从正文里同样的一个词框起', async () => {
+  const text = 'When rates remain stable over winter'
+  const pages: Row[][] = [
+    [['This holds when costs rise.', 60, 680], ['2' + text, 60, 710]],
+    [['3' + text + ' and spring', 60, 710]]
+  ]
+  const at = await place(pages, `\\footnote{${text}}`, () => [[1, 60, 710, 250]], text)
+  assert.deepEqual(at, [[1, 65, 702]])
+})
+
 test('行末断词后换到小一号的脚注，不把脚注拼进这个词', async () => {
   const line = (str: string, y: number, size: number) => ({ str, transform: [size, 0, 0, size, 60, H - y], width: str.length * size * 0.5, height: size, hasEOL: true, fontName: 'body' })
   const items = [line('Study the inde-', 100, 12), line('pendent obser-', 115, 12), line('note on estimates', 136, 10)]

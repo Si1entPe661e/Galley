@@ -628,8 +628,12 @@ export class TextIndex {
     const flat = (list: string[]) => ` ${list.join('  ')} `
     const read = [flat(words.map((w) => w.t)), flat(this.words.slice(low, high))]
     const lone = ([[i, j], more]: [number, number][]) => told.size > 0 && !more && i >= begin && i < stop && !told.has(j + low)
-    const sure = runs.filter((r) => !lone(r) && ((run) => read.every((s) => s.indexOf(run) === s.lastIndexOf(run)))(flat(r.map(([i]) => words[i].t)))).flat()
-    const known = sure.length ? sure : pairs
+    const kept = runs.filter((r) => !lone(r))
+    const sure = kept.filter((r) => {
+      const run = flat(r.map(([i]) => words[i].t))
+      return read.every((s) => s.indexOf(run) === s.lastIndexOf(run))
+    })
+    const known = sure.length ? sure.flat() : kept.length ? kept.flat() : pairs
     if (!known.length) return null
     // 窗口里印着的字，一页接一页
     const [p0, p1] = [this.page[low], this.page[high - 1]]
