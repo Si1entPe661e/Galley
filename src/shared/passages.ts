@@ -948,7 +948,8 @@ function asidesOf(lines: Line[][], sizes: [number, number][], captions: Block[],
   /** 顶着一栏的左边写的正文。 */
   const running = (l: Line) => text(l) && !l.skip && inset(l) < 0.5 * l.size
   /** 像正文那样靠边或者居中。 */
-  const set = (l: Line) => inset(l) < 3.6 * l.size || Math.abs(inset(l) - span(l)[1] + l.x1) < l.size
+  const centered = (l: Line) => Math.abs(inset(l) - span(l)[1] + l.x1) < l.size
+  const set = (l: Line) => inset(l) < 3.6 * l.size || centered(l)
 
   /** 从图表往外数，隔开的几块。 */
   const groups = (ls: Line[], apart = spare) => {
@@ -966,7 +967,9 @@ function asidesOf(lines: Line[][], sizes: [number, number][], captions: Block[],
       parts.push(parts.pop() + b.str.trim())
       end = Math.max(end, b.px + b.pw)
     }
-    return own.length > ls.length - 2 && own.some((l) => formal(l, span(l)[0], body)) && parts.filter((t) => !/^(\(\S{1,8}\))+$/.test(t)).length < 2
+    // 纯数字的算式常用正文字体；单个小数要居中才算。
+    const numeric = (l: Line) => l.size > 0.88 * body && !l.words && (/\d\s*[=<>≤≥≈+−×÷]\s*\d/.test(l.text) || (centered(l) && /^\s*\d+\s*\.\s*\d+\s*$/.test(l.text)))
+    return own.length > ls.length - 2 && own.some((l) => formal(l, span(l)[0], body) || numeric(l)) && parts.filter((t) => !/^(\(\S{1,8}\))+$/.test(t)).length < 2
   }
 
   legends.forEach((own, n) => {

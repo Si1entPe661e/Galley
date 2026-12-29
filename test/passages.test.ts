@@ -286,7 +286,9 @@ test('没认出来的公式挨着图表：不当成图表里的字，留着；�
     ['大的运算符隔成几行', (y) => [sign('G', 273, y + 7, 7), line('min', 268, y, 10, 'CMR10'), sign('D', 292, y + 7, 7), line('max', 286, y, 10, 'CMR10'), ...row(306, y, ['V', 'CMMI10'], ['(', 'CMR10'], ['D, G', 'CMMI10'], [')', 'CMR10'])]],
     ['编号在左边', (y) => [line('(7)', 100, y), ...formula(y).slice(0, -1)]],
     ['靠左，没有编号', (y) => row(125, y, ['p', 'CMMI10'], [' = ', 'CMR10'], ['a', 'CMMI10'])],
-    ['没有等号', (y) => row(285, y, ['f', 'CMMI10'], ['(', 'CMR10'], ['x', 'CMMI10'], [')', 'CMR10'])]
+    ['没有等号', (y) => row(285, y, ['f', 'CMMI10'], ['(', 'CMR10'], ['x', 'CMMI10'], [')', 'CMR10'])],
+    ['只有数字和运算符', (y) => row(285, y, ['2 + 3 = 5', 'CMR10'])],
+    ['居中的小数', (y) => row(288, y, ['0', 'CMR10'], ['.', 'CMMI10'], ['75', 'CMR10'])]
   ]
   const figure = (y: number) => [line('before', 180, y, 7), line('after', 360, y, 7), line('Figure 1: Prices of the homes near the runway.', 150, y + 90, 9)]
   const table = (y: number) => [line('Table 1: Homes near the runway.', 220, y, 9), line('Quiet', 240, y + 16, 9), line('412', 340, y + 16, 9)]
@@ -302,6 +304,10 @@ test('没认出来的公式挨着图表：不当成图表里的字，留着；�
   // 图里的符号
   const marks = [sign('t', 180, 190), sign('t', 380, 190), ...figure(220)]
   assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 6), ...marks, ...lines(330, 4), last]), marks.map((it) => it.str))
+  for (const label of [line('0.75', 135, 190), line('2 + 3 = 5', 285, 190, 7)]) {
+    const plot = [label, ...figure(220)]
+    assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 6), ...plot, ...lines(330, 4), last]), plot.map((it) => it.str))
+  }
   // 表格的几行
   const cells = [line('Table 1: Homes near the runway.', 220, 190, 9), ...['Quiet homes', 'Noisy homes', 'All homes'].flatMap((t, i) => [line(t, 220, 212 + 12 * i), sign('n', 300, 212 + 12 * i), line('412', 330, 212 + 12 * i)])]
   assert.deepEqual(skipped('We study', 'the opening', [...lines(100, 6), ...cells, ...lines(260, 4), last]), cells.map((it) => it.str))
