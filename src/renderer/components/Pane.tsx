@@ -4,8 +4,10 @@ import { many, series, tr } from '../../shared/i18n'
 import { type Face, authorsOf, facesOf } from '../../shared/people'
 import { above, flattened, inside } from '../../shared/layers'
 import { noteChoice, noteParts } from '../../shared/looks'
+import { byline } from '../../shared/tex'
 import { plainTex, words } from '../../shared/text'
 import type { Annotation, Change, Doc, Ink, Pen, Rect, Version } from '../../shared/types'
+import { newcomers } from '../authors'
 import { type Tone, colour, useTone } from '../dark'
 import { type Figure, carried, covers as covering, figureAt, figureOf, landed, over, pictured, rowsOf, spread, useGrowth, variant } from '../figure'
 import { GAP, flowOf, starts } from '../flow'
@@ -567,8 +569,16 @@ function Added({ doc, v, c, file, regions, page, size: [w, h], place }: { doc: D
   const [at, setAt] = useState<Region[]>([])
   useEffect(() => {
     let live = true
-    const found = pictured(c) && !noteParts(c) ? figureOf(doc, v, c).then((f) => (f?.text ? f.added.filter((r) => regionsToRects([r]).some((x) => covering(f.text!.own, x))) : (f?.added ?? []))) : addedIn(c, file, regions)
-    void found.catch(() => []).then((rs) => live && setAt(rs))
+    const shown = async () => {
+      if (noteParts(c)) return addedIn(c, file, regions)
+      const names = byline(c.original).length > 1
+      if (!names && !pictured(c)) return addedIn(c, file, regions)
+      const f = await figureOf(doc, v, c)
+      if (!f) return []
+      if (names) return newcomers(await f.old.index, await file.index, regions)
+      return f.text ? f.added.filter((r) => regionsToRects([r]).some((x) => covering(f.text!.own, x))) : f.added
+    }
+    void shown().catch(() => []).then((rs) => live && setAt(rs))
     return () => void (live = false)
   }, [file, regions, c.id, c.chosen])
   return place(at)

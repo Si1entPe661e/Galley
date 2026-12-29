@@ -1350,3 +1350,13 @@ test('表格新列里的横线和改过的符号都标出来，原有的勾和�
   const signed = index([['A', 60, 80], ['−', 130, 80], ['2', 135, 80]])
   assert.deepEqual(symbolMarks(table(['A 2']), region, signed, region).added, [])
 })
+
+test('多了一位作者时只标新名字和新单位，早就印着的单位不标', async () => {
+  const { newcomers } = await import('../src/renderer/authors')
+  const page = (rows: [string, number][]) => printed(rows.map(([s, y]) => [s, 60, y]))
+  const old = page([['Ana Lee1 and Bo Li2', 90], ['1North College, Oslo', 110], ['2South College, Rome', 122]])
+  const fresh = page([['Ana Lee1 Bo Li2 and', 90], ['Eve Roy1', 102], ['1North College, Oslo', 122], ['2South College, Rome', 134], ['3West College, Bonn', 146]])
+  const lines = [90, 102, 122, 146].map((y) => ({ page: 1, lines: [{ x0: 0.05, x1: 0.95, y0: (y - 8) / H, y1: (y + 3) / H }] }))
+  const at = newcomers(await old.index, await fresh.index, lines.slice(1))
+  assert.deepEqual(at, [lines[1], lines[3]])
+})

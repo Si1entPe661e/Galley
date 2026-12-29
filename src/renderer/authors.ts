@@ -21,6 +21,13 @@ export function authorSeam(index: TextIndex, full: string, start: number): Regio
   return [{ page: 1, lines: [{ ...l, x0, x1: x0 + 0.003 }] }]
 }
 
+/** 署名里新添的几行。编号常连在词上，单位也可能早就印着，都照旧稿首页上连着的词认。 */
+export function newcomers(old: TextIndex, index: TextIndex, regions: Region[]): Region[] {
+  const bare = (ws: string[]) => ` ${ws.map((w) => w.replace(/^\d+|\d+$/g, '')).filter(Boolean).join(' ')} `
+  const was = bare(old.wordsOn(1))
+  return regions.filter((r) => !was.includes(bare(index.inside(r).map((i) => index.words[i]))))
+}
+
 /** 姓名、单位、邮箱在首页各找各的。编号常连在姓后或单位前，不拿前后文补齐。apart 是作者注另找。 */
 export function author(index: TextIndex, full: string, start: number, text: string, apart = false): Region[] | null {
   const fields = byline(text)
