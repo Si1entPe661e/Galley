@@ -76,6 +76,13 @@ test('公式里借旧的引用命令写编号，不再套一次新定义', () =>
   use({})
 })
 
+test('公式里自定义命令带的标签不印，旁边的式子照印', () => {
+  use(macrosIn(tex`\newcommand{\keyed}[1]{\label{eq:#1}}\newcommand{\result}[2]{#2\keyed{#1}}`))
+  assert.equal(excerpt(tex`\[ x = \result{hidden}{y^2} \]`), '$x = y^2$')
+  assert.equal(inWords(tex`$x=y\keyed{hidden}$`), '$x=y$')
+  use({})
+})
+
 test('用短名字写的几行公式画成公式，不当成表格', () => {
   use(macrosIn(tex`\newcommand{\be}{\begin{equation}}\newcommand{\ee}{\end{equation}}\newcommand{\ba}{\begin{aligned}}\newcommand{\ea}{\end{aligned}}\newcommand{\bea}{\begin{eqnarray}}\newcommand{\eea}{\end{eqnarray}}
 \newcommand{\bca}{\begin{cases}}\newcommand{\eca}{\end{cases}}\newcommand{\bba}{\be\ba}\newcommand{\eab}{\ea\ee}\newcommand{\al}[1]{\begin{aligned}#1\end{aligned}}\newcommand{\pmat}[1]{\begin{pmatrix}#1\end{pmatrix}}`))

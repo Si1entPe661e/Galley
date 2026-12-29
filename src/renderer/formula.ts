@@ -36,7 +36,9 @@ export function use(every: Macros) {
   const shown = pick((body) => body.search(FRAME) >= 0)
   frames = { ...shown, ...pick((body) => count(body, 'begin') !== count(body, 'end')) }
   // 看展开后的定义来挑，实际只展开一次，免得 \let 留下的旧命令又换成新定义。
-  inner = Object.fromEntries(whole.filter(([name, { body }]) => count(body, 'begin') > 0 || REFERS.test(body) || REFERS.test(`\\${name}`)).map(([name]) => [name, every[name]]))
+  inner = Object.fromEntries(whole
+    .filter(([name, { body }]) => /\\(?:begin|label)(?![a-zA-Z])/.test(body) || REFERS.test(body) || REFERS.test(`\\${name}`))
+    .map(([name]) => [name, every[name]]))
   const all = (own = Object.fromEntries(Object.entries(every).filter(([name]) => !Object.hasOwn(shown, name))))
   // 标题、引用一类，正文里照平常的样子显示
   const known = (name: string) => name === 'item' || name in LOOKS || name in SWITCHES || `\\${name}` in SPECIAL || silent(`\\${name}`) || /cite|ref$/.test(name)
