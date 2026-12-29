@@ -232,12 +232,16 @@ export function signs(raw: string, from: number, to: number, whole: boolean): Si
       put(SPECIAL[all], at)
       continue
     }
-    if (/^foot(?:note|notemark)$|^thanks$|^tnote$/.test(cmd)) {
+    if (/^(?:footnote(?:mark|text)?|thanks|tnote)$/.test(cmd)) {
       const g = cmd === 'footnotemark' ? null : group(options(i))
       if (g && within(at, g.to)) (out = []), any(3, at, { label: true }), (limit = Math.max(to, g.to)), (i = g.from)
       // 整段就是这条脚注：编号留在原处
       else if (g && !raw.slice(from, at).trim() && !raw.slice(g.end, to).trim()) (out = []), any(3, Math.min(at, from - 1), { label: true }), (limit = g.to), (i = g.from)
-      else any(3, at, { any: MARK }), (i = g?.end ?? options(i))
+      else {
+        // 另写的脚注在正文里不再印一次编号。
+        if (cmd !== 'footnotetext') any(3, at, { any: MARK })
+        i = g?.end ?? options(i)
+      }
       continue
     }
     if (CITE.test(cmd)) {

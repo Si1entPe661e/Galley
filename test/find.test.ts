@@ -848,6 +848,20 @@ test('接到下一页的一句：页脚的注、页码和页眉都不算', () =>
   assert.deepEqual(between(it, source, 'The heat that enters through the window is lost during the night.'), [[1, 60 + 20 * 5, 60 + 52 * 5, 692], [2, 60, 60 + 32 * 5, 52]])
 })
 
+test('另写的脚注不打断正文跨页的一句', () => {
+  const note = 'See the separate report for the full record of local temperatures in March.'
+  const it = index([['We recorded daily', 60, 680], ['7 ' + note, 60, 710]], [['temperatures at three stations.', 60, 80]])
+  const text = 'We recorded daily temperatures at three stations.'
+  assert.deepEqual(between(it, `\\footnotetext[7]{${note}} ${text}`, text), [[1, 60, 145, 672], [2, 60, 215, 72]])
+})
+
+test('另写的脚注里的短语，只用这条注的上下文', () => {
+  const note = 'Please send further questions about this study to the listed authors.'
+  const body = 'Our study compares two groups of houses in the same town.'
+  const it = index([[body, 60, 100], ['1 ' + note, 60, 710]])
+  assert.deepEqual(between(it, `\\footnotetext{${note}} ${body}`, 'further questions'), [[1, 130, 215, 702]])
+})
+
 test('自动印的编号不归这一段：条目、脚注、定理、公式', () => {
   const it = index([
     ['Some text is here for a start.', 60, 100],
