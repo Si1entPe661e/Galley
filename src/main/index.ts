@@ -247,7 +247,9 @@ async function saveAs(docId: string, versionId: string) {
   // 图和没有改过的几章都照主文件的位置找，换个文件夹就找不到了
   const [here, there] = await Promise.all([beside, dirname(r.filePath)].map((p) => realpath(p)))
   if (here !== there) throw new Error(tr(`Save it in the same folder as “${basename(doc.main)}”`, `请存在“${basename(doc.main)}”所在的文件夹里`, `請存在「${basename(doc.main)}」所在的檔案夾裡`))
-  const [to, ...more] = await docs.saveAs(docId, v.id, join(dirname(doc.main), basename(r.filePath)))
+  const files = await docs.saveAs(docId, v.id, join(dirname(doc.main), basename(r.filePath)))
+  if (!files) return writeBack(docId, v.id)
+  const [to, ...more] = files
   if (more.length) send('notice', tr(`Saved “${basename(to)}” and ${many(more.length, 'other file')}`, `已保存“${basename(to)}”和另外 ${more.length} 个文件`, `已儲存「${basename(to)}」和另外 ${more.length} 個檔案`))
 }
 

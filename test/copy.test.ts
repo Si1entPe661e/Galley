@@ -74,7 +74,7 @@ test('真的排一遍：另存的一份用的是改过的各章，名字由命�
   assert.deepEqual(words('main-v2.tex'), ['main-v2.tex', 'ch/a-v2.tex', 'ch/b-v2.tex', '../tables/one-v2.tex', '../shared/s.tex', 'ch/c-v2.tex'])
 })
 
-test('另存一个版本：文件夹里原来的一个字节都不变，也不多出版本；选主文件等于更新，选别的章节不行', async () => {
+test('另存一个版本：原文件不变，也不多出版本；选主文件要等确认更新，选别的章节不行', async () => {
   const files = { 'main.tex': doc('Intro.\n\\input{ch/a}'), 'ch/a.tex': 'It grows slowly.\n', 'main.bbl': 'refs' }
   const p = paper(files)
   const { docs, open } = p.mac('ann', 'Ann')
@@ -102,7 +102,10 @@ test('另存一个版本：文件夹里原来的一个字节都不变，也不�
 
   await assert.rejects(docs.saveAs(d.id, first.id, 'ch/a.tex'), /ch\/a\.tex/)
   assert.equal(read('ch/a.tex'), 'It grows fast.\n')
-  assert.deepEqual(await docs.saveAs(d.id, first.id, 'main.tex'), ['main.tex'])
+  assert.equal(await docs.saveAs(d.id, first.id, 'main.tex'), null)
+  assert.deepEqual([read('ch/a.tex'), d.synced], ['It grows fast.\n', d.versions[1].id])
+  assert.deepEqual((await docs.pendingWrites(d.id, first.id)).map((f) => f.file), ['ch/a.tex'])
+  assert.equal(await docs.writeBack(d.id, first.id, d.synced), true)
   assert.deepEqual([read('ch/a.tex'), d.synced], ['It grows slowly.\n', first.id])
   await docs.flush()
 })

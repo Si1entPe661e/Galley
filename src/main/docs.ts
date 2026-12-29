@@ -2418,13 +2418,13 @@ export class Docs extends EventEmitter {
     return true
   }
 
-  /** 把一个版本另存为 to，和主文件在同一个目录。原来的文件都不动，给出写了哪几个；to 已经有了时，是用户答应过换掉的。选的就是主文件，等于更新源文件。 */
-  async saveAs(id: string, versionId: string, to: string): Promise<string[]> {
+  /** 另存到主文件旁边，给出写了哪几个。选的就是主文件时不写，返回 null，交给更新源文件去确认。 */
+  async saveAs(id: string, versionId: string, to: string): Promise<string[] | null> {
     const { e, v } = await this.known(id, versionId)
     const { doc, store } = e
     const main = doc.main!
     const same = async (names: string[]) => names.includes(to) || (await twin(doc.root, names, to))
-    if (await same([main])) return this.writeBack(id, versionId).then(() => [main])
+    if (await same([main])) return null
     if (await same(doc.versions.flatMap((x) => Object.keys(x.sources)))) throw new Error(tr(`“${to}” is part of this paper`, `“${to}”是这篇论文的文件`, `「${to}」是這篇論文的檔案`))
     await this.reach(e, [main])
     const at = (file: string) => join(doc.root, file)
