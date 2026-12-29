@@ -21,12 +21,17 @@ const FORMS = [
   new RegExp(String.raw`\\DeclareMathOperator(\*?)\s*${NAME}\s*(?=\{)`, 'y'),
   new RegExp(String.raw`\\DeclarePairedDelimiter\s*${NAME}\s*(?=\{)`, 'y'),
   new RegExp(String.raw`\\(?:New|Renew|Provide|Declare)DocumentCommand\s*${NAME}\s*\{([\sm]*)\}\s*(?=\{)`, 'y'),
-  /\\let\s*\\([a-zA-Z]+)\s*=?\s*(\\[a-zA-Z]+)/y
+  /\\let\s*\\([a-zA-Z]+)\s*=?\s*(\\[a-zA-Z]+)/y,
+  /\\(?:re)?newenvironment\*?\s*\{([a-zA-Z]+\*?)\}\s*(?=\{)/y
 ]
 /** 要执行才知道结果的，不展开。 */
 const RUNS = /@|\\(?:if|else|fi|or|expandafter|csname|[egx]?def|let|(?:re)?newcommand|(?:begin|end)group|[be]group|aftergroup|futurelet|global|advance|catcode|the|write|read|input|setcounter|newif|(?:Class|Package|Generic)(?:Error|Warning|Info))(?![a-z])|\\begin\{(?!array|cases|[a-zA-Z]*matrix|aligned|gathered|split)/
 /** 单独成行的公式从哪里起、到哪里止；常给它们起短名字，如 \be … \ee。 */
-export const FRAME = /\\(?:begin|end)\{(?:equation|align|alignat|gather|multline|eqnarray|flalign|displaymath)\*?\}/g
+const DISPLAY = 'equation|align|alignat|aligned|alignedat|gather|gathered|multline|eqnarray|IEEEeqnarray|subequations|flalign|displaymath'
+export const FRAME = new RegExp(String.raw`\\(?:begin|end)\s*\{(?:${DISPLAY})\*?\}`, 'g')
+/** 环境本身也是一对命令，如 \align 和 \endalign。 */
+const DIRECT = new RegExp(String.raw`^\\(end)?(${DISPLAY})$`)
+const frame = (s: string) => s.replace(DIRECT, (_, end, name) => `\\${end || 'begin'}{${name}}`)
 
 /** 前后两个短名字一起定义的。 */
 const PAIR = /\\def\s*\\([a-zA-Z]+)\s*#1\s*\\([a-zA-Z]+)\s*(?=\{)/y
@@ -50,6 +55,7 @@ export function closing(s: string, i: number, open = '{', close = '}'): number {
 export function macrosIn(text: string, out: Macros = {}, cls = false): Macros {
   const s = uncommented(text)
   const put = (name: string, m: Macro) => {
+    if (!m.args) m.body = frame(m.body)
     if ((RUNS.test(m.body.replace(FRAME, '')) && !SHORT.test(m.body)) || m.body.length > 600 || (cls && m.args && !m.body.includes('#'))) delete out[name]
     else out[name] = m
   }
@@ -88,7 +94,17 @@ export function macrosIn(text: string, out: Macros = {}, cls = false): Macros {
         const next = end + /^\s*/.exec(s.slice(end, end + 80))![0].length
         const last = closing(s, next)
         if (last < 0) break
-        put(m[1] ?? m[2], { args: 1, star: true, body: `${body} #1 ${s.slice(next + 1, last - 1)}` })
+        const tail = s.slice(next + 1, last - 1)
+        if (k === 6) {
+          // 只认直接包着公式的环境。
+          const open = frame(body), close = frame(tail.trim())
+          if (open.search(FRAME) !== 0 || close !== open.replace(/^\\begin/, '\\end')) {
+            to = i + 2
+            break
+          }
+          put(`begin{${m[1]}}`, { args: 0, body: open })
+          put(`end{${m[1]}}`, { args: 0, body: close })
+        } else put(m[1] ?? m[2], { args: 1, star: true, body: `${body} #1 ${tail}` })
         to = last
       }
       break
@@ -144,7 +160,8 @@ export function expand(tex: string, macros: Macros, busy: string[] = [], prose =
       i = at + kept.length
       continue
     }
-    const name = /^\\([a-zA-Z]+)/.exec(tex.slice(at, at + 60))?.[1]
+    const token = /^\\((?:begin|end)\{[a-zA-Z]+\*?\}|[a-zA-Z]+)/.exec(tex.slice(at, at + 60))?.[1]
+    const name = token?.endsWith('}') && !Object.hasOwn(macros, token) ? token.slice(0, token.indexOf('{')) : token
     if (!name) {
       out += tex.slice(at, at + 2)
       i = at + 2

@@ -33,6 +33,24 @@ test('论文给公式的开头、结尾起的短名字也认得', () => {
   use({})
 })
 
+test('公式的短名字和自定义环境要配对，行里的 & 不是表格', () => {
+  const rows = tex`y &= a \\ z &= c`
+  for (const [def, s] of [
+    [tex`\def\bi{\begin{IEEEeqnarray}{rCl}}\def\ei{\end{IEEEeqnarray}}`, tex`\bi y &=& a \\ z &=& c \ei`],
+    [tex`\def\bs{\begin{subequations}\begin{align}}\def\es{\end{align}\end{subequations}}`, tex`\bs ${rows} \es`],
+    [tex`\def\ba#1\ea{\begin{aligned}#1\end{aligned}}`, tex`\[\ba ${rows} \ea\]`],
+    [tex`\let\ba\align\let\ea\endalign`, tex`\ba ${rows} \ea`],
+    [tex`\def\ba{\align}\def\ea{\endalign}`, tex`\ba ${rows} \ea`],
+    [tex`\newenvironment{steps}{\begin{align*}}{\end{align*}}`, tex`\begin{steps}${rows}\end{steps}`],
+    [tex`\newenvironment{steps}{\align}{\endalign}`, tex`\begin{steps}${rows}\end{steps}`]
+  ]) {
+    use(macrosIn(def))
+    assert.equal(digest(s, s.replace('= c', '= d')).was, tex`$y = a \quad z = c$`, s)
+    assert.equal(inWords(s).replace(/\s+/g, ' '), tex`$y = a \quad z = c$`, s)
+  }
+  use({})
+})
+
 test('公式里的引用写成 …，和正文里一样', () => {
   use(macrosIn(tex`\newcommand{\eqr}[1]{(\ref{#1})}\newcommand{\by}[2]{\stackrel{\eqref{#1}}{#2}}\newcommand{\lemone}{Lemma~\ref{lem:one}}\newcommand{\dref}[1]{#1_{\mathrm{ref}}}\let\R\ref`))
   const over = (by: string) => tex`a \overset{${by}}{\le} b`
