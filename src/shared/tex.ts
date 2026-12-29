@@ -16,6 +16,18 @@ export function group(s: string, i: number, [open, close] = '{}') {
   return end < 0 ? null : { text: s.slice(at + 1, end - 1), start: at, end }
 }
 
+/** 命令名可以不加花括号，参数个数和首项默认值都可省。 */
+export function* commandsIn(s: string) {
+  for (const m of s.matchAll(/\\(?:(?:(?:re)?new|provide)command|DeclareRobustCommand)\*?\s*\{?\s*(\\[a-zA-Z@]+)\s*\}?/g)) {
+    const at = m.index + m[0].length
+    const count = group(s, at, '[]')
+    if (count && !/^\s*\d\s*$/.test(count.text)) continue
+    const first = count && group(s, count.end, '[]')
+    const body = group(s, first?.end ?? count?.end ?? at)
+    if (body) yield { start: m.index, end: body.end, name: m[1], args: Number(count?.text ?? 0), opt: first?.text, body: body.text }
+  }
+}
+
 /** 表内的题注也印在表体以外。 */
 export function captionsIn(s: string) {
   const out: { start: number; end: number; text: string; of?: string }[] = []

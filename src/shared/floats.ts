@@ -1,4 +1,4 @@
-import { captionsIn, ctable, group, optionTitle } from './tex'
+import { captionsIn, commandsIn, ctable, group, optionTitle } from './tex'
 
 /** 自己有编号的浮动体；里面的子图、子表不算。 */
 export const FLOAT = /^(?!sub)(?:[a-zA-Z]*(?:table|figure)|(?:xl|super)tabular|(?:long|tall)tblr|algorithm\d*[a-z]?|listing|lstlisting|scheme|chart)\*?$/
@@ -26,8 +26,8 @@ function titlesIn(s: string): Caption[] {
   return out.sort((a, b) => a.start - b.start)
 }
 
-/** m 是必有的参数，o 写在方括号里、可以省，s 是一个可有可无的星号。 */
-type Arg = 'm' | 'o' | 's'
+/** m 是必有的参数，s 是可有可无的星号，opt 是省去方括号时的默认值。 */
+type Arg = 'm' | 's' | { opt: string }
 
 /** 带标题的自定义命令：有哪些参数，标题和读入的文件怎么由参数拼成。 */
 interface Macro {
@@ -44,15 +44,20 @@ export function floatMacros(s: string): Map<string, Macro> {
     const { title = '', kind = [...body.matchAll(/\\begin\s*\{([^{}]+)\}/g)].filter((m) => FLOAT.test(m[1])).map((m) => kindOf(m[1]))[0] } = titlesIn(body)[0] ?? {}
     if ((title && /#\d/.test(title)) || /\\(?:ctable\b|begin\s*\{(?:\w*table|tabular\w*|(?:long|tall)?tblr)\*?\})/.test(body)) out.set(name, { takes, title, kind, body })
   }
-  for (const m of s.matchAll(/\\(?:(?:re|provide)?newcommand|providecommand|DeclareRobustCommand)\*?\s*\{?\s*(\\[a-zA-Z@]+)\s*\}?/g)) {
-    const count = group(s, m.index + m[0].length, '[]')
-    if (count && !/^\s*\d\s*$/.test(count.text)) continue
-    const first = count && group(s, count.end, '[]')
-    add(m[1], Array.from({ length: Number(count?.text) || 0 }, (_, i) => (!i && first ? 'o' : 'm')), group(s, first?.end ?? count?.end ?? m.index + m[0].length)?.text)
-  }
+  for (const { name, args, opt, body } of commandsIn(s))
+    add(name, Array.from({ length: args }, (_, i) => (!i && opt !== undefined ? { opt } : 'm')), body)
   for (const m of s.matchAll(/\\(?:New|Renew|Provide|Declare)DocumentCommand\s*\{?\s*(\\[a-zA-Z@]+)\s*\}?/g)) {
     const spec = group(s, m.index + m[0].length)
-    if (spec) add(m[1], [...spec.text.replace(/\{[^{}]*\}/g, '').matchAll(/[a-zA-Z]/g)].map(([t]) => (t === 'm' || t === 's' ? t : 'o')), group(s, spec.end)?.text)
+    if (!spec) continue
+    const takes: Arg[] = []
+    for (let i = 0; i < spec.text.length; i++) {
+      const t = spec.text[i]
+      const value = group(spec.text, i)
+      if (value) i = value.end - 1
+      else if (t === 'm' || t === 's') takes.push(t)
+      else if (/[a-zA-Z]/.test(t)) takes.push({ opt: t === 'O' ? group(spec.text, i + 1)?.text ?? '' : '' })
+    }
+    add(m[1], takes, group(s, spec.end)?.text)
   }
   for (const m of s.matchAll(/\\def\s*(\\[a-zA-Z@]+)((?:#\d)+)(?=\{)/g)) add(m[1], Array<Arg>(m[2].length / 2).fill('m'), group(s, m.index + m[0].length)?.text)
   return out
@@ -90,9 +95,9 @@ export function placesIn(s: string, macros: Map<string, Macro>): Place[] {
       let at = m.index + m[0].length
       for (const kind of takes) {
         const star = kind === 's' && /^\s*\*/.exec(s.slice(at, at + 20))
-        const g = star ? { text: '*', start: at, end: at + star[0].length } : kind === 's' ? null : group(s, at, kind === 'o' ? '[]' : '{}')
+        const g = star ? { text: '*', start: at, end: at + star[0].length } : kind === 's' ? null : group(s, at, kind === 'm' ? '{}' : '[]')
         if (!g && kind === 'm') break
-        args.push(g ?? { text: '', start: at, end: at })
+        args.push(g ?? { text: typeof kind === 'object' ? kind.opt : '', start: at, end: at })
         at = g?.end ?? at
       }
       // 命令的定义里又提到它自己、参数不全的，不是在排表

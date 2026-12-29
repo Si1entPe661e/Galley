@@ -93,6 +93,16 @@ test('修改属于哪张表：写在一起的、另存一个文件的、由自�
   for (const [file, s] of [['tables/bare.tex', 'Loans'], ['main.tex', 'Plain words'], ['sections/more.tex', 'Words in a section.']]) assert.equal(at(file, s), null, s)
 })
 
+test('排表命令省略选项才用默认题注，空方括号仍为空', () => {
+  for (const def of ['\\newcommand{\\rows}[2][Coast]', '\\NewDocumentCommand{\\rows}{O{Coast} m}']) {
+    const at = titled({ 'main.tex': String.raw`${def}{\ctable[caption={Sites #1}]{lr}{}{East & #2}}
+\begin{document}\rows{7}\rows[Hills]{8}\rows[]{9}\end{document}` })
+    assert.equal(at('main.tex', '\\rows{7}'), 'Sites Coast')
+    assert.equal(at('main.tex', '\\rows[Hills]{8}'), 'Sites Hills')
+    assert.equal(at('main.tex', '\\rows[]{9}'), 'Sites')
+  }
+})
+
 test('几篇论文各有一个同名的排表命令，也各用各的标题', () => {
   const report = (n: number) => `\\newcommand{\\dctable}[2]{\\begin{table}\\caption{Report ${n}: #2}\\input{\\dcroot/tables/${n}_#1_2026.tex}\\end{table}}\n\\dctable{funds}{Funds}`
   const at = titled({ 'main.tex': '\\begin{document}Hi\\end{document}', '35_a.tex': report(35), '36_b.tex': report(36), 'tables/35_funds_2026.tex': table(1), 'tables/36_funds_2026.tex': table(2) })
