@@ -1,5 +1,6 @@
 import { cjk } from '../shared/tex'
 import katex from 'katex'
+import renderA11yString from 'katex/contrib/render-a11y-string'
 import { FRAME, type Macros, closing, expand } from '../shared/macros'
 import { ADDRESS, ALT, FOOTNOTE, MATH, uncommented } from '../shared/text'
 import { LETTER, LOOKS, SIGN, SPECIAL, SWITCHES, beyond, silent } from './spelling'
@@ -118,9 +119,18 @@ export function drawn(tex: string): string {
   let done = attempt(expand(tex, own)) ?? attempt(fitted(tex))
   if (!done) {
     const s = drawable(tex)
-    done = s && attempt(s)
+    done = s ? attempt(s) : null
   }
-  return done?.replace(/(style="(?:[^"]*;)?)top:([^;"]+)/g, '$1--top:$2;top:$2') || bareOf(tex).replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)
+  const escape = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+  if (!done) return escape(bareOf(tex))
+  // KaTeX 的字对读屏隐藏。在外层写读法，保留原有的字数和排版。
+  const { html, src, macros } = done
+  let label = src
+  try {
+    label = renderA11yString(src, { strict: false, macros }) || src
+  } catch { /* 有些式子能画，读不出来，留着公式本身。 */ }
+  return html.replace(/(style="(?:[^"]*;)?)top:([^;"]+)/g, '$1--top:$2;top:$2')
+    .replace(/^<span class="katex"/, (tag) => `${tag} role="math" aria-label="${escape(label)}"`)
 }
 
 /** 画不出来的公式只写字母和数字。 */
@@ -188,11 +198,12 @@ export function drawable(tex: string): string | null {
   }
 }
 
-function attempt(src: string): string | null {
+function attempt(src: string) {
   const known = { ...KATEX }
   for (;;)
     try {
-      return katex.renderToString(src, { output: 'html', strict: false, macros: { ...known } })
+      const html = katex.renderToString(src, { output: 'html', strict: false, macros: { ...known } })
+      return { html, src, macros: known }
     } catch (err) {
       // 宏包里的缩写，如 \NP、\EXPSPACE，照名字印
       const name = /Undefined control sequence: \\([A-Z]{2,})\b/.exec(String(err))?.[1]

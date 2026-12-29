@@ -219,6 +219,15 @@ test('论文改过的、自己起的命令，画得出来就不露出名字', ()
   for (const s of [tex`\mypar{x} + \left( y`, tex`x} \\right) + \frac{a`, tex`\foo_{x`, tex`\begin{cases} a`]) assert.doesNotMatch(text(s), /\\[a-zA-Z]/, s)
 })
 
+test('公式在清单、方案和原处共用的 HTML 有读法，不多印一遍字', () => {
+  use(macrosIn(String.raw`\newcommand{\half}{\frac{1}{2}}`))
+  const html = drawn('\\half')
+  assert.match(html, /role="math" aria-label="start fraction, 1, divided by, 2, end fraction"/)
+  assert.doesNotMatch(html.replace(/<[^>]*>/g, ''), /fraction|half/)
+  assert.match(drawn(String.raw`\text{a"<b> \& c}`), /aria-label="[^"]*&#34;[^"]*&#60;[^"]*&#62;[^"]*&#38;/)
+  use({})
+})
+
 test('答复里的公式排出来，引用不露出名字，别的字照原样', () => {
   const flat = (x: any): string => (Array.isArray(x) ? x.map(flat).join('') : x?.props ? (x.props.dangerouslySetInnerHTML?.__html.replace(/<[^>]*>/g, '') ?? flat(x.props.children)) : (x ?? ''))
   const said = (text: string) => flat((Said as any).type({ text })).replace(/\u200b/g, '')
