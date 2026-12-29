@@ -17,3 +17,11 @@ test('论文页面和上面的改写文字不跟着界面的字体设置变', ()
   const rule = css.match(/\.page, \.patch \{([^}]*)\}/)?.[1] ?? ''
   for (const v of ['-webkit-font-smoothing: antialiased', 'text-autospace: no-autospace', 'text-spacing-trim: normal']) assert.ok(rule.includes(v), v)
 })
+
+test('修改列表里两行的原文和新文字，长网址也能断行', () => {
+  for (const selector of ['.row .brief', '.row q']) {
+    const rule = css.split(selector + ' {')[1]?.split('}')[0] ?? ''
+    assert.match(rule, /overflow-wrap: anywhere/, selector)
+    assert.match(rule, /-webkit-line-clamp: 2/, selector)
+  }
+})
