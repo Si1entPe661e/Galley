@@ -1167,7 +1167,8 @@ async function send(doc: Doc, v: Version, overall: string, stay: boolean) {
     keepWords(doc.id, '')
     unsent.set(doc.id, rest)
   }
-  await attempt(window.api.submit(doc.id, v.id, overall, stay))
+  const sent = await attempt(window.api.submit(doc.id, v.id, overall, stay).then(() => true))
+  if (!sent) giveBack(doc.id, overall)
 }
 
 /** 删掉一条批注；next 时接着选中列表里的下一条。 */

@@ -61,3 +61,25 @@ for (const mode of ['old', 'new', 'split'] as Mode[]) for (const preview of mode
     assert.deepEqual([together, view('b')], [expected, expected])
   })
 }
+
+test('提交失败，整体要求放回原稿，保留等待时新写的字', async () => {
+  const { submit, saveWords } = await import('../src/renderer/state')
+  const v = version('a', null)
+  v.annotations = []
+  const doc = { id: 'paper', current: v.id, versions: [v] } as Doc
+  set({ doc, saved: doc, compare: null })
+  set({ overall: 'Shorten it' })
+  const words: string[] = []
+  Object.assign(window, { setTimeout: () => 0 })
+  Object.assign(window.api, {
+    submit: async () => {
+      set({ overall: 'Keep the examples' })
+      throw new Error('offline')
+    },
+    setSettings: async (s: any) => words.push(s.overall.paper)
+  })
+  await submit(false)
+  await saveWords()
+  assert.equal(get().overall, 'Shorten it\nKeep the examples')
+  assert.deepEqual(words, [get().overall])
+})
