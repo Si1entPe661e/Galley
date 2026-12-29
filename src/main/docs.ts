@@ -1465,7 +1465,8 @@ export class Docs extends EventEmitter {
   /** 返回收回了没有。 */
   stop(id: string, versionId: string): boolean {
     const e = this.entry(id)
-    const v = this.version(e, versionId)
+    const v = e.doc.versions.find((x) => x.id === versionId)
+    if (!v) return false
     // 点下去时刚好做完的，留着；没有改成的，可以撤回
     if (v.status !== 'writing' && v.status !== 'compiling' && !(v.status === 'failed' && !v.merged)) return false
     e.aborts.get(versionId)?.abort()

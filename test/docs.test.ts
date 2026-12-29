@@ -535,3 +535,15 @@ test('文件名换了一种写法还是同一篇；主文件不在了的不认',
   const id = q.saved().id
   assert.notEqual((await q.mac('ann', 'Ann').docs.open(q.root, 'final.pdf')).id, id)
 })
+
+test('回答前连按两次停止，只收回一次', async () => {
+  const { docs, open } = paper().mac('ann', 'Ann')
+  const doc = await open()
+  fake(docs, () => new Promise(() => {}))
+  await docs.submit(doc.id, doc.current, 'Shorten it')
+  const id = doc.current
+  assert.equal(docs.stop(doc.id, id), true)
+  assert.equal(docs.stop(doc.id, id), false)
+  assert.equal(doc.versions.length, 1)
+  await docs.flush()
+})
