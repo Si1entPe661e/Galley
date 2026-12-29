@@ -274,6 +274,35 @@ test('每份 PDF 上的编号跟着它存：选了别的方案时是那一份的
   await docs.flush()
 })
 
+test('旧版改选了排过的方案，重开时编号和 TeX 错误都取自这一份', async () => {
+  const p = paper()
+  const { docs, open } = p.mac('ann', 'Ann')
+  const doc = await open()
+  const store = storeOf(docs, doc.id)
+  const build = async (n: string) => {
+    const pdf = await store.put(`%PDF ${n} %%EOF`)
+    const numbers = await store.put(JSON.stringify({ pdf, refs: { a: { n } }, cites: {} }))
+    return { pdf, numbers, synctex: null }
+  }
+  const a = await build('1')
+  const b = { ...(await build('2')), buildError: 'main.tex:4: Undefined control sequence' }
+  // 旧版只换了 PDF，编号还指着原来的，错误清空了
+  grow(docs, doc, doc.versions[0].id, {
+    changes: [change({ chosen: 1 })], sources: await store.putAll({ 'main.tex': TEX.replace('slowly', 'steadily') }),
+    builds: { 0: a, 1: b }, pdf: b.pdf, numbers: a.numbers
+  })
+  // 版本上已有的错误、缓存里没有的编号都留着
+  grow(docs, doc, doc.versions[0].id, {
+    changes: [change()], builds: { 0: { pdf: a.pdf, synctex: null, buildError: 'old' } }, ...a, buildError: 'new'
+  })
+  await docs.flush()
+  const again = p.mac('ann', 'Ann')
+  const [, v, kept] = (await again.open()).versions
+  assert.deepEqual([v.pdf, v.buildError, (await again.docs.numbers(doc.id, b.pdf)).numbers?.refs.a.n], [b.pdf, b.buildError, '2'])
+  assert.deepEqual([kept.numbers, kept.buildError], [a.numbers, 'new'])
+  await again.docs.flush()
+})
+
 test('已经做完的版本点了停止，还在；找不到上级的删不了，也不会删掉一半', async () => {
   const p = paper()
   const { docs, open } = p.mac('ann', 'Ann')

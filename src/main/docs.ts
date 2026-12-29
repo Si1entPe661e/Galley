@@ -583,9 +583,15 @@ export class Docs extends EventEmitter {
     for (const v of made) {
       v.builds = Object.fromEntries(Object.entries(v.builds).filter(([, b]) => !broken.has(b.pdf)))
       if (broken.has(v.pdf)) Object.assign(v, { pdf: null, synctex: null })
-      // 0.5.12 及以前，换了方案还没编译完就退出，留下的是换之前的
+      if (v.status !== 'ready' || !v.changes.length || !Object.keys(v.builds).length) continue
       const right = v.builds[key(v)]
-      if (v.status === 'ready' && v.changes.length && Object.keys(v.builds).length && right?.pdf !== v.pdf) Object.assign(v, right ? built(right) : { pdf: null, synctex: null })
+      // 0.5.12 及以前，换了方案还没编译完就退出，留下的是换之前的
+      if (right?.pdf !== v.pdf) Object.assign(v, right ? built(right) : { pdf: null, synctex: null })
+      else if (right?.pdf) {
+        // 旧版选了排过的方案，换了 PDF 却没带上编号和错误
+        if (right.numbers) v.numbers = right.numbers
+        v.buildError ??= right.buildError
+      }
     }
   }
 
