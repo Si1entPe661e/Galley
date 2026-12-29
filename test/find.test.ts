@@ -1031,6 +1031,28 @@ test('只划掉删去的词：词自己的连字符断在行末，前后两截�
   assert.deepEqual(struck, [', labor-intensive,'])
 })
 
+test('同行两处措辞一样，删字和添字都认框里的那一处', async () => {
+  const text = 'prices near the port'
+  const file = printed([[text, 60, 100], [text, 320, 100]])
+  const it = await file.index
+  const c = { id: 'repeat', file: 'main.tex', original: text, candidates: ['prices near the'], chosen: 0 } as any
+  for (const i of [0, 4]) {
+    const at = it.strip(it.edge(i), it.edge(i + 3, true))
+    const expected = it.strip(it.edge(i + 3), it.edge(i + 3, true))
+    assert.deepEqual((await marked(c, file, at)).cuts, expected)
+    assert.deepEqual(await addedIn({ ...c, original: c.candidates[0], candidates: [text] }, file, at), expected)
+  }
+})
+
+test('换行处的框从第一个字母中间起，仍认得行末那个词', async () => {
+  const file = printed([['average change in prices and average', 60, 100], ['change in prices', 60, 112]])
+  const it = await file.index
+  const at = it.strip(it.edge(5), it.edge(8, true))
+  at[0].lines[0].x0 += 4 / W
+  const c = { file: 'main.tex', original: 'change in prices', candidates: ['average change in prices'], chosen: 0 } as any
+  assert.deepEqual(await addedIn(c, file, at), it.strip(it.edge(5), it.edge(5, true)))
+})
+
 test('删去和留着原文是两回事，标记不混用', async () => {
   const at = [{ page: 1, lines: [{ x0: 0.1, x1: 0.5, y0: 0.1, y1: 0.12 }] }]
   const c: any = { id: 'c', file: 'main.tex', original: 'This sentence can go.', candidates: ['', 'This can go.'], chosen: 0 }

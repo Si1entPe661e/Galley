@@ -1,5 +1,5 @@
 import { fragment } from '../shared/context'
-import { type DiffPart, FOOTNOTE, diff, footed, lcs, normalize, pieces, plainTex, settle, uncommented, words } from '../shared/text'
+import { type DiffPart, FOOTNOTE, align, diff, footed, lcs, normalize, pieces, plainTex, settle, uncommented, words } from '../shared/text'
 import { heading } from '../shared/looks'
 import type { Change } from '../shared/types'
 import { footOf } from './bands'
@@ -179,9 +179,12 @@ function seats(index: TextIndex, own: string[], start: number, end: number): ([f
 /** 原文中改动的部分在页面上的位置。 */
 function inPlace(index: TextIndex, original: string, raw: boolean, parts: DiffPart[], regions: Region[], cuts: boolean): Region[] | null {
   const own = words(raw ? original : plainTex(original))
-  const hit = index.span(own.map((w) => w.t), regions[0].page)
-  if (!hit) return null
-  const seat = seats(index, own.map((w) => w.t), hit.start, hit.end)
+  // 同行也可能有几处一样的话，只在已经找到的这一处对词
+  const here = index.most(regions)
+  const tokens = own.map((w) => w.t)
+  const hit = here.length && align(tokens, index.words, Math.min(...here), Math.max(...here) + 1)
+  if (!hit || hit.ratio < 0.5) return null
+  const seat = seats(index, tokens, hit.start, hit.end)
   const before = (at: number) => own.findLastIndex((w, i) => w.e <= at && seat[i])
   const after = (at: number) => own.findIndex((w, i) => w.s >= at && seat[i])
   // 句末是公式的，最后几个字母不在词里
@@ -202,10 +205,10 @@ function inPlace(index: TextIndex, original: string, raw: boolean, parts: DiffPa
     if (CITED.test(later)) to.c -= /(?:\[[^\]]{1,90}\]|\([^()]{1,160}\))[\s.,;:]*$/.exec(index.pages[to.page].text.slice(Math.max(0, to.c - 200), to.c))?.[0].length ?? 0
     else if (last < 0 && n < 0 && /^[)\]]/.test(index.pages[to.page].text.slice(to.c))) to.c++
     if (from.page > to.page || (from.page === to.page && from.c >= to.c)) return []
-    // 跨页时不含页码与页眉
+    // 不带上另一栏、页码和页眉
     return index
       .strip(from, to)
-      .map((r) => ({ ...r, lines: r.lines.filter((l) => regions.some((g) => g.page === r.page && g.lines.some((x) => Math.min(x.y1, l.y1) - Math.max(x.y0, l.y0) > 0.4 * (l.y1 - l.y0)))) }))
+      .map((r) => ({ ...r, lines: r.lines.filter((l) => regions.some((g) => g.page === r.page && g.lines.some((x) => x.x0 < l.x1 && x.x1 > l.x0 && Math.min(x.y1, l.y1) - Math.max(x.y0, l.y0) > 0.4 * (l.y1 - l.y0)))) }))
       .filter((r) => r.lines.length)
   }
   const out: Region[] = []
