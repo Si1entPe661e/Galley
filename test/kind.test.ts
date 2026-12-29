@@ -317,6 +317,17 @@ test('借标签插入正文、表或分页要看新版，换回只改标签的�
   assert.equal(briefOf(inCommand(label, label + 'Dry.')).now, 'Dry.')
 })
 
+test('删去留白不划掉相邻文字，表内留白随表换', () => {
+  for (const gap of [tex`\vspace{3pt}`, tex`\hspace*{3pt}`]) {
+    const at = here('Before.\n' + gap + '\nAfter.')
+    for (const c of [at(gap + '\n', ''), at('3pt', '4pt')]) assert.ok(defines(c) && relaid([c]) && !pictured(c), gap)
+    const t = table.replace('Rain', gap + 'Rain')
+    const c = here(t)(gap, '')
+    assert.ok(pictured(c) && !relaid([c]))
+    assert.equal(focus(c).text, t)
+  }
+})
+
 test('挨着的两条行内公式不是一条独立公式的开头', () => {
   const s = tex`\begin{document}The $x$$y$ one.
 

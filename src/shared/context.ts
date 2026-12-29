@@ -21,7 +21,7 @@ export function changesItems(c: Change) {
 
 const DISPLAY = /^(?:equation|align|alignat|gather|multline|eqnarray|flalign|displaymath|cases|split|aligned|alignedat|gathered)\*?$/
 const TOKEN = /\\(begin|end)\s*\{([^{}]+)\}|\\[a-zA-Z@]+\*?|\\[^]|\$\$?|\n[ \t]*\n/g
-const SIZE = /^\\(?:includegraphics|resizebox|scalebox|adjustbox|definecolor|fontsize|[hv]space)\*?$/
+const SIZE = /^\\(?:includegraphics|resizebox|scalebox|adjustbox|definecolor|fontsize)\*?$/
 
 interface Block extends Range { kind: Kind; name?: string }
 const covers = (a: Range, b: Range) => a.start <= b.start && a.end >= b.end

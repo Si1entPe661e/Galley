@@ -66,7 +66,7 @@ export const PAGE = new RegExp(String.raw`^\s*` + command(`${SETS}|${SWITCHES}`)
 /** 印在别处、只管换页换行的，和它们的参数。 */
 export const INDIRECT = new RegExp(String.raw`${command(HELD).source}\*?(?:\s*\[[^\]]*\])?(?:\s*\{(?:[^{}]|\{[^{}]*\})*\})?|${command(PLACED).source}(?:(?<=pagebreak)\s*\[\d\])?`, 'g')
 /** 参数里全是设置的命令。 */
-export const SETUP = command(`${SETS}|${HELD}|setlength|setcounter|hypersetup`)
+export const SETUP = command(`${SETS}|${HELD}|setlength|setcounter|hypersetup|[hv]space`)
 /** 写着年月日的日期印在标题下面，和作者一样找得到；\today 一类和空着的仍算设置。 */
 export const DATED = /\\date\s*\{(?=[^{}]*\d)[^{}\\]{6,}\}/
 export const PAGEBREAK = /^\\(?:no)?pagebreak$/
