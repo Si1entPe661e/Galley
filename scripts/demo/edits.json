@@ -45,5 +45,42 @@
     "candidates": [
       ""
     ]
+  },
+  "Plain and sure of itself, like the abstract": [
+    {
+      "file": "sections/intro.tex",
+      "original": "Airports are important for cities.",
+      "candidates": [
+        "Airports play an important role in cities."
+      ]
+    },
+    {
+      "file": "sections/intro.tex",
+      "original": "The main challenge is that noise is not randomly assigned.",
+      "candidates": [
+        "The main challenge is that exposure to airport noise is nonrandom."
+      ]
+    },
+    {
+      "file": "sections/method.tex",
+      "original": "We think that this assumption is maybe reasonable because the contour was drawn by an engineering model that did not use the housing data in any way at all.",
+      "candidates": [
+        "We consider this assumption plausible because the engineering model used to draw the noise contour did not use housing data."
+      ]
+    }
+  ],
+  "Rewrite with @humanizer": {
+    "file": "sections/results.tex",
+    "original": "This pattern is consistent with the idea that households adapt to noise, or that households who are sensitive to noise had already sorted away from the noisy neighborhoods.",
+    "candidates": [
+      "Households may have adapted to the noise, or those most sensitive to it may already have moved away from noisy neighborhoods."
+    ]
+  },
+  "Add significance stars": {
+    "file": "sections/results.tex",
+    "original": "\\begin{tabular}{lccc}\n\\toprule\n & (1) & (2) & (3)\\\\\n\\midrule\nExposed $\\times$ Post & $-0.042$ & $-0.040$ & $-0.045$\\\\\n & $(0.009)$ & $(0.009)$ & $(0.013)$\\\\\nControls & No & Yes & Yes\\\\\nObservations & 48{,}112 & 48{,}112 & 17{,}406\\\\\n\\bottomrule\n\\end{tabular}",
+    "candidates": [
+      "\\begin{tabular}{lccc}\n\\toprule\n & (1) & (2) & (3)\\\\\n\\midrule\nExposed $\\times$ Post & $-0.042^{***}$ & $-0.040^{***}$ & $-0.045^{***}$\\\\\n & $(0.009)$ & $(0.009)$ & $(0.013)$\\\\\nControls & No & Yes & Yes\\\\\nObservations & 48{,}112 & 48{,}112 & 17{,}406\\\\\n\\bottomrule\n\\multicolumn{4}{l}{\\footnotesize $^{***}p<0.01$, $^{**}p<0.05$, $^{*}p<0.10$ (two-sided normal approximation).}\\\\\n\\end{tabular}"
+    ]
   }
 }
