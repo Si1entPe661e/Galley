@@ -910,6 +910,15 @@ test('引文开头、引文收尾的脚注：两头的引文都框在里面，�
   assert.deepEqual(between(it, source, '\\cite{lee} and \\cite{kim} also use the same units, as in \\cite{ho}'), [[1, 60 + 5, 60 + 78 * 5, 692]])
 })
 
+test('小字脚注以引文起头，不从隔开的正文末行读起', async () => {
+  const at = (str: string, x: number, y: number, size: number) => ({ str, transform: [size, 0, 0, size, x, H - y], width: str.length * size / 2, height: size, hasEOL: false, fontName: 'body' })
+  const text = ' report the same estimate for all years.'
+  const items = [at('The final group contains', 60, 680, 10), at('3', 60, 699, 6), at('Lee et al. [4]' + text, 63, 702, 8)]
+  const it = await TextIndex.build({ getPage: async () => ({ view: [0, 0, W, H], getTextContent: async () => ({ items }) }) } as any, [[W, H]])
+  const note = '\\citet{lee}' + text
+  assert.deepEqual(between(it, '\\footnotetext{' + note + '}', note), [[1, 63, 63 + 4 * (14 + text.length), 696]])
+})
+
 test('全文里到处都有的两三个词，照前后的文字找到是哪一处', () => {
   const it = index([['In this case we stop early. The budget is spent.', 60, 100], ['When the budget is large, in this case we go on.', 60, 300]])
   const source = 'In this case we stop early. The budget is spent.\n\nWhen the budget is large, in this case we go on.'

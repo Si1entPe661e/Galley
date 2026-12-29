@@ -558,7 +558,8 @@ export class TextIndex {
       const on = out.slice(from).map((g) => items[item[g.at]])
       const turned = !!on[0]?.advance
       if (on.length && !turned) {
-        out[from].far = !!last && Math.abs(on[0].y - last.y) > 2.5 * last.h
+        // 正文换到小字脚注，行距按两边的平均字高算。
+        out[from].far = !!last && Math.abs(on[0].y - last.y) > 2.5 * (last.h + on[0].h) / 2
         last = on.at(-1)
       }
       const flow = !two || !on.length || turned ? 0 : Math.max(...on.map((it) => it.x + it.w)) < 0.51 ? 1 : Math.min(...on.map((it) => it.x)) > 0.49 ? 2 : 0
