@@ -96,6 +96,30 @@ test('跨页的一段：两页各切一条，页眉页脚留在原处；新的�
   assert.deepEqual(await Promise.all(band.share.map(async (rs) => (await read(fresh, rs)).join(' '))), ['we find that prices fall by three percent near the airport after the runway opened this holds in every', 'year of the sample and in every town we could reach'])
 })
 
+test('标题前一次加了好几页，整段换上去，不带进同名页眉和提到的表格', async () => {
+  const heading = 'Data on prices'
+  const title: Row = [`1 ${heading}`, 250, 160]
+  const table: Row = ['Table 1. Hours of operation by region', 60, 220]
+  const rows = ['Hours of operation varied.', 'We checked 20 records.', 'All branches replied.', 'The totals agree.']
+  const old = printed({ rows: [HEAD, title, table] })
+  const fresh = printed(...rows.map((text, i): Page => ({
+    rows: [i ? [title[0], 60, 50] : HEAD, [text, 60, 130], ...(i === rows.length - 1 ? [title, table] : [])]
+  })))
+  const own = await spot('a', old, heading, fresh, [...rows, heading].join(' '))
+  own.after = rows.map((_, i) => ({ page: i + 1, lines: [{ x0: 0.1, x1: 0.9, y0: 122 / H, y1: (i === rows.length - 1 ? 163 : 133) / H }] }))
+  const band = await bandOf(own, [], old, fresh)
+  assert.ok(band)
+  assert.deepEqual(await read(old, band.before), ['1 data on prices'])
+  assert.deepEqual(await read(fresh, band.share[0]), ['hours of operation varied', 'we checked 20 records', 'all branches replied', 'the totals agree 1 data on prices'])
+  // 数字没对上，或多框进了页眉，都不能换
+  const now = own.x.candidates[0]
+  own.x.candidates[0] = now.replace('20', '30')
+  assert.equal(await bandOf(own, [], old, fresh), null)
+  own.x.candidates[0] = now
+  own.after[1].lines[0].y0 = 40 / H
+  assert.equal(await bandOf(own, [], old, fresh), null)
+})
+
 test('中间的图注在新版上去了别处：两边对不上，不硬换', async () => {
   const caption: Row = ['Figure 1. Prices before and after the opening.', 60, 154]
   const old = printed({ rows: [HEAD, [`${WAS} This holds in every year`, 60, 130], caption, ['of the sample and in every town we could reach.', 60, 178], NOTE] })

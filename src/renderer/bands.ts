@@ -190,6 +190,19 @@ const keyOf = (parts: Parts) => [...parts].map(([c, r]) => `${c.page} ${c.half} 
 const inOrder = (parts: Parts) => [...parts].sort(([a], [b]) => a.page - b.page || a.half - b.half)
 const wordsIn = (parts: Parts) => inOrder(parts).flatMap(([c, [i, j]]) => c.slices.slice(i, j + 1).flatMap((s) => s.words).sort((s, t) => s - t))
 
+/** 整条逐词和源码一样时，返回多印出来的编号。 */
+function numbering(printed: string[], tex: string): string | null {
+  const text = words(plainTex(tex))
+  const extra: string[] = []
+  let i = 0
+  for (const w of printed) {
+    if (w === text[i]?.t) i++
+    else if (/^\d+$/.test(w)) extra.push(w)
+    else return null
+  }
+  return i && i === text.length ? extra.join(' ') : null
+}
+
 /** 从一条的边上往外，到下一行字为止，有几道没有字的，各在第几截；words 是那一行字。 */
 function beyond([c, [i, j]]: [Column, Range], step: 1 | -1): { ks: number[]; bare: number; words: number[] } {
   const ks: number[] = []
@@ -239,7 +252,7 @@ async function cutOut(own: Spot, others: Spot[], old: PdfFile, fresh: PdfFile, w
   const [A, B] = sides.map((s) => s.parts)
   const group = new Set([own])
   for (let turn = 0; turn < 80; turn++) {
-    if ([...A, ...B].some(([c, [i, j]]) => c.slices.slice(i, j + 1).some((s) => s.wall)) || A.size > 3 || B.size > 3) return null
+    if ([...A, ...B].some(([c, [i, j]]) => c.slices.slice(i, j + 1).some((s) => s.wall))) return null
     const was = `${keyOf(A)} ${keyOf(B)}`
     for (const { o, at } of spots) {
       if (group.has(o) || !at.some((l, i) => l?.some(([c, ks]) => ks.some((k) => { const r = sides[i].parts.get(c); return r && k >= r[0] && k <= r[1] })))) continue
@@ -247,8 +260,11 @@ async function cutOut(own: Spot, others: Spot[], old: PdfFile, fresh: PdfFile, w
       group.add(o)
       at.forEach((l, i) => l!.forEach(([c, ks]) => put(sides[i].parts, c, ks)))
     }
+    // 跨了很多栏的，只取自己占满的整行，不顺着重复的词带进别处。两两比对仍最多九次。
+    const long = A.size > 3 || B.size > 3
+    if (long && (turn || group.size > 1 || A.size * B.size > 9)) return null
     // 对得上的字，两边都要在里面
-    for (const a of [...A.keys()]) for (const b of [...B.keys()]) {
+    if (!long) for (const a of [...A.keys()]) for (const b of [...B.keys()]) {
       const { to, back } = await linked(a, b)
       const [i, j] = [new Set(wordsIn(new Map([[a, A.get(a)!]]))), new Set(wordsIn(new Map([[b, B.get(b)!]])))]
       put(B, b, [...i].flatMap((w) => (to.has(w) ? [b.at.get(to.get(w)!)!] : [])))
@@ -258,6 +274,10 @@ async function cutOut(own: Spot, others: Spot[], old: PdfFile, fresh: PdfFile, w
     const [x, y] = [wordsIn(A), wordsIn(B)]
     const [xs, ys] = [x.map((i) => m.words[i]), y.map((j) => n.words[j])]
     if (!x.length || !y.length || x.length * y.length > 4e6) return null
+    if (long) {
+      const numbers = numbering(xs, own.x.original)
+      if (numbers === null || numbers !== numbering(ys, own.x.candidates[own.x.chosen] ?? '')) return null
+    }
     const pair = matched(xs, ys)
     const by = (i: 0 | 1) => new Map([...group].flatMap((g) => sides[i].at(g).flatMap((r) => sides[i].index.inside(r)).map((k): [number, string] => [k, g.x.id])))
     const said = (tex: (c: Change) => string) => new Set([...group].flatMap((g) => words(plainTex(tex(g.x))).map((w) => w.t)))
@@ -277,7 +297,7 @@ async function cutOut(own: Spot, others: Spot[], old: PdfFile, fresh: PdfFile, w
       continue
     }
     // 紧挨着的一截全是这里写的、又没有在另一边印过：框漏了它
-    for (const [parts, other, index, text, way] of [[B, A, n, wrote, 'back'], [A, B, m, gone, 'to']] as const) for (const [c, [i, j]] of [...parts]) for (const k of [i - 1, j + 1]) {
+    if (!long) for (const [parts, other, index, text, way] of [[B, A, n, wrote, 'back'], [A, B, m, gone, 'to']] as const) for (const [c, [i, j]] of [...parts]) for (const k of [i - 1, j + 1]) {
       const near = (c.slices[k]?.words ?? []).filter((w) => real(index.words[w]))
       if (!near.length || !near.every((w) => text.has(index.words[w]))) continue
       const known = await Promise.all([...other.keys()].map((o) => (way === 'to' ? linked(c, o) : linked(o, c)).then((l) => l[way])))
