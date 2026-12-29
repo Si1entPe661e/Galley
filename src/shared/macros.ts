@@ -54,6 +54,8 @@ export function closing(s: string, i: number, open = '{', close = '}'): number {
 /** 一个文件里定义的命令，写进 out。类文件里丢掉参数的，是没有启用的选项，照样当作会印。 */
 export function macrosIn(text: string, out: Macros = {}, cls = false): Macros {
   const s = uncommented(text)
+  // complexity 把段落符号 \P 改作复杂度类。论文自己的定义优先。
+  if (/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{(?:[^{}]*,)?\s*complexity\s*[,}]/.test(s)) out.P ??= { args: 0, body: '\\mathsf{P}' }
   const put = (name: string, m: Macro) => {
     if (!m.args) m.body = frame(m.body)
     if ((RUNS.test(m.body.replace(FRAME, '')) && !SHORT.test(m.body)) || m.body.length > 600 || (cls && m.args && !m.body.includes('#'))) delete out[name]

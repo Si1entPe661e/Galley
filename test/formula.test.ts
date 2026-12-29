@@ -87,6 +87,13 @@ test('面板里读得通：引号、网址、同位素认得，源码里的换�
   assert.doesNotMatch(shown(String.raw`Energies of \isotope[3][]{He} are used.`), /\\/)
 })
 
+test('加载 complexity 时公式里的 P 是复杂度类，普通论文仍是段落符号', () => {
+  const tex = String.raw
+  assert.equal(defined(tex`\usepackage{amsmath, complexity}`, tex`$\P \subseteq \NP$`), 'P⊆NP')
+  assert.equal(defined(tex`\RequirePackage{complexity}\renewcommand{\P}{Q}`, tex`$\P$`), 'Q')
+  assert.equal(defined(tex`% \usepackage{complexity}`, tex`$\P$`), '¶')
+})
+
 test('公式环境用了自己起的短名字，也当作公式', () => {
   assert.ok(complex(String.raw`The spectrum is \be \rho_{R} \simeq P \ee where $P_k$ is a projector.`))
   assert.ok(!complex(String.raw`We use $x_i$ as in \cite{a_b}, see \url{https://a.org/b_c} and \_.`))
