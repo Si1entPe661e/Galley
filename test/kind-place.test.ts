@@ -111,3 +111,26 @@ test('两张图里只删了一句图注，只划一次', async () => {
   const file: any = { index: Promise.resolve(index), sizes: [[300, 300]] }
   assert.deepEqual(await locateChange({ versions: [{ id: 'a', pdf: 'a.pdf', request: [] }, v] } as any, v, c, file, 'old', false), at)
 })
+
+test('退出时反查源码超时，框选的截图已经画好，仍随批注保存', async (t) => {
+  Object.assign(globalThis, { addEventListener() {}, matchMedia: shell, document: shell })
+  const { saveDraft } = await import('../src/renderer/components/Composer')
+  const { set, drafting } = await import('../src/renderer/state')
+  const v = { id: 'a', changes: [] }
+  set({ doc: { id: 'd', current: 'a', versions: [v] } as any })
+  const rects = [{ page: 1, x: 0.1, y: 0.2, w: 0.4, h: 0.3 }]
+  const image = new Uint8Array([1, 2, 3])
+  const pdf = { getViewport() {}, render: () => ({ promise: Promise.resolve() }) }
+  const file = { sha: 'pdf', sizes: [[600, 800]], doc: { getPage: async () => pdf }, index: new Promise(() => {}) }
+  Object.assign(globalThis, { document: { createElement: () => ({ toBlob: (f: BlobCallback) => f(new Blob([image])) }) } })
+  let saved: any
+  page.api.addAnnotation = async (_: string, __: string, a: any) => (saved = a, 'note')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const saving = saveDraft({ side: 'new', kind: 'area', comment: 'Move', rects, quote: '', groups: [] } as any, file as any)
+  drafting.hurry()
+  await new Promise((done) => setImmediate(done))
+  t.mock.timers.tick(5000)
+  assert.equal(await saving, 'note')
+  assert.deepEqual(saved.rects, rects)
+  assert.deepEqual(saved.imageData, image)
+})

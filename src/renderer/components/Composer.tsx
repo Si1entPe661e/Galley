@@ -19,16 +19,17 @@ import { sourcePoint } from '../turned'
 
 type Placed = Pick<Annotation, 'rects' | 'parentRects' | 'changeIds' | 'pdf' | 'pageSize' | 'sourcePoint'> & Pick<NewAnnotation, 'imageData'>
 
+// 退出时只等五秒，截图、两边的位置和反查点各自留下已经做好的。
+const late = new Promise<undefined>((resolve) => (drafting.hurry = () => setTimeout(() => resolve(undefined), 5000)))
+const ready = <T,>(work: Promise<T>) => Promise.race([work, late]).catch(() => undefined)
+
 /** 一条批注在页面上的位置，同时换算出它在另一份排版中的位置。 */
 async function placing(doc: Doc, v: Version, draft: Pick<Draft, 'side' | 'kind' | 'quote' | 'spot' | 'rects'>, file: PdfFile): Promise<Placed> {
   const page = draft.rects[0].page
-  let { rects } = draft
-  let parentRects: Rect[] | undefined
-  let sheet = file
+  const image = ready(draft.kind === 'area' ? cropPng(file, draft.rects[0]) : draft.kind === 'note' ? sight(file, draft) : Promise.resolve(undefined))
   const { ids, inside } = touching(textRects(draft), panes.handles[draft.side]?.regions ?? new Map())
-  if (comparable(doc, v)) {
+  const other = async (clean: boolean) => {
     // 旧稿与“修改后”用同一版面，预览是新的排版；两边的位置都记下
-    const clean = contentOf(draft.side) === 'new' && (get().preview || laidOut(doc, v))
     const base = basis(doc, clean ? versionOf(doc, v.parentId)! : v)
     // 那份打不开时，批注照样留下，只记所在的这一侧
     const target = base.pdf ? await openPdf(doc.id, base.pdf).catch(() => null) : null
@@ -44,27 +45,26 @@ async function placing(doc: Doc, v: Version, draft: Pick<Draft, 'side' | 'kind' 
       if (!at.length) at = (await target.index).same(words(draft.quote).map((w) => w.t), await file.index, rectsToRegions(draft.rects), 0.7) ?? (await changed().catch(() => []))
       found = regionsToRects(at)
     }
-    if (clean) parentRects = found.length ? found : undefined
-    else {
-      parentRects = rects
-      rects = found
-      sheet = target ?? file
-    }
+    return { found, target }
   }
-  // 截不成图，批注也照样留下
-  const imageData = await (draft.kind === 'area' ? cropPng(file, draft.rects[0]) : draft.kind === 'note' ? sight(file, draft) : Promise.resolve(undefined)).catch(() => undefined)
-  const at = textRects({ kind: draft.kind, rects })[0] ?? rects[0]
-  const location = { pdf: sheet.sha, pageSize: sheet.sizes[(at?.page ?? page) - 1] ?? file.sizes[page - 1], sourcePoint: at && (await pageOf(sheet, at.page).then((page) => sourcePoint(page, at)).catch(() => undefined)), imageData }
+  const locate = async (sheet: PdfFile, rects: Rect[]) => {
+    const at = textRects({ kind: draft.kind, rects })[0] ?? rects[0]
+    const point = at && (await ready(pageOf(sheet, at.page).then((page) => sourcePoint(page, at))))
+    return { rects, pdf: sheet.sha, pageSize: sheet.sizes[(at?.page ?? page) - 1] ?? file.sizes[page - 1], sourcePoint: point }
+  }
+  const both = comparable(doc, v)
+  const clean = !both || (contentOf(draft.side) === 'new' && (get().preview || laidOut(doc, v)))
+  const here = clean && locate(file, draft.rects)
+  const match = both ? await ready(other(clean)) : undefined
+  const parentRects = clean ? (match?.found.length ? match.found : undefined) : draft.rects
+  const location = { ...(await (here || locate(match?.target ?? file, match?.found ?? draft.rects))), imageData: await image }
   // 合起来看一组时，另一侧不是这一版的上级，只记它自己的位置
   if (get().compare?.whole) {
     const own = holding(versionOf(get().saved, v.id)?.changes ?? [], draft.quote)
-    return { rects, changeIds: own.length ? own : undefined, ...location }
+    return { changeIds: own.length ? own : undefined, ...location }
   }
-  return { rects, parentRects, changeIds: ids.length ? ids : undefined, ...location }
+  return { parentRects, changeIds: ids.length ? ids : undefined, ...location }
 }
-
-const late = new Promise<never>((_, reject) => (drafting.hurry = () => setTimeout(reject, 5000)))
-late.catch(() => {})
 
 /** 保存当前批注，返回它的 id。 */
 export function saveDraft(draft: Draft, file: PdfFile): Promise<string | undefined> {
@@ -92,7 +92,7 @@ async function put(draft: Draft, file: PdfFile): Promise<string | undefined> {
           ...(pen && pen !== (from.pen ?? 'highlight') && { pen }),
           ...(draft.ink !== (from.ink ?? 'yellow') && { ink: draft.ink })
         }, from, { was: draft.was, now: draft.groups })
-      : Promise.race([placing(doc, v, draft, file), late])
+      : placing(doc, v, draft, file)
           // 找不到另一侧的位置，也照样留下
           .catch((): Placed => ({ rects: draft.rects, pdf: file.sha, pageSize: file.sizes[draft.rects[0].page - 1] }))
           .then((at) => window.api.addAnnotation(doc.id, v.id, { kind: draft.kind, pen, ink: draft.ink, quote: draft.quote, spot: draft.spot, comment, draws, ...at }, draft.groups))
