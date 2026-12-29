@@ -253,7 +253,7 @@ export function figureOf(doc: Doc, v: Version, c: Change): Promise<Figure | null
         const own = await placed(doc, v, c, fresh, 'new', false)
         // 编号和首词印成一个词时，整行对不上也能照注里的改字标。
         if (split || !marks.added.length) {
-          const extra = authorBlock(c) ? newcomers(await old.index, await fresh.index, own) : noteParts(c) ? await addedIn(c, fresh, own) : []
+          const extra = authorBlock(c) ? newcomers(await old.index, await fresh.index, own).filter((r) => !regionsToRects(marks.added).some((m) => covers([r], m))) : noteParts(c) ? await addedIn(c, fresh, own) : []
           marks.added.push(...extra.filter((r) => !regionsToRects([r]).some((l) => covers(marks.added, l))))
         }
         const figure: Figure = { old, fresh, before, after, ...marks, room: before.map(() => [0, 0]), seat: [], text: { own, share, pair, styled, words: await wordsIn(old, fresh, pair) }, foot }

@@ -155,7 +155,13 @@ export async function appendNote(old: PdfFile, body: Region, fresh: PdfFile, not
   if (box.y0 < 0.45 || width > (a.to - left) * pw || lines.some((l) => l.x0 < box.x0)) return null
   const row = async (l: typeof box) => snug(fresh, printed.page, { ...l, x0: box.x0, x1: box.x1 })
   const top = await row(lines[0]), low = await row(lines.at(-1)!)
-  const after = { page: printed.page, lines: [{ ...box, y0: top.y0, y1: low.y1 }] }
+  // 下一条注的编号顶得很近，最下面不到一磅里有空行就截在那里
+  const { dark: ink, width: iw } = await inkOf(fresh, printed.page)
+  const [ix0, ix1, ih] = [Math.round(box.x0 * iw), Math.round(box.x1 * iw), ink.length / iw]
+  const end = Math.ceil(low.y1 * ih)
+  let y1 = low.y1
+  for (let r = end; r > end - 1.5 * INK; r--) if (!ink.subarray(r * iw + ix0, r * iw + ix1).includes(1)) { y1 = Math.min(y1, r / ih); break }
+  const after = { page: printed.page, lines: [{ ...box, y0: top.y0, y1 }] }
   const y = n.inside(after)
   const own = new Set(n.most(note))
   if (!own.size || [...own].some((w) => !y.includes(w)) || y.some((w) => !own.has(w) && w !== y[0])) return null
