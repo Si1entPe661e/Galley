@@ -6,7 +6,7 @@ import { type DiffPart, pieces } from '../../shared/text'
 import type { Change } from '../../shared/types'
 import { styled } from '../brief'
 import { drawn, edition, written } from '../formula'
-import { LOOKS, REFERENCE, SPECIAL, SWITCHES, silent, tidied } from '../spelling'
+import { LOOKS, REFERENCE, SPECIAL, SWITCHES, printOf, silent, tidied } from '../spelling'
 
 /** 读到哪里、字是什么样子；一段话分成几截显示时接着用。 */
 export interface Hand {
@@ -90,17 +90,17 @@ export function inWords(tex: string): string {
 }
 
 /** 有两个方案印出来的字一样，只有源码看得出哪里不同。 */
-export const alike = (options: string[]) => {
+export const alike = (options: string[], labels?: ReadonlyMap<string, string>) => {
   const all = [...new Set(options)]
-  return new Set(all.map(inWords)).size < all.length
+  return new Set(all.map((s) => printOf(inWords(s), labels))).size < all.length
 }
 
 /** 借标签插入正文时，看完整的命令。没有印出来的字，仍让读者看见原来的标签。 */
-export function optionText(c: Change) {
+export function optionText(c: Change, labels?: ReadonlyMap<string, string>) {
   const label = scopeOf(c)?.kind === 'label'
   const options = label ? [focus(c).text, ...c.candidates.map((_, i) => focus(c, i).text)] : [c.original, ...c.candidates]
   const plain = c.file === PLAIN || (!label && defines(c))
-  const raw = plain || alike(options)
+  const raw = plain || alike(options, labels)
   const read = raw ? (s: string) => s : inWords
   return { options, plain, raw, read, fallback: !raw && !read(options[0]) ? options[0] : '' }
 }

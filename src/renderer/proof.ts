@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { heading } from '../shared/looks'
 import { byline } from '../shared/tex'
-import { diff, matched, plainTex, rejoined, uncommented, words } from '../shared/text'
+import { FOOTNOTE, MATH, diff, matched, plainTex, rejoined, uncommented, words } from '../shared/text'
 import type { Change, Doc, Version } from '../shared/types'
 import { type Figure, covers, figureAt, figureOf, nameOf, sizeIn, variant, wordy } from './figure'
 import { ordinary } from './formula'
@@ -9,7 +9,7 @@ import { gradually } from './later'
 import { PLAIN, placed } from './locate'
 import { type Mark, type Said, borrow, printedChange, reworded, runsOf, sayings, tight } from './marks'
 import { flat, moved, stylesOf } from './paragraph'
-import { type PdfFile, type Region, fontsOn, typeOf } from './pdf'
+import { type PdfFile, type Region, fontsOn, regionsToRects, typeOf } from './pdf'
 import { learn } from './references'
 import { cutOf, fall } from './sound'
 import { set } from './state'
@@ -129,6 +129,19 @@ export async function recenter(figure: Figure, original: string, look: string): 
   return moved(pair, figure.old, figure.fresh) || pair.old.some((p) => p.centered && p.kind === 'heading' && p.parts[0].lines.length > 1) || (heading(original) && (await piecesIn(figure.fresh, own)) > 1)
 }
 
+/** 认不全的命令在两份 PDF 上印得一样。逐行比，标点也要一样，公式和脚注另算。 */
+export async function sameLines(f: Figure, was: string, now: string): Promise<boolean> {
+  const pair = f.text?.pair
+  if (!pair?.x.length || pair.x.length !== pair.y.length || pair.ids.length !== 1 || f.text!.styled.size || f.gone.length || f.added.length || moved(pair, f.old, f.fresh)) return false
+  if ([MATH, FOOTNOTE].some((re) => was.match(re)?.join('\n') !== now.match(re)?.join('\n'))) return false
+  const read = async (file: PdfFile, rows: Region[]) => {
+    const index = await file.index
+    return regionsToRects(rows).map((r) => index.textIn(r)).join('\n')
+  }
+  const a = await read(f.old, f.before)
+  return !!a.trim() && a === (await read(f.fresh, f.after))
+}
+
 async function judge(doc: Doc, v: Version, source: Change, mark: Mark, old: PdfFile, learnt: () => void): Promise<Verdict> {
   // 只划掉几个字的，划的就是原来印着的
   if (mark.cuts.length && !mark.blocks.length) {
@@ -182,6 +195,7 @@ async function judge(doc: Doc, v: Version, source: Change, mark: Mark, old: PdfF
   const { own, pair, styled } = figure.text
   // 旁边的字要挪到另一行，嵌在旧稿里看不出来
   if (parted(c.original, text)) return 'crop'
+  if (mark.blocks.length && !mark.dots.length && /\\[a-zA-Z]/.test(c.original + text) && (await sameLines(figure, c.original, text))) return 'same'
   if (!reworded(c)) {
     const index = await figure.fresh.index
     const mine = new Set(own.flatMap((r) => index.inside(r)))

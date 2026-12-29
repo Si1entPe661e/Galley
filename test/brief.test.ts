@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { briefOf, digest, excerpt, near, styled } from '../src/renderer/brief'
-import { TexText, alike, inWords, optionLabels, render } from '../src/renderer/components/TexText'
+import { TexText, alike, inWords, optionLabels, optionText, render } from '../src/renderer/components/TexText'
+import { printedPair } from '../src/renderer/spelling'
 import { drawn, use } from '../src/renderer/formula'
 import { diff } from '../src/shared/text'
 import { macrosIn } from '../src/shared/macros'
@@ -390,4 +391,24 @@ test('有固定用途的参数只略过指定的几个，后面的文字和标�
     assert.equal(excerpt(s), want, s)
     assert.equal(shown(inWords(s)), want, s)
   }
+})
+
+test('方案和列表不删掉又添上相同的印文，另一个编号仍按印文区别', () => {
+  const labels = new Map([['\\cite{x}', 'Lee (2020)'], ['\\citet{x}', 'Lee (2020)'], ['\\citep{x}', '(Lee, 2020)']])
+  const options = (original: string, text: string) => optionText({ file: 'main.tex', original, candidates: [text] } as Change, labels)
+  for (const [a, b] of [['By \\cite{x}.', 'By \\citet{x}.'], ['See~also', 'See also'], ['Let $x$ be real.', 'Let \\(x\\) be real.']]) {
+    assert.ok(options(a, b).raw, a)
+    assert.equal(digest(a, b).now, 'Layout')
+  }
+  assert.ok(!options('By \\cite{x}.', 'By \\citep{x}.').raw)
+})
+
+test('引文或编号写法不同，旁边只标真改过的词；新增的引文仍整条标', () => {
+  const labels = new Map([['\\cite{x}', 'Lee (2020)'], ['\\citet{x}', 'Lee (2020)'], ['\\ref{y}', '3'], ['\\Cref{y}', 'Figure 3']])
+  for (const [a, b] of [['\\cite{x}', '\\citet{x}'], ['Figure~\\ref{y}', '\\Cref{y}'], ['$x$', '\\(x\\)']]) {
+    const parts = diff(...printedPair(a + ' shows this.', b + ' explains this.', labels))
+    assert.deepEqual(parts.filter((p) => p.kind !== 'same'), [{ kind: 'del', text: 'shows' }, { kind: 'add', text: 'explains' }])
+  }
+  assert.deepEqual(printedPair('An example.', 'An example \\cite{x}.', labels), ['An example.', 'An example \\cite{x}.'])
+  assert.deepEqual(printedPair('\\cite{x}', '\\citet{x}', new Map([['\\cite{x}', '…'], ['\\citet{x}', '…']])), ['\\cite{x}', '\\citet{x}'])
 })

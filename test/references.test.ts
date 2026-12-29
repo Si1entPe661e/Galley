@@ -9,7 +9,8 @@ Object.assign(globalThis, { Worker: class {}, document: shell, window: new Proxy
 const { TextIndex } = await import('../src/renderer/pdf')
 const { Printed, borrowed, labelsOf, learn, lend } = await import('../src/renderer/references')
 const { optionLabels, render } = await import('../src/renderer/components/TexText')
-const { sayings, runsOf } = await import('../src/renderer/marks')
+const { sayings, runsOf, marked, none, addedIn } = await import('../src/renderer/marks')
+const { sameLines } = await import('../src/renderer/proof')
 const { use } = await import('../src/renderer/formula')
 const { macrosOf } = await import('../src/shared/macros')
 
@@ -75,6 +76,50 @@ test('有编号时，引用印成什么照编号；论文里没有这样写过�
   assert.equal(p.get('\\citet{garcia}'), 'García et al. (2019)')
   assert.equal(p.get('\\citep{wu}'), '(Wu, 2021)')
   assert.equal(p.get('\\ref{nothing}'), undefined)
+})
+
+test('引文写法改了，印法相同，原处不重排，新版上也没有添字', async () => {
+  const texts = { 'main.tex': source.replace('\\citet{garcia}', '\\cite{garcia}') }
+  shellWindow.api.numbers = async () => ({ texts, numbers: aux(refs) })
+  const file = { docId: 'd', sha: 'v', index: Promise.resolve(page) } as any
+  await learn(file)
+  assert.equal(labelsOf(file).get('\\cite{garcia}'), 'García et al. (2019)')
+  assert.equal(labelsOf(file).get('\\citet{garcia}'), 'García et al. (2019)')
+  const original = 'Rain matters more than snow, in line with \\cite{garcia}.'
+  const c = { file: 'main.tex', original, candidates: [original.replace('\\cite', '\\citet')], chosen: 0 } as any
+  const at = page.findTex(original)!
+  assert.ok(at.length)
+  assert.deepEqual(await marked(c, file, at), none)
+  assert.deepEqual(await addedIn(c, file, at), [])
+})
+
+test('行内公式、空格和展开命令写法不同，印出来相同，不挪开原行', async (t) => {
+  t.after(() => use({}))
+  use(macrosOf({ 'main.tex': '\\newcommand{\\study}{our study}' }))
+  shellWindow.api.numbers = async () => null
+  const ix = index('We use x in our study.')
+  const file = { docId: 'd', sha: 'v', index: Promise.resolve(ix) } as any
+  const text = 'We use $x$ in our study.'
+  const at = ix.findTex(text)!
+  for (const original of [text.replace('our ', 'our~'), text.replace('$x$', '\\(x\\)'), text.replace('our study', '\\study{}')]) {
+    const c = { file: 'main.tex', original, candidates: [text], chosen: 0 } as any
+    assert.deepEqual(await marked(c, file, at), none, original)
+    assert.deepEqual(await addedIn(c, file, at), [], original)
+  }
+})
+
+test('编号读不到时对两份 PDF，标点、字样、脚注和上下标不能漏', async () => {
+  const line = 'As Lee (2024) observed.'
+  const file = (s: string) => ({ index: Promise.resolve(index(s)) })
+  const before = [{ page: 1, lines: [{ x0: 0, x1: 1, y0: 0, y1: 1 }] }]
+  const f = { old: file(line), fresh: file(line), before, after: before, gone: [], added: [], text: { styled: new Set(), pair: { x: [0], y: [0], ids: ['c'], old: [], fresh: [] } } } as any
+  const [a, b] = ['As \\cite{x} observed.', 'As \\citet{x} observed.']
+  assert.ok(await sameLines(f, a, b))
+  assert.ok(!await sameLines({ ...f, fresh: file('As Lee, 2024 observed.') }, a, b))
+  assert.ok(!await sameLines({ ...f, added: before }, a, b))
+  assert.ok(!await sameLines({ ...f, text: { ...f.text, styled: new Set([0]) } }, a, b))
+  assert.ok(!await sameLines(f, a + '$x^2$', b + '$x_2$'))
+  assert.ok(!await sameLines(f, a + '\\footnote{See p. 2.}', b + '\\footnote{See p. 3.}'))
 })
 
 test('没有编号时从页面上读：句末的也读得到，不多带括号，带重音的作者不断开', () => {

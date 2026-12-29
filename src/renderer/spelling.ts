@@ -1,5 +1,5 @@
 // 正文里的命令印出来是什么。
-import { ALT, MATH, SETTING } from '../shared/text'
+import { ALT, MATH, SETTING, pieces } from '../shared/text'
 
 const HIDDEN = /^(?:text(?:normal|up|md|rm)?|[mhf]box|(?:foot)?notesize|scriptsize|tiny|small|normalsize|[lL]arge|LARGE|huge|Huge|(?:no)?indent|centering|raggedright|par|left|right|protect|xspace|caption|captionof|title|author|date|footnotetext|thanks|newline|linebreak|pagebreak|clearpage|newpage|(?:big|med|small)skip|leavevmode|[hv]fill|rm|rmfamily|normalfont|mdseries|upshape|selectfont|allowbreak|nobreak|relax|unskip|ignorespaces|maketitle|and)$/
 
@@ -8,6 +8,28 @@ export const silent = (p: string) => /^\\[,;:!/@-]$/.test(p) || (p[0] === '\\' &
 
 /** 交叉引用与引文；花括号里的是名字。 */
 export const REFERENCE = /\\(?!href|hyperref|refstepcounter)[a-zA-Z]*(?:cite|ref)[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^{}]*)\}/g
+
+/** 比较印文。编号还没读到时，两个省略号不算相同。 */
+export function printOf(text: string, labels?: ReadonlyMap<string, string>, other?: string): string {
+  let there: string | undefined
+  return pieces(text).map((p, i, all) => {
+    if (p === '~' || (other === undefined && !p.trim() && !/\n\s*\n/.test(p))) return ' '
+    if (p.startsWith('\\(') && p.endsWith('\\)')) return '$' + p.slice(2, -2) + '$'
+    // 命令展开成正文后，隔开字母的空括号不印。
+    if (p === '{' && all[i + 1] === '}' && !all[i - 1]?.startsWith('\\')) return ''
+    if (p === '}' && all[i - 1] === '{' && !all[i - 2]?.startsWith('\\')) return ''
+    const label = p.startsWith('\\') && p.endsWith('}') && labels?.get(p)
+    if (!label || label === '…' || label.includes('?')) return p
+    // 只把另一边也印了的字写出来，新增的引用仍作一个整体，各版自己编号。
+    if (other !== undefined && (other.includes(p) || !(there ??= printOf(other, labels)).includes(label))) return p
+    return label
+  }).join('')
+}
+
+/** 连着前后的字一起比，如 Figure~\ref 和 \Cref。 */
+export function printedPair(a: string, b: string, labels: ReadonlyMap<string, string>): [string, string] {
+  return [printOf(a, labels, b), printOf(b, labels, a)]
+}
 
 /** 命令 → 括号里的字的样子。 */
 export const LOOKS: Record<string, string> = {

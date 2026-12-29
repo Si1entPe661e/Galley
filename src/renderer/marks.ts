@@ -9,7 +9,7 @@ import { PLAIN, separateText } from './locate'
 import { type PdfFile, type Region, type Run, type Spot, type TextIndex, between, inked, ready, snug, typeOf, widen } from './pdf'
 import { borrowed, labelsOf, learn, lend } from './references'
 import { cutOf } from './sound'
-import { REFERENCE, tidied } from './spelling'
+import { REFERENCE, printOf, printedPair, tidied } from './spelling'
 import type { Room } from './told'
 import { passagesFor } from './translation'
 import { sideways } from './turned'
@@ -85,6 +85,14 @@ export function markAt(c: Change, file: PdfFile, regions: Region[]): Mark | unde
   return mark?.missing?.some((r) => labelsOf(file).has(r)) ? undefined : mark
 }
 
+/** 只改了写法，旧稿上印着的字原样留着。 */
+async function unchanged(c: Change, file: PdfFile, text: string) {
+  const [a, b] = [legible(c.original), legible(text)]
+  const [x, y] = [a.match(REFERENCE), b.match(REFERENCE)]
+  if (x && y && x.join() !== y.join()) await learn(file)
+  return printOf(a, labelsOf(file)) === printOf(b, labelsOf(file))
+}
+
 /** over 是页面上印的不是它的原文，不能在原处标，都要重排。 */
 export async function marked(c: Change & { over?: boolean }, file: PdfFile, regions: Region[]): Promise<Mark> {
   const own = made.get(regions) ?? new Map<string, Mark>()
@@ -118,7 +126,9 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
   if (!c.over && (!text.trim() || cutOf(c))) return { ...none, cuts: regions }
   if (sideways(regions)) return { ...none, crop: true }
   const raw = c.file === PLAIN
-  const parts = diff(c.original, text, pictured(c))
+  const picture = pictured(c)
+  if (!raw && !c.over && !picture && (await unchanged(c, file, text))) return none
+  const parts = diff(c.original, text, picture)
   const set = async (parts: DiffPart[], regions: Region[], type: { face: string; look: string }): Promise<Mark> => {
     await ready(type.face)
     const covers = await Promise.all(regions.map((r) => Promise.all(r.lines.map((l) => snug(file, r.page, l)))))
@@ -137,12 +147,12 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
   if (!c.over && changed.every((p) => p.kind === 'del')) {
     const spots = inPlace(await file.index, c.original, raw, parts, regions, changed.length > 0, separateText.has(regions))
     // 加粗一类的改动，照改后的样子排出来
-    const shown = !changed.length && (pictured(c) ? slight(c.original) !== slight(text) : restyled(parts))
+    const shown = !changed.length && (picture ? slight(c.original) !== slight(text) : restyled(parts))
     if (!changed.length && !shown) return { ...none, dots: spots ?? regions }
     if (spots && changed.length) return { ...none, cuts: spots }
     if (!changed.length) same = spots ?? regions
   }
-  if (pictured(c)) return { ...none, crop: true }
+  if (picture) return { ...none, crop: true }
   if (raw) return set(settle(parts), regions, { face: file.face, look: '' })
   const [was, now] = [legible(c.original), legible(text)]
   const index = await file.index
@@ -151,7 +161,8 @@ async function markOf(c: Change & { over?: boolean }, file: PdfFile, regions: Re
   await learn(file)
   const [wide, type] = await Promise.all([c.over ? regions : widen(file, regions), typeOf(file, regions, runsOf(saying(patched(was, now), file)))])
   const missing = [...`${was}\n${now}`.matchAll(REFERENCE)].flatMap(([r]) => (labelsOf(file).has(r) ? [] : [r]))
-  return { ...(await set(settle(diff(patched(was, now), patched(now, was))), wide, type)), dots: same, missing }
+  const shown = printedPair(patched(was, now), patched(now, was), labelsOf(file))
+  return { ...(await set(settle(diff(...shown)), wide, type)), dots: same, missing }
 }
 
 const CITED = /\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{[^{}]*\}/
@@ -262,13 +273,18 @@ export async function addedIn(c: Change, file: PdfFile, regions: Region[]): Prom
   const split = separateText.get(regions)
   const list = split ?? [{ original: c.original, text: c.candidates[c.chosen] ?? '', regions }]
   const index = await file.index
-  return list.flatMap(({ original, text, regions }) => {
-    if (!text.trim() || !regions.length) return []
-    const parts = diff(text, original)
+  const raw = c.file === PLAIN
+  const out: Region[] = []
+  for (const { original, text, regions } of list) {
+    if (!text.trim() || !regions.length) continue
+    if (!raw && (await unchanged({ ...c, original }, file, text))) continue
+    const [now, was] = raw ? [text, original] : printedPair(text, original, labelsOf(file))
+    const parts = diff(now, was)
     const size = (kind?: DiffPart['kind']) => parts.reduce((n, p) => n + (p.kind === 'add' || (kind && p.kind !== kind) ? 0 : p.text.length), 0)
-    if (size('del') > 0.85 * size()) return split ? regions : []
-    return inPlace(index, text, c.file === PLAIN, parts, regions, true, !!split) ?? []
-  })
+    if (size('del') > 0.85 * size()) out.push(...(split ? regions : []))
+    else out.push(...(inPlace(index, now, raw, parts, regions, true, !!split) ?? []))
+  }
+  return out
 }
 
 /** 排在原处的一截：印着的字，中间隔着的公式（大约几个字），或者认不出来的命令和引用。 */

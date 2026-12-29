@@ -11,6 +11,8 @@ import { edition } from '../formula'
 import { Icon } from '../icon'
 import { pictured, useFigure, usePreviews, variant, waiting } from '../figure'
 import { awake } from '../motion'
+import { usePrinted } from '../references'
+import { printedPair } from '../spelling'
 import { cutOf, dropped } from '../sound'
 import { attempt, basis, comparisonOf, get, namesOf, partway, set, sourcesOf, stepChange, tintOf, useApp, versionOf } from '../state'
 import { IconButton, Name, Spinner, Stepper } from './controls'
@@ -18,7 +20,7 @@ import { VersionName } from './LineKey'
 import { panes } from './panes'
 import { PrintedText } from './PrintedText'
 import { Fitted } from './Shot'
-import { TitleText, optionText } from './TexText'
+import { TitleText, inWords, optionText } from './TexText'
 import { Who } from './Who'
 
 /** fresh 是这一处在页面上看到的是新排好的样子。 */
@@ -40,12 +42,15 @@ export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { 
   const comment = beside(askedOf(version, change.annotationIds)) || change.note
   const place = useTitles(doc, version, [change])(change)
   const { was, now } = briefOf(change)
-  const { options, plain, raw, read, fallback } = optionText(change)
+  const pdfOf = (id?: string | null) => { const v = id ? versionOf(doc, id) : undefined; return v && basis(doc, v).pdf }
+  const old = pdfOf(version.parentId)
+  const labels = usePrinted(doc.id, [old, version.pdf], [change.original, ...change.candidates].map(inWords).join('\n'))
+  const { options, plain, raw, read, fallback } = optionText(change, labels)
   useApp((s) => s.checked)
   // 每个方案都只是删了几句话的，写删了什么
   const cuts = change.candidates.map((_, chosen) => cutOf({ ...change, chosen })?.map((p) => read(p.text)).join('\n\n'))
   const cut = cuts.length > 0 && cuts.every(Boolean)
-  const parts = useMemo(() => options.slice(1).map((c, i) => (cut ? [{ kind: 'del' as const, text: cuts[i]! }] : diff(read(options[0]), read(c)))), [change.original, change.candidates, cut, raw, edition])
+  const parts = useMemo(() => options.slice(1).map((c, i) => (cut ? [{ kind: 'del' as const, text: cuts[i]! }] : raw ? diff(options[0], c) : diff(...printedPair(read(options[0]), read(c), labels)))), [change.original, change.candidates, cut, raw, edition, labels])
   const focus = peek ?? change.chosen
   const original = !fallback && focus >= 0 && parts[focus] ? parts[focus].filter((p) => p.kind !== 'add') : [{ kind: 'same' as const, text: cut ? cuts[0]! : fallback || read(options[0]) }]
 
@@ -58,8 +63,6 @@ export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { 
     if (early) void attempt(window.api.preview(doc.id, version.id, change.id, change.chosen))
   }, [early, change.id])
   // 编号跟着页面：旧稿上看的，新写的字也用旧稿的编号；用到了旧稿上没有的，整句用自己那一版的
-  const pdfOf = (id?: string | null) => { const v = id ? versionOf(doc, id) : undefined; return v && basis(doc, v).pdf }
-  const old = pdfOf(version.parentId)
   const of = (i: number) => [variant(doc, version, change, i)?.pdf, version.pdf, ...(sources?.candidates[i] ?? []).map(pdfOf)]
 
   const choose = (i: number) => void (fixed || attempt(window.api.choose(doc.id, version.id, change.id, i)))
