@@ -1161,3 +1161,18 @@ test('标题相同的图和表各用自己的编号，标题里的字体和公�
     assert.equal(numbers.get({ ...hours }), 'Table A.2')
   }
 })
+
+test('作者姓名后面连着单位编号，不跳到后面的同名处或摘要', async () => {
+  const file = printed([['A short title', 160, 80], ['Ann Bell1 and Leo Park2', 170, 120], ['Abstract', 200, 180]], [['Leo Park wrote the code.', 50, 200]])
+  const index = await file.index
+  for (const original of ['Leo Park', '\\author{Leo Park}']) {
+    const source = original.startsWith('\\') ? original : '\\author{Ann Bell$^1$ and Leo Park$^2$}'
+    const c = { id: 'c', file: 'a.tex', offset: source.indexOf(original), original, candidates: ['Lee Park'], chosen: 0, annotationIds: [] }
+    const v = { id: 'b', parentId: 'a', changes: [c], request: [] }
+    shellWindow.api.readSource = async () => source
+    shellWindow.api.sourceRects = async () => [{ page: 1, x: 0.3, y: 0.21, w: 0.3, h: 0.02 }]
+    const at = await locateChange({ id: 'd', versions: [{ id: 'a', pdf: 'a.pdf', request: [] }, v] } as any, v as any, c as any, file, 'old', false)
+    assert.deepEqual(at.map((r) => [r.page, index.read(r)]), [[1, 'Leo Park2']])
+    assert.equal(Math.round(at[0].lines[0].x1 * W), 170 + 'Ann Bell1 and Leo Park'.length * 5)
+  }
+})

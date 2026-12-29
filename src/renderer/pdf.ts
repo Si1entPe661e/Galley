@@ -297,7 +297,7 @@ export class TextIndex {
   }
 
   /** 第 i 个词的前 n 个字之后的位置；连在一起印的 fi 算两个。 */
-  private cut(i: number, n: number): Spot {
+  cut(i: number, n: number): Spot {
     const { page, c } = this.edge(i)
     let at = c
     while (at < this.to[i] && normalize(this.pages[page].text.slice(c, at + 1)).length <= n) at++

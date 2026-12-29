@@ -1,8 +1,9 @@
 import { focus, fragment, scopeOf, separate } from '../shared/context'
-import { FOOTNOTE, MATH, align, everywhere, plainTex, uncommented, words } from '../shared/text'
+import { FOOTNOTE, MATH, align, everywhere, once, plainTex, uncommented, words } from '../shared/text'
 import { textRects } from '../shared/sticky'
 import { PLAIN, called, defines, heading, pictured } from '../shared/looks'
 import { cellsIn, tablesIn } from '../shared/tables'
+import { group } from '../shared/tex'
 import type { Passage } from '../shared/trim'
 import type { Change, Doc, Rect, Version } from '../shared/types'
 import { asPrinted, unfolded, written } from './formula'
@@ -72,6 +73,24 @@ function few(index: TextIndex, tex: string, near: number | undefined, whole: boo
   }
   const hit = index.span(own, near, 0.99, hint)
   return hit && hit.end - hit.start <= own.length ? index.strip(index.edge(hit.start), index.edge(hit.end - 1, true)) : null
+}
+
+/** 作者栏的单位编号常连在姓后面，不能因此选到正文里同名的地方。 */
+function author(index: TextIndex, full: string, start: number, text: string) {
+  const at = full.lastIndexOf('\\author', start)
+  if (at < 0 || !full.startsWith(text, start)) return null
+  const arg = group(full, group(full, at + 7, '[]')?.end ?? at + 7)
+  if (!arg || start + text.length > arg.end) return null
+  const name = start === at && start + text.length === arg.end ? arg.text : start > arg.start ? text : ''
+  if (!/^[\p{L}\p{M}\s~.'’-]+$/u.test(name)) return null
+  const own = words(name).map((w) => w.t)
+  if (own.length < 2) return null
+  const first = index.wordsOn(1).map((w) => w.replace(/\d+$/, ''))
+  const i = once(first, own.length).get(own.join(' '))
+  if (i === undefined || i < 0) return null
+  const last = i + own.length - 1
+  if (index.words[last] === first[last] || own.slice(0, -1).some((w, k) => index.words[i + k] !== w)) return null
+  return index.strip(index.edge(i), index.cut(last, first[last].length))
 }
 
 /** 源码位置得出的范围里没有几个字对得上，多半指到了别处。 */
@@ -454,7 +473,7 @@ async function locateOne(doc: Doc, v: Version, c: Change, file: PdfFile, side: S
   // 公式里的字母到处都有，先在这条公式里逐个字母地对
   const [from, to] = block(0, text.length)
   const piece = !opened && at.length > 0 && from <= 0 && to - from > text.trim().length
-  const found = piece ? null : (repeatedRow(index, at, full, start, text) ?? byWords())
+  const found = piece ? null : (author(index, full, start, text) ?? repeatedRow(index, at, full, start, text) ?? byWords())
   const display = DISPLAY.test(text)
   const line = (rs: Region[]) => (display ? filled(file, text, rs) : rs)
   if (found && !called(c)) return line(await snap(file, found).catch(() => found))
