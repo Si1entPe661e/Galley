@@ -2,11 +2,30 @@
 
 ## Unreleased
 
+- After marks only the words that changed and leaves the rest of the paragraph as it was printed. New text that doesn't fit in its old place is shown the way the new PDF has it. Before, it could be shrunk, cut off or printed over the lines around it
+- A changed formula, table or figure has the size and place it has in the new PDF, and a picture that grows no longer covers the one below it. When something can't be placed cleanly on the old page, After shows the new PDF
+- The frame around a change starts and ends with the changed words, and deleted words are crossed out where they were deleted. It works when the same words appear elsewhere on the page, when a figure or a page break cuts the sentence in two, and in footnotes, captions and author lists
+- A new setting for a figure or table, such as its width, columns or image file, shows on that figure or table and no longer on unrelated text. Tables printed by a paper's own command are recognized too
+- Changes on landscape pages, in sideways tables and in turned labels are framed where they are printed. You can select their text, and a comment on them leads Codex to the right lines
+- Taking out only a table's note crosses out the note and leaves the table as it is
+- The list of changes shows what changed: formulas are drawn instead of printed as source, tables and figures have their right number, a changed picture shows its file name, and a long passage starts just before the difference
+- References and citations read the way the PDF prints them, also with a paper's own commands and in languages other than English
+- A comment dragged across pages quotes only the text you dragged over. Page numbers, running heads, footnotes and the figures in between stay out, and Copy gives the same text
+- Galley keeps the line you're reading when you submit, open another version or switch between Before, After and Side by Side. As long as you don't scroll, going back takes you to where you were
+- Picking another option in a version that already has later ones keeps the view and the open change, and pressing several numbers in a row makes one copy, not several
+- Stop puts your overall instruction back in the box, in front of anything you've typed since. The same happens when a request can't be sent
+- Your picks and notes for a merge conflict are kept until you send them, also after quitting
+- Compare and Merge no longer miss a change that only splits a paragraph or indents code
+- Crossing out text without a comment asks for one option and leaves the number you chose for other comments alone
+- Long version names are shortened, and shown in full when you point at them
+- Deleting a sentence, list item or equation row no longer splits the paragraph or breaks the equation, and several edits to one table no longer damage it. A percent sign in inline code stays a percent sign. If some edits can't be applied, Changes says how many and in which files
+- Papers that come with only a `.bbl` keep their citations and reference list after an edit. TeX errors caused by an edit are shown even when a PDF came out, and typesetting no longer changes data files in the paper's folder
+- When the TeX files or the PDF change in another app, your open comments and groups move along to the new version
+- The question before Update Source Files names the changes it would leave out or bring back. Save as New TeX asks it too when you pick the paper's own file
+- A damaged or tampered Galley record can no longer write or delete files outside the paper's folder, or freeze the app
+- A full disk no longer destroys the PDF you are exporting over
+- VoiceOver reads the text in tables and figures shown in After, and formulas everywhere
 - The number of options in the comment box sits in its gray capsule again
-- After shows each changed table once and in its own place. On a page mostly filled by a wide table, pieces of it could overlap, and a table could bring along the last row of the one above
-- Taking out only a table's note shows as a deletion: the note is crossed out and the table stays as it is. Before, the whole table counted as rewritten
-- When a changed table can't be placed cleanly on the old page, After shows the new PDF instead
-- VoiceOver reads the text in tables and figures shown in After
 
 ## 0.7.4 - 2026-12-27
 
