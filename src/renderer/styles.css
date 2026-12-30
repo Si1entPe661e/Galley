@@ -87,7 +87,8 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body, #root { height: 100%; overflow: hidden; background: var(--bg); }
+/* 用 clip，不用 hidden：hidden 的还能滚，滚到收起来的边栏时整个窗口会跟着挪 */
+html, body, #root { height: 100%; overflow: clip; background: var(--bg); }
 body { -webkit-user-select: none; user-select: none; cursor: default; }
 button, input, textarea, select { font: inherit; color: inherit; background: none; border: 0; outline: 0; }
 button:disabled { opacity: 0.36; }

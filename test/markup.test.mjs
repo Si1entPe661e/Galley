@@ -300,3 +300,31 @@ test('选字：从一行最左边、行首旁边、行尾后面开始都选得�
     await ui.close()
   }
 })
+
+test('检查器收着时点纸上的批注：窗口里的东西不跟着挪，打开以后看得到选中的那条', { timeout: 60000 * slow }, async () => {
+  const ui = await launch()
+  const { page } = ui
+  const press = (s) => page.locator(s).evaluate((e) => e.click())
+  const left = () => page.locator('.pane .page').first().evaluate((e) => e.getBoundingClientRect().left)
+  try {
+    for (const [from, to] of [['Airports are important', 'cities.'], ['This paper look at', 'is opened.'], ['The main challenge', 'assigned.']]) await ui.note(from, to, '改短')
+    await press('.inspector [data-command="inspector"]')
+    await page.locator('.inspector.away').waitFor({ state: 'attached' })
+    await page.waitForTimeout(400)
+    const was = await left()
+    const at = await page.evaluate(() => {
+      const r = [...document.querySelectorAll('.pane .textLayer span')].find((x) => x.textContent.includes('challenge')).getBoundingClientRect()
+      return [r.left + 60, r.top + r.height / 2]
+    })
+    await page.mouse.click(...at)
+    await page.locator('.inspector .row.open').waitFor({ state: 'attached' })
+    await page.waitForTimeout(600)
+    assert.equal(await left(), was)
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('*')].filter((e) => e.scrollLeft).map((e) => e.className || e.id)), [])
+    await press('.toolbar [data-command="inspector"]')
+    await page.locator('.inspector:not(.away) .row.open', { hasText: 'The main challenge' }).waitFor()
+    assert.deepEqual(ui.errors, [])
+  } finally {
+    await ui.close()
+  }
+})

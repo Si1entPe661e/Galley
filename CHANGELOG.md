@@ -8,6 +8,7 @@
 - Click a comment you referred to, and Galley opens that paper at that place
 - Archive or delete the project you have open, from the menu under its name. Archived projects move to Archived in the same menu, and opening one puts it back in the list
 - Deleting a project takes it off the list and leaves its files alone. Tick the red box to move its versions and comments, the `.galley` folder, to the Trash as well
+- Clicking a comment on the page while the right sidebar is hidden no longer pushes the whole window to the left
 
 ## 0.7.5 - 2026-12-29
 
