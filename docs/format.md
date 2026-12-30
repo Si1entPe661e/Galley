@@ -21,7 +21,7 @@ Up to 0.5.9 the folder was called `.zhupi/`. Galley renames it when a paper is o
 
 `src/main/store.ts` reads and writes the folder, and `src/main/record.ts` turns a `Doc` into a file and back.
 
-A file is written next to the old one, flushed to the disk and then renamed over it, so a full disk or a pulled cable leaves the old one in place. If the folder is deleted while a paper is open, the next save makes it again, with the PDF and the TeX that are still in the project. Opening a paper doesn't write anything unless something in the record changes. Galley deletes only files it wrote itself.
+A file is written next to the old one, flushed to the disk and then renamed over it, so a full disk or a pulled cable leaves the old one in place. If the folder is deleted while a paper is open, the next save makes it again, with the PDF and the TeX that are still in the project. Opening a paper doesn't write anything unless something in the record changes. Galley deletes only files it wrote itself. The one exception is a project someone deletes together with its versions: the whole folder then goes to the Trash, as `paper.galley` so that Finder shows it there.
 
 People can keep their versions in another folder. A `.galley` that someone else has worked in stays in the project all the same, or the others would lose sight of it. Records from 0.6.4 and earlier have no names in them, so a folder with nothing newer does move.
 

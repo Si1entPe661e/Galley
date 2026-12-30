@@ -20,6 +20,20 @@ export const into = (dir: string): Trash => async (path) => {
 /** 文件名里不能有的字符换掉，也不要成了隐藏文件。 */
 const plain = (name: string) => name.replace(/[/:\0]/g, '-').replace(/^\.+/, '').slice(0, 120).trim() || 'Galley'
 
+/** 一个项目的版本文件夹整个移到废纸篓。以点开头的换个名字，不然在废纸篓里看不到；移不过去就换回来。 */
+export async function toss(dir: string, project: string, trash: Trash): Promise<void> {
+  if (!basename(dir).startsWith('.')) return trash(dir)
+  let to = join(dirname(dir), `${plain(project)}.galley`)
+  for (let n = 2; existsSync(to); n++) to = join(dirname(dir), `${plain(project)} ${n}.galley`)
+  await rename(dir, to)
+  try {
+    await trash(to)
+  } catch (err) {
+    await rename(to, dir)
+    throw err
+  }
+}
+
 const written = (all: Annotation[]) => all.filter((a) => a.comment.trim()).map((a) => (a.quote.trim() ? `“${a.quote.trim()}”\n${a.comment.trim()}` : a.comment.trim()))
 
 /** 把删掉的版本整理成一个文件夹，移到废纸篓：每个版本有它的 PDF、源文件和批注。read 读不到的（空着）略过。 */

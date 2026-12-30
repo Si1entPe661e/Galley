@@ -13,6 +13,7 @@ import { stepNotes } from './components/Composer'
 import { Inspector } from './components/Inspector'
 import { Menus, listenMenu } from './components/Menu'
 import { Pane } from './components/Pane'
+import { Remove } from './components/Remove'
 import { Settings } from './components/Settings'
 import { Shortcuts } from './components/Shortcuts'
 import { Skills } from './components/Skills'
@@ -194,7 +195,7 @@ class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
 
 function App() {
   const s = useApp(
-    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, toast: x.toast, going: x.going?.kind === 'pdf' ? x.going.to : null, shown: x.shown, zoom: x.zoom, comparing: !!comparisonOf(x), step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, into: intoOf(x), reading: readingOf(x), settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
+    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, removal: x.removal, toast: x.toast, going: x.going?.kind === 'pdf' ? x.going.to : null, shown: x.shown, zoom: x.zoom, comparing: !!comparisonOf(x), step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, into: intoOf(x), reading: readingOf(x), settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
   )
   setLanguage(s.language)
   useLayoutEffect(() => void (s.settled && dress(s.palette, s.paper)), [s.settled, s.palette, s.paper])
@@ -277,6 +278,7 @@ function App() {
         {s.sheet === 'settings' && <Settings />}
         {s.sheet === 'skills' && <Skills />}
         {s.sheet === 'shortcuts' && <Shortcuts />}
+        {s.sheet === 'remove' && s.removal && <Remove {...s.removal} />}
         {s.sheet === 'start' && <Sheet title={tr('Get Started', '快速上手', '快速入門')} className="starting"><Start /></Sheet>}
         {s.toast && (
           <div key={s.toast.text} ref={leaving} className="toast glass" role="status" onClick={() => set({ toast: null })}>

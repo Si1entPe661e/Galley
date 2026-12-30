@@ -7,7 +7,7 @@ import type { Doc, VersionStatus } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
 import { awake, leaving, still } from '../motion'
 import { openPdf } from '../pdf'
-import { LAYOUT, attempt, basis, comparable, comparisonOf, cycleTheme, doneOf, endCompare, foldPicked, get, gistOf, goRow, headOf, isHere, mergePicked, nameOf, pick, roundGist, roundKey, roundName, rowNow, rowsIn, set, settled, spanOf, startCompare, stepsIn, tipOf, toggleRound, trailOf, useApp, useFolder, versionOf, versionsOf } from '../state'
+import { LAYOUT, attempt, basis, comparable, comparisonOf, cycleTheme, doneOf, endCompare, foldPicked, get, gistOf, goRow, headOf, isHere, mergePicked, nameOf, pick, projects, roundGist, roundKey, roundName, rowNow, rowsIn, set, settled, spanOf, startCompare, stepsIn, tipOf, toggleRound, trailOf, useApp, versionOf, versionsOf } from '../state'
 import { versionLines } from '../versionLines'
 import { Files } from './Files'
 import { Grip } from './Grip'
@@ -24,7 +24,7 @@ export function Sidebar() {
       <div className="bar">
         <IconButton command="sidebar" icon="sidebar.left" label={tr('Hide Sidebar', '隐藏边栏', '隱藏側邊欄')} onClick={() => set({ sidebar: false })} />
       </div>
-      <button className="folder" data-command="open" aria-haspopup="menu" onClick={() => void useFolder(window.api.folderMenu())}>
+      <button className="folder" data-command="open" aria-haspopup="menu" onClick={() => void projects()}>
         <Icon name="folder" size={0.86} />
         <span>{folder.name}</span>
         <Icon name="chevron.up.chevron.down" size={0.6} />

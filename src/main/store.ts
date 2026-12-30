@@ -347,6 +347,8 @@ export class Store {
   private moving: Promise<unknown> | null = null
   private active = new Set<Promise<unknown>>()
   private left: Left[]
+  /** 用户把版本删掉了：还在后台做的不再写回来。 */
+  shut = false
 
   private constructor(dir: string, left: Left[]) {
     this.dir = dir
@@ -394,6 +396,12 @@ export class Store {
   /** 一个项目的版本现在存在哪里；没有时为空。 */
   static find(root: string, places: Places): string | null {
     return Store.spots(root, places).find((dir) => existsSync(join(dir, 'objects'))) ?? null
+  }
+
+  /** 一个项目的版本存着的每一处；别的项目也在用的不算。 */
+  static all(root: string, places: Places): string[] {
+    const others = Object.entries(places.homes ?? {}).flatMap(([project, dir]) => (project === root ? [] : [dir]))
+    return Store.spots(root, places).filter((dir) => !others.includes(dir) && existsSync(join(dir, 'objects')))
   }
 
   /** 某个文件夹下是否已有这份 PDF 的版本记录。 */
@@ -505,7 +513,7 @@ export class Store {
 
   /** 正用着的时候被整个删掉了，如 git clean：项目还在，就重新建一个接着存。 */
   private async stand(): Promise<void> {
-    if (!existsSync(join(this.dir, 'objects')) && existsSync(dirname(this.dir))) await lay(this.dir)
+    if (!this.shut && !existsSync(join(this.dir, 'objects')) && existsSync(dirname(this.dir))) await lay(this.dir)
   }
 
   /** 这篇论文的记录读过或存下过，现在却没有了。项目也不在的不算，可能只是硬盘没有接上。 */

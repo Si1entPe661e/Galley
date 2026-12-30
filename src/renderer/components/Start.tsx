@@ -149,6 +149,7 @@ const Demo = () => (
 
 /** 第一次打开时看到的，也在帮助菜单里。 */
 export function Start() {
+  const archived = useApp((s) => !s.folder && !!s.settings?.archived?.length)
   const open = async () => {
     const folder = await attempt(window.api.openFolderDialog())
     if (!folder) return
@@ -163,6 +164,7 @@ export function Start() {
       <div className="actions">
         <button className="primary large" onClick={() => void startTour()}>{tr('Try the Sample Paper', '用示例论文试试', '用範例論文試試看')}</button>
         <button className="pill" onClick={() => void open()}>{tr('Open Folder', '打开文件夹', '打開檔案夾')}</button>
+        {archived && <button className="pill" aria-haspopup="menu" onClick={() => void useFolder(window.api.archivedMenu())}>{tr('Archived', '已归档', '已封存')}</button>}
       </div>
     </div>
   )

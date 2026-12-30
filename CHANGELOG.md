@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Archive or delete the project you have open, from the menu under its name. Archived projects move to Archived in the same menu, and opening one puts it back in the list
+- Deleting a project takes it off the list and leaves its files alone. Tick the red box to move its versions and comments, the `.galley` folder, to the Trash as well
+
 ## 0.7.5 - 2026-12-29
 
 - After marks only the words that changed and leaves the rest of the paragraph as it was printed. New text that doesn't fit in its old place is shown the way the new PDF has it. Before, it could be shrunk, cut off or printed over the lines around it

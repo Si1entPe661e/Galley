@@ -9,7 +9,7 @@ import { translatorOf } from '../shared/models'
 import { type CommandName, commands, glyphs } from '../shared/shortcuts'
 import { entire, stepsOf } from '../shared/steps'
 import { called, joinable, keyOf, rounds } from '../shared/tree'
-import type { Change, Chat, Doc, FileKind, Folder, MenuItem, Passaged, Reading, Settings, Setup, Version } from '../shared/types'
+import type { Change, Chat, Doc, FileKind, Folder, MenuItem, Passaged, Reading, Removal, Settings, Setup, Version } from '../shared/types'
 import { Chats } from './chat'
 import { Codex, message } from './codex'
 import { absent, readSafely, replace, rewrite } from './disk'
@@ -20,7 +20,7 @@ import { clearLog, flushLog, log, logFolder, readLog, startLog } from './log'
 import { Broken } from './record'
 import { checkFolder, checkTex, fullName } from './setup'
 import { listSkills } from './skills'
-import { Away, fillStores, uid, housed } from './store'
+import { Away, Store, fillStores, uid, housed } from './store'
 import { clearCache, projectFiles } from './tex'
 import { Translator } from './translate'
 import { into } from './trash'
@@ -91,10 +91,39 @@ const project = () => settings.recents.find((r) => existsSync(r)) ?? null
 async function openFolder(at: string): Promise<Folder> {
   const path = await docs.rooted(at)
   await listFolder(path)
-  await saveSettings({ recents: [path, ...settings.recents.filter((r) => r !== path && r !== sample())].slice(0, 8) })
+  await saveSettings({ recents: [path, ...settings.recents.filter((r) => r !== path && r !== sample())].slice(0, 8), archived: settings.archived?.filter((r) => r !== path && r !== at) })
   const folder = await browse(path)
   const last = settings.lastPdf[path] && join(path, settings.lastPdf[path])
   return { ...folder, open: last && existsSync(last) ? last : firstPdf(folder) }
+}
+
+/** 归档了的，现在还找得到的几个。 */
+const archived = () => (settings.archived ?? []).filter((r) => existsSync(r))
+
+/** 项目移出列表，打开下一个；没有打得开的为空。 */
+async function takeOut(root: string, archived: string[]): Promise<Folder | null> {
+  const clear = { dir: undefined, pdf: undefined }
+  await saveSettings({ recents: settings.recents.filter((r) => r !== root), archived, ...clear })
+  for (const r of settings.recents.filter((r) => existsSync(r))) {
+    const next = await openFolder(r).catch(() => null)
+    if (next) return next
+  }
+  await saveSettings(clear)
+  return null
+}
+
+const others = (root: string) => (settings.archived ?? []).filter((r) => r !== root)
+
+async function deleteProject(root: string, edits: boolean): Promise<Folder | null> {
+  if (edits) {
+    // 对话里正在改的也会记成版本
+    if (docs.busyIn(root) || chats.running(root)) throw busy()
+    await docs.erase(root)
+    const { [root]: _, ...homes } = settings.homes ?? {}
+    const { [root]: __, ...left } = settings.left ?? {}
+    await saveSettings({ homes, left })
+  }
+  return takeOut(root, others(root))
 }
 
 /** 启动时回到上次的目录和 PDF。 */
@@ -177,6 +206,9 @@ function popup<T>(build: (done: (v: T | null) => void) => Item[]): Promise<T | n
     send('menu', items.map(plain))
   })
 }
+
+/** 菜单里的一个项目，点了就打开。 */
+const entry = (root: string, done: (folder: Folder) => void): Item => ({ label: basename(root), sublabel: dirname(root).replace(homedir(), '~'), click: () => told(openFolder(root).then(done)) })
 
 /** 导出和更新源文件用的：这个版本里最近改好的一次，不管正在看哪一次。 */
 const latest = (doc: Doc, versionId: string) => stepsOf(doc.versions).get(versionId)?.findLast((v) => v.status === 'ready')
@@ -286,8 +318,9 @@ async function openDoc(pdf: string) {
   return doc
 }
 
+const busy = () => new Error(tr('Wait until the current edits are done', '请等正在进行的修改完成', '請等正在進行的修改完成'))
 const whenIdle = () => {
-  if (docs.busy) throw new Error(tr('Wait until the current edits are done', '请等正在进行的修改完成', '請等正在進行的修改完成'))
+  if (docs.busy) throw busy()
 }
 
 /** 换一个地方存版本：打开着的马上搬，其余的下次打开时搬。 */
@@ -360,12 +393,32 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
       ...(kind === 'folder' ? [] : [{ label: tr('Open in Default App', '用默认应用打开', '用預設的 App 打開'), click: () => done('open') }]),
       { label: tr('Show in Finder', '在访达中显示', '在 Finder 中顯示'), click: () => shell.showItemInFolder(path) }
     ]),
-  folderMenu: () =>
-    popup<Folder>((done) => [
+  folderMenu: () => {
+    const root = project()
+    const name = root && basename(root)
+    const away = archived()
+    return popup<Folder | 'archive' | Removal>((done) => [
       { label: tr('Open Folder…', '打开文件夹…', '打開檔案夾…'), accelerator: 'Cmd+O', click: () => told(pickFolder().then(done)) },
       { type: 'separator' },
-      ...settings.recents.filter((r) => existsSync(r)).map((r) => ({ label: basename(r), sublabel: dirname(r).replace(homedir(), '~'), click: () => told(openFolder(r).then(done)) }))
-    ]),
+      ...settings.recents.filter((r) => existsSync(r)).map((r) => entry(r, done)),
+      ...(away.length ? [{ label: tr('Archived', '已归档', '已封存'), submenu: away.map((r) => entry(r, done)) }] : []),
+      ...(root
+        ? [
+            { type: 'separator' as const },
+            { label: tr(`Archive “${name}”`, `归档“${name}”`, `封存「${name}」`), click: () => done('archive') },
+            { label: tr(`Delete “${name}”…`, `删除“${name}”…`, `刪除「${name}」…`), click: () => done({ root, store: Store.all(root, docs.places)[0] ?? null }) }
+          ]
+        : [])
+    ])
+  },
+  archivedMenu: () =>
+    popup<Folder>((done) => {
+      const away = archived()
+      return away.length ? away.map((r) => entry(r, done)) : [{ label: tr('No archived projects', '没有归档的项目', '沒有封存的專案'), enabled: false }]
+    }),
+  openProject: openFolder,
+  archiveProject: (root: string) => takeOut(root, [root, ...others(root)]),
+  deleteProject,
   openDoc,
   readObject: (id: string, sha: string) => docs.object(id, sha),
   readSource: (id: string, v: string, f: string) => docs.source(id, v, f),

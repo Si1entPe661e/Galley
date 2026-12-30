@@ -751,3 +751,45 @@ test('只能读的 .galley 连同里面的文件：打得开，接着做的存�
   }
   for (const f of [here, ...all]) chmodSync(f, 0o700)
 })
+
+test('删掉一个项目的版本：每一处都移到废纸篓，后台还在做的不会写回来；移不过去的照旧能用', async () => {
+  const p = paper()
+  let full = true
+  const docs = new Docs({ state: { models: [] }, on() {} } as unknown as Codex, p.userData, () => p.settings, async (path) => {
+    if (full) throw new Error('no trash')
+    await into(p.at('trash'))(path)
+  })
+  const doc = await docs.open(p.root, 'main.pdf')
+  const store: Store = (docs as any).entry(doc.id).store
+  await store.flush()
+  const own = join(p.root, '.galley')
+
+  doc.versions[0].status = 'writing'
+  assert.deepEqual([docs.busyIn(p.root), docs.busyIn(p.at('other'))], [true, false])
+  doc.versions[0].status = 'ready'
+
+  await assert.rejects(docs.erase(p.root), /paper/)
+  assert.deepEqual(readdirSync(p.root).sort(), ['.galley', 'main.pdf'])
+  docs.rename(doc.id, doc.versions[0].id, 'draft')
+  await store.flush()
+  assert.equal((await store.load('main.pdf'))!.versions[0].name, 'draft')
+
+  // 没能搬过来的一处也算；别的项目在用的不动
+  const [behind, theirs] = [p.at('behind'), p.at('theirs')]
+  for (const dir of [behind, theirs]) mkdirSync(join(dir, 'objects'), { recursive: true })
+  Object.assign(p.settings, { homes: { [p.root]: own, '/elsewhere': theirs }, left: { [p.root]: [behind, theirs] } })
+  full = false
+  await docs.erase(p.root)
+  assert.deepEqual(readdirSync(p.at('trash')).sort(), ['behind', 'paper.galley'])
+  assert.ok(existsSync(theirs))
+  assert.throws(() => docs.get(doc.id))
+  await assert.rejects(store.put('late'))
+  assert.deepEqual(readdirSync(p.root), ['main.pdf'])
+
+  // 以后又打开，是新的一份；从废纸篓里放回来，还是原来的
+  assert.notEqual((await docs.open(p.root, 'main.pdf')).id, doc.id)
+  await docs.erase(p.root)
+  renameSync(join(p.at('trash'), 'paper.galley'), own)
+  const back = await docs.open(p.root, 'main.pdf')
+  assert.deepEqual([back.id, back.versions[0].name], [doc.id, 'draft'])
+})

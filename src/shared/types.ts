@@ -416,6 +416,8 @@ export interface Settings {
   /** 提交后留在本版；未设置时推进到新版本。 */
   stay?: boolean
   recents: string[]
+  /** 归档了的项目文件夹，刚归档的在前。 */
+  archived?: string[]
   /** 项目文件夹 → 上次打开的 PDF。 */
   lastPdf: Record<string, string>
   /** 上次浏览的目录与打开的 PDF。 */
@@ -469,6 +471,12 @@ export interface Skill {
   enabled: boolean
 }
 
+/** 要删除的项目；store 是它的版本存在哪里，还没有时为空。 */
+export interface Removal {
+  root: string
+  store: string | null
+}
+
 /** 应用自身的更新；manual 表示有新版，但这份应用不能替换自己。 */
 export interface Update {
   current: string
@@ -517,7 +525,13 @@ export interface Moved {
 
 export interface Api {
   openFolderDialog(): Promise<Folder | null>
-  folderMenu(): Promise<Folder | null>
+  /** 打开了一个项目；或者要归档、删除现在的这个。 */
+  folderMenu(): Promise<Folder | 'archive' | Removal | null>
+  archivedMenu(): Promise<Folder | null>
+  openProject(root: string): Promise<Folder>
+  /** 移出列表，返回接着打开的下一个；没有了为空。edits 时它的版本和批注也移到废纸篓。 */
+  archiveProject(root: string): Promise<Folder | null>
+  deleteProject(root: string, edits: boolean): Promise<Folder | null>
   restore(): Promise<Folder | null>
   checkSetup(): Promise<Setup>
   /** 打开系统设置里的文件夹权限。 */

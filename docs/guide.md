@@ -58,6 +58,8 @@ To see the screen again, choose Help → Get Started. The sample paper starts ov
 
 Open the folder that holds your paper, not the PDF by itself, so Galley can find the TeX. In the file list, a click opens a PDF or a folder, and a double-click opens any other file in its default app. Right-click a file to open it in its default app, PDFs included, or to show it in Finder. Double-click "Project root" to come back to where you started.
 
+Click the project's name at the top of the sidebar to switch to another one. The same menu archives or deletes the project you have open, and Galley goes on to the next one in the list. An archived project keeps everything and waits under Archived until you open it again. Deleting takes a project off the list. The paper's own files are never touched, and its versions and comments stay in the folder too, unless you tick the red box. Then they go to the Mac's Trash, as a folder named after the project, such as `paper.galley`. To get them back, put that folder in the paper's folder again, rename it to `.galley` and open the project.
+
 Drag the edge of any panel to resize it, and double-click the edge to reset it. The button at the bottom left switches between automatic, dark and light. In the dark, PDFs are inverted too: hues stay the same, white is capped at a light gray, and photos are only dimmed. The files don't change.
 
 Settings → Appearance has a few themes, such as Tokyo Night and Solarized. Each comes in light and dark. In the dark, PDF pages take on the theme's colors as well.

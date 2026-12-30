@@ -27,7 +27,7 @@ import { Press, type Sheet } from './press'
 import { Broken, Newer, emptyVersion } from './record'
 import { references } from './skills'
 import { CACHE } from './home'
-import { type Trash, bin, into } from './trash'
+import { type Trash, bin, into, toss } from './trash'
 import { type Places, Store, type Stray, damaged, sha256, uid } from './store'
 import { type BuildResult, type BuildOptions, NAMELESS, type SyncSource, bare, climb, collect, compile, findMain, guessEngine, limited, listMains, pdfProducer, pdfToSource, patience, readSource, severed, sourceToPdf, syncAt, twin, unread, unseen, whole } from './tex'
 
@@ -348,7 +348,12 @@ export class Docs extends EventEmitter {
   }
 
   get busy() {
-    return [...this.entries.values()].some((e) => e.doc.versions.some(working))
+    return this.busyIn()
+  }
+
+  /** 这个文件夹里的论文正在改；没有给时看所有的。 */
+  busyIn(root?: string): boolean {
+    return [...this.entries.values()].some((e) => (!root || e.doc.root === root) && e.doc.versions.some(working))
   }
 
   /** 都写下来；没有存成的再试一次。返回还是不行的论文。 */
@@ -368,6 +373,28 @@ export class Docs extends EventEmitter {
       }
       const dir = Store.find(root, this.places)
       if (dir && !dir.startsWith(`${root}/`)) await this.trash(dir)
+    })
+  }
+
+  /** 一个文件夹里的论文，版本和批注都移到废纸篓，论文自己的文件不动。移不过去的照旧打开着。 */
+  erase(root: string): Promise<void> {
+    return this.turn(root, async () => {
+      const open = [...this.entries].filter(([, e]) => e.doc.root === root)
+      const shut = (on: boolean) => open.forEach(([, e]) => (e.store.shut = on))
+      for (const [id, e] of open) {
+        await e.store.flush()
+        this.entries.delete(id)
+      }
+      shut(true)
+      try {
+        for (const dir of Store.all(root, this.places)) await toss(dir, basename(root), this.trash)
+      } catch (err) {
+        log('app', 'erase', { root }, { error: String(err) })
+        shut(false)
+        for (const [id, e] of open) this.entries.set(id, e)
+        const name = basename(root)
+        throw new Error(tr(`Couldn’t move the versions of “${name}” to the Trash`, `无法把“${name}”的版本移到废纸篓`, `無法把「${name}」的版本丟到垃圾桶`))
+      }
     })
   }
 

@@ -10,7 +10,7 @@ import { ownTongue, targetOf } from '../shared/language'
 import { relaid } from '../shared/looks'
 import { cutOf, dropped, fell } from './sound'
 import { groupName, inOrder, openGroups } from '../shared/notes'
-import { type Annotation, type Answer, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Compared, type Deletion, type Doc, type Folder, type Group, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Reading, type Rect, type Settings, type Update, type Version } from '../shared/types'
+import { type Annotation, type Answer, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Compared, type Deletion, type Doc, type Folder, type Group, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Reading, type Rect, type Removal, type Settings, type Update, type Version } from '../shared/types'
 
 declare global {
   interface Window {
@@ -131,7 +131,9 @@ export interface State {
   sidebar: boolean
   inspector: boolean
   tab: 'changes' | 'notes'
-  sheet: 'settings' | 'skills' | 'shortcuts' | 'start' | null
+  sheet: 'settings' | 'skills' | 'shortcuts' | 'start' | 'remove' | null
+  /** 问要不要删除的项目。 */
+  removal: Removal | null
   /** 设置上次看的是哪一页。 */
   page: SettingsPage
   /** 正在改名的版本；组的写法见 roundKey。 */
@@ -188,6 +190,7 @@ export const useApp = create<State>(() => ({
   inspector: true,
   tab: 'changes',
   sheet: null,
+  removal: null,
   page: 'general',
   renaming: null,
   draft: null,
@@ -542,6 +545,50 @@ export async function useFolder(p: Promise<Folder | null>) {
   // 新的文件夹里没有打开成的，不留着原来那个文件夹里的论文
   const { doc, going } = get()
   if (moved && n === browsing && doc && doc.id === before?.id && going?.kind !== 'pdf' && !`${doc.root}/${doc.pdfPath}`.startsWith(`${folder.root}/`)) show(null)
+}
+
+const titled = (root: string) => root.split('/').at(-1)!
+
+/** 项目移出了列表：换到下一个；一个也没有了，回到开始的样子。 */
+async function moveOn(next: Folder | null) {
+  set({ settings: await window.api.getSettings() })
+  if (next) return useFolder(Promise.resolve(next))
+  browsing++
+  opening++
+  show(null)
+  set({ folder: null, chat: null, chatNews: false, chatOpen: false })
+}
+
+/** 项目菜单：打开另一个，或者归档、删除现在的这个。 */
+export async function projects() {
+  const picked = await attempt(window.api.folderMenu())
+  if (!picked) return
+  if (picked === 'archive') return archive(get().folder!.root)
+  if ('store' in picked) return set({ sheet: 'remove', removal: picked })
+  await useFolder(Promise.resolve(picked))
+}
+
+async function archive(root: string) {
+  const next = await attempt(window.api.archiveProject(root))
+  if (next === undefined) return
+  await moveOn(next)
+  toast(tr(`“${titled(root)}” archived`, `“${titled(root)}”已归档`, `「${titled(root)}」已封存`), {
+    label: tr('Undo', '撤销', '還原'),
+    run: () => void useFolder(window.api.openProject(root))
+  })
+}
+
+/** 删除项目；edits 时版本和批注也不留。没删成时还问着。 */
+export async function removeProject(root: string, edits: boolean) {
+  // 没删成时，正在写的还在
+  if (!(await drafting.commit())) return
+  await saveGroup()
+  const next = await attempt(window.api.deleteProject(root, edits))
+  if (next === undefined) return
+  set({ sheet: null })
+  if (edits && get().doc?.root === root) show(null)
+  await moveOn(next)
+  if (edits) toast(tr(`Versions and comments of “${titled(root)}” moved to the Trash`, `“${titled(root)}”的版本和批注已移到废纸篓`, `「${titled(root)}」的版本和註解已丟到垃圾桶`))
 }
 
 /** 进入一层目录，不影响正在看的 PDF。 */
