@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.1 - 2026-12-30
+
 - Open several papers at once, each in its own tab. ⌃⇥ and ⌃⇧⇥ switch between them, and each paper comes back to the line, view and unsent text you left. A tab shows when Codex is working on its paper, and a dot when it's done
 - Open a PDF from anywhere with the + next to the tabs or ⌘T. ⌘W closes the tab, and ⇧⌘W closes the window
 - Learn from a paper you admire: comment on it in another tab, then type `@` in your own, choose the paper and pick one of its comments. The menu shows each comment's number, kind, color and group, and a picture of the place floats next to it as you go through them with the arrow keys. Codex gets the passage, your comment and the picture of a figure or table
