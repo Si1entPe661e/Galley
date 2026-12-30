@@ -27,7 +27,7 @@ import { LineKey, lineStyle } from './LineKey'
 import { cutOf, fall, fell } from '../sound'
 import { resettle } from '../resettle'
 import { followed, stickAt } from '../sticky'
-import { type Side, attempt, basis, comparable, comparisonOf, drafting, editing, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, reopened, revealChange, set, slidingOf, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
+import { FLAWED, type Side, type TourStep, WORDY, attempt, basis, comparable, comparisonOf, drafting, editing, get, groupingOf, groupsOf, laidOut, nameOf, numbersOf, penNow, proofed, reopened, revealChange, set, slidingOf, tintOf, toggleGrouped, tourStep, useApp, versionOf, viewable } from '../state'
 import { passagesAt, passagesFor } from '../translation'
 import { ChangePanel } from './ChangePanel'
 import { Composer, moveNote } from './Composer'
@@ -555,8 +555,8 @@ function margins(changes: Change[], regions: Map<string, Region[]>, file: PdfFil
 
 const NONE: Change[] = []
 
-/** 示例论文里等着人来改的一句。 */
-const FLAWED = words('This paper look at what happens to the housing prices when a new runway is opened.').map((w) => w.t)
+/** 练习时该标的那一句。 */
+const AIMS: Partial<Record<TourStep, string[]>> = { mark: words(FLAWED).map((w) => w.t), more: words(WORDY).map((w) => w.t) }
 
 /** 上级版本没有自己的 PDF 时，它的改动直接排成正文。 */
 function Patch({ c, regions, file, page, scale, size, place }: { c: Change; regions: Region[]; file: PdfFile; page: number; scale: number; size: [number, number]; place: (b: Block) => Block }) {
@@ -819,7 +819,8 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     return () => void (on = false)
   }, [file])
   const step = useApp(tourStep)
-  const flawed = useMemo(() => (step === 'mark' && index?.find(FLAWED)) || [], [step === 'mark', index])
+  const aim = step && AIMS[step]
+  const flawed = useMemo(() => (aim && index?.find(aim)) || [], [aim, index])
   const grouping = useApp(groupingOf)
   /** 分组时没有选中的。 */
   const leftOut = (a: Annotation) => !!grouping?.notes.length && !grouping.notes.includes(a.id)
@@ -999,7 +1000,8 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
     }
     const e = extent([(reveal.kind === 'change' && drawnAt(reveal.id)) || [], seat(rs, reveal.id), rs].find((x) => x.length)!)
     const el = scroller.current!
-    const room = reveal.kind === 'change' && open?.side === side ? 380 : 80
+    // 练习时要挑方案，整块面板都露出来，也不压在提示下面
+    const room = reveal.kind === 'change' && open?.side === side ? (step ? el.clientHeight : 380) : 80
     if (e.top < el.scrollTop + TOP || e.bottom + room > el.scrollTop + el.clientHeight || split) {
       ease(side, e.top - TOP - 26, e.top, reveal.id)
     }

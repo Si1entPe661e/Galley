@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { LANGUAGES, type Language, NATIVES, tr } from '../../shared/i18n'
 import type { CodexState, Settings, Setup } from '../../shared/types'
 import { Icon } from '../icon'
+import { still } from '../motion'
 import { attempt, save, set, startTour, useApp, useFolder } from '../state'
 import { Row, Select, Spinner, TextField } from './controls'
 
@@ -134,18 +135,63 @@ const Checks = () => {
   )
 }
 
-/** 从标出一句到改好的过程，演两遍后停在改好的样子。 */
-const Demo = () => (
-  <div className="demo" aria-hidden>
-    <i style={{ width: '92%' }} />
-    <p>
-      <mark>This paper <span className="from">look</span><span className="to">looks</span> at housing prices.</mark>
-    </p>
-    <i style={{ width: '97%' }} />
-    <i style={{ width: '64%' }} />
-    <span className="say">{tr('Fix the grammar', '改语法', '改文法')}</span>
-  </div>
-)
+/** 标出一处、写一句、改好的四种样子：改语法、几种写法里挑一种、框住表格、看译文。 */
+const ACTS = [
+  () => (
+    <>
+      <i style={{ width: '92%' }} />
+      <p>
+        <mark>This paper <span className="from">look</span><span className="to">looks</span> at housing prices.</mark>
+      </p>
+      <i style={{ width: '97%' }} />
+      <i style={{ width: '64%' }} />
+      <span className="say">{tr('Fix the grammar', '改语法', '改文法')}</span>
+    </>
+  ),
+  () => (
+    <>
+      <p><mark>A lot of people have been studying this.</mark></p>
+      <div className="picks">
+        {['Many have studied this.', 'This is well studied.', 'Much is known about this.'].map((t) => <span key={t}>{t}<b><Icon name="checkmark" size={0.5} /></b></span>)}
+      </div>
+      <span className="say">{tr('Shorter', '短一点', '短一點')}<Icon name="dice" size={0.72} />3</span>
+    </>
+  ),
+  () => (
+    <>
+      <table>
+        <tbody>
+          <tr><th /><th>(1)</th><th>(2)</th></tr>
+          <tr><td>Exposed × Post</td>{['−0.042', '−0.040'].map((n) => <td key={n}>{n}<sup>***</sup></td>)}</tr>
+          <tr><td>Controls</td><td>No</td><td>Yes</td></tr>
+        </tbody>
+      </table>
+      <span className="box" />
+      <span className="say">{tr('Add significance stars', '加上显著性星号', '加上顯著性星號')}</span>
+    </>
+  ),
+  () => (
+    <>
+      <p>This paper looks at housing prices.</p>
+      <p className="told">{tr('Este artículo estudia los precios de la vivienda.', '本文研究住房价格。', '本文研究住宅價格。')}</p>
+      <i style={{ width: '97%' }} />
+      <i style={{ width: '64%' }} />
+      <span className="say"><Icon name="translate" size={0.8} /></span>
+    </>
+  )
+]
+
+/** 四幕轮流演两轮，停在第一幕改好的样子。 */
+const Demo = () => {
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    if (still() || n === ACTS.length * 2) return
+    const next = setTimeout(() => setN(n + 1), 5600)
+    return () => clearTimeout(next)
+  }, [n])
+  const at = n % ACTS.length
+  return <div className="demo" aria-hidden><div key={n} className={`act act-${at + 1}`}>{ACTS[at]()}</div></div>
+}
 
 /** 第一次打开时看到的，也在帮助菜单里。 */
 export function Start() {

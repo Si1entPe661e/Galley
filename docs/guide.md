@@ -21,7 +21,7 @@ The name on that screen is saved with every comment and edit you make. It starts
 
 If you'd rather read papers in your own language, choose it under Native language on the same screen. [Reading in your language](#reading-in-your-language) has the details.
 
-"Try the Sample Paper" opens a two-page paper with a mistake in it. A hint at the bottom tells you what to do next: mark the sentence, say what's wrong, submit, look at the edit. It's a real edit, so it needs Codex and counts toward your usage. You can close the hint at any point, or quit and pick up where you left off.
+"Try the Sample Paper" opens a two-page paper with a mistake in one sentence and too many words in another. A hint at the bottom tells you what to do next: mark the first one and say what's wrong, ask for three options for the second, submit, look at the edits and pick the option you want. The edits are real, so they need Codex and count toward your usage. You can close the hint at any point, or quit and pick up where you left off.
 
 To see the screen again, choose Help → Get Started. The sample paper starts over if you closed the hint last time.
 

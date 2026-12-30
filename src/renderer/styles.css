@@ -899,24 +899,47 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .start .good .icon { color: var(--green-text); }
 .sheet.starting { width: 456px; padding-bottom: 26px; }
 .starting > .start { justify-self: center; }
-/* 标出、写下、改好 */
-.demo { position: relative; width: 100%; padding: 26px 30px 24px; border-radius: 18px; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 0.5px var(--edge), 0 8px 30px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.34)); display: grid; gap: 11px; --turn: 6.5s; }
-.demo > i { height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 13%, transparent); }
-.demo p { font: var(--head)/27px var(--serif); }
-.demo mark { color: inherit; padding: 2px 0; border-radius: 3px; background: linear-gradient(light-dark(#fbe7a0, #6f6128) 0 0) no-repeat; animation: demo-mark var(--turn) 2 both; }
-.demo .from { display: inline-block; vertical-align: bottom; overflow: hidden; animation: demo-from var(--turn) 2 both; }
-.demo .to { display: inline-block; vertical-align: bottom; overflow: hidden; border-radius: 4px; background: color-mix(in srgb, var(--blue) 16%, transparent); animation: demo-to var(--turn) 2 both; }
-.demo .say { position: absolute; left: 96px; top: 76px; height: 34px; padding: 0 16px; border-radius: 17px; line-height: 34px; background: var(--solid); color: var(--label); box-shadow: 0 0 0 0.5px var(--edge), 0 8px 24px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.5)); animation: demo-say var(--turn) 2 both; }
+/* 标出、写下、改好；四幕换着演 */
+.demo { position: relative; width: 100%; height: 152px; border-radius: 18px; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 0.5px var(--edge), 0 8px 30px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.34)); --turn: 5.6s; --marked: light-dark(#fbe7a0, #6f6128); --new: color-mix(in srgb, var(--blue) 16%, transparent); }
+.demo .act { position: absolute; inset: 0; padding: 0 30px; display: grid; gap: 11px; align-content: center; animation: appear 0.5s; }
+.demo i:not(.icon) { height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 13%, transparent); }
+.demo p, .demo table { font: var(--head)/27px var(--serif); }
+.demo mark { color: inherit; padding: 2px 0; border-radius: 3px; background: linear-gradient(var(--marked) 0 0) no-repeat; animation: demo-mark var(--turn) both; }
+.demo .from { display: inline-block; vertical-align: bottom; overflow: hidden; animation: demo-from var(--turn) both; }
+.demo .to { display: inline-block; vertical-align: bottom; overflow: hidden; border-radius: 4px; background: var(--new); animation: demo-to var(--turn) both; }
+.demo .say { position: absolute; left: 96px; top: 86px; height: 34px; padding: 0 16px; border-radius: 17px; display: flex; align-items: center; gap: 5px; background: var(--solid); color: var(--label); box-shadow: 0 0 0 0.5px var(--edge), 0 8px 24px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.5)); animation: demo-say var(--turn) both; }
+.demo .act-2 .say { top: 64px; }
+.demo .say .icon:not(:first-child) { margin-left: 7px; color: var(--label-2); }
+.demo .picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.demo .picks span { position: relative; padding: 8px 10px; border-radius: 10px; font: var(--note)/17px var(--serif); background: var(--solid); box-shadow: 0 0 0 0.5px var(--edge), 0 3px 10px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4)); animation: demo-deal var(--turn) var(--spring) both; }
+.demo .picks span:nth-child(2) { animation-name: demo-deal, demo-pick; animation-timing-function: var(--spring), ease; animation-delay: 0.12s, 0s; }
+.demo .picks span:nth-child(3) { animation-delay: 0.24s; }
+.demo .picks b { display: none; }
+.demo .picks span:nth-child(2) b { position: absolute; right: -5px; top: -5px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: var(--on); background: var(--blue); animation: demo-tick var(--turn) both; }
+.demo table { justify-self: center; border-collapse: collapse; border-block: 1.2px solid currentColor; }
+.demo :is(th, td) { padding: 1px 12px; font-weight: 400; text-align: center; }
+.demo td:first-child { text-align: left; }
+.demo tr:first-child th { border-bottom: 0.6px solid currentColor; }
+.demo sup { display: inline-block; width: 1.3em; margin-right: -1.3em; font-size: 0.72em; line-height: 1; color: var(--blue-text); animation: demo-new var(--turn) both; }
+.demo .box { position: absolute; inset: 20px 48px; border: 1.4px solid var(--blue); border-radius: 8px; background: color-mix(in srgb, var(--blue) 7%, transparent); animation: demo-box var(--turn) both; }
+.demo .told { color: color-mix(in srgb, var(--ink) 58%, transparent); overflow: hidden; margin-top: -9px; animation: demo-told var(--turn) both; }
 @keyframes demo-mark { 0%, 6% { background-size: 0 100%; background-position: 0 0; } 20% { background-size: 100% 100%; background-position: 0 0; } 56% { background-size: 100% 100%; background-position: 100% 0; } 64%, 100% { background-size: 0 100%; background-position: 100% 0; } }
 @keyframes demo-say { 0%, 24% { opacity: 0; transform: translateY(-6px) scale(0.96); } 28%, 54% { opacity: 1; transform: none; } 58%, 100% { opacity: 0; transform: translateY(-3px); } }
 @keyframes demo-from { 0%, 62% { width: auto; opacity: 1; } 68%, 100% { width: 0; opacity: 0; } }
 @keyframes demo-to { 0%, 62% { width: 0; opacity: 0; } 70%, 100% { width: auto; opacity: 1; } }
+@keyframes demo-deal { 0%, 56% { opacity: 0; transform: translate(40px, -18px) rotate(5deg); } 66%, 100% { opacity: 1; transform: none; } }
+@keyframes demo-pick { 0%, 80% { background: var(--solid); } 84%, 100% { background: color-mix(in srgb, var(--blue) 12%, var(--solid)); } }
+@keyframes demo-tick { 0%, 80% { opacity: 0; transform: scale(0.4); } 85%, 100% { opacity: 1; transform: none; } }
+@keyframes demo-new { 0%, 62% { opacity: 0; } 70%, 100% { opacity: 1; } }
+@keyframes demo-box { 0%, 4% { opacity: 1; clip-path: inset(0 100% 100% 0); } 20%, 56% { opacity: 1; clip-path: inset(0); } 64%, 100% { opacity: 0; clip-path: inset(0); } }
+@keyframes demo-told { 0%, 58% { height: 0; opacity: 0; } 72%, 100% { height: 27px; opacity: 1; } }
 
 /* 练习时的提示 */
 .tour { position: absolute; z-index: 6; inset-inline: 0; margin-inline: auto; bottom: 20px; width: max-content; max-width: calc(100% - 28px); min-height: 48px; padding: 8px 8px 8px 18px; border-radius: 24px; background: var(--float); display: flex; align-items: center; gap: 14px; font-size: var(--read); animation: appear 0.3s; }
 .tour p { text-wrap: pretty; animation: appear 0.24s; }
 .tour kbd { padding: 1px 6px; border-radius: 6px; font: inherit; background: var(--fill); white-space: nowrap; }
 .tour .pill { flex: none; }
+.tour p .icon { vertical-align: -0.14em; }
 .tour .icon-button { color: var(--label-2); }
 .tour .dots { flex: none; display: flex; gap: 5px; }
 .tour .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--fill-3); transition: background 0.3s; }
@@ -925,9 +948,10 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .app:has(.tour) .toast { bottom: 82px; }
 .notes .flawed { fill: none; stroke: var(--blue); stroke-width: 1.4; stroke-dasharray: 4 3; animation: breathe 2s ease-in-out infinite; }
 .tour-submit .dock .actions .primary:not(:disabled) { animation: beckon 2s ease-in-out infinite; }
+.tour-draw .composer .stepper { animation: beckon 2s ease-in-out infinite; }
 .tour-review .boxes path:not(.open) { stroke-width: 1.8; animation: breathe 2s ease-in-out infinite; }
 @keyframes beckon { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--blue) 28%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .notes .flawed, .tour-submit .dock .actions .primary, .tour-review .boxes path { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .notes .flawed, .tour-submit .dock .actions .primary, .tour-draw .composer .stepper, .tour-review .boxes path { animation: none !important; } }
 .scrim { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; }
 .scrim::before { content: ''; position: absolute; inset: 0; z-index: -1; background: rgb(0 0 0 / 0.16); animation: appear 0.24s; }
 .sheet { width: 440px; max-height: 84%; overflow: auto; border-radius: 26px; padding: 14px; display: grid; gap: 12px; animation: pop var(--medium) var(--spring); }

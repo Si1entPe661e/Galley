@@ -485,15 +485,29 @@ export function basis(doc: Doc, v: Version): { version: Version; pdf: string | n
 
 // 用示例论文上手
 
-export type TourStep = 'mark' | 'say' | 'submit' | 'work' | 'failed' | 'review'
+export type TourStep = 'mark' | 'say' | 'more' | 'draw' | 'ask' | 'submit' | 'work' | 'failed' | 'review' | 'pick' | 'done'
+
+/** 示例论文里等着人来改的两句：一句有语法错误，一句太啰嗦，正好多要几种写法。 */
+export const FLAWED = 'This paper look at what happens to the housing prices when a new runway is opened.'
+export const WORDY = 'A lot of people live near airports, and these people are exposed to noise, and the noise is something that many researchers have been looking at for a long time in the literature'
+/** 练习里要几种写法。 */
+export const DEALT = 3
 
 /** 走到了哪一步，由论文现在的样子决定，所以中途退出也能接上。 */
-export function tourStep({ doc, settings, draft, compare }: State): TourStep | null {
+export function tourStep({ doc, settings, draft, draws, compare, open }: State): TourStep | null {
   const v = versionOf(doc)
   if (!doc || !v || compare || !settings?.tour || doc.root !== settings.tour) return null
-  if (draft && !draft.id) return 'say'
-  if (!v.parentId) return pendingOf(v).length ? 'submit' : 'mark'
-  return v.status === 'failed' ? 'failed' : v.status === 'writing' || v.status === 'compiling' ? 'work' : 'review'
+  if (!v.parentId) {
+    const notes = pendingOf(v)
+    if (draft && !draft.id) return !notes.length ? 'say' : notes.length > 1 || draws >= DEALT || cutting(draft) ? 'ask' : 'draw'
+    return !notes.length ? 'mark' : notes.length > 1 || notes.some((a) => a.quote?.includes('A lot of people')) ? 'submit' : 'more'
+  }
+  if (draft && !draft.id) return 'ask'
+  if (v.status !== 'ready') return v.status === 'failed' ? 'failed' : 'work'
+  // 有几种写法的那处要去挑：换了一种，或者看过以后关上，就算挑好了
+  const dealt = v.changes.find((c) => c.candidates.length > 1)
+  if (dealt && open?.change === dealt.id && !dealt.chosen) return 'pick'
+  return (dealt ? dealt.seen : v.changes.some((c) => c.seen)) ? 'done' : 'review'
 }
 
 export async function startTour() {
