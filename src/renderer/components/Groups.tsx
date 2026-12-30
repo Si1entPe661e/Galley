@@ -9,7 +9,7 @@ import { type GroupDraft, type Tool, attempt, get, openGroup, saveGroup, set, to
 import { Cited } from './Cited'
 import { ICON, inkName } from './Tools'
 import { Who } from './Who'
-import { GrowText, IconButton } from './controls'
+import { GrowText, IconButton, whole } from './controls'
 
 const toolOf = (a: Annotation): Tool => (a.kind === 'text' ? (a.pen ?? 'highlight') : a.kind)
 
@@ -22,10 +22,10 @@ export function GroupBody({ group, list, numbers, onOpen }: { group: Group; list
   return (
     <button className="row cohort" disabled={!onOpen} onClick={onOpen}>
       <span className="head">
-        <strong><Who ids={[group.author]} />{groupName(group)}</strong>
+        <strong {...whole(groupName(group))}><Who ids={[group.author]} />{groupName(group)}</strong>
         <span className="members">{spans(notes.map((a) => numbers.get(a.id)!))}</span>
       </span>
-      {group.comment && <span className="wish"><Cited text={group.comment} /></span>}
+      {group.comment && <span className="wish" {...whole(group.comment, true)}><Cited text={group.comment} /></span>}
     </button>
   )
 }
@@ -79,7 +79,7 @@ export function Grouping({ group, pending }: { group: GroupDraft; pending: Annot
       )}
       <input
         value={group.name}
-        maxLength={24}
+        maxLength={60}
         placeholder={tr('Name', '名称', '名稱')}
         aria-label={tr('Name', '名称', '名稱')}
         onChange={(e) => set({ group: { ...get().group!, name: e.target.value } })}

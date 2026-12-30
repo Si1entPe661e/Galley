@@ -7,6 +7,8 @@ import { Icon } from '../icon'
 import { watch } from '../intent'
 import { leaving } from '../motion'
 import { attempt } from '../state'
+import { Beside, Middle } from './Middle'
+import { whole } from './controls'
 
 // 弹出的菜单画在窗口里，不用系统的：鼠标走开就收起，朝着它走时留着。
 
@@ -210,6 +212,7 @@ function List({ box, items, label, pick, open, onOver, onChoose }: { box: RefObj
             data-i={i}
             data-on={i === pick && usable(it) ? '' : undefined}
             role={it.on === undefined ? 'menuitem' : 'menuitemradio'}
+            aria-label={it.label}
             aria-checked={it.on}
             aria-disabled={it.off}
             aria-haspopup={it.items && 'menu'}
@@ -220,8 +223,8 @@ function List({ box, items, label, pick, open, onOver, onChoose }: { box: RefObj
             onClick={() => onChoose(i)}
           >
             {ticks && <span className="tick-slot">{it.on && <Icon name="checkmark" size={0.62} />}</span>}
-            <span className="label">{it.label}</span>
-            {it.sub && <span className="sub">{it.sub}</span>}
+            <Middle className="label" {...whole(it.label)}>{it.label}</Middle>
+            {it.sub && <Beside className="sub" {...whole(it.sub)}>{it.sub}</Beside>}
             {it.keys && <span className="keys">{it.keys}</span>}
             {it.items && <Icon name="chevron.right" size={0.56} />}
           </div>

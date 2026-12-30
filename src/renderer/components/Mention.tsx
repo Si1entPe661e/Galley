@@ -8,6 +8,7 @@ import type { Annotation, Cite, Doc, Skill } from '../../shared/types'
 import { Icon } from '../icon'
 import { attempt, get, notesOf, pathOf, versionOf } from '../state'
 import { Glimpse, nearby } from './Glimpse'
+import { Beside, Middle } from './Middle'
 import { ICON, inkName } from './Tools'
 
 const GAP = 8
@@ -173,14 +174,14 @@ export function useMention(field: RefObject<HTMLTextAreaElement | null>, value: 
       const open = papers()
       const file = (name: string, title: string, path: string, count?: number): Row => {
         const cut = name.lastIndexOf('/') + 1
-        return { key: `${title} ${name}`, title, hint: cut ? name : undefined, choose: () => (isPdf(path) ? void enter({ name, path }) : write(name)), look: <><Icon name="doc.plaintext" size={0.74} /><b>{name.slice(cut)}</b><span>{count ? tr(many(count, 'comment'), `${count} 条批注`, `${count} 則註解`) : name.slice(0, Math.max(0, cut - 1))}</span></> }
+        return { key: `${title} ${name}`, title, hint: cut ? name : undefined, choose: () => (isPdf(path) ? void enter({ name, path }) : write(name)), look: <><Icon name="doc.plaintext" size={0.74} /><b><Middle>{name.slice(cut)}</Middle></b><Beside>{count ? tr(many(count, 'comment'), `${count} 条批注`, `${count} 則註解`) : name.slice(0, Math.max(0, cut - 1))}</Beside></> }
       }
       return [
         ...found.papers.map((name) => {
           const { path } = open.find((p) => p.name === name)!
           return file(name, tr('Papers', '论文', '論文'), path, listOf(docs[path]).length)
         }),
-        ...found.skills.map((s) => ({ key: `skill ${s.name}`, title: tr('Skills', 'Skill', 'Skill'), hint: s.description, choose: () => write(s.name), look: <><Icon name="puzzlepiece.extension" size={0.74} /><b>{s.name}</b><span>{s.description}</span></> })),
+        ...found.skills.map((s) => ({ key: `skill ${s.name}`, title: tr('Skills', 'Skill', 'Skill'), hint: s.description, choose: () => write(s.name), look: <><Icon name="puzzlepiece.extension" size={0.74} /><b><Middle>{s.name}</Middle></b><span className="about">{s.description}</span></> })),
         ...found.files.map((f) => file(f, tr('Files', '文件', '檔案'), `${get().saved!.root}/${f}`))
       ]
     }

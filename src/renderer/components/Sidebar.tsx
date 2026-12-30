@@ -7,12 +7,12 @@ import type { Doc, VersionStatus } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
 import { awake, leaving, still } from '../motion'
 import { openPdf } from '../pdf'
-import { LAYOUT, attempt, basis, comparable, comparisonOf, cycleTheme, doneOf, endCompare, foldPicked, get, gistOf, goRow, headOf, isHere, mergePicked, nameOf, pick, projects, roundGist, roundKey, roundName, rowNow, rowsIn, set, settled, spanOf, startCompare, stepsIn, tipOf, toggleRound, trailOf, useApp, versionOf, versionsOf } from '../state'
+import { SIDE, attempt, basis, comparable, comparisonOf, cycleTheme, doneOf, endCompare, foldPicked, get, gistOf, goRow, headOf, isHere, mergePicked, nameOf, pick, projects, roundGist, roundKey, roundName, rowNow, rowsIn, set, settled, sideOf, spanOf, startCompare, stepsIn, tipOf, toggleRound, trailOf, useApp, versionOf, versionsOf } from '../state'
 import { versionLines } from '../versionLines'
 import { Files } from './Files'
 import { Grip } from './Grip'
 import { Who } from './Who'
-import { GrowText, IconButton, Spinner, stamp } from './controls'
+import { GrowText, IconButton, Spinner, stamp, useSide, whole } from './controls'
 import { leave } from './panes'
 
 export function Sidebar() {
@@ -26,7 +26,7 @@ export function Sidebar() {
       </div>
       <button className="folder" data-command="open" aria-haspopup="menu" onClick={() => void projects()}>
         <Icon name="folder" size={0.86} />
-        <span>{folder.name}</span>
+        <span {...whole(folder.name)}>{folder.name}</span>
         <Icon name="chevron.up.chevron.down" size={0.6} />
       </button>
       <Files folder={folder} current={doc && `${doc.root}/${doc.pdfPath}`} />
@@ -57,7 +57,7 @@ export function Sidebar() {
         <IconButton icon="puzzlepiece.extension" label={tr('Skills', 'Skill', 'Skill')} size={0.86} onClick={() => set({ sheet: 'skills' })} />
         <Theme />
       </div>
-      <Grip edge="right" label={tr('Sidebar width', '边栏宽度', '側邊欄寬度')} size={() => get().settings?.layout?.sidebar ?? LAYOUT.sidebar} range={() => [208, Math.min(560, innerWidth * 0.4)]} onSize={(sidebar) => ({ sidebar })} />
+      <Grip edge="right" label={tr('Sidebar width', '边栏宽度', '側邊欄寬度')} size={() => sideOf('sidebar')} range={() => [208, Math.min(560, innerWidth * SIDE)]} onSize={(sidebar) => ({ sidebar })} />
     </aside>
   )
 }
@@ -139,11 +139,12 @@ const GAP = 8
 const EDGE = 4
 
 function Tree({ doc }: { doc: Doc }) {
-  const { going, picked, editing, unfolded, whole, width } = useApp(useShallow((s) => ({ going: s.going, picked: s.picked, editing: s.renaming, unfolded: s.unfolded, whole: s.compare?.whole ?? null, width: s.settings?.layout?.sidebar ?? LAYOUT.sidebar })))
+  const width = useSide('sidebar')
+  const { going, picked, editing, unfolded, all } = useApp(useShallow((s) => ({ going: s.going, picked: s.picked, editing: s.renaming, unfolded: s.unfolded, all: s.compare?.whole ?? null })))
   const versions = versionsOf(doc)
   const current = headOf(doc, doc.current)
   const local = headOf(doc, doc.synced)
-  const rows = useMemo(() => rowsIn(doc, unfolded, whole), [versions, current, unfolded, whole])
+  const rows = useMemo(() => rowsIn(doc, unfolded, all), [versions, current, unfolded, all])
   const tree = useMemo(() => graph(versions, rows), [versions, rows])
   const trail = useMemo(() => trailOf(doc), [versions, current])
   // 每行的上沿与高度
@@ -176,10 +177,10 @@ function Tree({ doc }: { doc: Doc }) {
   }
   const seen = useRef('')
   useLayoutEffect(() => {
-    const at = rows.findIndex((r) => isHere(r, current, whole))
+    const at = rows.findIndex((r) => isHere(r, current, all))
     bring(at, at, seen.current === doc.id)
     seen.current = doc.id
-  }, [doc.id, current, whole])
+  }, [doc.id, current, all])
   const show = () => {
     const key = opened.current
     opened.current = null
@@ -188,7 +189,7 @@ function Tree({ doc }: { doc: Doc }) {
     if (r?.kind === 'round') bring(at, at + r.ids.length, true)
   }
   const packed = rows.some((r) => r.kind === 'round')
-  const now = rows[rowNow(rows, going, current, whole)]
+  const now = rows[rowNow(rows, going, current, all)]
   /** 指着一行时先在后台打开它的 PDF，点下去就有。 */
   const soon = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const warm = (id: string | undefined) => {
@@ -246,10 +247,10 @@ function Tree({ doc }: { doc: Doc }) {
                     leave(() => void attempt(window.api.roundMenu(doc.id, key)).then((x) => x === 'rename' && set({ renaming: roundKey(key) })))
                   }}
                 >
-                  <span className="name">{!open && ids.includes(local) && <Local doc={doc} old={doneOf(doc, local) !== doc.synced} />}{name}</span>
+                  <span className="name" {...whole(name)}>{!open && ids.includes(local) && <Local doc={doc} old={doneOf(doc, local) !== doc.synced} />}{name}</span>
                   <Who ids={ids.flatMap((id) => stepsIn(doc, id)).map((v) => v.author)} />
                   {!open && state !== 'ready' && <State status={state} />}
-                  <span className="gist">{roundGist(doc, key)}</span>
+                  <span className="gist" {...whole(roundGist(doc, key))}>{roundGist(doc, key)}</span>
                 </button>
                 {!open && usable && <Tick name={name} on={picked.includes(usable)} onClick={() => settled(() => pick(usable))} />}
                 <button className="toggle" aria-expanded={open} aria-label={open ? tr('Collapse', '收起', '收起') : tr(`Show ${ids.length} versions`, `展开 ${ids.length} 个版本`, `展開 ${ids.length} 個版本`)} onClick={() => leave(() => settled(toggle))}>
@@ -279,10 +280,10 @@ function Tree({ doc }: { doc: Doc }) {
                   leave(() => void attempt(window.api.versionMenu(doc.id, v.id)).then((r) => r === 'rename' && set({ renaming: v.id })))
                 }}
               >
-                <span className="name">{v.id === local && <Local doc={doc} old={done !== doc.synced} />}{shown(v.name)}</span>
+                <span className="name" {...whole(shown(v.name))}>{v.id === local && <Local doc={doc} old={done !== doc.synced} />}{shown(v.name)}</span>
                 {v.parentId && <Who ids={stepsIn(doc, v.id).map((x) => x.author)} />}
                 {v.status !== 'ready' ? <State status={v.status} /> : !r.within && <time>{stamp(last.createdAt)}</time>}
-                {gist && <span className="gist">{gist}</span>}
+                {gist && <span className="gist" {...whole(gist)}>{gist}</span>}
               </button>
             )}
             {versionOf(doc, done)!.status === 'ready' && versions.length > 1 && editing !== v.id && (

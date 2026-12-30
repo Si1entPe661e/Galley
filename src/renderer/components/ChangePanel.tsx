@@ -15,7 +15,7 @@ import { usePrinted } from '../references'
 import { printedPair } from '../spelling'
 import { cutOf, dropped } from '../sound'
 import { attempt, basis, comparisonOf, get, namesOf, partway, set, sourcesOf, stepChange, tintOf, useApp, versionOf } from '../state'
-import { IconButton, Name, Spinner, Stepper } from './controls'
+import { IconButton, Name, Spinner, Stepper, whole as tip } from './controls'
 import { Cited } from './Cited'
 import { VersionName } from './LineKey'
 import { panes } from './panes'
@@ -97,7 +97,7 @@ export function ChangePanel({ fresh, doc, version, change, wide, maxHeight }: { 
     <section className={`change-panel glass ${fixed ? 'plain' : ''}`} style={{ '--tint': tintOf(change), maxHeight } as any} aria-label={tr('Options', '修改方案', '修改方案')}>
       <header>
         <Who ids={authorsOf(change)} />
-        <p>{comment ? <Cited text={comment} /> : place ? <TitleText {...place} /> : version.overall ? <Cited text={version.overall} /> : (plain ? now || was : <TitleText number="" tex={now || was} />)}</p>
+        <p {...tip(comment, true)}>{comment ? <Cited text={comment} /> : place ? <TitleText {...place} /> : version.overall ? <Cited text={version.overall} /> : (plain ? now || was : <TitleText number="" tex={now || was} />)}</p>
         <nav>
           <IconButton command="changeBack" icon="chevron.left" label={tr('Previous', '上一处', '上一處')} size={0.7} onClick={() => stepChange(-1)} />
           <span>{at + 1}/{version.changes.length}</span>

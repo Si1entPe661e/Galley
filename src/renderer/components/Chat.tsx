@@ -79,7 +79,7 @@ export function ChatWindow() {
     >
       <Before on={`${shown}`} measure={() => panel.current!.offsetHeight} play={(h) => grow(panel.current!, h)} />
       <header>
-        <h2>{name}</h2>
+        <h2 {...whole(name)}>{name}</h2>
         <IconButton command="chatNew" icon="square.and.pencil" label={tr('New Chat', '新对话', '新增對話')} onClick={() => void attempt(window.api.chatNew())} disabled={!items.length} />
         <IconButton icon="clock.arrow.circlepath" label={tr('Past Chats', '历史对话', '過去的對話')} onClick={() => void attempt(window.api.chatMenu())} />
         <IconButton icon="chevron.up" label={tr('Close', '收起', '收起')} onClick={closeChat} />

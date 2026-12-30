@@ -5,7 +5,7 @@ import { askedOf, drawsIn, inOrder, openGroups } from '../../shared/notes'
 import { quoted } from '../../shared/sticky'
 import { authorsOf } from '../../shared/people'
 import type { Annotation, Change, Doc, Progress, Version } from '../../shared/types'
-import { LAYOUT, attempt, changed, closeChat, comparable, comparisonOf, covered, get, giveBack, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, scopesOf, set, startGroup, stayable, stepsIn, submit, tipOf, toggleGrouped, tintOf, useApp, versionOf, wholeName } from '../state'
+import { SIDE, attempt, changed, closeChat, comparable, comparisonOf, covered, get, giveBack, goRound, goVersion, groupingOf, groupsOf, nameOf, namesOf, numbersOf, openChat, partway, pendingOf, removeNote, revealChange, revealNote, scopesOf, set, sideOf, startGroup, stayable, stepsIn, submit, tipOf, toggleGrouped, tintOf, useApp, versionOf, wholeName } from '../state'
 import { briefOf, excerpt, near } from '../brief'
 import { type Title, useTitles } from '../captions'
 import { Icon } from '../icon'
@@ -18,7 +18,7 @@ import { GroupBody, Grouping, Groups } from './Groups'
 import { Legend, LineKey } from './LineKey'
 import { Said, TexText, TitleText, inWords, render } from './TexText'
 import { Who } from './Who'
-import { GrowText, IconButton, Segmented, Spinner } from './controls'
+import { GrowText, IconButton, Segmented, Spinner, useSide, whole } from './controls'
 import { leave } from './panes'
 
 export function Inspector() {
@@ -111,7 +111,7 @@ export function Inspector() {
           )}
         </div>
       )}
-      <Grip edge="left" label={tr('Inspector width', '检查器宽度', '檢閱器寬度')} size={() => get().settings?.layout?.inspector ?? LAYOUT.inspector} range={() => [252, Math.min(640, innerWidth * 0.4)]} onSize={(inspector) => ({ inspector })} />
+      <Grip edge="left" label={tr('Inspector width', '检查器宽度', '檢閱器寬度')} size={() => sideOf('inspector')} range={() => [252, Math.min(640, innerWidth * SIDE)]} onSize={(inspector) => ({ inspector })} />
     </aside>
   )
 }
@@ -228,7 +228,7 @@ function NoteRow({ a, n, draws, groups, selected, picked, waiting, draft, raw, o
         <span className="body">
           {a.comment && <strong><Cited text={a.comment} /></strong>}
           {a.quote && <q className={a.pen}>{quoted(a)}</q>}
-          {groups && <span className="tags">{groups.map((g, i) => <span key={i} className="tag">{g}</span>)}</span>}
+          {groups && <span className="tags">{groups.map((g, i) => <span key={i} className="tag" {...whole(g)}>{g}</span>)}</span>}
           {draft?.trim() && <Draft text={draft} raw={!!raw} />}
         </span>
         {picked !== undefined ? <span className="tick"><Icon name="checkmark" size={0.56} /></span> : draws > 1 && <span className="count">{draws}</span>}
@@ -242,7 +242,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
   const checked = useApp((s) => s.checked)
   const { open, hover, several } = useApp(useShallow((s) => ({ open: s.open, hover: s.hover, several: (s.compare?.ids.length ?? 0) > 2 })))
   // 两行大约写得下多少个字母，留一点给不同的地方
-  const room = useApp((s) => Math.floor(((s.settings?.layout?.inspector ?? LAYOUT.inspector) - 60) / 3.2) - 14)
+  const room = Math.floor((useSide('inspector') - 60) / 3.2) - 14
   const titles = useTitles(doc, v, v.changes)
   const title = (c: Change) => {
     const from = v.merged || several ? namesOf(doc, v, c) : null

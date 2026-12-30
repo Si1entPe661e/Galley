@@ -1,17 +1,28 @@
-import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { locale, tr } from '../../shared/i18n'
 import type { CommandName } from '../../shared/shortcuts'
 import { Icon, type SymbolName } from '../icon'
+import { sideOf, useApp } from '../state'
 import { anchor, ask } from './Menu'
 import { useMention } from './Mention'
 
-/** 名字没有显示全时，停在上面看得到全名；显示全了就不再重复。 */
-export const whole = (name?: string) => ({
+/** 没有显示全时，停在上面看得到全部；显示全了就不再重复。only 是只看有没有截断，不看字是不是一样。 */
+export const whole = (name?: string, only = false) => ({
   onMouseEnter: ({ currentTarget: el }: MouseEvent<HTMLElement>) => {
-    const cut = [el, ...el.querySelectorAll<HTMLElement>('*')].some((x) => x.clientWidth > 0 && x.scrollWidth > x.clientWidth + 1)
-    el.title = name && (cut || !el.innerText.includes(name)) ? name : ''
+    const cut = [el, ...el.querySelectorAll<HTMLElement>('*')].some((x) => x.clientWidth > 0 && (x.scrollWidth > x.clientWidth + 1 || (x.scrollHeight > x.clientHeight + 2 && getComputedStyle(x).webkitLineClamp !== 'none')))
+    el.title = name && (cut || (!only && !el.innerText.includes(name))) ? name : ''
   }
 })
+
+/** 一边的栏实际多宽，拖动和改窗口大小时都跟着变。 */
+export function useSide(side: 'sidebar' | 'inspector'): number {
+  const [, again] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    addEventListener('resize', again)
+    return () => removeEventListener('resize', again)
+  }, [])
+  return useApp((s) => sideOf(side, s))
+}
 
 /** 版本等的名字，长短不定：放不下就省略。 */
 export const Name = ({ children: name }: { children: string }) => <span className="name" {...whole(name)}>{name}</span>

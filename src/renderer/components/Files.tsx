@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { tr } from '../../shared/i18n'
 import type { FileItem, FileKind, Folder } from '../../shared/types'
 import { Icon, type SymbolName } from '../icon'
 import { leaving } from '../motion'
 import { attempt, browse, openPdfEntry, useApp } from '../state'
+import { Middle } from './Middle'
 import { Spinner, whole } from './controls'
 
 const ICONS: Record<FileKind, SymbolName> = {
@@ -105,7 +106,7 @@ function List({ folder, current }: { folder: Folder; current: string | null }) {
   )
 }
 
-function Row({ file, current, going }: { file: FileItem; current: boolean; going: boolean }) {
+const Row = memo(function Row({ file, current, going }: { file: FileItem; current: boolean; going: boolean }) {
   const { kind, name, path } = file
   const open = kind === 'folder' ? () => void browse(path) : kind === 'pdf' ? () => void openPdfEntry(path) : undefined
   const launch = () => void attempt(window.api.openFile(path))
@@ -126,32 +127,9 @@ function Row({ file, current, going }: { file: FileItem; current: boolean; going
       <span className="kind">
         <Icon name={ICONS[kind]} size={0.8} />
       </span>
-      <span>{shorten(name, kind === 'folder' ? 160 : 176)}</span>
-      {going ? <Spinner size={12} /> : kind === 'folder' && <Icon name="chevron.right" size={0.56} />}
+      <Middle>{name}</Middle>
+      {kind === 'folder' && <Icon name="chevron.right" size={0.56} />}
+      {going && <Spinner size={12} />}
     </button>
   )
-}
-
-const pen = document.createElement('canvas').getContext('2d')!
-const cut = new Map<string, string>()
-
-/** 名称过长时省略中间，保留结尾的日期和扩展名。 */
-function shorten(name: string, width: number): string {
-  const key = `${width} ${name}`
-  const known = cut.get(key)
-  if (known) return known
-  pen.font = `13px ${getComputedStyle(document.body).fontFamily}`
-  const fits = (s: string) => pen.measureText(s).width <= width
-  const chars = Array.from(name)
-  let out = name
-  if (!fits(name)) {
-    let tail = Math.min(13, chars.length - 1)
-    while (tail > 4 && pen.measureText(chars.slice(-tail).join('')).width > width * 0.56) tail--
-    const end = `…${chars.slice(-tail).join('')}`
-    let head = chars.length - tail
-    while (head > 1 && !fits(chars.slice(0, head).join('') + end)) head--
-    out = chars.slice(0, head).join('') + end
-  }
-  cut.set(key, out)
-  return out
-}
+})

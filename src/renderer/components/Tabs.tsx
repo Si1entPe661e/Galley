@@ -5,6 +5,7 @@ import { commands } from '../../shared/shortcuts'
 import type { Tab } from '../../shared/types'
 import { awake, leaving, still } from '../motion'
 import { attempt, closeOthers, closeTab, docAt, goTab, openPdfs, tabNow, useApp } from '../state'
+import { Beside, Middle } from './Middle'
 import { IconButton, Spinner } from './controls'
 
 /** 所在的文件夹和名称；都是 PDF，不写扩展名。 */
@@ -33,6 +34,14 @@ function One({ tab, name, folder, on, going, busy, news }: { tab: Tab; name: str
   const own = useRef<HTMLLIElement>(null)
   const box = useCallback((e: HTMLLIElement | null) => ((own.current = e), leaving(e)), [])
   useEffect(() => void (on && own.current!.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: still() ? 'auto' : 'smooth' })), [on])
+  // 窗口变窄时，正看着的这一页仍在眼前
+  useEffect(() => {
+    if (!on) return
+    let first = true
+    const ro = new ResizeObserver(() => (first ? (first = false) : own.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })))
+    ro.observe(own.current!.parentElement!)
+    return () => ro.disconnect()
+  }, [on])
   const menu = async () => {
     const picked = await attempt(window.api.tabMenu(path, useApp.getState().tabs.length > 1))
     if (picked) void (picked === 'close' ? closeTab(path) : closeOthers(path))
@@ -40,8 +49,8 @@ function One({ tab, name, folder, on, going, busy, news }: { tab: Tab; name: str
   return (
     <li ref={box} onAuxClick={(e) => e.button === 1 && void closeTab(path)} onContextMenu={(e) => (e.preventDefault(), void menu())}>
       <button role="tab" aria-selected={on} aria-busy={going} aria-label={folder ? `${folder}/${name}` : name} title={path} onClick={() => on || void goTab(tab)}>
-        <span>{name}</span>
-        {folder && <em>{folder}</em>}
+        <Middle>{name}</Middle>
+        {folder && <Beside>{folder}</Beside>}
         {busy ? <Spinner size={11} /> : news && <i className="mark" />}
       </button>
       <IconButton className="shut" icon="xmark" label={commands().tabClose.label} size={0.5} onClick={() => void closeTab(path)} />

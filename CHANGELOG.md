@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- File names use the full width of the sidebar and grow as you drag it wider. Before, a long name was cut to the same length however wide the sidebar was
+- Long file names in tabs, menus and the `@` list keep their ending, so papers whose names start alike can be told apart. A short name is no longer cut to make room for its folder
+- Comparing versions shows as much of their names as the toolbar has room for
+- Group names can be 60 characters long. A long one no longer pushes the comment past the edge of the sidebar or runs under the tools beside the page
+- Point at a project, version, group or comment that is cut off to see all of it
+- Making the window narrower keeps the tab you are reading in view, and a sidebar that had to shrink with the window follows the pointer as soon as you drag its edge
+
 ## 0.8.1 - 2026-12-30
 
 - Open several papers at once, each in its own tab. ⌃⇥ and ⌃⇧⇥ switch between them, and each paper comes back to the line, view and unsent text you left. A tab shows when Codex is working on its paper, and a dot when it's done

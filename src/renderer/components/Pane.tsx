@@ -1424,7 +1424,7 @@ export function Pane({ side, split, view = side, form = null, into }: { side: Si
                       {seat(flawed).filter((r) => r.page === n).flatMap((r) => r.lines).map((l, k) => <rect key={k} className="flawed" x={l.x0 * size[0] - 2} y={l.y0 * size[1] - 1.5} width={(l.x1 - l.x0) * size[0] + 4} height={(l.y1 - l.y0) * size[1] + 3} rx={3} />)}
                       {lasso && <Highlight regions={shift(rectsToRegions([lasso]))} page={n} size={size} soft={false} area ink={penNow().ink} />}
                     </svg>
-                    <Numbers notes={noted} numbers={numbers} names={names} faded={leftOut} faces={faces} index={index} page={n} size={size} scale={scale} badges={clean ? [] : margins(changes, seats, file, n, faces, scale)} />
+                    <Numbers notes={noted} numbers={numbers} names={names} faded={leftOut} faces={faces} index={index} page={n} size={size} scale={scale} badges={clean ? [] : margins(changes, seats, file, n, faces, scale)} under={size[0] * scale > box.w ? 0 : Math.max(0, left(n) + size[0] * scale - box.w + rail + 6) / scale} />
                     <svg ref={awake} className={`boxes ${after ? 'after' : ''} ${comparing ? 'by-line' : ''}`} viewBox={`0 0 ${size[0]} ${size[1]}`}>
                       {laid && changes.map((c) => regions.get(c.id)?.some((r) => r.page === n) && !swapped(regions.get(c.id)) && <Added key={`a${c.id}`} doc={doc} v={v} c={c} file={file} regions={regions.get(c.id)!} page={n} size={size} place={shift} />)}
                       {after &&
@@ -1579,10 +1579,12 @@ interface NumbersProps {
   scale: number
   /** 页边已有的作者和方案数，序号与组名让到它们外侧。 */
   badges: ReturnType<typeof margins>
+  /** 页面右边被工具栏盖住多宽，组名写到它前面为止。 */
+  under: number
 }
 
 /** 正文左侧的一列序号，与标注的第一行对齐，同一行的并排，前面是写的人；所在的组列在右侧页边，圆点是标注的颜色。 */
-function Numbers({ notes, numbers, names, faded, faces, index, page, size: [w, h], scale, badges }: NumbersProps) {
+function Numbers({ notes, numbers, names, faded, faces, index, page, size: [w, h], scale, badges, under }: NumbersProps) {
   const font = lettering(scale)
   const here = notes
     .filter(({ a, regions }) => a.kind !== 'note' && numbers.has(a.id) && regions[0]?.page === page)
@@ -1635,7 +1637,7 @@ function Numbers({ notes, numbers, names, faded, faces, index, page, size: [w, h
       {tags.map(({ y, name, notes }) => {
         const from = start(y)
         const x = from + dot * 2 + (notes.length - 1) * dot * 2.6 + font * 0.45
-        const text = clip(name, (w - font * 0.6 - x) / (font * 0.92))
+        const text = clip(name, (w - under - font * 0.6 - x) / (font * 0.92))
         if (!text) return null
         return (
           <g key={`${notes[0].n} ${name}`}>

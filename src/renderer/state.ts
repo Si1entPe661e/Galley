@@ -1239,6 +1239,10 @@ export const trailOf = (doc: Doc) => lineage(versionsOf(doc), headOf(doc, doc.cu
 // 面板尺寸
 
 export const LAYOUT = { sidebar: 248, inspector: 308 }
+/** 两边的栏最多占窗口的几成，和样式里的 40vw 一致。 */
+export const SIDE = 0.4
+/** 一边的栏现在实际多宽：窗口窄时，比拉到过的宽度小。 */
+export const sideOf = (side: 'sidebar' | 'inspector', s: State = get()) => Math.min(s.settings?.layout?.[side] ?? LAYOUT[side], innerWidth * SIDE)
 
 /** 拖动时即时生效，松手后保存。 */
 export function resize(patch: Layout, save = false) {
