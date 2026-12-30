@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.2 - 2026-12-30
+
 - File names use the full width of the sidebar and grow as you drag it wider. Before, a long name was cut to the same length however wide the sidebar was
 - Long file names in tabs, menus and the `@` list keep their ending, so papers whose names start alike can be told apart. A short name is no longer cut to make room for its folder
 - Comparing versions shows as much of their names as the toolbar has room for
