@@ -2,7 +2,7 @@ import { identify, pdfOf, retry } from '../translation'
 import { useShallow } from 'zustand/react/shallow'
 import { tr } from '../../shared/i18n'
 import { VersionName } from './LineKey'
-import { attempt, closeChat, comparable, comparisonOf, endCompare, get, intoOf, nameOf, openChat, partway, proofed, read, readInto, readingOf, set, settled, showCompare, togglePreview, toggleReading, useApp, versionOf, view, viewable } from '../state'
+import { attempt, closeChat, comparable, comparisonOf, endCompare, get, intoOf, nameOf, openChat, partway, proofed, read, readInto, readingOf, set, settled, showCompare, tabbed, togglePreview, toggleReading, useApp, versionOf, view, viewable } from '../state'
 import { anchor } from './Menu'
 import { IconButton, Segmented, Spinner } from './controls'
 import { Icon } from '../icon'
@@ -16,8 +16,8 @@ export function zoomBy(f: number) {
 }
 
 export function Toolbar() {
-  const { folder, doc, comparing, mode, preview, zoom, sidebar, inspector } = useApp(
-    useShallow((s) => ({ folder: s.folder, doc: s.doc, comparing: comparisonOf(s), mode: s.mode, preview: s.preview, zoom: s.zoom, sidebar: s.sidebar, inspector: s.inspector }))
+  const { folder, doc, comparing, mode, preview, zoom, sidebar, inspector, below } = useApp(
+    useShallow((s) => ({ folder: s.folder, doc: s.doc, comparing: comparisonOf(s), mode: s.mode, preview: s.preview, zoom: s.zoom, sidebar: s.sidebar, inspector: s.inspector, below: tabbed(s) }))
   )
   const v = versionOf(doc)
   const compare = comparable(doc, v)
@@ -25,7 +25,7 @@ export function Toolbar() {
     <div className="toolbar">
       <div className="cluster">
         {!sidebar && (
-          <div ref={leaving} className="group glass" style={{ marginLeft: 76 }}>
+          <div ref={leaving} className="group glass" style={{ marginLeft: below ? 0 : 76 }}>
             <IconButton command="sidebar" icon="sidebar.left" label={tr('Show Sidebar', '显示边栏', '顯示側邊欄')} onClick={() => set({ sidebar: true })} />
           </div>
         )}

@@ -10,7 +10,7 @@ import { ownTongue, targetOf } from '../shared/language'
 import { relaid } from '../shared/looks'
 import { cutOf, dropped, fell } from './sound'
 import { groupName, inOrder, openGroups } from '../shared/notes'
-import { type Annotation, type Answer, type Api, type Change, type Chat, type ChatUpdate, type CodexState, type Compared, type Deletion, type Doc, type Folder, type Group, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Reading, type Rect, type Removal, type Settings, type Update, type Version } from '../shared/types'
+import { type Annotation, type Answer, type Api, type Change, type Chat, type ChatUpdate, type Cite, type CodexState, type Compared, type Deletion, type Doc, type Folder, type Group, type Ink, KEPT_DAYS, type Layout, type Pen, type Progress, type Reading, type Rect, type Removal, type Settings, type Tab, type Update, type Version } from '../shared/types'
 
 declare global {
   interface Window {
@@ -93,6 +93,9 @@ export interface State {
   going: { kind: 'pdf' | 'folder' | 'version'; to: string } | null
   /** 页面已经显示出来的是哪一篇。 */
   shown: string | null
+  tabs: Tab[]
+  /** 看别的标签页时改好了、还没有回去看过的几篇。 */
+  done: string[]
   /** 界面显示的文档；比较时，其中 focus 版本的修改换成了与 ids[0] 的差异。 */
   doc: Doc | null
   /** 实际的文档。 */
@@ -165,6 +168,8 @@ export const useApp = create<State>(() => ({
   folder: null,
   going: null,
   shown: null,
+  tabs: [],
+  done: [],
   doc: null,
   saved: null,
   compare: null,
@@ -235,6 +240,10 @@ export const drafting = { commit: async () => true, saving: new Set<Promise<unkn
 
 /** 换论文时写到一半的组，回来还在。 */
 const unsent = new Map<string, GroupDraft | null>()
+
+/** 换论文时各篇看的是什么，回来还那样；of 是那时的版本，之后有了新的就从新的看起。 */
+const views = new Map<string, Pick<State, 'mode' | 'preview' | 'tab'> & { of: string }>()
+const gist = (doc: Doc) => `${doc.current} ${versionOf(doc)?.status}`
 
 /** 各篇论文还没有提交的整体要求、各个合并里还没有交的答复，边写边存在这台电脑上，退出以后还在。 */
 const words: { overall?: Record<string, string>; answers?: Record<string, Answer> } = {}
@@ -323,9 +332,11 @@ export const penNow = (): Pick<Draft, 'pen' | 'ink' | 'groups' | 'was'> => {
   return { pen: isPen(tool) ? tool : 'highlight', ink: settings?.ink ?? 'yellow', groups, was: groups }
 }
 
+/** 右侧列出的批注，先后也一样。 */
+export const notesOf = (doc: Doc, v: Version): Annotation[] => (comparable(doc, v) && v.status !== 'ready' ? v.request : inOrder(v.annotations))
+
 /** 批注的序号，与右侧列表一致。 */
-export const numbersOf = (doc: Doc, v: Version): Map<string, number> =>
-  new Map((comparable(doc, v) && v.status !== 'ready' ? v.request : inOrder(v.annotations)).map((a, i) => [a.id, i + 1]))
+export const numbersOf = (doc: Doc, v: Version): Map<string, number> => new Map(notesOf(doc, v).map((a, i) => [a.id, i + 1]))
 
 const NEXT_THEME = { auto: 'dark', dark: 'light', light: undefined } as const
 
@@ -549,9 +560,10 @@ export async function useFolder(p: Promise<Folder | null>) {
 
 const titled = (root: string) => root.split('/').at(-1)!
 
-/** 项目移出了列表：换到下一个；一个也没有了，回到开始的样子。 */
-async function moveOn(next: Folder | null) {
+/** 项目移出了列表：它的标签页都关上，换到下一个；一个也没有了，回到开始的样子。 */
+async function moveOn(root: string, next: Folder | null) {
   set({ settings: await window.api.getSettings() })
+  keepTabs(next ? get().tabs.filter((t) => t.root !== root) : [])
   if (next) return useFolder(Promise.resolve(next))
   browsing++
   opening++
@@ -571,10 +583,14 @@ export async function projects() {
 async function archive(root: string) {
   const next = await attempt(window.api.archiveProject(root))
   if (next === undefined) return
-  await moveOn(next)
+  const { tabs } = get()
+  await moveOn(root, next)
   toast(tr(`“${titled(root)}” archived`, `“${titled(root)}”已归档`, `「${titled(root)}」已封存`), {
     label: tr('Undo', '撤销', '還原'),
-    run: () => void useFolder(window.api.openProject(root))
+    run: () => {
+      keepTabs([...tabs, ...get().tabs.filter((t) => !tabs.some((x) => x.path === t.path))])
+      void useFolder(window.api.openProject(root))
+    }
   })
 }
 
@@ -587,7 +603,7 @@ export async function removeProject(root: string, edits: boolean) {
   if (next === undefined) return
   set({ sheet: null })
   if (edits && get().doc?.root === root) show(null)
-  await moveOn(next)
+  await moveOn(root, next)
   if (edits) toast(tr(`Versions and comments of “${titled(root)}” moved to the Trash`, `“${titled(root)}”的版本和批注已移到废纸篓`, `「${titled(root)}」的版本和註解已丟到垃圾桶`))
 }
 
@@ -626,6 +642,98 @@ export const openPdfEntry = (path: string) =>
     if (n === opening) show(view)
   })
 
+// 标签页
+
+export const pathOf = (doc: Doc) => `${doc.root}/${doc.pdfPath}`
+
+function keepTabs(tabs: Tab[]) {
+  set({ tabs })
+  void attempt(window.api.setSettings({ tabs }))
+}
+
+/** 现在在哪一页；点了还没换过去的，算已经在那里。 */
+export const tabNow = ({ going, doc }: Pick<State, 'going' | 'doc'>) => (going?.kind === 'pdf' ? going.to : doc && pathOf(doc))
+
+/** 哪一页是哪一篇，打开过的才知道。 */
+export const docAt = new Map<string, string>()
+
+/** 正在换去别的项目；一个换完再换下一个，后台和窗口里才不会停在两个项目上。 */
+let crossing: Promise<unknown> | null = null
+
+/** 换到一页；是在别的项目里打开的，边栏也回到那个项目。 */
+export function goTab({ path, root }: Tab) {
+  if (!crossing && root === get().folder?.root) return openPdfEntry(path)
+  const opened = (crossing ?? Promise.resolve()).then(() => window.api.openProject(root))
+  const mine = (crossing = opened.catch(() => {}))
+  return travel('pdf', path, () => useFolder(opened.then((folder) => ({ ...folder, open: path })))).finally(() => crossing === mine && (crossing = null))
+}
+
+/** 开着不止一页，或者那一页现在没有在看，才列出来。 */
+export const tabbed = ({ folder, tabs, doc, booted }: State) => !!folder && tabs.length > (doc || !booted ? 1 : 0)
+
+/** 往后或往前换一页，到头了从另一头接着。 */
+export function stepTab(by: 1 | -1) {
+  const { tabs } = get()
+  const i = tabs.findIndex((t) => t.path === tabNow(get()))
+  const next = tabs[(Math.max(i, by > 0 ? -1 : 0) + by + tabs.length) % tabs.length]
+  if (next && tabs.length > (i < 0 ? 0 : 1)) void goTab(next)
+}
+
+/** 关上一页；正看着的换到旁边那页，写到一半的没能存下时不关。 */
+export async function closeTab(path: string) {
+  const { tabs } = get()
+  const i = tabs.findIndex((t) => t.path === path)
+  if (i < 0 || tabs.length < 2) return
+  if (path === tabNow(get())) {
+    await goTab(tabs[i + 1] ?? tabs[i - 1])
+    const { doc } = get()
+    if (doc && pathOf(doc) === path) return
+  }
+  keepTabs(get().tabs.filter((t) => t.path !== path))
+}
+
+/** 只留下这一页。 */
+export async function closeOthers(path: string) {
+  const tab = get().tabs.find((t) => t.path === path)
+  if (!tab) return
+  if (path !== tabNow(get())) await goTab(tab)
+  const { doc } = get()
+  if (doc && pathOf(doc) === path) keepTabs([tab])
+}
+
+/** 选几个 PDF 打开，各在一页。 */
+export async function openPdfs() {
+  const paths = await attempt(window.api.pickPdfs())
+  if (!paths?.length) return
+  // 还没有项目时，第一个所在的文件夹就是
+  if (!get().folder) await useFolder(window.api.openProject(paths[0].slice(0, paths[0].lastIndexOf('/'))).then((folder) => ({ ...folder, open: paths[0] })))
+  if (!get().folder) return
+  for (const path of paths) await openPdfEntry(path)
+}
+
+/** 去看引用的那一篇，引用的是批注时翻到那里。 */
+export async function goCite({ pdf, note }: Cite) {
+  const { saved } = get()
+  if (!saved) return
+  await openPdfEntry(pdf.startsWith('/') ? pdf : `${saved.root}/${pdf}`)
+  const { doc } = get()
+  if (!doc || !note || !versionOf(doc)?.annotations.some((a) => a.id === note.id)) return
+  set({ tab: 'notes' })
+  // 页面画出来了才翻得过去
+  if (get().shown === doc.id) return revealNote(note.id)
+  const off = useApp.subscribe((s) => {
+    if (s.saved?.id === doc.id && s.shown !== doc.id) return
+    off()
+    if (s.saved?.id === doc.id) setTimeout(() => revealNote(note.id))
+  })
+}
+
+export function receiveProgress(progress: Progress[]) {
+  const { progress: was, done, saved } = get()
+  const over = was.filter((p) => !progress.some((q) => q.version === p.version)).map((p) => p.doc)
+  set({ progress, ...(over.length && { done: [...new Set([...done, ...over])].filter((id) => id !== saved?.id) }) })
+}
+
 let commanded = ''
 /** 读出论文自己定义的命令，显示公式时要用。 */
 async function commands(doc: Doc) {
@@ -646,11 +754,20 @@ export function show(doc: Doc | null) {
   receiving = undefined
   void drafting.commit()
   if (doc) void commands(doc)
-  const { saved, group } = get()
-  if (saved) unsent.set(saved.id, group)
+  const { saved, group, folder, tabs, done } = get()
+  if (saved) {
+    unsent.set(saved.id, group)
+    const { mode, preview, tab } = get()
+    views.set(saved.id, { of: gist(saved), mode, preview, tab })
+  }
   comparing++
-  set({ doc, saved: doc, compare: null, picked: [], unfolded: [], history: false, draft: null, open: null, reveal: null, overall: doc ? wordsOf(doc.id) : '', group: (doc && unsent.get(doc.id)) ?? null, into: [], renaming: null, ...(doc && fresh(doc)) })
-  if (doc) unsent.delete(doc.id)
+  const was = doc && doc.id !== saved?.id && views.get(doc.id)
+  set({ doc, saved: doc, compare: null, picked: [], unfolded: [], history: false, draft: null, open: null, note: null, reveal: null, overall: doc ? wordsOf(doc.id) : '', group: (doc && unsent.get(doc.id)) ?? null, into: [], renaming: null, ...(doc && fresh(doc)), ...(was && was.of === gist(doc!) && { mode: was.mode, preview: was.preview, tab: was.tab }) })
+  if (!doc) return
+  unsent.delete(doc.id)
+  docAt.set(pathOf(doc), doc.id)
+  if (done.includes(doc.id)) set({ done: done.filter((id) => id !== doc.id) })
+  if (folder && !tabs.some((t) => t.path === pathOf(doc))) keepTabs([...tabs, { path: pathOf(doc), root: folder.root }])
 }
 
 export async function newChat() {

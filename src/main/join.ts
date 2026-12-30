@@ -244,6 +244,10 @@ export function join(mine: Doc, other: Doc, was?: Doc, busy: (v: Version) => boo
     return [id, m && t ? (same(m, w) ? t : m) : (m ?? t)!] as const
   })
   if (people.length) mine.people = Object.fromEntries(people)
+  const cites = { ...theirs.cites, ...mine.cites }
+  // 两边用同一个写法引用了不同的批注：留这边的
+  if (Object.entries(theirs.cites ?? {}).some(([name, c]) => cites[name].note?.id !== c.note?.id)) left = true
+  if (Object.keys(cites).length) mine.cites = cites
   mine.saves = counts(mine, theirs, left)
   return { added, left }
 }
@@ -263,4 +267,4 @@ function counts(mine: Doc, theirs: Doc, left: boolean): Doc['saves'] {
 }
 
 /** 各管各的，或者上面单独合过的。 */
-const OWN = new Set(['format', 'needs', 'id', 'root', 'pdfPath', 'name', 'versions', 'trash', 'people', 'saves', 'current', 'inputs', 'pace'])
+const OWN = new Set(['format', 'needs', 'id', 'root', 'pdfPath', 'name', 'versions', 'trash', 'people', 'saves', 'cites', 'current', 'inputs', 'pace'])

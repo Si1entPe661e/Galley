@@ -69,8 +69,10 @@ let pin: Pin | null = null
 /** 最近跳到的一处；low 是它在主动一侧的哪个高度。 */
 type Goal = { id: string; low: number }
 let goal: Goal | null = null
-/** 上一个收起的视图里，哪一篇读到哪里。 */
-let last: { doc: string; read: Read; left: number } | null = null
+/** 记着多少篇读到哪里。 */
+const KEPT = 30
+/** 各篇收起时读到哪里，最近的在最后。 */
+const parked = new Map<string, { read: Read; left: number }>()
 /** 已经停好的各侧；刚出现的一侧还没有，先照着原来就在的。 */
 const there = new Set<Side>()
 /** 各侧停在哪里：像素，和视线处的 u。 */
@@ -451,7 +453,8 @@ export function arrive(side: Side, doc?: string) {
   if (there.size) return
   there.add(side)
   panes.leader = side
-  if (!last || last.doc !== doc) return
+  const last = doc && parked.get(doc)
+  if (!last) return
   const { read, left } = last
   const h = panes.handles[side]!
   land(side, read, resume(read, h, eye(h.el)), h.toPx(read.at.get(read.file.sha)!.u) - eye(h.el), left)
@@ -461,7 +464,11 @@ export function arrive(side: Side, doc?: string) {
 /** 一侧不在了，由剩下的一侧带头。 */
 export function gone(side: Side, doc: string) {
   const h = panes.handles[side]
-  if (h && panes.leader === side) last = { doc, read: readIn(side, h, aimed(side, h.el.scrollTop), eye(h.el)), left: h.el.scrollLeft }
+  if (h && panes.leader === side) {
+    parked.delete(doc)
+    parked.set(doc, { read: readIn(side, h, aimed(side, h.el.scrollTop), eye(h.el)), left: h.el.scrollLeft })
+    if (parked.size > KEPT) parked.delete(parked.keys().next().value!)
+  }
   there.delete(side)
   delete stood[side]
   delete turned[side]

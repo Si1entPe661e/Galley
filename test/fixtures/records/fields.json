@@ -16,7 +16,25 @@
     "current": "string",
     "synced": "string",
     "wrote": "string (optional)",
-    "trash": "Trashed[] (optional)"
+    "trash": "Trashed[] (optional)",
+    "cites": "Record<string, Cite> (optional)"
+  },
+  "Cite": {
+    "pdf": "string",
+    "doc": "string",
+    "note": "CitedNote (optional)"
+  },
+  "CitedNote": {
+    "id": "string",
+    "kind": "Annotation['kind']",
+    "pen": "Pen (optional)",
+    "ink": "Ink (optional)",
+    "page": "number",
+    "quote": "string",
+    "comment": "string",
+    "near": "string (optional)",
+    "image": "string (optional)",
+    "groups": "{ name: string; comment: string }[] (optional)"
   },
   "Person": {
     "name": "string"

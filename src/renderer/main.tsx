@@ -21,6 +21,7 @@ import { Sheet } from './components/Sheet'
 import { Sidebar } from './components/Sidebar'
 import { Stage } from './components/Stage'
 import { Start } from './components/Start'
+import { Tabs } from './components/Tabs'
 import { Tools } from './components/Tools'
 import { Tour } from './components/Tour'
 import { Toolbar, switchReading, zoomBy } from './components/Toolbar'
@@ -31,7 +32,7 @@ import { leaving } from './motion'
 import { openPdf } from './pdf'
 import { identify, listen, pdfOf, retry } from './translation'
 import { Selected } from './components/Selected'
-import { LAYOUT, attempt, basis, closeChat, comparable, comparisonOf, cycleTheme, deleted, drafting, field, get, intoOf, look, modeOf, nameOf, newChat, openChat, readingOf, receiveChat, receiveDoc, refresh, removeNote, renameNow, saveGroups, saveWords, set, setTool, settled, show, showCompare, stepChange, stepVersion, submit, toast, togglePreview, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
+import { LAYOUT, attempt, basis, closeChat, closeTab, comparable, comparisonOf, cycleTheme, deleted, drafting, field, get, intoOf, look, modeOf, nameOf, newChat, openChat, openPdfs, readingOf, receiveChat, receiveDoc, receiveProgress, refresh, removeNote, renameNow, saveGroups, saveWords, set, setTool, settled, show, showCompare, stepChange, stepTab, stepVersion, submit, tabNow, tabbed, toast, togglePreview, tourStep, useApp, useFolder, versionOf, view, viewable } from './state'
 
 /** 在打字时撤销的是文字；批注框刚打开、还没动过字时，撤销的是批注。 */
 function step(name: 'undo' | 'redo') {
@@ -58,6 +59,13 @@ function run(name: CommandName | 'chat-open' | 'look') {
   switch (name) {
     case 'open':
       return void useFolder(window.api.openFolderDialog())
+    case 'tabNew':
+      return void openPdfs()
+    case 'tabClose':
+      return void (get().tabs.length < 2 ? window.api.closeWindow() : sheet || closeTab(tabNow(get()) ?? ''))
+    case 'tabBack':
+    case 'tabNext':
+      return sheet ? undefined : stepTab(name === 'tabNext' ? 1 : -1)
     case 'update':
       set({ sheet: 'settings', page: 'general' })
       return void window.api.checkUpdate()
@@ -195,7 +203,7 @@ class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
 
 function App() {
   const s = useApp(
-    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, removal: x.removal, toast: x.toast, going: x.going?.kind === 'pdf' ? x.going.to : null, shown: x.shown, zoom: x.zoom, comparing: !!comparisonOf(x), step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, into: intoOf(x), reading: readingOf(x), settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
+    useShallow((x) => ({ folder: x.folder, doc: x.doc, mode: x.mode, sidebar: x.sidebar, inspector: x.inspector, sheet: x.sheet, removal: x.removal, toast: x.toast, going: x.going?.kind === 'pdf' ? x.going.to : null, shown: x.shown, zoom: x.zoom, comparing: !!comparisonOf(x), tabbed: tabbed(x), step: tourStep(x), booted: x.booted, layout: x.settings?.layout, language: x.settings?.language, into: intoOf(x), reading: readingOf(x), settled: !!x.settings, palette: x.settings?.palette, paper: x.settings?.paper }))
   )
   setLanguage(s.language)
   useLayoutEffect(() => void (s.settled && dress(s.palette, s.paper)), [s.settled, s.palette, s.paper])
@@ -203,10 +211,10 @@ function App() {
   // 窗口菜单和调度中心里显示正在看的文件
   useEffect(() => void (document.title = s.doc?.pdfPath.split('/').at(-1) ?? s.folder?.name ?? 'Galley'), [s.doc?.pdfPath, s.folder?.name])
   useEffect(() => {
-    const off = [window.api.onDoc(receiveDoc), window.api.onProgress((progress) => set({ progress })), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update })), window.api.onDeleted(deleted), window.api.onNotice((text) => toast(text)), listen(), listenMenu(), window.api.onFinish(() => void finish())]
+    const off = [window.api.onDoc(receiveDoc), window.api.onProgress(receiveProgress), window.api.onCodex((codex) => set({ codex })), window.api.onChat(receiveChat), window.api.onCommand(commands), window.api.onUpdate((update) => set({ update })), window.api.onDeleted(deleted), window.api.onNotice((text) => toast(text)), listen(), listenMenu(), window.api.onFinish(() => void finish())]
     void (async () => {
       const [codex, settings, update, progress] = await Promise.all([window.api.getCodex(), window.api.getSettings(), window.api.getUpdate(), window.api.getProgress()])
-      set({ codex, settings, update, progress })
+      set({ codex, settings, update, progress, tabs: settings.tabs ?? [] })
       set({ tool: get().settings?.pen ?? 'highlight' })
       await useFolder(window.api.restore())
       set({ booted: true })
@@ -247,7 +255,8 @@ function App() {
   const bare = away || (!!s.doc && !!v && s.shown !== s.doc.id && !!basis(s.doc, v).pdf)
   return (
     <Guard>
-      <div className={`app ${s.folder && s.sidebar ? 'with-sidebar' : ''} ${s.doc && s.inspector ? 'with-inspector' : ''} ${s.step ? `tour-${s.step}` : ''}`} style={{ '--sidebar': `${s.layout?.sidebar ?? LAYOUT.sidebar}px`, '--inspector': `${s.layout?.inspector ?? LAYOUT.inspector}px` } as any}>
+      <div className={`app ${s.folder && s.sidebar ? 'with-sidebar' : ''} ${s.doc && s.inspector ? 'with-inspector' : ''} ${s.tabbed ? 'tabbed' : ''} ${s.step ? `tour-${s.step}` : ''}`} style={{ '--sidebar': `${s.layout?.sidebar ?? LAYOUT.sidebar}px`, '--inspector': `${s.layout?.inspector ?? LAYOUT.inspector}px` } as any}>
+        {s.tabbed && <Tabs />}
         <main>
           {bare && <i ref={leaving} className="blank" style={s.zoom === 'fit' ? undefined : { width: 612 * s.zoom }} />}
           {s.doc && v ? (

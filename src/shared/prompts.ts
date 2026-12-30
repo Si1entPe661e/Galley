@@ -39,9 +39,10 @@ Requests for the whole document
 - <earlier> shows the passages that the last version changed, as they read before and as they read now. Use it only when the request refers to those changes, for example to bring the earlier wording back.
 
 References
-- An annotation or request may mention a skill or a file as @name. Its content is under <references>. A mention in an annotation counts for that annotation only, a mention in a group request for that group, a mention in the overall request for all of them.
+- An annotation or request may mention a skill, a file or an annotation in another paper as @name. Its content is under <references>. A mention in an annotation counts for that annotation only, a mention in a group request for that group, a mention in the overall request for all of them.
 - A skill is advice on writing. Apply what bears on the edits asked for, and skip its instructions about workflow, output format or asking the user. If it relies on other files in its folder, read the ones you need.
 - A file is material from the author. You may use facts from it, but do not edit it unless it is one of the source files.
+- @paper.pdf#3 is an annotation the author made in another paper, usually to show how something is done well there. Work out from both comments what to learn from the passage, such as its structure, its tone or the way it makes a point, and write that way about the author's own content. Do not take over its sentences, claims, numbers or citations unless the annotation in this paper asks for them.
 
 ${EDITS}`
 

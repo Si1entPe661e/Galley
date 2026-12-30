@@ -34,16 +34,26 @@ export interface References {
   images: string[]
 }
 
-/** 批注与要求里用 @ 引用的 Skill 和文件。before 为消息中已有的图片数。 */
-export async function references(codex: Codex, root: string, asks: string[], sources: Record<string, string>, before = 0): Promise<References> {
+/** 引用的别的论文和其中的批注：names 是 @ 后面写的，read 取出一条，图给出文件。 */
+export interface Cites {
+  names: string[]
+  read(name: string, image: (path: string) => number): Promise<string>
+}
+
+/** 批注与要求里用 @ 引用的 Skill、文件和别处的批注。before 为消息中已有的图片数。 */
+export async function references(codex: Codex, root: string, asks: string[], sources: Record<string, string>, before = 0, cites?: Cites): Promise<References> {
   const text = asks.join('\n')
   if (!text.includes('@')) return { text: '', images: [] }
   const [skills, files] = await Promise.all([listSkills(codex, root).catch(() => []), projectFiles(root)])
   const usable = skills.filter((s) => s.enabled)
-  const names = mentioned(text, [...usable.map((s) => s.name), ...files])
+  const names = mentioned(text, [...usable.map((s) => s.name), ...files, ...(cites?.names ?? [])])
   const images: string[] = []
   const parts: string[] = []
   for (const name of names) {
+    if (cites?.names.includes(name)) {
+      parts.push(await cites.read(name, (path) => before + images.push(path)))
+      continue
+    }
     const skill = usable.find((s) => s.name === name)
     if (skill) {
       parts.push(`<skill name="${name}" path="${skill.path}">\n${await readFile(skill.path, 'utf8')}\n</skill>`)

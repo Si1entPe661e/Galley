@@ -196,7 +196,7 @@ export function Spinner({ size = 14 }: { size?: number }) {
   return <span className="spinner" style={{ width: size, height: size }} role="progressbar" />
 }
 
-/** 随内容增高的输入框；回车提交，Shift+回车换行。mention 时可以用 @ 引用 Skill 和文件。 */
+/** 随内容增高的输入框；回车提交，Shift+回车换行。mention 时可以用 @ 引用 Skill、文件和别的论文里的批注。 */
 export function GrowText(p: {
   value: string
   onChange: (s: string) => void

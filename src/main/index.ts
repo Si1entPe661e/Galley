@@ -374,7 +374,7 @@ async function installUpdate() {
 }
 
 /** 只是读取，次数又多，出错才记。 */
-const QUIET = /^(pickMenu$|get|read|list|translate|captions$|macros$|checkSetup$|numbers$|sourceRects$|markSeen$|browse$|look$)/
+const QUIET = /^(pickMenu$|lookUp$|get|read|list|translate|captions$|macros$|checkSetup$|numbers$|sourceRects$|markSeen$|browse$|look$)/
 
 const handlers: Record<string, (...a: any[]) => unknown> = {
   openFolderDialog: pickFolder,
@@ -420,6 +420,23 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
   archiveProject: (root: string) => takeOut(root, [root, ...others(root)]),
   deleteProject,
   openDoc,
+  pickPdfs: async () => {
+    const r = await dialog.showOpenDialog(win!, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF', extensions: ['pdf'] }], defaultPath: project() ?? undefined, buttonLabel: tr('Open', '打开', '打開') })
+    return r.canceled ? [] : r.filePaths
+  },
+  tabMenu: (path: string, several: boolean) =>
+    popup<'close' | 'others'>((done) => [
+      { label: commands().tabClose.label, click: () => done('close') },
+      { label: tr('Close Other Tabs', '关闭其他标签页', '關閉其他標籤頁'), enabled: several, click: () => done('others') },
+      { type: 'separator' },
+      { label: commands().reveal.label, click: () => shell.showItemInFolder(path) }
+    ]),
+  closeWindow: () => win?.close(),
+  lookUp: async (pdf: string) => {
+    const root = await docs.rooted(await rootFor(pdf, settings.recents, docs.places))
+    return Store.has(root, relative(root, pdf), docs.places) ? docs.open(root, relative(root, pdf)) : null
+  },
+  cite: (id, name, cite) => docs.cite(id, name, cite),
   readObject: (id: string, sha: string) => docs.object(id, sha),
   readSource: (id: string, v: string, f: string) => docs.source(id, v, f),
   captions: (id, v, spans) => docs.captions(id, v, spans),
@@ -668,6 +685,7 @@ function buildMenu() {
         label: tr('File', '文件', '檔案'),
         submenu: [
           command('open'),
+          command('tabNew'),
           command('chatNew'),
           { type: 'separator' },
           command('source'),
@@ -678,7 +696,8 @@ function buildMenu() {
           command('rename'),
           command('delete'),
           { type: 'separator' },
-          { role: 'close', label: tr('Close Window', '关闭窗口', '關閉視窗') }
+          command('tabClose'),
+          { role: 'close', label: tr('Close Window', '关闭窗口', '關閉視窗'), accelerator: 'Shift+Cmd+W' }
         ]
       },
       {
@@ -731,7 +750,7 @@ function buildMenu() {
       },
       {
         label: tr('Go', '前往', '前往'),
-        submenu: [command('changeBack'), command('changeNext'), { type: 'separator' }, command('versionBack'), command('versionNext')]
+        submenu: [command('tabBack'), command('tabNext'), { type: 'separator' }, command('changeBack'), command('changeNext'), { type: 'separator' }, command('versionBack'), command('versionNext')]
       },
       { role: 'windowMenu', label: tr('Window', '窗口', '視窗') },
       { role: 'help', label: tr('Help', '帮助', '輔助說明'), submenu: [command('start'), command('shortcuts')] }
@@ -746,6 +765,7 @@ app.on('second-instance', () => {
 
 void app.whenReady().then(async () => {
   settings = { ...settings, ...(await readSafely(settingsFile())) }
+  settings.tabs = settings.tabs?.filter((t) => existsSync(t.path) && existsSync(t.root))
   setLanguage(settings.language)
   await startLog(LOGS).catch(() => {})
   log('app', 'start', { version: app.getVersion(), macOS: process.getSystemVersion(), arch: process.arch })

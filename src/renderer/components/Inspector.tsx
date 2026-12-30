@@ -12,6 +12,7 @@ import { Icon } from '../icon'
 import { Before, awake, grow, leaving, still } from '../motion'
 import { cutOf } from '../sound'
 import { PLAIN, defines } from '../../shared/looks'
+import { Cited } from './Cited'
 import { Grip } from './Grip'
 import { GroupBody, Grouping, Groups } from './Groups'
 import { Legend, LineKey } from './LineKey'
@@ -65,7 +66,7 @@ export function Inspector() {
         {view === 'changes' && <Changes key={`${v.id} ${mix}`} doc={doc} v={v} />}
         {growing && drafts && <ul className="rows">{latest(drafts, v).map(([k, t]) => [k, doc.main ? excerpt(t) : t]).map(([k, t]) => t && <li key={k} className="draft"><q>{doc.main ? render(t) : t}</q></li>)}</ul>}
         {view === 'notes' && <Notes key={v.id} doc={doc} v={v} list={v.annotations} />}
-        {view === 'request' && <ul className="rows">{v.overall && <li className="ask">{v.overall}</li>}{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} draws={drawsIn(v.asked, a)} groups={names.get(a.id)} waiting={busy && drafts?.[a.id] === undefined} draft={drafts?.[a.id]} raw={!doc.main} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{(v.merged || !v.request.length) && drafts && Object.entries(drafts).map(([k, t]) => t.trim() && <li key={k} className="draft"><Draft text={t} raw={!doc.main} /></li>)}</ul>}
+        {view === 'request' && <ul className="rows">{v.overall && <li className="ask"><Cited text={v.overall} /></li>}{v.request.map((a, i) => <NoteRow key={a.id} a={a} n={i + 1} draws={drawsIn(v.asked, a)} groups={names.get(a.id)} waiting={busy && drafts?.[a.id] === undefined} draft={drafts?.[a.id]} raw={!doc.main} />)}{v.asked?.map((g) => <li key={g.id}><GroupBody group={g} list={v.request} numbers={numbers} /></li>)}{(v.merged || !v.request.length) && drafts && Object.entries(drafts).map(([k, t]) => t.trim() && <li key={k} className="draft"><Draft text={t} raw={!doc.main} /></li>)}</ul>}
       </div>
       {busy && (
         <div ref={leaving} className="dock run unroll">
@@ -225,7 +226,7 @@ function NoteRow({ a, n, draws, groups, selected, picked, waiting, draft, raw, o
         <i className={`mark ${a.kind === 'note' ? 'stuck' : ''}`} data-ink={a.ink ?? 'yellow'} />
         <Who ids={[a.author]} />
         <span className="body">
-          {a.comment && <strong>{a.comment}</strong>}
+          {a.comment && <strong><Cited text={a.comment} /></strong>}
           {a.quote && <q className={a.pen}>{quoted(a)}</q>}
           {groups && <span className="tags">{groups.map((g, i) => <span key={i} className="tag">{g}</span>)}</span>}
           {draft?.trim() && <Draft text={draft} raw={!!raw} />}
@@ -253,7 +254,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
   const about = v.replies.filter((r) => !r.annotationId)
   return (
     <ul ref={awake} className="rows">
-      {v.overall && <li className="ask">{v.overall}</li>}
+      {v.overall && <li className="ask"><Cited text={v.overall} /></li>}
       {about.map((r, i) => <li key={i} className="outcome">{shown(r.text)}</li>)}
       {v.changes.map((c) => {
         const place = titles(c)
@@ -270,7 +271,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
             {c.by ? <span className="keys">{c.by.map((id) => <LineKey key={id} id={id} />)}</span> : <i className={`dot ${c.seen ? 'seen' : ''}`} />}
             <Who ids={authorsOf(c)} />
             <span className="body">
-              {title(c) ? <><strong>{title(c)}</strong><Brief {...brief} under="ask" {...place} /></> : place ? <><strong><TitleText {...place} /></strong><Brief {...brief} under="title" /></> : <Brief {...brief} />}
+              {title(c) ? <><strong><Cited text={title(c)} /></strong><Brief {...brief} under="ask" {...place} /></> : place ? <><strong><TitleText {...place} /></strong><Brief {...brief} under="title" /></> : <Brief {...brief} />}
             </span>
             {c.rolling ? <Spinner size={12} /> : count ? <span className="count">{c.candidates.length}</span> : null}
           </button>
@@ -285,7 +286,7 @@ function Changes({ doc, v }: { doc: Doc; v: Version }) {
               <i className="mark" data-ink={a?.ink ?? 'yellow'} />
               <Who ids={[a?.author]} />
               <span className="body">
-                <strong>{a?.comment}</strong>
+                <strong><Cited text={a?.comment ?? ''} /></strong>
                 <span><Said text={shown(r.text)} /></span>
               </span>
             </button>

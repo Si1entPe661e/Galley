@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Open several papers at once, each in its own tab. ⌃⇥ and ⌃⇧⇥ switch between them, and each paper comes back to the line, view and unsent text you left. A tab shows when Codex is working on its paper, and a dot when it's done
+- Open a PDF from anywhere with the + next to the tabs or ⌘T. ⌘W closes the tab, and ⇧⌘W closes the window
+- Learn from a paper you admire: comment on it in another tab, then type `@` in your own, choose the paper and pick one of its comments. The menu shows each comment's number, kind, color and group, and a picture of the place floats next to it as you go through them with the arrow keys. Codex gets the passage, your comment and the picture of a figure or table
+- Click a comment you referred to, and Galley opens that paper at that place
 - Archive or delete the project you have open, from the menu under its name. Archived projects move to Archived in the same menu, and opening one puts it back in the list
 - Deleting a project takes it off the list and leaves its files alone. Tick the red box to move its versions and comments, the `.galley` folder, to the Trash as well
 

@@ -39,6 +39,7 @@ A record starts with two numbers.
 | 2 | 0.7.0 | `format`, `needs`, `people`, `author`, `saves`, and `inputs` on the versions and `builds` where `\includeonly` leaves chapters out |
 | 3 | 0.7.1 | `stays` and `back` on versions |
 | 4 | 0.7.5 | `numbers` on versions and `builds`, `buildError` on `builds`, and an optional `sourcePoint` on annotations made on a turned page or on turned text: the point to look up in SyncTeX, in bp from the top left corner of the page before it was turned. `spacing` in `conflict`: the exact text of the versions that share an option but break lines differently |
+| 5 | 0.8.0 | `cites`: what `@` in a comment refers to in another paper. The key is the text after the `@`, such as `Smith.pdf#3`. `note` is a copy of the comment there, and its `image` is copied to `objects/` |
 
 Records in format 1 have neither number, and the releases that write them don't check for one.
 
@@ -125,6 +126,7 @@ A folder in iCloud Drive or Dropbox can be open on two Macs. When its window com
 - When two Macs opened the paper for the first time on their own, their originals have different ids. If the TeX is the same, or the PDF where there is no TeX, they are treated as one. If not, the longer record is used, with a message.
 - The copies a sync service makes, such as `main-3b1eb1 2.json`, are joined when the paper is opened and when the window comes to the front. If another Mac went on with the record under the PDF's former name, that one is joined when the paper is opened.
 - If a newer Galley has raised `needs` while the paper was open here, what this Mac adds goes into such a copy next to the record. It's joined after the update.
+- References to other papers from both sides are kept. If both use the same text for different comments, this Mac's stays, with the same message.
 
 State that can be worked out again, such as `undo` or `proofs`, is left out of the comparison. It's listed in `DERIVED`.
 

@@ -16,6 +16,10 @@ export const commands = () =>
     shortcuts: { label: tr('Keyboard Shortcuts', '快捷键', '鍵盤快速鍵'), keys: 'Cmd+/' },
     start: { label: tr('Get Started', '快速上手', '快速入門') },
     open: { label: tr('Open Folder…', '打开文件夹…', '打開檔案夾…'), keys: 'Cmd+O' },
+    tabNew: { label: tr('Open PDF…', '打开 PDF…', '打開 PDF…'), keys: 'Cmd+T' },
+    tabClose: { label: tr('Close Tab', '关闭标签页', '關閉標籤頁'), keys: 'Cmd+W' },
+    tabBack: { label: tr('Previous Tab', '上一个标签页', '上一個標籤頁'), keys: 'Ctrl+Shift+Tab' },
+    tabNext: { label: tr('Next Tab', '下一个标签页', '下一個標籤頁'), keys: 'Ctrl+Tab' },
     source: { label: tr('Update Source Files…', '更新源文件…', '更新原始檔…'), keys: 'Cmd+S' },
     sourceAs: { label: tr('Save as New TeX…', '另存为新的 TeX…', '另存為新的 TeX…'), keys: 'Shift+Cmd+S' },
     export: { label: tr('Export PDF…', '导出 PDF…', '輸出 PDF…'), keys: 'Shift+Cmd+E' },
@@ -54,7 +58,7 @@ export const commands = () =>
 
 export type CommandName = keyof ReturnType<typeof commands>
 
-const GLYPH: Record<string, string> = { Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Cmd: '⌘', Return: '↩', Backspace: '⌫', Up: '↑', Down: '↓', '-': '−' }
+const GLYPH: Record<string, string> = { Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Cmd: '⌘', Return: '↩', Backspace: '⌫', Up: '↑', Down: '↓', Tab: '⇥', '-': '−' }
 /** 按系统菜单的写法：⌃⌥⇧⌘ 在前，按键在后。 */
 export const glyphs = (keys: string): string[] => {
   const parts = keys.split('+')
@@ -72,16 +76,18 @@ export function shortcuts(): ShortcutGroup[][] {
   const all = commands()
   const row = (name: CommandName, ...more: string[][]) => ({ label: all[name].label.replace('…', ''), keys: [glyphs(all[name].keys!), ...more] })
   const key = (label: string, ...keys: string[][]) => ({ label, keys })
+  /** 一来一回的两个写在一行。 */
+  const both = (label: string, ...names: CommandName[]) => key(label, ...names.map((name) => glyphs(all[name].keys!)))
   const click = tr('Click', '点按', '按一下')
   return [
     [
-      { title: tr('View', '显示', '顯示方式'), rows: [row('old'), row('new'), row('split'), row('preview'), row('translate'), row('zoomIn'), row('zoomOut'), row('zoomFit'), row('sidebar'), row('inspector')] },
+      { title: tr('View', '显示', '顯示方式'), rows: [row('old'), row('new'), row('split'), row('preview'), row('translate'), both(tr('Zoom', '缩放', '縮放'), 'zoomIn', 'zoomOut'), row('zoomFit'), row('sidebar'), row('inspector'), both(tr('Switch Tabs', '切换标签页', '切換標籤頁'), 'tabNext', 'tabBack'), row('tabClose')] },
       { title: tr('Versions', '版本', '版本'), rows: [row('versionBack'), row('versionNext'), row('rename'), row('delete'), key(tr('Select Several', '多选', '多選'), ['⌘', click], ['⇧', click])] }
     ],
     [
       {
         title: tr('Comments', '批注', '註解'),
-        rows: [row('select'), row('highlight'), row('underline'), row('strike'), row('area'), row('note'), row('slide'), key(tr('Save', '保存', '儲存'), ['↩']), key(tr('New Line', '换行', '換行'), ['⇧', '↩']), key(tr('Skill or File', '引用 Skill 或文件', '引用 Skill 或檔案'), ['@']), key(tr('Delete', '删除', '刪除'), ['⌫']), row('undo'), row('redo'), row('submit')]
+        rows: [row('select'), row('highlight'), row('underline'), row('strike'), row('area'), row('note'), row('slide'), key(tr('Save', '保存', '儲存'), ['↩']), key(tr('New Line', '换行', '換行'), ['⇧', '↩']), key(tr('Skill, File or Comment', '引用 Skill、文件或批注', '引用 Skill、檔案或註解'), ['@']), key(tr('Delete', '删除', '刪除'), ['⌫']), row('undo'), row('redo'), row('submit')]
       },
       { title: 'Chat', rows: [{ ...row('chat'), label: tr('Show or Hide', '展开或收起', '展開或收起') }, row('chatNew')] }
     ],
@@ -90,7 +96,7 @@ export function shortcuts(): ShortcutGroup[][] {
         title: tr('Changes', '修改', '修改'),
         rows: [row('changeBack', ['←']), row('changeNext', ['→']), key(tr('Pick an Option', '选择方案', '選擇方案'), ['1–9']), key(tr('Keep Original', '保留原文', '保留原文'), ['0']), row('reroll'), key(tr('Close', '关闭', '關閉'), ['esc'])]
       },
-      { title: tr('File', '文件', '檔案'), rows: [row('open'), row('source'), row('sourceAs'), row('export'), row('reveal')] },
+      { title: tr('File', '文件', '檔案'), rows: [row('open'), row('tabNew'), row('source'), row('sourceAs'), row('export'), row('reveal')] },
       { title: 'Galley', rows: [row('settings'), row('shortcuts'), key(tr('Show on Buttons', '显示在按钮旁', '顯示在按鈕旁'), [tr('Hold', '按住', '按住'), '⌘'])] }
     ]
   ]

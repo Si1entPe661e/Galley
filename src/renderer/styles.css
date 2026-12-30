@@ -112,6 +112,22 @@ textarea:focus-visible, input:focus-visible { outline: none; }
 .app.with-sidebar { --l: calc(var(--side-l) + 8px); }
 .app.with-inspector { --r: calc(var(--side-r) + 8px); }
 main { position: absolute; inset: 0 var(--r) 0 var(--l); container-type: inline-size; }
+/* 标签页：开着不止一篇时，在正文上面让出一条，和两边的标题、窗口的按钮对齐 */
+.app.tabbed main { top: 46px; }
+.tabs { position: absolute; z-index: 2; top: 0; left: var(--l); right: var(--r); height: 46px; padding: 18px 14px 0; display: flex; align-items: center; gap: 6px; -webkit-app-region: drag; }
+.app:not(.with-sidebar) .tabs { padding-left: 90px; }
+.tabs ul { flex: 1; min-width: 0; display: flex; gap: 2px; height: 28px; padding: 2px; border-radius: 14px; background: var(--fill); overflow: auto hidden; scrollbar-width: none; -webkit-app-region: no-drag; }
+.tabs li { position: relative; flex: 1 0 124px; min-width: 0; }
+.tabs [role='tab'] { width: 100%; height: 24px; padding: 0 23px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--label-2); white-space: nowrap; transition: background 0.18s, color 0.18s; }
+.tabs [role='tab']:hover { background: var(--fill); }
+.tabs [aria-selected='true'], .tabs [aria-selected='true']:hover { color: var(--label); font-weight: 500; background: var(--thumb); box-shadow: 0 1px 5px rgb(0 0 0 / 0.13); }
+.tabs [role='tab'] > :is(span:first-child, em) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tabs em { flex-shrink: 4; font-style: normal; font-weight: 400; color: var(--label-2); }
+.tabs .mark { width: 6px; height: 6px; margin: 0; align-self: center; border-radius: 50%; background: var(--blue); }
+.tabs .icon-button { -webkit-app-region: no-drag; }
+.tabs > .icon-button { flex: none; width: 28px; height: 28px; }
+.tabs .shut { position: absolute; left: 4px; top: 3px; width: 18px; height: 18px; opacity: 0; }
+.tabs li:is(:hover, :focus-within) .shut { opacity: 1; }
 .tools { position: absolute; z-index: 1; top: 66px; right: 14px; width: 40px; border-radius: 20px; padding: 4px; display: grid; gap: 4px; -webkit-app-region: no-drag; }
 .tools > div { display: grid; justify-items: center; }
 .tools > :not(:first-child) { padding-top: 4px; border-top: 0.5px solid var(--line); }
@@ -933,7 +949,7 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .columns h3 { padding: 0 14px 5px; font-size: var(--note); font-weight: 600; color: var(--label-2); }
 .shortcuts .card { padding: 0 14px; }
 .shortcuts .card > div { height: 30px; display: flex; align-items: center; justify-content: space-between; gap: 12px; white-space: nowrap; }
-@media (max-height: 680px) { .shortcuts .card > div { height: 23px; } }
+@media (max-height: 680px) { .shortcuts .card > div { height: 22px; } }
 .shortcuts .card > div + div { border-top: 0.5px solid var(--line); }
 .shortcuts dd { display: flex; gap: 12px; color: var(--label-2); }
 .shortcuts kbd { display: flex; gap: 1px; font: inherit; }
@@ -976,6 +992,22 @@ li:hover > .remove ~ .count, .rows li:hover:has(.remove) .count { visibility: hi
 .mention [aria-selected='true'] :is(b, span) { font-weight: 600; }
 .mention [aria-selected='true'] :is(.icon, span) { color: inherit; }
 .mention [aria-selected='true'] .icon { background: var(--on); }
+.mention h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention .number { flex: none; min-width: 16px; text-align: right; font-variant-numeric: tabular-nums; }
+.mention .kind { flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; background: rgb(var(--ink-c) / 0.3); }
+.mention [role='option'] .kind .icon, .mention [aria-selected='true'] .kind .icon { background: var(--ink-d); }
+.mention [aria-selected='true'] .kind { background: color-mix(in srgb, rgb(var(--ink-c)) 34%, var(--paper)); }
+.mention [role='option'] .number + .kind + b { flex: 1; min-width: 0; max-width: none; }
+.mention b.passage { color: var(--label-2); }
+.mention [aria-selected='true'] b.passage { color: inherit; }
+.mention .tag { flex: none; max-width: 35%; overflow: hidden; text-overflow: ellipsis; font-style: normal; }
+.mention [aria-selected='true'] .tag { color: inherit; background: rgb(255 255 255 / 0.22); }
+/* 挑批注时，旁边浮现它标在哪里 */
+.glimpse { position: fixed; z-index: 25; pointer-events: none; padding: 9px; border-radius: 12px; background: var(--paper); box-shadow: 0 0 0 0.5px var(--line), 0 12px 40px light-dark(rgb(0 0 0 / 0.22), rgb(0 0 0 / 0.6)); animation: peek var(--quick) var(--spring); }
+.glimpse .piece { overflow: hidden; }
+.glimpse svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cite { color: var(--blue-text); cursor: pointer; }
+.cite:hover { text-decoration: underline; }
 /* 弹出的菜单 */
 .menus { position: fixed; inset: 0; z-index: 40; -webkit-app-region: no-drag; }
 .menu { position: absolute; max-width: 360px; overflow: auto; border-radius: 16px; padding: 5px; background: var(--float); outline: 0; animation: appear 0.12s; }

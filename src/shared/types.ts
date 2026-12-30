@@ -50,6 +50,30 @@ export interface Annotation {
   submitted: boolean
 }
 
+/** 批注里用 @ 引用的别的论文，或者其中的一条批注。 */
+export interface Cite {
+  /** 那篇 PDF：在这篇的项目里的写相对路径，别处的写全。 */
+  pdf: string
+  /** 那篇的 Doc.id。 */
+  doc: string
+  /** 引用的那条批注，内容是引用时的；引用整篇的没有。 */
+  note?: CitedNote
+}
+
+export interface CitedNote {
+  id: string
+  kind: Annotation['kind']
+  pen?: Pen
+  ink?: Ink
+  page: number
+  quote: string
+  comment: string
+  /** 所在的那一段。 */
+  near?: string
+  image?: string
+  groups?: { name: string; comment: string }[]
+}
+
 export interface Change {
   id: string
   /** 谁让改的；在别处改好收进来的，是当时开着 Galley 的人。 */
@@ -254,6 +278,8 @@ export interface Doc {
   wrote?: string
   /** 最近删除，新的在前。 */
   trash?: Trashed[]
+  /** 批注里 @ 后面写的 → 引用的是什么。 */
+  cites?: Record<string, Cite>
 }
 
 /** 最近删除保留的天数。 */
@@ -423,6 +449,8 @@ export interface Settings {
   /** 上次浏览的目录与打开的 PDF。 */
   dir?: string
   pdf?: string
+  /** 打开着的标签页。 */
+  tabs?: Tab[]
   /** 项目文件夹 → 当前对话、是否信任其中的 Codex 设置。 */
   chats?: Record<string, string>
   trust?: Record<string, Trust>
@@ -442,6 +470,14 @@ export interface Settings {
   answers?: Record<string, Answer>
   /** 收起了推荐的 Skill。 */
   picksClosed?: boolean
+}
+
+/** 一个标签页。 */
+export interface Tab {
+  /** PDF 的路径。 */
+  path: string
+  /** 在哪个项目里打开的，切换过来时边栏也回到那里。 */
+  root: string
 }
 
 /** 译文放在哪里：每段下面、换掉原文、原文旁边。 */
@@ -543,6 +579,14 @@ export interface Api {
   showFile(path: string): Promise<void>
   fileMenu(path: string, kind: FileKind): Promise<'open' | null>
   openDoc(pdf: string): Promise<Doc>
+  /** 选几个 PDF，在标签页里打开。 */
+  pickPdfs(): Promise<string[]>
+  tabMenu(path: string, several: boolean): Promise<'close' | 'others' | null>
+  closeWindow(): Promise<void>
+  /** 打开过的一篇，挑里面的批注来引用；没有打开过的为空，不留下记录。 */
+  lookUp(pdf: string): Promise<Doc | null>
+  /** 记下 @ 后面的 name 引用的是什么。 */
+  cite(docId: string, name: string, cite: Cite): Promise<void>
   readObject(docId: string, sha: string): Promise<Uint8Array>
   readSource(docId: string, versionId: string, file: string): Promise<string>
   /** 这个版本的源码里，各处所在的表或图的标题，和全文的各个标题。 */

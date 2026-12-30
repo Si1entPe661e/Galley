@@ -30,12 +30,15 @@ To see the screen again, choose Help → Get Started. The sample paper starts ov
 | To do this | Use |
 | --- | --- |
 | Open a folder | <kbd>⌘O</kbd> |
+| Open a PDF in a new tab | <kbd>⌘T</kbd> |
+| Next / previous tab | <kbd>⌃⇥</kbd> / <kbd>⌃⇧⇥</kbd> |
+| Close the tab / the window | <kbd>⌘W</kbd> / <kbd>⇧⌘W</kbd> |
 | Comment on text | Select it and start typing, then <kbd>↩</kbd> |
 | Highlight / underline / strike through | <kbd>⇧⌘H</kbd> / <kbd>⇧⌘U</kbd> / <kbd>⇧⌘X</kbd> |
 | Select text without commenting | <kbd>⇧⌘T</kbd> |
 | Comment on a figure or table | <kbd>⇧⌘R</kbd>, then drag a box |
 | Stick a note on the page | <kbd>⇧⌘N</kbd>, then click |
-| Mention a skill or a file | <kbd>@</kbd> in a comment |
+| Mention a skill, a file or a comment in another paper | <kbd>@</kbd> in a comment |
 | Delete the selected comment | <kbd>⌫</kbd> |
 | Undo / redo | <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> |
 | Submit all comments | <kbd>⌘↩</kbd> |
@@ -57,6 +60,8 @@ To see the screen again, choose Help → Get Started. The sample paper starts ov
 | See the shortcuts next to their buttons | Hold <kbd>⌘</kbd> |
 
 Open the folder that holds your paper, not the PDF by itself, so Galley can find the TeX. In the file list, a click opens a PDF or a folder, and a double-click opens any other file in its default app. Right-click a file to open it in its default app, PDFs included, or to show it in Finder. Double-click "Project root" to come back to where you started.
+
+Each PDF you open gets a tab. The tabs appear above the page as soon as there are two, and they're still there the next time you start Galley. The + next to them opens a PDF from anywhere on your Mac. Its comments are saved next to it, in a `.galley` folder of its own. If a tab belongs to another project, the sidebar switches to that project with it. <kbd>⌃⇥</kbd> goes to the next tab. Right-click a tab to close all the others.
 
 Click the project's name at the top of the sidebar to switch to another one. The same menu archives or deletes the project you have open, and Galley goes on to the next one in the list. An archived project keeps everything and waits under Archived until you open it again. Deleting takes a project off the list. The paper's own files are never touched, and its versions and comments stay in the folder too, unless you tick the red box. Then they go to the Mac's Trash, as a folder named after the project, such as `paper.galley`. To get them back, put that folder in the paper's folder again, rename it to `.galley` and open the project.
 
@@ -99,6 +104,10 @@ Groups are listed above the overall instructions. Click one to change it. A grou
 ### Skills and files
 
 Type <kbd>@</kbd> in a comment or in the overall instructions to bring in a skill or a file from the paper's folder, for example "rewrite with @humanizer" or "add the sample size from @notes/data.md". A mention in a comment counts for that comment, one in a group for that group, and one in the overall instructions for all of them. Rerolls use the same mentions. Files can be text, images or PDFs.
+
+You can also point at a comment in another paper, to show Codex how something is done well there. Open that paper in a tab and comment on the passages you like. Back in your own paper, type <kbd>@</kbd> and choose the other one. Its comments are listed with their number, kind, color and group. Go through them with <kbd>↑</kbd> and <kbd>↓</kbd>, and a picture of each place appears next to the menu. Type a number, or a word from the comment, to narrow the list. <kbd>↩</kbd> puts the reference in, as in "open like @Smith.pdf#3". Whole Paper at the end of the list refers to all of it.
+
+Codex reads the passage you marked, the paragraph around it, your comment and the group it's in, and sees the picture if you drew a box. It's told to learn from the passage and not to copy it. If you change the comment later, the next submission uses the new text. The number stays the way you wrote it, even if the other paper's comments are renumbered. Your paper keeps a copy, so the reference still works when the other one is moved or deleted. In the list of comments, click a reference to go there.
 
 ## Skills
 

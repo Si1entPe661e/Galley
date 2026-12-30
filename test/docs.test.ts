@@ -567,3 +567,48 @@ test('先打开副本，未提交的整体要求仍归原来的项目', async ()
   assert.equal((await c.docs.open(twin, 'main.pdf')).id, other)
   await c.docs.flush()
 })
+
+test('引用别的论文里的批注：照它现在的样子交给 Codex；那篇没有开着、删掉了，照引用时的', async () => {
+  const p = paper()
+  const q = paper()
+  const mac = p.mac('ann', 'Ann')
+  const { docs } = mac
+  const doc = await mac.open()
+  const other = await docs.open(q.root, 'main.pdf')
+  const imageData = Buffer.from('a picture of the table')
+  const theirs = await docs.addAnnotation(other.id, other.current, { ...note('Clear table'), kind: 'area', ink: 'blue', quote: 'Table 1', imageData })
+  docs.saveGroup(other.id, other.current, { id: null, name: 'Tables', notes: [theirs], comment: 'Learn from these' })
+  const { image } = other.versions[0].annotations[0]
+  await docs.cite(doc.id, 'Smith.pdf#1', { pdf: join(q.root, 'main.pdf'), doc: other.id, note: { id: theirs, kind: 'area', ink: 'blue', page: 1, quote: 'Table 1', comment: 'Clear table', near: 'The whole passage.', image, groups: [{ name: 'Tables', comment: 'Learn from these' }] } })
+  await docs.cite(doc.id, 'Smith.pdf', { pdf: join(q.root, 'main.pdf'), doc: other.id })
+  assert.equal((await storeOf(docs, doc.id).get(image!)).toString(), 'a picture of the table', '图也抄了一份')
+
+  const asked = async (docs: Docs, id: string) => {
+    let said: { text: string; images?: string[] } | null = null
+    fake(docs, () => ({ edits: [], replies: [] }))
+    ;(docs as any).codex.ask = async (_: string, input: any) => ((said ??= input), { edits: [], replies: [{ annotation: 1, text: 'Done.' }] })
+    const from = docs.get(id).versions[0]
+    await docs.addAnnotation(id, from.id, note('like @Smith.pdf#1, not @Smith.pdf#12'))
+    await docs.submit(id, from.id, 'see @Smith.pdf')
+    await until(() => said)
+    return said!
+  }
+  await docs.updateAnnotation(other.id, other.current, theirs, { comment: 'Clear and short table' })
+  const now = await asked(docs, doc.id)
+  const said = ['<reference name="Smith.pdf#1">', 'annotation in another paper, page 1', 'mark: blue box', 'region: attached image 1', 'selected text: Table 1', 'paragraph: The whole passage.', 'comment: Clear and short table', 'group: Tables, Learn from these']
+  for (const s of said) assert.ok(now.text.includes(s), s)
+  assert.equal(now.text.match(/<reference name="Smith\.pdf#1">/g)!.length, 1)
+  assert.ok(now.text.includes(`<reference name="Smith.pdf">read it from ${join(q.root, 'main.pdf')}</reference>`))
+  assert.equal(readFileSync(now.images![0], 'utf8'), 'a picture of the table')
+  await docs.flush()
+
+  // 换一次启动，那篇已经不在了
+  rmSync(q.root, { recursive: true })
+  const later = p.mac('ann', 'Ann')
+  const again = await later.open()
+  const then = await asked(later.docs, again.id)
+  for (const s of said.map((s) => s.replace('Clear and short', 'Clear'))) assert.ok(then.text.includes(s), s)
+  assert.ok(then.text.includes('<reference name="Smith.pdf">no longer there</reference>'))
+  assert.equal(readFileSync(then.images![0], 'utf8'), 'a picture of the table')
+  await later.docs.flush()
+})

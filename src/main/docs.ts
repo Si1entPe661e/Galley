@@ -1,16 +1,16 @@
 import { EventEmitter, once } from 'node:events'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { beside, interrupted, locale, many, series, shown, tr, unnamed } from '../shared/i18n'
 import { tableSpans } from '../shared/tables'
-import { type Annotation, type Built, type Change, type Compared, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Numbers, type Progress, type Rect, type Reply, type Settings, type Span, type Titled, type Trashed, type Version } from '../shared/types'
+import { type Annotation, type Built, type Change, type Cite, type Compared, type Doc, type Engine, type Group, KEPT_DAYS, type Moved, type NewAnnotation, type Numbers, type Progress, type Rect, type Reply, type Settings, type Span, type Titled, type Trashed, type Version } from '../shared/types'
 import { flattened } from '../shared/layers'
 import { common, compareSources, hunks, lineage, mergeKey, squash, tips } from '../shared/merge'
 import { textRects } from '../shared/sticky'
 import { folded, keyOf, lineOf, rounds } from '../shared/tree'
-import { askedOf, groupAsks, inOrder, nextLetter, openGroups, within } from '../shared/notes'
+import { askedOf, groupAsks, groupName, inOrder, nextLetter, openGroups, within } from '../shared/notes'
 import { partial } from '../shared/partial'
 import { promptOf } from '../shared/prompts'
 import { applyEdits, lineTo, locate, remarkIn, restoreEscapes } from '../shared/text'
@@ -19,13 +19,13 @@ import { Captions } from './captions'
 import { type Codex, Stopped, type Stream, message } from './codex'
 import { copied } from './copy'
 import { ODD, type Rewrite, Stale, absent, decode, encode, failed, fit, foreign, full, landing, leftovers, readSafely, readTex, remove, replace, rewrite, strays, written } from './disk'
-import { EDIT_SCHEMA, type EditReply, type Hint, MERGE_SCHEMA, type MergeReply, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, drafted, earlierPrompt, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
+import { EDIT_SCHEMA, type EditReply, type Hint, MERGE_SCHEMA, type MergeReply, PLAN_SCHEMA, ROLL_SCHEMA, WHOLE, citePrompt, drafted, earlierPrompt, editPrompt, letter, mergePrompt, partPrompt, pickSources, planPrompt, rollPrompt, settled, shares, weigh, wish } from './prompt'
 import { entire, settle, stepsOf } from '../shared/steps'
 import { asked, blank, join as merge, lacks, putBack, saw, unsure } from './join'
 import { log } from './log'
 import { Press, type Sheet } from './press'
 import { Broken, Newer, emptyVersion } from './record'
-import { references } from './skills'
+import { type Cites, references } from './skills'
 import { CACHE } from './home'
 import { type Trash, bin, into, toss } from './trash'
 import { type Places, Store, type Stray, damaged, sha256, uid } from './store'
@@ -1266,6 +1266,52 @@ export class Docs extends EventEmitter {
     this.revise(this.entry(id), versionId, (v) => ({ groups: v.groups?.filter((g) => g.id !== groupId) }))
   }
 
+  // 引用别的论文里的批注
+
+  /** 记下 name 引用的是什么；附的图也抄一份，那篇不在了还能用。 */
+  async cite(id: string, name: string, cite: Cite) {
+    const e = this.entry(id)
+    e.doc.cites = { ...e.doc.cites, [name]: cite }
+    this.commit(e)
+    const image = cite.note?.image
+    const from = this.entries.get(cite.doc)
+    if (!image || !from || from.store.dir === e.store.dir) return
+    const data = await from.store.get(image).catch(() => null)
+    if (!data) return
+    e.store.carry(data)
+    this.commit(e)
+  }
+
+  /** 那篇还开着时，照那条批注现在的样子；没有开着或者删掉了，照引用时的。 */
+  private cites({ doc, store }: Entry): Cites {
+    const { cites = {}, root } = doc
+    return {
+      names: Object.keys(cites),
+      read: async (name, attach) => {
+        const { pdf, note, doc: id } = cites[name]
+        if (!note) {
+          const path = isAbsolute(pdf) ? pdf : join(root, pdf)
+          return `<reference name="${name}">${existsSync(path) ? `read it from ${path}` : 'no longer there'}</reference>`
+        }
+        const from = this.entries.get(id)
+        const at = from?.doc.versions.find((v) => v.annotations.some((a) => a.id === note.id))
+        const now = at?.annotations.find((a) => a.id === note.id)
+        const { kind, pen, ink, quote, comment, image } = now ?? note
+        const groups = at ? at.groups?.filter((g) => g.notes.includes(note.id)).map((g) => ({ name: groupName(g), comment: g.comment })) : note.groups
+        const picture = image && ((now && (await this.picture(from!.store, image).catch(() => null))) || (await this.picture(store, note.image ?? image).catch(() => null)))
+        return citePrompt(name, { ...note, kind, pen, ink, quote, comment, groups }, picture ? attach(picture) : undefined)
+      }
+    }
+  }
+
+  /** 批注附的图，写成 Codex 能读的文件。 */
+  private async picture(store: Store, sha: string): Promise<string> {
+    const file = join(CACHE, 'images', `${sha.slice(0, 24)}.png`)
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, await store.get(sha))
+    return file
+  }
+
   // 版本
 
   select(id: string, versionId: string) {
@@ -1604,19 +1650,13 @@ export class Docs extends EventEmitter {
       if (!Object.keys(used).length) throw new Error(tr('There’s no text to edit', '没有可修改的正文', '沒有可修改的內文'))
       const hints = await Promise.all(v.request.map((a) => this.hint(e, base, a)))
       const images: string[] = []
-      for (const a of v.request)
-        if (a.image) {
-          const file = join(CACHE, 'images', `${a.image.slice(0, 24)}.png`)
-          await mkdir(dirname(file), { recursive: true })
-          await writeFile(file, await store.get(a.image))
-          images.push(file)
-        }
+      for (const a of v.request) if (a.image) images.push(await this.picture(store, a.image))
       const bib = Object.entries(used)
         .filter(([p]) => p.endsWith('.bib'))
         .flatMap(([, t]) => [...t.matchAll(/@\w+\s*\{\s*([^,\s]+)\s*,/g)].map((m) => m[1]))
         .slice(0, 800)
       const given = pickSources(used, doc.main, hints)
-      const refs = await references(this.codex, doc.root, [...askedOf(v, v.request.map((a) => a.id)), v.overall], given, images.length)
+      const refs = await references(this.codex, doc.root, [...askedOf(v, v.request.map((a) => a.id)), v.overall], given, images.length, this.cites(e))
       const { model, effort } = this.settings()
       const power = this.effort(model, effort)
       this.report(v, { step: 'sending' })
@@ -2269,7 +2309,7 @@ export class Docs extends EventEmitter {
       comments.push(...groupAsks(v.asked, c.annotationIds))
       if (c.note) comments.push(c.note)
       if (v.overall) comments.push(v.overall)
-      const refs = await references(this.codex, e.doc.root, [...comments, note], {})
+      const refs = await references(this.codex, e.doc.root, [...comments, note], {}, 0, this.cites(e))
       const { model, effort } = this.settings()
       const thread = await this.codex.thread(model, promptOf(this.settings(), 'revisePrompt'))
       const r = await this.codex.ask<{ candidates: string[] }>(

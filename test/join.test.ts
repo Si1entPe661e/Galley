@@ -341,6 +341,19 @@ test('一轮只有一边在做：做完的算数，另一边看到的停在半�
   assert.equal(again.versions.length, 2)
 })
 
+test('引用别的论文里的批注：两边的都留着；同一个写法指着不同的，留这边的，并告知', () => {
+  const cite = (id: string) => ({ pdf: 'a.pdf', doc: 'x', note: { id, kind: 'text' as const, page: 1, quote: '', comment: '' } })
+  const was = doc([version('v0', null)], { cites: { 'a.pdf#1': cite('one') } })
+  const [mine, theirs] = [copy(was), copy(was)]
+  mine.cites!['a.pdf#2'] = cite('two')
+  theirs.cites!['a.pdf#3'] = cite('three')
+  assert.equal(merge(mine, theirs, was).left, false)
+  assert.deepEqual(Object.keys(mine.cites!).sort(), ['a.pdf#1', 'a.pdf#2', 'a.pdf#3'])
+  theirs.cites!['a.pdf#2'] = cite('another')
+  assert.equal(merge(mine, theirs, was).left, true)
+  assert.equal(mine.cites!['a.pdf#2'].note!.id, 'two')
+})
+
 test('改了名字与改了内容各算各的', () => {
   const was = doc([version('v0', null), version('v1', 'v0', { sources: { 'main.tex': '1' } })])
   const [mine, theirs] = [copy(was), copy(was)]

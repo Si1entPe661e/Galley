@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { front, kept, launch, saved, slow } from './driver.mjs'
+import { front, kept, launch, ready, saved, slow } from './driver.mjs'
 
 /** 对话框按第几个按钮，并记下问了什么。 */
 const ask = (app, button) =>
@@ -30,6 +30,7 @@ test('在编辑器里改过一句，回到窗口就有新的一版，批注跟�
     await page.evaluate(([id, v]) => window.api.selectVersion(id, v), [id, versions[0].id])
     writeFileSync(join(ui.base, 'data/next.json'), JSON.stringify({ edits: [{ annotations: [], file: 'sections/method.tex', original: 'Standard errors are clustered by neighborhood.', candidates: ['We cluster by neighborhood.'] }], replies: [] }))
     await page.evaluate(([id, v]) => window.api.submit(id, v, '改短', false), [id, versions[0].id])
+    await ready(page, 3)
     await kept(ui, ['ready', 'ready', 'ready'], undefined, () => saved(ui).versions.map((v) => v.status))
     await ask(app, 2)
     const other = saved(ui).versions[2].id

@@ -1,7 +1,7 @@
 import { mergeKey } from '../shared/merge'
 import { drawsIn, groupAsks, groupName } from '../shared/notes'
 import { HERE, around } from '../shared/sticky'
-import type { Annotation, Change, Group, Passaged } from '../shared/types'
+import type { Annotation, Change, CitedNote, Group, Passaged } from '../shared/types'
 
 export const EDIT_SCHEMA = {
   type: 'object',
@@ -153,6 +153,20 @@ export function pickSources(sources: Record<string, string>, main: string | null
   return Object.fromEntries(texts.filter(([p]) => keep.has(p)))
 }
 
+/** 批注是怎么标的。 */
+const markOf = (a: Pick<Annotation, 'kind' | 'pen' | 'ink'>) => `${a.ink ?? 'yellow'} ${a.kind === 'area' ? 'box' : a.kind === 'note' ? 'sticky note' : (MARK[a.pen ?? 'highlight'] ?? 'highlight')}`
+
+/** 引用的别处的一条批注；image 是附图的序号。 */
+export function citePrompt(name: string, note: CitedNote, image?: number): string {
+  const lines = [`<reference name="${name}">`, `annotation in another paper, page ${note.page}`, `mark: ${markOf(note)}`]
+  if (image) lines.push(`region: attached image ${image}`)
+  if (note.quote) lines.push(`${note.kind === 'note' ? 'nearby' : 'selected'} text: ${note.quote}`)
+  if (note.near && note.near.trim() !== note.quote.trim()) lines.push(`paragraph: ${note.near}`)
+  if (note.comment) lines.push(`comment: ${note.comment}`)
+  for (const g of note.groups ?? []) lines.push(`group: ${[g.name, g.comment].filter(Boolean).join(', ')}`)
+  return [...lines, '</reference>'].join('\n')
+}
+
 export function editPrompt(
   sources: Record<string, string>,
   annotations: Annotation[],
@@ -171,7 +185,7 @@ export function editPrompt(
   if (annotations.length) parts.push(
     annotations
       .map((a, i) => {
-        const lines = [`<annotation id="${i + 1}">`, `added: ${added.indexOf(a) + 1}`, `page: ${(a.rects[0] ?? a.parentRects?.[0])?.page ?? '?'}`, `mark: ${a.ink ?? 'yellow'} ${a.kind === 'area' ? 'box' : a.kind === 'note' ? 'sticky note' : (MARK[a.pen ?? 'highlight'] ?? 'highlight')}`]
+        const lines = [`<annotation id="${i + 1}">`, `added: ${added.indexOf(a) + 1}`, `page: ${(a.rects[0] ?? a.parentRects?.[0])?.page ?? '?'}`, `mark: ${markOf(a)}`]
         const h = hints[i]
         if (h) lines.push(`source position: ${h.file}, around line ${h.line}`)
         if (a.image) lines.push(`region: attached image ${++image}${a.kind === 'note' ? ', with the place of the note circled in red' : ''}`)
